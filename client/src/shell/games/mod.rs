@@ -817,7 +817,7 @@ struct Roomy {
 const ROOMS: [Roomy; 3] = [
     Roomy { text: 17.0, spacing: 0.12, pad: [(20.0, 28.0); 2], gap: 12.0, picture: 52.0 },
     Roomy { text: 16.0, spacing: 0.12, pad: [(11.0, 11.0), (16.0, 16.0)], gap: 9.0, picture: 42.0 },
-    Roomy { text: 16.0, spacing: 0.06, pad: [(9.0, 9.0), (12.0, 12.0)], gap: 6.0, picture: 28.0 },
+    Roomy { text: 16.0, spacing: 0.06, pad: [(8.0, 13.0), (12.0, 12.0)], gap: 6.0, picture: 24.0 },
 ];
 
 /// The height and width of a place's picture, in units.
@@ -882,7 +882,10 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
         let (page, name) = (spot.page, spot.name);
         if page == Page::Pantry {
             let line = Rect::from_min_max(pos2(x + fit.len(6.0), bar.top() + fit.len(15.5)), pos2(x + fit.len(7.5), bar.bottom() - fit.len(15.5)));
-            ui.painter().rect_filled(line, 0.0, kit::look().line);
+            // Beside a lit place its frame parts them already.
+            if !lit(Page::GameNight) && !lit(Page::Pantry) {
+                ui.painter().rect_filled(line, 0.0, kit::look().line);
+            }
             x += divider;
         }
         let rect = Rect::from_min_max(pos2(x, bar.top() + border), pos2(x + spot.wide(gap), bar.bottom() - border));

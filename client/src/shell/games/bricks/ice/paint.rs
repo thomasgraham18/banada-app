@@ -94,7 +94,8 @@ impl Ice {
         }
     }
 
-    /// The walls you play in, shown while you play.
+    /// The walls you play in, shown while you play. Open at the top, where
+    /// the income is written.
     fn paint_room(&self, painter: &Painter, cam: &Camera) {
         let a = self.show_box;
         if a <= 0.02 {
@@ -106,7 +107,6 @@ impl Ice {
         for (width, alpha) in [(7.0, 0.06), (1.4, 0.34)] {
             let stroke = Stroke::new(width * cam.k, ink::faded(banada_ui::accent(), alpha * a));
             painter.add(Shape::closed_line(low.clone(), stroke));
-            painter.add(Shape::closed_line(high.clone(), stroke));
             for (&l, &h) in low.iter().zip(&high) {
                 painter.line_segment([l, h], stroke);
             }

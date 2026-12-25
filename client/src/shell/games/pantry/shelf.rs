@@ -18,6 +18,8 @@ fn about(treat: Treat) -> &'static str {
     }
 }
 
+/// Units between Feed and Buy: the tour's frame round Feed fits in it.
+const KEYS_APART: f32 = 24.0;
 /// Units between a treat's words and its keys.
 const OVER_KEYS: f32 = 34.0;
 
@@ -138,7 +140,7 @@ impl Pantry {
         let tall = 58.0;
         let price = treat.price();
         let both = if price.is_some() { wide.min(300.0) } else { wide.min(130.0) };
-        let feed_wide = if price.is_some() { (both - 14.0) * 0.43 } else { both };
+        let feed_wide = if price.is_some() { (both - KEYS_APART) * 0.43 } else { both };
         let parts = [Part::Words("Feed")];
         let mut feed = if lit { Button::lit("Feed", &parts) } else { Button::outline("Feed", &parts, kit::accent()) };
         feed.enabled = have > 0 && ready;
@@ -158,7 +160,7 @@ impl Pantry {
             let mut buy = Button::outline(&name, &parts, kit::accent());
             buy.enabled = desk.igloo.get().shells >= price;
             buy.gap = 10.0;
-            if fit.button(&mut own, fit.rect(left + feed_wide + 14.0, buttons, both - feed_wide - 14.0, tall), &buy).clicked() {
+            if fit.button(&mut own, fit.rect(left + feed_wide + KEYS_APART, buttons, both - feed_wide - KEYS_APART, tall), &buy).clicked() {
                 desk.igloo.update(|s| economy::buy_treat(s, treat));
             }
         }
