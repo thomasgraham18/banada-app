@@ -55,20 +55,21 @@ fn the_layout_is_the_drawings() {
 
 /// What `place()` of the drawing says: buddy, name, cards, bet, puck, chat. The
 /// words of the buddies at the sides are ours: the drawing's lay on other things.
+/// So is how little the far edge's open cards rise: the drawing's lay on paws.
 #[test]
 fn the_places_are_the_drawings() {
     let drawn: [(f32, f32, [[f32; 13]; 5]); 2] = [
         (BIG_PAGE.0, BIG_PAGE.1, [
-            [152.8459, 224.0, 152.8459, 334.0, 152.8459, 246.0, 152.8459, 404.0, 100.8459, 404.0, 152.8459, 442.0, 23.0],
-            [386.6252, 224.0, 386.6252, 334.0, 386.6252, 246.0, 386.6252, 404.0, 334.6252, 404.0, 386.6252, 442.0, 23.0],
-            [1214.1561, 224.0, 1214.1561, 334.0, 1214.1561, 246.0, 1214.1561, 404.0, 1162.1561, 404.0, 1214.1561, 442.0, 23.0],
-            [1447.9353, 224.0, 1447.9353, 334.0, 1447.9353, 246.0, 1447.9353, 404.0, 1395.9353, 404.0, 1447.9353, 442.0, 23.0],
+            [152.8459, 224.0, 152.8459, 334.0, 152.8459, 246.0, 152.8459, 404.0, 100.8459, 404.0, 152.8459, 442.0, 7.0],
+            [386.6252, 224.0, 386.6252, 334.0, 386.6252, 246.0, 386.6252, 404.0, 334.6252, 404.0, 386.6252, 442.0, 7.0],
+            [1214.1561, 224.0, 1214.1561, 334.0, 1214.1561, 246.0, 1214.1561, 404.0, 1162.1561, 404.0, 1214.1561, 442.0, 7.0],
+            [1447.9353, 224.0, 1447.9353, 334.0, 1447.9353, 246.0, 1447.9353, 404.0, 1395.9353, 404.0, 1447.9353, 442.0, 7.0],
             [1490.7813, 568.0, 1490.7813, 574.0, 1360.7813, 498.0, 1360.7813, 634.0, 1308.7813, 634.0, 1360.7813, 514.0, 12.0],
         ]),
         (700.0, 1100.0, [
             [66.0, 408.5714, 66.0, 412.5714, 136.0, 361.5714, 136.0, 446.5714, 99.0, 446.5714, 66.0, 444.5714, 8.0],
-            [80.0, 156.2857, 80.0, 229.2857, 80.0, 169.2857, 80.0, 280.2857, 43.0, 280.2857, 80.0, 307.2857, 13.0],
-            [520.0, 156.2857, 520.0, 229.2857, 520.0, 169.2857, 520.0, 280.2857, 483.0, 280.2857, 520.0, 307.2857, 13.0],
+            [80.0, 156.2857, 80.0, 229.2857, 80.0, 169.2857, 80.0, 280.2857, 43.0, 280.2857, 80.0, 307.2857, 3.0],
+            [520.0, 156.2857, 520.0, 229.2857, 520.0, 169.2857, 520.0, 280.2857, 483.0, 280.2857, 520.0, 307.2857, 3.0],
             [534.0, 408.5714, 534.0, 412.5714, 464.0, 361.5714, 464.0, 446.5714, 427.0, 446.5714, 534.0, 444.5714, 8.0],
             [534.0, 561.5143, 534.0, 565.5143, 464.0, 514.5143, 464.0, 599.5143, 427.0, 599.5143, 534.0, 597.5143, 8.0],
         ]),
@@ -344,7 +345,7 @@ fn reaches_down(species: banada_core::buddy::Species) -> f32 {
 }
 
 #[test]
-fn a_buddys_name_stands_clear_under_its_picture() {
+fn a_buddys_name_and_cards_stand_clear_of_its_picture() {
     let worst = banada_core::buddy::Species::ALL.iter().map(|&s| reaches_down(s)).fold(0.0f32, f32::max);
     for (w, h) in PAGES {
         let p = at(w, h);
@@ -354,6 +355,11 @@ fn a_buddys_name_stands_clear_under_its_picture() {
             let lowest = foot.y + worst * size;
             // The far edge's names are a hand of cards further down.
             assert!(lowest + 1.0 <= name.top(), "{w}x{h} place {i}: {lowest} on a name at {}", name.top());
+            for open in [false, true] {
+                let cards = p.seat_cards(i, open);
+                let beside = cards[0].left() > picture.right() || cards[1].right() < picture.left();
+                assert!(beside || lowest + 1.0 <= cards[0].top(), "{w}x{h} place {i}: {lowest} on cards at {} (open: {open})", cards[0].top());
+            }
         }
     }
 }
@@ -364,6 +370,7 @@ fn his_long_lines_end_above_the_card_box_and_clear_of_the_purse() {
     let lines = [
         "Bets go to the pot. Best hand wins.",
         "Leave this game? You finish last.",
+        "Leave? Your seat plays by itself.",
         "NorthernL\u{2026} raised. 2,000 to stay in.",
         "I\u{2019}d fold. Too dear for that hand.",
         "Blinds go up. Bigger chips, too.",
@@ -385,6 +392,21 @@ fn his_long_lines_end_above_the_card_box_and_clear_of_the_purse() {
             assert!(places.rect.contains_rect(bubble.shrink(1.0)), "{w}x{h}: {line} off the page");
             assert!(bubble.bottom() <= places.at(pos2(0.0, shoe::top(&places))).y + 1.0, "{w}x{h}: {line} on the box");
             assert!(bubble.top() >= places.at(places.purse).y + places.len(places.pick(14.0, 12.0)) - 1.0, "{w}x{h}: {line} in the purse");
+        }
+    }
+}
+
+/// What leaving costs is said on the felt: not on the table's edge, nor on a
+/// key, a card or your buddy.
+#[test]
+fn what_leaving_costs_stands_on_the_felt() {
+    for (w, h) in pages() {
+        let p = at(w, h);
+        let words = Rect::from_center_size(p.leave_note(), vec2(p.move_keys()[2].width() + 30.0, p.pick(16.0, 15.0)));
+        assert!(words.bottom() < p.cy + p.ry - p.rim && words.right() < p.cx + p.rx, "{w}x{h}: on the edge");
+        let [_, _, leave] = p.move_keys();
+        for (what, there) in [("the key", leave), ("a card", p.my_card(1)), ("your buddy", p.my_picture()), ("the blinds", p.print_box())] {
+            assert!(!words.intersects(there), "{w}x{h}: {words:?} on {what} {there:?}");
         }
     }
 }

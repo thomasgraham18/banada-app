@@ -204,7 +204,7 @@ impl Ice {
     fn cube_button(&mut self, ui: &mut egui::Ui) -> egui::Response {
         let rect = self.cube_rect(&self.cam);
         let block = ui.interact(rect, ui.scope_id().with("cube"), Sense::click());
-        kit::guide::mark(ui, crate::shell::tour::CUBE, rect, kit::guide::Side::Above);
+        kit::guide::arrow(ui, crate::shell::tour::CUBE, rect, kit::guide::Side::Above);
         block.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Cut a brick"));
         // A click that no pointer made.
         if block.clicked() && !block.clicked_by(PointerButton::Primary) {

@@ -56,8 +56,16 @@ pub fn slider(ui: &mut Ui, label: &str, width: f32, at: &mut usize, n: usize, mo
     // The glow is the accent's, the line warm white, as on the board.
     paint::neon_circle(painter, knot, KNOT - 1.0, 2.0, accent());
     painter.circle_stroke(knot, KNOT - 1.0, Stroke::new(2.0, crate::pal::warm_white()));
-    if focused {
-        let around = rect.expand2(vec2(6.0, 0.0));
+    // For whoever gets there or moves it by keys: the pointer needs no outline.
+    let by_pointer = response.id.with("by-pointer");
+    if response.clicked() || response.dragged() {
+        ui.data_mut(|d| d.insert_temp(by_pointer, true));
+    } else if !focused || *at != before {
+        ui.data_mut(|d| d.remove::<bool>(by_pointer));
+    }
+    if focused && !ui.data(|d| d.get_temp(by_pointer).unwrap_or(false)) {
+        // Lower than what can be pressed, clear of words above it.
+        let around = rect.expand2(vec2(6.0, -5.0));
         focus_outline(ui, &[around.left_top(), around.right_top(), around.right_bottom(), around.left_bottom()]);
     }
     let (enabled, value) = (ui.is_enabled(), *at as f64);

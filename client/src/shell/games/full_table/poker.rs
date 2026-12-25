@@ -216,8 +216,9 @@ impl Places {
             act: own.lo,
             wal: p(0.56, 0.36),
             // Its foot. Higher than in the drawing, where a shared card that
-            // rises touched it.
-            shoe: pos2(cx + q(261.0, 158.0, 152.0), yb - p(15.0, 7.0)),
+            // rises touched it; a tall table has that room, and needs what is
+            // over the box for Mr. Walrus's words.
+            shoe: pos2(cx + q(261.0, 158.0, 152.0), yb - q(15.0, 7.0, -1.0)),
             purse: pos2(vw - p(170.0, 110.0), p(60.0, 36.0)),
             shoeless: false,
             long: true,
@@ -284,7 +285,7 @@ impl Places {
             puck: pos2(x - p(52.0, 37.0), y),
             chat: pos2(x, y + p(38.0, 27.0)),
             above: false,
-            lift: p(23.0, 13.0),
+            lift: p(7.0, 3.0),
         }
     }
 
@@ -358,10 +359,23 @@ impl Places {
         Rect::from_center_size(own.ring, vec2(2.0 * own.r, 1.74 * own.r))
     }
 
+    /// How wide a seat's open card is: as large as fits between the paws at the
+    /// far edge and the tag over the name.
+    fn open_card(&self) -> f32 {
+        self.pick(46.0, 30.0)
+    }
+
+    /// The middle of what leaving costs, over the key that leaves: under it is
+    /// the table's edge.
+    pub fn leave_note(&self) -> Pos2 {
+        let key = self.move_keys()[2];
+        pos2(key.center().x, key.top() - self.pick(16.0, 12.0))
+    }
+
     /// A seat's two cards; `open`: face up, larger and side by side.
     pub fn seat_cards(&self, at: usize, open: bool) -> [Rect; 2] {
         let seat = self.poker_seat(at);
-        let w = if open { self.pick(56.0, 36.0) } else { self.pick(44.0, 29.0) };
+        let w = if open { self.open_card() } else { self.pick(44.0, 29.0) };
         let step = if open { w + self.pick(5.0, 3.0) } else { w * 0.62 };
         let left = seat.cards.x + if open { self.open_aside(at) } else { 0.0 } - (w + step) / 2.0;
         let top = seat.cards.y - if open { seat.lift } else { 0.0 };
@@ -373,7 +387,7 @@ impl Places {
         let seat = self.poker_seat(at);
         let down = match () {
             _ if folded => self.pick(30.0, 20.0),
-            _ if open => self.pick(56.0, 36.0) * 1.4 - seat.lift + self.pick(16.0, 11.5),
+            _ if open => self.open_card() * 1.4 - seat.lift + self.pick(16.0, 11.0),
             _ => self.pick(62.0, 41.0),
         };
         seat.cards + vec2(if open { self.open_aside(at) } else { 0.0 }, down)
@@ -387,7 +401,7 @@ impl Places {
         if at >= 5 || across.abs() < 1.0 {
             return 0.0;
         }
-        let half = self.pick(56.0, 36.0) + self.pick(5.0, 3.0) / 2.0;
+        let half = self.open_card() + self.pick(5.0, 3.0) / 2.0;
         let clear = self.seat_picture(at).width() / 2.0 + self.pick(8.0, 6.0) + half;
         across.signum() * (clear - across.abs()).max(0.0)
     }

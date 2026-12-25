@@ -305,6 +305,8 @@ impl TourUi {
         let beside = k * match scene.practice.filter(|_| step == Step::Cards && !scene.done) {
             Some(Practice::Rigged) => 420.0,
             Some(_) => 300.0,
+            // "Go to the Pantry" is a long one.
+            None if !scene.done && step.page().is_some_and(|page| page != scene.page) => 345.0,
             None => 270.0,
         };
         let mut press = None;
@@ -397,6 +399,10 @@ fn buttons(ui: &mut egui::Ui, scene: &Scene, arrow: Side, k: f32, press: &mut Op
         }),
     };
     if let Some((label, what)) = main {
+        if arrow == Side::Left {
+            // Clear of Mr. Walrus's paw.
+            ui.add_space(kit::guide::room(ui.ctx()) - space::M);
+        }
         if kit::guide::button(ui, BAR, arrow, |ui| kit::secondary_button_scaled(ui, label, true, k)) {
             *press = Some(what);
         }
