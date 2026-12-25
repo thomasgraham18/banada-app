@@ -877,7 +877,10 @@ impl Places {
 
     /// "Ask Mr. Walrus", level with his speech bubble.
     pub fn ask(&self) -> Rect {
-        Rect::from_min_size(pos2(self.cx - self.pick(384.0, 252.0), self.line()), vec2(self.pick(184.0, 140.0), self.pick(36.0, 27.0)))
+        // Its key's badge sits above it: on the small poker table that takes a
+        // step down to clear the page's title.
+        let down = self.poker.map_or(0.0, |_| self.pick(0.0, 5.0));
+        Rect::from_min_size(pos2(self.cx - self.pick(384.0, 252.0), self.line() + down), vec2(self.pick(184.0, 140.0), self.pick(36.0, 27.0)))
     }
 
     /// The recent results' line, where that stands otherwise.

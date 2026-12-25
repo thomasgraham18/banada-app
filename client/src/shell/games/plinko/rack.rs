@@ -215,8 +215,8 @@ impl Rack {
         let size = super::brush::font_size(&brush.lay, 15.0 * grown);
         let galley = brush.painter.layout_job(kit::spaced_job(&logic::capitals(words), mono(size), ink, 0.07));
         brush.painter.galley(cap.center() - galley.size() / 2.0, galley, ink);
-        // On the key's corner, a little outside it.
-        self.letter(brush, cap.min + vec2(7.0, 1.0) * u, letter, ink, u);
+        // On the key's corner, half outside it, as at the card tables.
+        self.letter(brush, cap.min + vec2(1.0, 1.0) * u, letter, ink, u);
     }
 
     /// Its letter in a little box with its middle at `at`.
@@ -268,14 +268,9 @@ impl Rack {
         brush.painter.rect_filled(cap, round, if response.hovered() { hex(0xff_968a) } else { hex(CORAL) });
         let size = super::brush::font_size(lay, 27.0 * keys.grown);
         let galley = brush.painter.layout_job(kit::spaced_job("DROP", mono(size), BG, 0.08));
-        let small = brush.painter.layout_no_wrap("SPACE".into(), mono((10.0 * u).max(9.2)), BG);
-        let chip = vec2(small.size().x + 8.0 * u, 15.0 * u);
-        let wide = galley.size().x + 14.0 * u + chip.x;
-        let left = cap.center().x - wide / 2.0;
-        brush.painter.galley(pos2(left, cap.center().y - galley.size().y / 2.0), galley.clone(), BG);
-        let tag = Rect::from_min_size(pos2(left + galley.size().x + 14.0 * u, cap.center().y - chip.y / 2.0), chip);
-        brush.painter.rect_stroke(tag, 4.0 * u, Stroke::new(1.0, BG.gamma_multiply(0.75)), egui::StrokeKind::Inside);
-        brush.painter.galley(tag.center() - small.size() / 2.0, small, BG);
+        brush.painter.galley(cap.center() - galley.size() / 2.0, galley, BG);
+        // Never beside the word, which stays in the middle of the key.
+        self.letter(brush, cap.min + vec2(1.0, 1.0) * u, "SPACE", hex(CORAL), u);
     }
 
     /// The two numbers, each typed or stepped.

@@ -51,6 +51,7 @@ Semantic Versioning.
 - Downloads shows a picture or the first lines of a text file before you fetch it, and marks what was put up in the last week. Banada Admin makes these when it publishes.
 
 ### Changed
+- Every button's words stand in its middle; the key that presses it is a small badge on its top left corner.
 - Buying one level now asks first when it takes most of your shells, as buying many does.
 - Your buddy has one rare line fewer.
 - In Plinko, a chip that lands on 1x now ends on a soft low note. 0.2 and 0.4 stay quiet.
@@ -92,6 +93,7 @@ Semantic Versioning.
 - Downloads: the "Downloaded before" list and the "Use Downloads folder" button. What you have now says "Downloaded" where it stands.
 
 ### Fixed
+- **Send files**: a folder dropped on the page is sent, packed into one ZIP, and no longer refused.
 - King's Bounty at Igloo 21 says what wins: two cards worth 10 each.
 - At the friends' Igloo 21 table, the reactions stand on a panel of their own, and Escape or a click beside it puts them away. In a tall window they no longer cover a friend.
 - Watching a full Igloo 21 table, the clock shows its seconds.
