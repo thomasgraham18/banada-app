@@ -268,22 +268,32 @@ pub static EMOTE_RATE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU
 
 /// It at one moment of an emote, where the processor draws it.
 #[allow(clippy::too_many_arguments)]
-fn draw_step(f: &Figure, d: &Dressed, paint: &Paint, step: &dance::Step, edge: Option<Edge>, snow: f32, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
+fn draw_step(f: &Figure, d: &Dressed, paint: &Paint, step: &dance::Step, stood: f64, edge: Option<Edge>, snow: f32, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
     let w = worn(d, f);
     let things = things(&w);
     let stance = Stance {
         yaw: f.model.turn + step.turn,
-        clip: Some((&f.moves, Play::Idle.clip(), 0.0)),
+        clip: Some((&f.moves, Play::Idle.clip(), stood as f32)),
         moves: step.moves.clone(),
         without: &w.without,
         worn: things.iter().map(|(m, put)| (&**m, *put)).collect(),
         scarf: w.scarf,
-        look: painted(d, 0.0),
+        look: painted(d, stood),
         edge,
         snow,
         ..Stance::default()
     };
     f.model.render(paint, &stance, px, scale / f.model.size, foot)
+}
+
+/// The moment of its idle at which an emote began: it stands like that under
+/// the whole emote, so that it starts from where it was. `play`: what it was
+/// doing, and the time now.
+fn began(play: Option<(Play, f64)>, emote: Option<(Emote, f64)>) -> f64 {
+    match (play, emote) {
+        (Some((Play::Idle, now)), Some((_, t))) => (now - t).max(0.0),
+        _ => 0.0,
+    }
 }
 
 /// One posed, for the graphics card: it and what it wears.
@@ -416,8 +426,9 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
             let step = emote.or_else(|| pose.dance.map(|beats| dance::of(&f, beats)));
             // Asked to keep calm: a step with nothing in it keeps its own small moves away.
             let step = step.or_else(|| pose.calm.then(dance::Step::default));
-            // Under an emote it holds still: a paw at its chin stays at its chin.
-            let play = if emoting { Some((Play::Idle, 0.0)) } else { play };
+            // Under an emote it holds still, as it stood when the emote began:
+            // a paw at its chin stays at its chin, and it starts from where it was.
+            let play = if emoting { Some((Play::Idle, began(play, pose.emote))) } else { play };
             let yaw = f.model.turn + step.as_ref().map_or(0.0, |s| s.turn);
             let held = living::hold(painter.ctx(), &who, px, &f, play.map(|(play, t)| (play.clip(), t)), (Play::Idle.clip(), 0.0), Some(living::Spot { foot: rect.min + vec2(rect.width() / 2.0, rect.height() * FEET), scale: rect.height() / SQUARE / f.model.size * if pose.flip { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: pose.lifted }), step.as_ref());
             let w = worn(d, &f);
@@ -472,12 +483,14 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
         let t = (t * rate).floor() / rate;
         Some((emote, t, emote_routine(d, &f, emote)?.at(t)))
     });
-    let doing = emote.as_ref().map_or(String::new(), |(emote, t, _)| format!("{}{t:.2}", emote.word()));
+    // The picture of its idle that it stood in as the emote began.
+    let stood = moment(step(&f, Some((Play::Idle, began(play, pose.emote))))).1;
+    let doing = emote.as_ref().map_or(String::new(), |(emote, t, _)| format!("{}{t:.2}/{stood:.2}", emote.word()));
     sprite::paint_moving(painter, key, &format!("{:?}{}{doing}/{clock:?}/{snow}/{}", at.0, at.1, edge.map_or(String::new(), |e| format!("{:?}{:?}{:.0}", e.low, e.high, e.strength * 20.0))), pad, rect, pose, |[wide, high]| {
         let point = high as f32 / (rect.height() + 2.0 * pad);
         let foot = [wide as f32 / 2.0, (pad + rect.height() * FEET) * point];
         if let Some((_, _, step)) = &emote {
-            return Some(draw_step(&f, d, &own_paint(d), step, edge, snow, [wide as usize, high as usize], rect.height() * point / SQUARE, foot));
+            return Some(draw_step(&f, d, &own_paint(d), step, stood, edge, snow, [wide as usize, high as usize], rect.height() * point / SQUARE, foot));
         }
         Some(draw_in(&f, d, &own_paint(d), moment(at), None, clock, edge, snow, [wide as usize, high as usize], rect.height() * point / SQUARE, foot))
     });
@@ -960,6 +973,19 @@ mod tests;
 
 #[cfg(test)]
 mod move_room_tests {
+    /// Under an emote it stands as it stood when the emote began, however
+    /// long the emote has run: it doesn't snap to another moment of its idle.
+    #[test]
+    fn an_emote_starts_from_where_it_stood() {
+        use super::{began, Emote, Play};
+        for t in [0.0, 0.4, 1.7] {
+            assert!((began(Some((Play::Idle, 31.25 + t)), Some((Emote::Pump, t))) - 31.25).abs() < 1e-9);
+        }
+        // Nothing to go by: a picture that keeps still.
+        assert_eq!(began(None, Some((Emote::Pump, 0.5))), 0.0);
+        assert_eq!(began(Some((Play::Idle, 3.0)), None), 0.0);
+    }
+
     /// An emote's picture lies on the same pixels as the one at rest: a
     /// picture half a pixel off is blurred and seems to jump.
     #[test]
