@@ -15,12 +15,28 @@ use super::{
     Plinko,
 };
 use crate::{
-    games::{plinko::{self as rules, PlinkoSave}, save::{Igloo, IglooSave}},
+    games::{plinko::{self as rules, PlinkoSave, ROWS}, save::{Igloo, IglooSave}},
     services::{notify::Notifications, settings::SettingsStore},
     shell::games::Desk,
 };
 
 const WINDOWS: [(f32, f32); 6] = [(960.0, 660.0), (1280.0, 800.0), (1366.0, 768.0), (1720.0, 1300.0), (1920.0, 1080.0), (3440.0, 1440.0)];
+
+/// The left lamp may point at any slot and never shines on a chip.
+#[test]
+fn no_chip_is_ever_in_a_beam() {
+    for (w, h) in WINDOWS {
+        let lay = Layout::new(Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0)));
+        let lamp = pos2(lay.cx - lay.lamp(), lay.top);
+        for k in 0..=ROWS {
+            let along = (pos2(lay.slot_x(k), lay.slots) - lamp).normalized();
+            for (i, chip) in lay.chips().into_iter().enumerate() {
+                let off = (along.x * (chip.y - lamp.y) - along.y * (chip.x - lamp.x)).abs() - CHIP / 2.0;
+                assert!(off > 30.0, "{w}x{h}: chip {i} is {off} from the beam to slot {k}");
+            }
+        }
+    }
+}
 
 /// Every part of the page is in the window and on nothing else, at each size
 /// as it is and as a narrow upright window.

@@ -141,7 +141,11 @@ fn shape<const N: usize>(rect: Rect, f: Frame<N>, chips: bool) -> Shape {
                 return;
             }
             let gl = painter.gl();
-            let v = info.viewport_in_pixels();
+            // Its own corner, also past the window's edge: egui's viewport ends
+            // there, which would shift the flames.
+            let k = info.pixels_per_point;
+            let origin = [(info.viewport.left() * k).round(), info.screen_size_px[1] as f32 - (info.viewport.bottom() * k).round()];
+            let size = info.viewport.size() * k / f.px;
             let mut hearth = HEARTH.lock().unwrap_or_else(|e| e.into_inner());
             if hearth.as_ref().is_none_or(|h| h.of != Arc::as_ptr(gl) as usize) {
                 // SAFETY: egui paints with this context current.
@@ -165,8 +169,8 @@ fn shape<const N: usize>(rect: Rect, f: Frame<N>, chips: bool) -> Shape {
                 gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
                 gl.uniform_1_f32(p.at("t"), f.time);
                 gl.uniform_1_f32(p.at("px"), f.px);
-                gl.uniform_2_f32(p.at("size"), v.width_px as f32 / f.px, v.height_px as f32 / f.px);
-                gl.uniform_2_f32(p.at("origin"), v.left_px as f32, v.from_bottom_px as f32);
+                gl.uniform_2_f32(p.at("size"), size.x, size.y);
+                gl.uniform_2_f32(p.at("origin"), origin[0], origin[1]);
                 gl.uniform_4_f32_slice(p.at("slot"), f.slot.as_flattened());
                 if chips {
                     gl.uniform_2_f32_slice(p.at("at"), f.at.as_flattened());

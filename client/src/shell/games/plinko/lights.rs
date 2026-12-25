@@ -58,6 +58,11 @@ impl Lights {
         self.aim = Some(Aim { x, y, look, until: now + if long { 4.5 } else { 2.4 } });
     }
 
+    /// What it looked at has moved, with the window.
+    pub fn look_away(&mut self) {
+        self.aim = None;
+    }
+
     /// Fiftieths of the way to black.
     pub fn dark(&self) -> u8 {
         (self.wild * 50.0).round().clamp(0.0, 50.0) as u8

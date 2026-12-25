@@ -120,18 +120,24 @@ impl Layout {
         if self.wide { (self.half + 560.0) / 2.0 } else { (self.lamp() + 26.0 + self.half - 16.0) / 2.0 }
     }
 
-    /// The five chips at the side: a column in a wide window, else in twos.
+    /// The five chips at the side: a column, close to the rim in a narrow
+    /// window. In twos only where a column would stand on the blocks.
+    /// Low enough that their fire stays off the rim and the buddies.
     pub fn chips(&self) -> [Pos2; 5] {
-        let x = self.cx - self.side();
         let step = CHIP + 16.0;
         if self.wide {
-            let top = (self.top + self.bottom) / 2.0 - 242.0;
-            std::array::from_fn(|i| pos2(x, top + CHIP / 2.0 + i as f32 * step))
-        } else {
-            let top = self.top + 34.0 + CHIP / 2.0;
-            let across = (self.half - self.lamp() - 42.0 - CHIP).min(step);
-            std::array::from_fn(|i| pos2(x + [-0.5, 0.5, -0.5, 0.5, 0.0][i] * across, top + (i / 2) as f32 * step))
+            let top = (self.top + self.bottom) / 2.0 - 222.0;
+            return std::array::from_fn(|i| pos2(self.cx - self.side(), top + CHIP / 2.0 + i as f32 * step));
         }
+        let x = self.cx - self.half + 32.0 + CHIP / 2.0;
+        let column = std::array::from_fn(|i| pos2(x, self.top + 79.0 + CHIP / 2.0 + i as f32 * (CHIP + 9.0)));
+        let clear = |at: &Pos2| (0..ROWS).all(|r| Rect::from_center_size(self.peg(r, -1), vec2(30.0, 18.0)).distance_to_pos(*at) > CHIP / 2.0 + 10.0);
+        if column.iter().all(clear) {
+            return column;
+        }
+        let across = (self.half - self.lamp() - 42.0 - CHIP).min(step);
+        let (x, top) = (self.cx - self.side(), self.top + 104.0 + CHIP / 2.0);
+        std::array::from_fn(|i| pos2(x + [-0.5, 0.5, -0.5, 0.5, 0.0][i] * across, top + (i / 2) as f32 * step))
     }
 
     /// Dropped, Best and Tonight: each a label over its number.
