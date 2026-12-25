@@ -41,7 +41,28 @@ impl FriendsTable {
         let ended = !felt.bare && answer.over && !busy;
         let won = ended && chair.way(super::says::round_unit(answer, chair)).is_some_and(|w| w > 0);
         let happy = if won { self.anim.mine_happy(answer.round) } else { None };
-        felt.my_buddy(ui, answer, faces[seat].as_ref(), happy, self.anim.scene.hop());
+        // Its own answer to how the round went, as at solo's table: once the
+        // result has landed, and for a win once its chips are counted.
+        let own = faces[seat].as_ref().and_then(|f| f.buddy.as_ref()).filter(|_| desk.moves).map(|d| {
+            use crate::shell::games::full_table::emotes::{lively, Ended};
+            let blackjack = chair.hands.iter().any(|h| matches!(h.outcome, Some(Outcome::Blackjack | Outcome::EvenMoney)));
+            let how = match chair.way(super::says::round_unit(answer, chair)).filter(|_| ended) {
+                Some(g) if g > 0 && happy.is_some_and(|since| time >= since) => Some(if blackjack || chair.hands.len() > 1 { Ended::Big } else { Ended::Won }),
+                Some(g) if g < 0 => Some(Ended::Lost),
+                _ => None,
+            };
+            if let Some(how) = how {
+                self.emotes.react(d, how, answer.round, time);
+            }
+            if dealt && !ended {
+                // Cards are coming: it stands for them.
+                self.emotes.stop();
+            }
+            felt::Own { emote: self.emotes.does(ui, d, time), calm: dealt || !lively(d.buddy.temper, time) }
+        });
+        // Its own move takes the place of the plain happy one.
+        let happy = happy.filter(|_| own.is_none_or(|o| o.emote.is_none()) && !self.emotes.moving());
+        felt.my_buddy(ui, answer, faces[seat].as_ref(), happy, own, self.anim.scene.hop());
         if felt.bare {
             if chair.bet == 0 {
                 self.bets(ui, felt, desk, answer, time);

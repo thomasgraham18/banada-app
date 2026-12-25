@@ -17,7 +17,7 @@ use std::{
 
 use crate::{
     dance::Step,
-    model::{solid::Solids, Model, Move, Put, Stance},
+    model::{solid::Solids, Model, Mood, Move, Put, Stance},
     model_files::Figure,
 };
 
@@ -34,10 +34,12 @@ pub enum Emote {
     Easy,
     Elbows,
     Smooth,
+    /// Hardly a move: its face, and its head up a little. For a quiet win.
+    Smile,
 }
 
 impl Emote {
-    pub const ALL: [Emote; 10] = [Emote::Pump, Emote::Hop, Emote::Shrug, Emote::Bow, Emote::Luck, Emote::Sweep, Emote::Bounce, Emote::Easy, Emote::Elbows, Emote::Smooth];
+    pub const ALL: [Emote; 11] = [Emote::Pump, Emote::Hop, Emote::Shrug, Emote::Bow, Emote::Luck, Emote::Sweep, Emote::Bounce, Emote::Easy, Emote::Elbows, Emote::Smooth, Emote::Smile];
     /// The eight on the wheel, clockwise from the top.
     pub const WHEEL: [Emote; 8] = [Emote::Smooth, Emote::Sweep, Emote::Easy, Emote::Bounce, Emote::Elbows, Emote::Luck, Emote::Pump, Emote::Bow];
 
@@ -54,6 +56,7 @@ impl Emote {
             Emote::Easy => "Easy does it",
             Emote::Elbows => "Elbow room",
             Emote::Smooth => "Showtime",
+            Emote::Smile => "Smile",
         }
     }
 
@@ -70,6 +73,7 @@ impl Emote {
             Emote::Easy => "easy",
             Emote::Elbows => "elbows",
             Emote::Smooth => "smooth",
+            Emote::Smile => "smile",
         }
     }
 
@@ -86,7 +90,17 @@ impl Emote {
             Emote::Easy => 6.4,
             Emote::Elbows => 5.6,
             Emote::Smooth => 6.2,
+            Emote::Smile => 2.0,
         }
+    }
+
+    /// What its face shows through it, and for a few seconds after.
+    pub fn mood(self) -> Option<Mood> {
+        Some(match self {
+            Emote::Shrug => Mood::Worried,
+            Emote::Luck => Mood::Smug,
+            _ => Mood::Happy,
+        })
     }
 
     /// The moment people know it by, for its picture on the wheel.
@@ -102,6 +116,7 @@ impl Emote {
             Emote::Easy => 0.95,
             Emote::Elbows => 2.0,
             Emote::Smooth => 5.0,
+            Emote::Smile => 1.0,
         }
     }
 }
@@ -151,6 +166,15 @@ pub fn pose(emote: Emote, t: f32, four: bool, reach: &[[f32; 4]; 2]) -> (Vec<(&'
     let mut p = Pose::default();
     let mut turn = 0.0;
     match emote {
+        // A smile: the face does it; the head comes up a little and the ears with it.
+        Emote::Smile => {
+            let up = held(t, 0.1, 0.5, 1.4, 1.9);
+            p.turn("head", -0.1 * up, 0.0, 0.06 * up);
+            for ear in ["ear_l", "ear_r"] {
+                p.turn(ear, -0.15 * up, 0.0, 0.0);
+            }
+            p.turn("tail", -0.2 * up, 0.3 * (t * 9.0).sin() * up, 0.0);
+        }
         // Fist pump: a wind-up, a jump with one paw punched up, two small pumps.
         // On four legs: the front comes up off the ground with it.
         Emote::Pump => {
@@ -503,6 +527,7 @@ pub struct Routine {
     pub sharp: [f32; 2],
     /// It still turns much more sharply than the move as written.
     pub twitch: bool,
+    mood: Option<Mood>,
 }
 
 impl Routine {
@@ -514,7 +539,7 @@ impl Routine {
         let (mut frames, turns): (Vec<_>, Vec<_>) = (0..count).map(|n| pose(emote, n as f32 / RATE, four, &reach)).unzip();
         let solids = Solids::of(&f.model).wearing(&f.model, worn);
         let (deep, sharp, twitch) = solids.calmly(&f.model, Some((&f.moves, "idle", 0.0)), &mut frames);
-        Routine { frames, turns, deep, sharp, twitch }
+        Routine { frames, turns, deep, sharp, twitch, mood: emote.mood() }
     }
 
     /// As written, with nothing turned out of the way: to see what `make` does.
@@ -523,7 +548,7 @@ impl Routine {
         let reach = reaches(&f.model, emote, four);
         let count = (emote.long() * RATE).ceil() as usize + 1;
         let (frames, turns) = (0..count).map(|n| pose(emote, n as f32 / RATE, four, &reach)).unzip();
-        Routine { frames, turns, deep: [0.0; 2], sharp: [0.0; 2], twitch: false }
+        Routine { frames, turns, deep: [0.0; 2], sharp: [0.0; 2], twitch: false, mood: emote.mood() }
     }
 
     /// How it stands `t` seconds in. Before and after, it just stands.
@@ -532,16 +557,17 @@ impl Routine {
         if at < 0.0 || self.frames.is_empty() {
             return Step::default();
         }
+        // Its face comes with the move, not before it.
         let n = (at as usize).min(self.frames.len() - 1);
         let (a, b, f) = (&self.frames[n], &self.frames[(n + 1).min(self.frames.len() - 1)], at.fract());
         let turn = self.turns[n] + (self.turns[(n + 1).min(self.turns.len() - 1)] - self.turns[n]) * f;
         // Between two pictures that move the same joints in the same order; else the nearer one.
         if a.len() != b.len() || a.iter().zip(b).any(|(a, b)| a.0 != b.0) {
-            return Step { moves: if f < 0.5 { a.clone() } else { b.clone() }, turn };
+            return Step { moves: if f < 0.5 { a.clone() } else { b.clone() }, turn, mood: self.mood };
         }
         let mix = |a: [f32; 3], b: [f32; 3]| std::array::from_fn(|k| a[k] + (b[k] - a[k]) * f);
         let moves = a.iter().zip(b).map(|((name, a), (_, b))| (*name, Move { turn: mix(a.turn, b.turn), stretch: mix(a.stretch, b.stretch), lift: a.lift + (b.lift - a.lift) * f })).collect();
-        Step { moves, turn }
+        Step { moves, turn, mood: self.mood }
     }
 }
 

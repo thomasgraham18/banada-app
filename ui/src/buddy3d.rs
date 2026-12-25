@@ -14,7 +14,7 @@ use banada_core::{
     aura::Signature,
     buddy::{Glow, Species, Stage},
 };
-use eframe::egui::{mutex::Mutex, pos2, vec2, Color32, Context, Id, Painter, Pos2, Rect, Shape, Vec2};
+use eframe::egui::{emath::{Rot2, TSTransform}, mutex::Mutex, pos2, vec2, Color32, Context, Id, LayerId, Painter, Pos2, Rect, Shape, Vec2};
 
 use crate::{
     aura::{self, Edge, Stand},
@@ -24,10 +24,10 @@ use crate::{
     gpu::{self, Shot},
     lit, living,
     look::{self, LookAt},
-    model::{Held, Model, Move, Paint, Put, Rgb, Stance, Stroke},
+    model::{Held, Model, Move, Paint, Put, Rgb, Stance, Stroke, BORDER},
     model_files::{self, Figure, Villager},
     smooth::{self, Graphics},
-    sprite::{self, Play, Pose},
+    sprite::{self, Play, Pose, Room},
     Item,
 };
 
@@ -194,11 +194,17 @@ pub fn emote_ready(d: &Dressed, emote: Emote) -> bool {
     figure(d).is_some_and(|f| emote_routine(d, &f, emote).is_some())
 }
 
-/// Start working out everything on the wheel for this buddy, so a pick plays at once.
+/// Does it stand on four legs? Then it hops where one on two pumps a fist.
+pub fn four_legged(d: &Dressed) -> bool {
+    figure(d).is_some_and(|f| f.model.has("neck"))
+}
+
+/// Start working out everything on the wheel for this buddy, and what it
+/// does by itself at a table, so each plays at once.
 pub fn emote_warm(d: &Dressed) {
     if let Some(f) = figure(d) {
         // The last asked for is made first.
-        for emote in Emote::WHEEL.into_iter().rev() {
+        for emote in [Emote::Smile, Emote::Shrug, Emote::Hop].into_iter().chain(Emote::WHEEL.into_iter().rev()) {
             emote_routine(d, &f, emote);
         }
     }
@@ -262,22 +268,32 @@ pub static EMOTE_RATE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU
 
 /// It at one moment of an emote, where the processor draws it.
 #[allow(clippy::too_many_arguments)]
-fn draw_step(f: &Figure, d: &Dressed, paint: &Paint, step: &dance::Step, edge: Option<Edge>, snow: f32, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
+fn draw_step(f: &Figure, d: &Dressed, paint: &Paint, step: &dance::Step, stood: f64, edge: Option<Edge>, snow: f32, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
     let w = worn(d, f);
     let things = things(&w);
     let stance = Stance {
         yaw: f.model.turn + step.turn,
-        clip: Some((&f.moves, Play::Idle.clip(), 0.0)),
+        clip: Some((&f.moves, Play::Idle.clip(), stood as f32)),
         moves: step.moves.clone(),
         without: &w.without,
         worn: things.iter().map(|(m, put)| (&**m, *put)).collect(),
         scarf: w.scarf,
-        look: painted(d, 0.0),
+        look: painted(d, stood),
         edge,
         snow,
         ..Stance::default()
     };
     f.model.render(paint, &stance, px, scale / f.model.size, foot)
+}
+
+/// The moment of its idle at which an emote began: it stands like that under
+/// the whole emote, so that it starts from where it was. `play`: what it was
+/// doing, and the time now.
+fn began(play: Option<(Play, f64)>, emote: Option<(Emote, f64)>) -> f64 {
+    match (play, emote) {
+        (Some((Play::Idle, now)), Some((_, t))) => (now - t).max(0.0),
+        _ => 0.0,
+    }
 }
 
 /// One posed, for the graphics card: it and what it wears.
@@ -358,6 +374,12 @@ pub(crate) fn snowed(ctx: &eframe::egui::Context, amount: f32, draw: impl FnOnce
     ctx.data_mut(|d| d.insert_temp(snow_id(), 0.0f32));
 }
 
+/// The room round a square `wide` in which it dances or does an emote: at
+/// least `DANCE_ROOM`, and whole pixels more than the `pad` it has at rest.
+fn move_room(pad: f32, wide: f32, ppp: f32) -> f32 {
+    pad + ((wide * DANCE_ROOM - pad).max(0.0) * ppp).ceil() / ppp
+}
+
 /// Draw it in the square `rect`. False: it has no model. `aura`: in its aura
 /// too, that many seconds in (`None`: it keeps still).
 pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura: Option<Option<f64>>) -> bool {
@@ -365,14 +387,22 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
     let aura = aura.zip(d.buddy.aura.as_ref());
     let pad = rect.width() * if aura.is_some() { room(d).max(AURA_ROOM) } else { room(d) };
     // It gets up on its hind legs and jumps.
-    let pad = if pose.dance.is_some() || pose.emote.is_some() { pad.max(rect.width() * DANCE_ROOM) } else { pad };
+    // The extra room is whole pixels, so that the picture keeps lying on the
+    // pixels it lay on at rest: as sharp, and where it stood.
+    let pad = if pose.dance.is_some() || pose.emote.is_some() { move_room(pad, rect.width(), painter.ctx().pixels_per_point()) } else { pad };
     // Unless it's mirrored it looks to the right.
     let play = pose.play;
     let pose = Pose { flip: !pose.flip, ..pose };
     let who = who(d);
     let lights = aura.map(|(time, a)| {
         let mut at = stand(&f, rect);
-        if a.tidy().shape.signature() == Signature::GroundMark {
+        let ring = a.tidy().shape.signature() == Signature::GroundMark;
+        // Turned over in its room, its aura stays around its middle.
+        if pose.room.is_some() {
+            let (sin, cos) = pose.angle.sin_cos();
+            at.foot += vec2(sin, if ring { 0.0 } else { 1.0 - cos }) * 0.45 * rect.width();
+        }
+        if ring {
             at.foot.y += pose.up;
         }
         let since = time.and_then(|_| aura::since(painter.ctx(), a));
@@ -381,7 +411,7 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
     });
     let edge = aura.map(|(time, a)| aura::Edge::of(a, time.and_then(|_| aura::since(painter.ctx(), a))));
     let (behind, front) = lights.map_or_else(Default::default, |l| (l.behind, l.front));
-    painter.add(behind);
+    let glow = painter.add(Shape::Noop);
     let key = &who;
     let snow = painter.ctx().data(|d| d.get_temp::<f32>(snow_id())).unwrap_or(0.0);
     if live(painter) {
@@ -392,23 +422,36 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
         let unit = rect.height() / SQUARE / f.model.size;
         let lit = around.map(|a| a.lit(foot_at, unit, pose.flip));
         let mut thrown = None;
-        sprite::paint_live(painter, key, pad, rect, pose, |px, off| {
+        let (mut aside, mut fits) = (Vec2::ZERO, 1.0);
+        let shapes = sprite::live_shapes(painter, key, pad, rect, pose, |px, off| {
             let point = px[1] as f32 / (rect.height() + 2.0 * pad);
-            let foot = [px[0] as f32 / 2.0 + off[0], (pad + rect.height() * FEET) * point + off[1]];
+            let mut foot = [px[0] as f32 / 2.0 + off[0], (pad + rect.height() * FEET) * point + off[1]];
             let scale = rect.height() * point / SQUARE / f.model.size;
             // An emote that isn't worked out yet: it stands until it is.
             let emote = pose.emote.and_then(|(emote, t)| Some(emote_routine(d, &f, emote)?.at(t)));
             let emoting = emote.is_some();
             let step = emote.or_else(|| pose.dance.map(|beats| dance::of(&f, beats)));
-            // Under an emote it holds still: a paw at its chin stays at its chin.
-            let play = if emoting { Some((Play::Idle, 0.0)) } else { play };
+            // Asked to keep calm: a step with nothing in it keeps its own small moves away.
+            let step = step.or_else(|| pose.calm.then(dance::Step::default));
+            // Under an emote it holds still, as it stood when the emote began:
+            // a paw at its chin stays at its chin, and it starts from where it was.
+            let play = if emoting { Some((Play::Idle, began(play, pose.emote))) } else { play };
             let yaw = f.model.turn + step.as_ref().map_or(0.0, |s| s.turn);
-            let held = living::hold(painter.ctx(), &who, px, &f, play.map(|(play, t)| (play.clip(), t)), (Play::Idle.clip(), 0.0), Some(living::Spot { foot: rect.min + vec2(rect.width() / 2.0, rect.height() * FEET), scale: rect.height() / SQUARE / f.model.size * if pose.flip { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: pose.lifted }), step.as_ref());
+            let held = living::hold(painter.ctx(), &who, px, &f, play.map(|(play, t)| (play.clip(), t)), (Play::Idle.clip(), 0.0), Some(living::Spot { foot: rect.min + vec2(rect.width() / 2.0, rect.height() * FEET), scale: rect.height() / SQUARE / f.model.size * if pose.flip { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: pose.lifted, busy: busy(pose), steady: pose.room.is_some() }), step.as_ref());
             let w = worn(d, &f);
             let look = worn_look(painter.ctx(), d);
             let stance = Stance { yaw, without: &w.without, scarf: w.scarf, look, ..Stance::default() };
             let paint = own_paint(d);
             let layers = f.model.layers(&paint, &stance, &held, &things(&w));
+            if let Some(room) = pose.room {
+                let by;
+                (by, fits) = kept_in(painter.ctx(), (&who, painter.layer_id()), room, &points_of(&f, &layers, rect, pose), border_of(rect, pose), rect.center_bottom());
+                // Upright its picture moves by whole pixels, and the rest goes in it.
+                let whole = if fits == 1.0 && pose.angle == 0.0 && pose.scale == Vec2::splat(1.0) { (by * point).round() } else { by * point };
+                let rest = by * point - whole;
+                foot = [foot[0] + if pose.flip { -rest.x } else { rest.x }, foot[1] + rest.y];
+                aside = whole / point;
+            }
             let kind = match lit {
                 Some(lit) => {
                     thrown = Some((layers.clone(), lit));
@@ -421,6 +464,19 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
             let (rainbow, stars) = extras(&f.model, look, yaw, &held, scale, foot);
             Shot { layers, px, scale, foot, border, tint: ([0; 3], 0.0), edge, snow, fine: gpu::fineness(px, scale * f.model.size), kind, rainbow, stars }
         });
+        // A little smaller where it is too wide for its room.
+        let foot = pos2(rect.center().x, rect.bottom()).to_vec2();
+        let put = TSTransform::new(aside + foot * (1.0 - fits), fits);
+        let moved = |mut shape: Shape| {
+            shape.transform(put);
+            shape
+        };
+        if let Some([made, picture]) = shapes {
+            painter.add(made);
+            painter.add(moved(picture));
+        }
+        painter.set(glow, moved(behind.into()));
+        let front = moved(front.into());
         // Its shadow, under everything that stands.
         if let Some((around, (layers, lit))) = around.zip(thrown) {
             if let Some(fire) = lit.fire {
@@ -443,6 +499,7 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
         painter.add(front);
         return true;
     }
+    painter.set(glow, behind);
     let at = step(&f, play);
     // A look moves even where the buddy doesn't.
     let clock = look::of(d).map(|_| {
@@ -456,17 +513,94 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
         let t = (t * rate).floor() / rate;
         Some((emote, t, emote_routine(d, &f, emote)?.at(t)))
     });
-    let doing = emote.as_ref().map_or(String::new(), |(emote, t, _)| format!("{}{t:.2}", emote.word()));
+    // The picture of its idle that it stood in as the emote began.
+    let stood = moment(step(&f, Some((Play::Idle, began(play, pose.emote))))).1;
+    let doing = emote.as_ref().map_or(String::new(), |(emote, t, _)| format!("{}{t:.2}/{stood:.2}", emote.word()));
     sprite::paint_moving(painter, key, &format!("{:?}{}{doing}/{clock:?}/{snow}/{}", at.0, at.1, edge.map_or(String::new(), |e| format!("{:?}{:?}{:.0}", e.low, e.high, e.strength * 20.0))), pad, rect, pose, |[wide, high]| {
         let point = high as f32 / (rect.height() + 2.0 * pad);
         let foot = [wide as f32 / 2.0, (pad + rect.height() * FEET) * point];
         if let Some((_, _, step)) = &emote {
-            return Some(draw_step(&f, d, &own_paint(d), step, edge, snow, [wide as usize, high as usize], rect.height() * point / SQUARE, foot));
+            return Some(draw_step(&f, d, &own_paint(d), step, stood, edge, snow, [wide as usize, high as usize], rect.height() * point / SQUARE, foot));
         }
         Some(draw_in(&f, d, &own_paint(d), moment(at), None, clock, edge, snow, [wide as usize, high as usize], rect.height() * point / SQUARE, foot))
     });
     painter.add(front);
     true
+}
+
+/// Where its points are on the screen, drawn as `layers` in the square `rect`.
+fn points_of(f: &Figure, layers: &[(Arc<Model>, Vec<[f32; 4]>)], rect: Rect, pose: Pose) -> Vec<Pos2> {
+    let unit = rect.height() / SQUARE / f.model.size;
+    let side = if pose.flip { -unit } else { unit };
+    // As `sprite` places a picture: about the middle of its lower edge.
+    let (turn, about) = (Rot2::from_angle(pose.angle), rect.center_bottom());
+    let feet = rect.height() * (FEET - 1.0);
+    let mut points = Vec::new();
+    Model::each_point(layers, |[x, y]| points.push(about + turn * (vec2(x * side, feet - y * unit) * pose.scale)));
+    points
+}
+
+/// In its room, whether it is in the middle of a habit or a trick.
+fn busy(pose: Pose) -> bool {
+    pose.room.is_some() && (pose.angle != 0.0 || pose.scale != Vec2::splat(1.0))
+}
+
+/// How wide its border is on the screen.
+fn border_of(rect: Rect, pose: Pose) -> f32 {
+    BORDER * rect.height() / SQUARE * pose.scale.abs().max_elem()
+}
+
+/// How far `who`, with these `points` and its border around them, is moved to
+/// be in its room, clear of the walls and the buttons, and how much of its size
+/// it keeps around its `foot`. At once as far as it takes; it comes back
+/// slowly, so what swings doesn't shake it.
+fn kept_in(ctx: &Context, who: (&str, LayerId), room: Room, points: &[Pos2], border: f32, foot: Pos2) -> (Vec2, f32) {
+    /// Seconds.
+    const BACK: f32 = 0.25;
+    let id = Id::unique(("banada-kept-in", who));
+    let now = ctx.input(|i| i.time);
+    let (was, small, then) = ctx.data(|d| d.get_temp::<(Vec2, f32, f64)>(id)).filter(|(.., then)| (0.0..0.25).contains(&(now - then))).unwrap_or((Vec2::ZERO, 0.0, now));
+    let left = (-(now - then) as f32 / BACK).exp();
+    let (from, to) = points.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.x - border), b.max(p.x + border)));
+    // How much smaller: only one too wide for the walls.
+    let small = (small * left).max(1.0 - room.walls.span() / (to - from).max(1.0));
+    let small = if small < 0.001 { 0.0 } else { small };
+    let fits = 1.0 - small;
+    let placed = |p: Pos2| foot + (p - foot) * fits;
+    let mut by = if was.length() * left < 0.05 { Vec2::ZERO } else { was * left };
+    by.x = by.x.max(room.walls.min - placed(pos2(from, 0.0)).x).min(room.walls.max - placed(pos2(to, 0.0)).x);
+    if let Some((clear, key)) = room.keys {
+        // It begins a little before the button, so it doesn't jump.
+        let soft = 0.02 * room.walls.span();
+        let under = points.iter().map(|p| placed(*p)).filter(|p| p.y + border > key).map(|p| {
+            let x = p.x + by.x;
+            let near = (clear.min - (x - border)).max(x + border - clear.max) / soft;
+            let much = near.clamp(0.0, 1.0);
+            (p.y + border - key) * much * much * (3.0 - 2.0 * much)
+        });
+        by.y = -under.fold(-by.y, f32::max);
+    }
+    ctx.data_mut(|d| d.insert_temp(id, (by, small, now)));
+    (by, fits)
+}
+
+/// Its points as they are right now, drawn like `paint` with `pose` in the
+/// square `rect` and kept in its room, its border's width, and how far that moved it: for checks.
+pub fn points_now(ctx: &Context, layer: LayerId, d: &Dressed, rect: Rect, pose: Pose) -> Option<(Vec<Pos2>, f32, Vec2)> {
+    let f = figure(d)?;
+    let pose = Pose { flip: !pose.flip, ..pose };
+    let yaw = f.model.turn;
+    let unit = rect.height() / SQUARE / f.model.size;
+    let spot = living::Spot { foot: rect.min + vec2(rect.width() / 2.0, rect.height() * FEET), scale: if pose.flip { -unit } else { unit }, yaw, layer, lifted: false, busy: busy(pose), steady: pose.room.is_some() };
+    let held = living::hold(ctx, &who(d), [rect.height().round() as u32; 2], &f, pose.play.map(|(play, t)| (play.clip(), t)), (Play::Idle.clip(), 0.0), Some(spot), None);
+    let w = worn(d, &f);
+    let stance = Stance { yaw, without: &w.without, scarf: w.scarf, ..Stance::default() };
+    let mut points = points_of(&f, &f.model.layers(&own_paint(d), &stance, &held, &things(&w)), rect, pose);
+    let border = border_of(rect, pose);
+    let foot = rect.center_bottom();
+    let (by, fits) = pose.room.map_or((Vec2::ZERO, 1.0), |room| kept_in(ctx, (&who(d), layer), room, &points, border, foot));
+    points.iter_mut().for_each(|p| *p = foot + (*p - foot) * fits + by);
+    Some((points, border, by))
 }
 
 /// Where its aura goes, for a buddy drawn in the square `rect`.
@@ -501,7 +635,7 @@ pub(crate) fn paint_villager(painter: &Painter, who: Villager, clip: &str, t: f6
         sprite::paint_live(painter, &key, 0.0, rect, pose, |px, off| {
             let point = px[1] as f32 / rect.height();
             let foot = [px[0] as f32 / 2.0 + off[0], (ground.y - rect.top()) * point + off[1]];
-            let held = living::hold(painter.ctx(), &key, px, &f, moves.then_some((clip, t)), (clip, t), Some(living::Spot { foot: ground, scale: scale * if pose.flip { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: pose.lifted }), None);
+            let held = living::hold(painter.ctx(), &key, px, &f, moves.then_some((clip, t)), (clip, t), Some(living::Spot { foot: ground, scale: scale * if pose.flip { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: pose.lifted, busy: false, steady: false }), None);
             let layers = f.model.layers(&paint, &Stance { yaw, ..Stance::default() }, &held, &[]);
             Shot { layers, px, scale: scale * point, foot, border: paint.border, tint: ([0; 3], 0.0), edge: None, snow: 0.0, fine: gpu::fineness(px, scale * point * f.model.size), kind: gpu::Kind::Plain, rainbow: None, stars: Vec::new() }
         });
@@ -708,6 +842,32 @@ pub fn picture_from(d: &Dressed, side: u32, flip: bool, (play, t): (Play, f64), 
     Some((pixels, square))
 }
 
+/// `picture` of each of the things it does now and then while it stands, at
+/// `parts` moments, with its name and whether it reaches past where it stands:
+/// for checks.
+pub fn pastimes(d: &Dressed, side: u32, parts: u32) -> Vec<(&'static str, bool, Vec<u8>)> {
+    let Some(f) = figure(d) else { return Vec::new() };
+    let square = side as f32 / (1.0 + 2.0 * room(d));
+    let foot = [side as f32 / 2.0, square_foot(d, square)];
+    let mut all = Vec::new();
+    for clip in living::PASTIMES {
+        let Some(length) = f.moves.length(clip) else { continue };
+        for part in 0..parts {
+            let t = length * (part as f32 + 0.5) / parts as f32;
+            let held = f.model.hold(&Stance { clip: Some((&f.moves, clip, t)), ..Stance::default() });
+            let pixels = draw_in(&f, d, &own_paint(d), (Play::Idle, 0.0), Some((held, 1.0)), None, None, 0.0, [side as usize; 2], square / SQUARE, foot);
+            all.push((clip, living::REACHES.contains(&clip), pixels));
+        }
+    }
+    all
+}
+
+/// Whether it is at something that reaches past where it stands, of what it
+/// does by itself now and then.
+pub fn reaches(ctx: &eframe::egui::Context, d: &Dressed) -> bool {
+    living::reaches(ctx, &who(d))
+}
+
 /// Only its shape in the square `rect`, all in one colour: who it is stays a
 /// guess.
 pub fn paint_shape(painter: &Painter, d: &Dressed, rect: Rect, color: Color32, pose: Pose) {
@@ -878,7 +1038,7 @@ pub(crate) fn head_in(d: &Dressed, side: u32, room: f32) -> Option<Vec<u8>> {
 }
 
 /// Where the feet are in a `picture`, from its top.
-pub(crate) fn square_foot(d: &Dressed, square: f32) -> f32 {
+pub fn square_foot(d: &Dressed, square: f32) -> f32 {
     square * (room(d) + FEET)
 }
 
@@ -896,6 +1056,143 @@ pub fn tall(d: &Dressed) -> f32 {
     });
     KNOWN.lock().insert(who, tall);
     tall
+}
+
+/// How far it reaches to the left and to the right of its feet, looking to the
+/// right, with all it wears, in squares.
+pub fn wide(d: &Dressed) -> (f32, f32) {
+    static KNOWN: LazyLock<Mutex<HashMap<String, (f32, f32)>>> = LazyLock::new(Default::default);
+    let who = who(d);
+    if let Some(wide) = KNOWN.lock().get(&who) {
+        return *wide;
+    }
+    const SIDE: u32 = 72;
+    let wide = picture(d, SIDE, false, None).map_or((0.5, 0.5), |(rgba, square)| {
+        let solid = rgba.as_chunks::<4>().0.iter().enumerate().filter(|(_, p)| p[3] > 60).map(|(i, _)| i as u32 % SIDE);
+        let (first, last) = solid.fold((SIDE / 2, SIDE / 2), |(a, b), x| (a.min(x), b.max(x)));
+        let middle = SIDE as f32 / 2.0;
+        ((middle - first as f32) / square, (last as f32 + 1.0 - middle) / square)
+    });
+    KNOWN.lock().insert(who, wide);
+    wide
+}
+
+/// Each row's height and reach.
+type Skirt = Arc<[(f32, f32)]>;
+
+/// How far it reaches to either side of its feet while it stands, sleeps or
+/// walks on the spot, with all it wears: row by row,
+/// how high over its feet the row's underside is and how far out it reaches, in
+/// squares.
+pub fn skirt(d: &Dressed) -> Skirt {
+    static KNOWN: LazyLock<Mutex<HashMap<String, Skirt>>> = LazyLock::new(Default::default);
+    let who = who(d);
+    if let Some(skirt) = KNOWN.lock().get(&who) {
+        return skirt.clone();
+    }
+    const SIDE: u32 = 72;
+    let mut rows = vec![0.0f32; SIDE as usize];
+    let mut made = None;
+    let poses = [(Play::Idle, 0.0), (Play::Idle, 0.5), (Play::Sleep, 0.2), (Play::Sleep, 0.8), (Play::Walk, 0.25), (Play::Walk, 0.75)];
+    for (play, part) in poses {
+        let Some((rgba, square)) = picture(d, SIDE, false, Some((play, length(d, play) * part))) else { continue };
+        for (i, _) in rgba.as_chunks::<4>().0.iter().enumerate().filter(|(_, p)| p[3] > 60) {
+            let x = (i as u32 % SIDE) as f32 + 0.5 - SIDE as f32 / 2.0;
+            let row = &mut rows[i / SIDE as usize];
+            *row = row.max((x.abs() + 0.5) / square);
+        }
+        made = Some((square_foot(d, square), square));
+    }
+    let skirt: Skirt = made.map_or_else(Vec::new, |(feet, square)| {
+        rows.iter().enumerate().filter(|(_, out)| **out > 0.0).map(|(y, out)| ((feet - y as f32 - 1.0) / square, *out)).collect()
+    }).into();
+    KNOWN.lock().insert(who, skirt.clone());
+    skirt
+}
+
+/// How far to either side of its feet it reaches in any of its moves but
+/// walking, at any age, in squares. Measured once: drawing them all takes too
+/// long to do while somebody looks. The card's test holds it against them.
+pub fn roams(d: &Dressed) -> f32 {
+    use banada_core::buddy::Species::*;
+    match d.buddy.species {
+        Puffin => 0.54,
+        Phoenix => 0.56,
+        Otter => 0.58,
+        Bear | Owl => 0.62,
+        Hare => 0.64,
+        Narwhal | Nessie | Penguin | Seal => 0.66,
+        Lynx | Minotaur => 0.68,
+        Trex => 0.72,
+        Fenrir | Gremlin | Kraken | Megalodon | Yeti => 0.74,
+        Cerberus | Dragon | Reindeer => 0.76,
+        Mothman | Sabertooth => 0.78,
+        Fox => 0.80,
+        Crab | Mammoth => 0.82,
+        Griffin | Sloth => 0.86,
+    }
+}
+
+/// The outline of it standing, looking to the right, with all it wears: points
+/// from its feet, in squares, down being more.
+pub fn outline(d: &Dressed) -> Arc<[Vec2]> {
+    static KNOWN: LazyLock<Mutex<HashMap<String, Arc<[Vec2]>>>> = LazyLock::new(Default::default);
+    let who = who(d);
+    if let Some(outline) = KNOWN.lock().get(&who) {
+        return outline.clone();
+    }
+    const SIDE: usize = 72;
+    let outline: Arc<[Vec2]> = picture(d, SIDE as u32, false, None).map_or_else(Vec::new, |(rgba, square)| {
+        let rgba = rgba.as_chunks::<4>().0;
+        let solid = |x: usize, y: usize| rgba[y * SIDE + x][3] > 60;
+        let at = |x: usize, y: usize| vec2(x as f32 + 0.5 - SIDE as f32 / 2.0, y as f32 + 0.5 - square_foot(d, square)) / square;
+        // The first and the last of each row and of each column.
+        (0..SIDE)
+            .flat_map(|i| {
+                let row = [(0..SIDE).find(|x| solid(*x, i)), (0..SIDE).rfind(|x| solid(*x, i))];
+                let column = [(0..SIDE).find(|y| solid(i, *y)), (0..SIDE).rfind(|y| solid(i, *y))];
+                row.into_iter().flatten().map(move |x| at(x, i)).chain(column.into_iter().flatten().map(move |y| at(i, y)))
+            })
+            .collect()
+    }).into();
+    KNOWN.lock().insert(who, outline.clone());
+    outline
+}
+
+/// How far a move takes it from its feet, in squares.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Sweep {
+    /// Looking to the right.
+    pub left: f32,
+    pub right: f32,
+    pub up: f32,
+}
+
+/// How far `play` takes it, with all it wears. Drawn a few times when it is
+/// first asked for.
+pub fn sweep(d: &Dressed, play: Play) -> Sweep {
+    static KNOWN: LazyLock<Mutex<HashMap<(String, Play), Sweep>>> = LazyLock::new(Default::default);
+    let who = (who(d), play);
+    if let Some(sweep) = KNOWN.lock().get(&who) {
+        return *sweep;
+    }
+    const SIDE: u32 = 64;
+    const LOOKS: u32 = 12;
+    let mut sweep = Sweep::default();
+    for look in 0..LOOKS {
+        let t = length(d, play) * (f64::from(look) + 0.5) / f64::from(LOOKS);
+        let Some((rgba, square)) = picture(d, SIDE, false, Some((play, t))) else { continue };
+        let feet = square_foot(d, square);
+        for (i, _) in rgba.as_chunks::<4>().0.iter().enumerate().filter(|(_, p)| p[3] > 60) {
+            let x = (i as u32 % SIDE) as f32 - SIDE as f32 / 2.0;
+            let up = feet - (i as u32 / SIDE) as f32;
+            sweep = Sweep { left: sweep.left.max(-x / square), right: sweep.right.max((x + 1.0) / square), up: sweep.up.max(up / square) };
+        }
+    }
+    // Between two of them it may be a little further still.
+    sweep.up += 0.06;
+    KNOWN.lock().insert(who, sweep);
+    sweep
 }
 
 /// Where a place on it is in its square (0 to 1), standing still.
@@ -940,3 +1237,35 @@ pub(crate) fn cut_off(d: &Dressed, time: f64) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod move_room_tests {
+    /// Under an emote it stands as it stood when the emote began, however
+    /// long the emote has run: it doesn't snap to another moment of its idle.
+    #[test]
+    fn an_emote_starts_from_where_it_stood() {
+        use super::{began, Emote, Play};
+        for t in [0.0, 0.4, 1.7] {
+            assert!((began(Some((Play::Idle, 31.25 + t)), Some((Emote::Pump, t))) - 31.25).abs() < 1e-9);
+        }
+        // Nothing to go by: a picture that keeps still.
+        assert_eq!(began(None, Some((Emote::Pump, 0.5))), 0.0);
+        assert_eq!(began(Some((Play::Idle, 3.0)), None), 0.0);
+    }
+
+    /// An emote's picture lies on the same pixels as the one at rest: a
+    /// picture half a pixel off is blurred and seems to jump.
+    #[test]
+    fn the_room_for_a_move_is_whole_pixels_more_than_at_rest() {
+        for ppp in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5] {
+            for wide in [38.0, 45.3, 61.7, 96.0, 126.0, 240.5] {
+                for pad in [0.0, wide * 0.08, wide * 0.21, wide * 0.5, wide * 0.7] {
+                    let room = super::move_room(pad, wide, ppp);
+                    let more = (room - pad) * ppp;
+                    assert!((more - more.round()).abs() < 1e-3, "{more} pixels at {ppp}, {wide}, {pad}");
+                    assert!(room >= wide * super::DANCE_ROOM - 1e-3 && room >= pad);
+                }
+            }
+        }
+    }
+}

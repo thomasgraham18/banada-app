@@ -278,7 +278,7 @@ impl Screen for PotTable {
         felt.seats(ui, &mut anim, &answer, &faces, &added);
         if let Some((seat, _)) = answer.me.zip(answer.mine()) {
             let happy = if last.is_some_and(|g| g > 0) { anim.won_since(answer.round) } else { None };
-            felt.my_buddy(ui, &answer, faces[seat].as_ref(), happy, None);
+            felt.my_buddy(ui, &answer, faces[seat].as_ref(), happy, None, None);
             felt.my_hands(ui, &mut anim, &answer);
         }
         // His face at how you came out, once a round.

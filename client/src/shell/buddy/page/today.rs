@@ -75,16 +75,16 @@ fn full(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, settings
     painter.rect_filled(fit.rect(past_card, ground, width - past_card + sheet.beside, 3.0), 0.0, kit::look().line);
     fit.neon_line(&painter, past_card - 4.0, past_card + 26.0, ground, 3.0, kit::accent());
 
-    won::show(ui, fit, 0.0, top + 92.0, left, &me.save, &buddy.talk.holds, false);
+    won::show(ui, fit, 0.0, top + 92.0, left, &me.save, &buddy.talk.holds);
     // Older ages grow with a taller window.
     let grown = 1.0 + (extra / 1100.0).min(0.4);
-    let oldest = 240.0;
+    let oldest = 270.0;
     walk::behind(ui, fit, 0.0, left, ground, oldest * grown, me);
 
     let (hidden, alone) = door_flags(me, settings.get());
     let tall = bottom - ground - 138.0;
     let count = doors::rows(tall);
-    let row = (tall - 34.0) / count as f32;
+    let row = ((tall - 34.0) / count as f32).min(116.0);
     let mut all = buddy.all_guests;
     let mut nav = doors::show(ui, fit, 0.0, ground + 138.0, left, row, count, me, hidden, alone, &mut all);
     buddy.all_guests = all;
@@ -93,27 +93,17 @@ fn full(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, settings
     nav = card::show(buddy, ui, fit, rect, false, me, settings, you).or(nav);
 
     // Today.
-    let size = 72.0;
-    let note = "Miss a day and nothing is lost.";
-    tiles::count(ui, fit, x, top - 4.0, wide, size, note, me);
+    tiles::count(ui, fit, x, top - 4.0, wide, 72.0, me);
     let all = tiles::all(&me.save, me.igloo);
     let best = tiles::best(&all, &me.save);
     let next = best.map_or(0, |i| all[i].points());
     tiles::slots(fit, &painter, x, top + 118.0, wide, 22.0, &me.save, next);
-    let grow = (extra * 0.16).min(70.0);
-    let each = (wide - 60.0) / 4.0;
-    // Narrow ones are taller: their words may take two lines.
-    let (tall, gap) = (if each < 190.0 { 146.0 } else { 122.0 } + grow, 16.0);
-    for (i, one) in all.iter().enumerate() {
-        let rect = Rect::from_min_size(pos2(x + (i % 4) as f32 * (each + 20.0), top + 162.0 + (i / 4) as f32 * (tall + gap)), vec2(each, tall));
-        nav = tiles::paint(ui, fit, rect, one, best == Some(i)).or(nav);
-    }
+    let (tiles_tall, chosen) = bare_tiles(ui, fit, x, top + 156.0, wide, tiles::per_row(wide, all.len()), &all, best);
+    nav = chosen.or(nav);
 
     // The walk ahead.
-    let tiles_end = top + 162.0 + 2.0 * tall + gap;
+    let tiles_end = top + 156.0 + tiles_tall;
     let elder = (262.0 * grown).min(ground - tiles_end - 12.0);
-    let title = ground - 228.0;
-    walk::title(ui, fit, x, title.max(tiles_end + 44.0), me);
     let ahead = walk::Ahead { from: past_card, to: width, ground, tall: elder };
     walk::ahead(buddy, ui, fit, ahead, me, settings);
 
@@ -121,17 +111,26 @@ fn full(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, settings
     let near = nearly::all(&me.save, me.igloo, me.dressed.buddy.species, me.opened.has(Page::Levels));
     let y = ground + 138.0;
     super::heading(ui, fit, x, y + 10.0, kit::accent(), "Nearly yours");
-    let cards = 3;
-    let each = (wide - 20.0 * (cards - 1) as f32) / cards as f32;
-    let more = nearly::second_line(ui, fit, each, &near[..near.len().min(cards)]);
-    for (i, one) in near.iter().take(cards).enumerate() {
-        let rect = Rect::from_min_size(pos2(x + i as f32 * (each + 20.0), y + 38.0), vec2(each, bottom - y - 38.0));
-        nearly::paint(ui, fit, rect, i, one, more);
-    }
+    nearly::row(ui, fit, x, y + 40.0, wide, (bottom - y - 40.0).min(nearly::TALL), &near);
     if near.is_empty() {
         nearly::nothing(ui, fit, x, y + 38.0, wide);
     }
     (nav, bottom)
+}
+
+/// The tiles from (x, y), `per` to a row. Returns how tall they are and what
+/// was chosen.
+#[allow(clippy::too_many_arguments)]
+fn bare_tiles(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, per: usize, all: &[tiles::Tile], best: Option<usize>) -> (f32, Option<Nav>) {
+    let each = (width - tiles::GAP * (per - 1) as f32) / per as f32;
+    let tall = tiles::height(ui, fit, each, all);
+    let mut nav = None;
+    for (i, one) in all.iter().enumerate() {
+        let at = pos2(x + (i % per) as f32 * (each + tiles::GAP), y + (i / per) as f32 * (tall + tiles::GAP));
+        nav = tiles::paint(ui, fit, Rect::from_min_size(at, vec2(each, tall)), one, best == Some(i)).or(nav);
+    }
+    let rows = all.len().div_ceil(per);
+    (rows as f32 * (tall + tiles::GAP) - tiles::GAP, nav)
 }
 
 /// The small arrangement's heights, in units.
@@ -139,12 +138,11 @@ const LYING_Y: f32 = 148.0;
 const LYING_TALL: f32 = 390.0;
 const TITLE_Y: f32 = 556.0;
 const SLOTS_Y: f32 = 622.0;
-const TILES_Y: f32 = 658.0;
-/// A tile and the step to the next row.
-const TILE_TALL: f32 = 102.0;
-const TILE_STEP: f32 = 116.0;
-/// Under this width there are two columns, else four.
-const TWO_COLUMNS: f32 = 1200.0;
+const TILES_Y: f32 = 654.0;
+/// From this width the walk goes on one line, and from this one what was won
+/// and who came stand side by side.
+const ONE_LINE: f32 = 1000.0;
+const SIDE_BY_SIDE: f32 = 900.0;
 
 /// The walk on a small page: its ages, a mark for today, and what is ahead,
 /// on one line where there is room and on two where there is not. Returns
@@ -153,8 +151,8 @@ fn small_walk(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, y: f32, width: f
     let painter = ui.painter().clone();
     walk::title(ui, fit, 0.0, y + 10.0, me);
     let first = y + 300.0;
-    let one_line = width >= TWO_COLUMNS;
-    let split = if one_line { width * 0.36 } else { width };
+    let one_line = width >= ONE_LINE;
+    let split = if one_line { width * 0.42 } else { width };
     let (from, ground) = if one_line { (split, first) } else { (0.0, first + 340.0) };
     fit.neon_line(&painter, 0.0, split, first, 3.0, kit::accent());
     painter.rect_filled(fit.rect(from, ground, width - from, 3.0), 0.0, kit::look().line);
@@ -162,7 +160,7 @@ fn small_walk(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, y: f32, width: f
     walk::behind(ui, fit, 0.0, ages, first, 220.0, me);
     let ahead = walk::Ahead { from, to: width, ground, tall: 230.0 };
     walk::ahead(buddy, ui, fit, ahead, me, settings);
-    ground + 110.0
+    ground + 120.0
 }
 
 fn small(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, settings: &mut SettingsStore, you: Option<&You>) -> (Option<Nav>, f32) {
@@ -172,47 +170,39 @@ fn small(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, setting
     let rect = Rect::from_min_size(pos2(0.0, LYING_Y), vec2(width, LYING_TALL));
     let mut nav = card::show(buddy, ui, fit, rect, true, me, settings, you);
 
-    tiles::count(ui, fit, -2.0, TITLE_Y - 4.0, width + 2.0, 54.0, "", me);
-    let mut all = tiles::all(&me.save, me.igloo);
-    // What is left to do comes first where not all is in sight.
-    all.sort_by_key(|t| t.done);
+    tiles::count(ui, fit, -2.0, TITLE_Y - 4.0, width + 2.0, 54.0, me);
+    let all = tiles::all(&me.save, me.igloo);
     let best = tiles::best(&all, &me.save);
     let next = best.map_or(0, |i| all[i].points());
     tiles::slots(fit, &painter, 0.0, SLOTS_Y, width, 18.0, &me.save, next);
-    let columns = if width < TWO_COLUMNS { 2 } else { 4 };
-    let each = (width - 16.0 * (columns - 1) as f32) / columns as f32;
-    for (i, one) in all.iter().enumerate() {
-        let at = pos2((i % columns) as f32 * (each + 16.0), TILES_Y + (i / columns) as f32 * TILE_STEP);
-        nav = tiles::paint(ui, fit, Rect::from_min_size(at, vec2(each, TILE_TALL)), one, best == Some(i)).or(nav);
-    }
-    let mut y = TILES_Y + all.len().div_ceil(columns) as f32 * TILE_STEP + 26.0;
-
-    y += won::show(ui, fit, 0.0, y, width, &me.save, &buddy.talk.holds, true) + 40.0;
-
-    y = small_walk(buddy, ui, fit, y, width, me, settings);
+    // Never all in one row here.
+    let per = tiles::per_row(width, all.len()).min(4);
+    let (tall, chosen) = bare_tiles(ui, fit, 0.0, TILES_Y, width, per, &all, best);
+    nav = chosen.or(nav);
+    let mut y = TILES_Y + tall + 30.0;
 
     let near = nearly::all(&me.save, me.igloo, me.dressed.buddy.species, me.opened.has(Page::Levels));
     super::heading(ui, fit, 0.0, y + 10.0, kit::accent(), "Nearly yours");
-    y += 38.0;
-    let cards = columns;
-    let each = (width - 20.0 * (cards - 1) as f32) / cards as f32;
-    const CARD_TALL: f32 = 330.0;
-    for (i, one) in near.iter().take(4).enumerate() {
-        let at = pos2((i % cards) as f32 * (each + 20.0), y + (i / cards) as f32 * (CARD_TALL + 20.0));
-        nearly::paint(ui, fit, Rect::from_min_size(at, vec2(each, CARD_TALL)), i, one, 0.0);
-    }
+    y += 40.0;
     if near.is_empty() {
         nearly::nothing(ui, fit, 0.0, y, width);
         y += 60.0;
     } else {
-        y += near.len().min(4).div_ceil(cards) as f32 * (CARD_TALL + 20.0) + 20.0;
+        nearly::row(ui, fit, 0.0, y, width, nearly::TALL, &near);
+        y += nearly::TALL + 30.0;
     }
 
+    y = small_walk(buddy, ui, fit, y, width, me, settings);
+
+    let pair = width >= SIDE_BY_SIDE;
+    let half = if pair { (width - 40.0) / 2.0 } else { width };
+    let won = won::show(ui, fit, 0.0, y, half, &me.save, &buddy.talk.holds);
+    let (x, door_y) = if pair { (half + 40.0, y) } else { (0.0, y + won + 40.0) };
     let (hidden, alone) = door_flags(me, settings.get());
     let count = 3;
-    let row = 116.0;
     let mut open = buddy.all_guests;
-    nav = doors::show(ui, fit, 0.0, y, width, row, count, me, hidden, alone, &mut open).or(nav);
+    nav = doors::show(ui, fit, x, door_y, half, 112.0, count, me, hidden, alone, &mut open).or(nav);
     buddy.all_guests = open;
-    (nav, y + doors::height(count + usize::from(alone)))
+    let doors_end = door_y + doors::height(count + usize::from(alone));
+    (nav, doors_end.max(y + won))
 }

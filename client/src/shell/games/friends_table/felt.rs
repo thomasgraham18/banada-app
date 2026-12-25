@@ -168,6 +168,15 @@ fn friend_fan(places: &Places, slot: Option<usize>, n: usize) -> crate::shell::g
     places.fan(n, top.x, top.y, places.pick(44.0, 30.0), places.pick(124.0, 86.0), false)
 }
 
+/// What your own buddy does by itself at the table.
+#[derive(Clone, Copy)]
+pub struct Own {
+    /// Its answer to how the round went, and how many seconds into it.
+    pub emote: Option<(kit::emote::Emote, f64)>,
+    /// It only breathes and blinks: you are deciding, or it has a quiet spell.
+    pub calm: bool,
+}
+
 impl Felt<'_> {
     /// His cards, and what they come to. A back stands for the card the site
     /// hasn't shown.
@@ -201,7 +210,7 @@ impl Felt<'_> {
     /// it does. `flip`: facing the other way. `edge`: its words keep within
     /// this.
     #[allow(clippy::too_many_arguments)]
-    pub fn buddy(&self, ui: &egui::Ui, d: &Dressed, seat: usize, chair: &Chair, foot: Pos2, size: f32, flip: bool, won: Option<f64>, hop: Option<(f32, f64)>) {
+    pub fn buddy(&self, ui: &egui::Ui, d: &Dressed, seat: usize, chair: &Chair, foot: Pos2, size: f32, flip: bool, won: Option<f64>, own: Option<Own>, hop: Option<(f32, f64)>) {
         let p = &self.places;
         let foot = p.at(foot);
         let size = p.len(size) * (0.5 + 0.5 * d.relative_size().min(1.0));
@@ -218,7 +227,15 @@ impl Felt<'_> {
                 Some(Emote::Laugh) => stands.x += (since * 30.0).sin() * 2.0,
                 Some(Emote::Cheer) => stands.y -= size * 0.2 * (time as f32 * 7.0).sin().abs(),
                 // Its happy move, once.
+                // What your own does by itself, as at solo's table.
+                None if own.is_some_and(|o| o.emote.is_some()) => pose.emote = own.and_then(|o| o.emote),
+                // Its happy move, once.
                 None => pose.play = won.filter(|w| time - w < 2.4).map(|w| (Move_::Happy, time - w)),
+            }
+            if let Some(own) = own.filter(|_| pose.play.is_none() && pose.emote.is_none() && kit::smooth::watched(ui.ctx())) {
+                // It breathes, blinks and looks about; while you decide, that is all.
+                (pose.play, pose.calm) = (Some((Move_::Idle, time)), own.calm);
+                kit::smooth::next(ui.ctx());
             }
             if reaction.is_some() || pose.play.is_some() {
                 ui.ctx().request_repaint_after(Duration::from_millis(33));
@@ -344,7 +361,7 @@ impl Felt<'_> {
             let size = p.pick(96.0, 62.0);
             let came = gain.and_then(|_| chair.way(super::says::round_unit(answer, chair)));
             let won = came.filter(|w| *w > 0).map(|_| show.won_since(answer.round));
-            self.buddy(ui, d, i, chair, foot + vec2(0.0, 0.05 * size), 0.76 * size, matches!(slot, Some(0 | 1)), won.flatten(), None);
+            self.buddy(ui, d, i, chair, foot + vec2(0.0, 0.05 * size), 0.76 * size, matches!(slot, Some(0 | 1)), won.flatten(), None, None);
         }
         let fade = |c: Color32| if dim { c.gamma_multiply(0.55) } else { c };
         // As wide as drawn, or what the page's edge leaves.
@@ -420,12 +437,13 @@ impl Felt<'_> {
     }
 
     /// Your buddy at the left, where it stands while there is room for it.
-    pub fn my_buddy(&self, ui: &egui::Ui, answer: &Answer, face: Option<&Face>, won: Option<f64>, hop: Option<(f32, f64)>) {
+    /// `own`: what it does by itself (`full_table::emotes`).
+    pub fn my_buddy(&self, ui: &egui::Ui, answer: &Answer, face: Option<&Face>, won: Option<f64>, own: Option<Own>, hop: Option<(f32, f64)>) {
         let p = &self.places;
         let Some((seat, chair)) = answer.me.zip(answer.mine()) else { return };
         let Some(d) = face.and_then(|f| f.buddy.as_ref()) else { return };
         let (foot, size) = p.me(true);
-        self.buddy(ui, d, seat, chair, foot, size, true, won, hop);
+        self.buddy(ui, d, seat, chair, foot, size, true, won, own, hop);
     }
 
     /// Your hand, or your hands, the largest thing on the table.

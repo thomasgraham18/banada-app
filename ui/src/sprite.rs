@@ -44,6 +44,21 @@ pub struct Pose {
     /// instead of `play` and `dance`, once it is worked out for this buddy
     /// (`buddy3d::emote_ready`).
     pub emote: Option<(crate::emote::Emote, f64)>,
+    /// For a buddy: it only breathes, blinks and looks about; none of the
+    /// small things it does by itself now and then (`living`).
+    pub calm: bool,
+    /// For a buddy in a room: it keeps in it with all that swings on it, its
+    /// tail too, however it moves.
+    pub room: Option<Room>,
+}
+
+/// The room a buddy has, on the screen.
+#[derive(Clone, Copy, Debug)]
+pub struct Room {
+    pub walls: egui::Rangef,
+    /// The buttons in its two lower corners: between which sides it is clear of
+    /// them, and how high they begin.
+    pub keys: Option<(egui::Rangef, f32)>,
 }
 
 /// A buddy's moves, as its model has them.
@@ -80,7 +95,7 @@ impl Play {
 
 impl Default for Pose {
     fn default() -> Self {
-        Pose { flip: false, angle: 0.0, scale: Vec2::splat(1.0), alpha: 1.0, play: None, lifted: false, up: 0.0, dance: None, emote: None }
+        Pose { flip: false, angle: 0.0, scale: Vec2::splat(1.0), alpha: 1.0, play: None, lifted: false, up: 0.0, dance: None, emote: None, calm: false, room: None }
     }
 }
 

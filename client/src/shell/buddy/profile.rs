@@ -182,7 +182,7 @@ pub(in crate::shell) enum Pressed {
 /// Paints the buddy on the card instead of `show`: standing on the point, a
 /// grown one `size` points square (as `kit::buddy::paint_stage`), making the
 /// move it was asked for.
-pub(in crate::shell) type Buddy<'a> = &'a mut dyn FnMut(&mut egui::Ui, &Painter, Pos2, f32, Option<(Play, f64)>);
+pub(in crate::shell) type Buddy<'a> = &'a mut dyn FnMut(&mut egui::Ui, &Painter, &face::Stands, Option<(Play, f64)>);
 
 /// How a card is drawn, past what it says.
 #[derive(Default)]
