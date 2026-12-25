@@ -726,6 +726,28 @@ fn no_friends_cards_lie_on_a_betting_ring_or_each_other() {
     }
 }
 
+/// After a split the first hand's total lies between the hands, not on the
+/// second one's cards.
+#[test]
+fn a_split_friends_totals_cover_no_other_hand() {
+    use super::felt::friend_cards;
+    use crate::shell::games::full_table::{labels::badge_x, Fan, Places};
+    for (w, h) in [(960.0, 660.0), (1280.0, 800.0), (1720.0, 1300.0), (2560.0, 1440.0)] {
+        let places = Places::friends(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h - 36.0)));
+        // A two-number total, the widest.
+        let wide = places.pick(46.0, 36.0);
+        for slot in 0..4 {
+            for counts in [[2, 2], [3, 2], [4, 3]] {
+                let hands = friend_cards(&places, Some(slot), &counts);
+                let last = hands[0][counts[0] - 1];
+                let of = Fan { x0: last.left(), top: last.top(), w: last.width(), step: 0.0, n: 1 };
+                let badge_right = badge_x(&places, &of, wide) + wide / 2.0;
+                assert!(badge_right <= hands[1][0].left(), "{w}x{h} seat {slot} {counts:?}: {badge_right} over {}", hands[1][0].left());
+            }
+        }
+    }
+}
+
 #[test]
 fn your_buddy_answers_the_result_at_the_friends_table_as_at_solos() {
     use crate::shell::games::full_table::emotes::{reaction, Ended};

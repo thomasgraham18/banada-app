@@ -101,6 +101,12 @@ fn walls(places: &Places, friends: bool) -> Walls {
         tidy = under.max.x;
         parts.push(under);
     }
+    // Among friends at a tall window the column is all but full of friends:
+    // the top of the felt is yours too, as far as your own cards after a split.
+    if friends && tidy - left < p(200.0, 190.0) {
+        tidy = parts[1].max.x.max(tidy);
+        off.push(own_cards(places));
+    }
     Walls {
         parts,
         tidy,
@@ -124,6 +130,21 @@ fn left_cards(places: &Places) -> Rect {
         }
     }
     // Room for the total on the last card's corner, and between.
+    all.expand2(vec2(places.pick(12.0, 8.0), places.pick(20.0, 14.0)))
+}
+
+/// All the felt your own hands at the friends' table may lie on, with their
+/// totals: one hand, or split into four.
+fn own_cards(places: &Places) -> Rect {
+    let mut all = Rect::NOTHING;
+    for k in 1..=4u8 {
+        for h in 0..k {
+            let at = HandAt { place: Place::Middle, h, k, places: 1, count: k };
+            for i in 0..5 {
+                all = all.union(places.card(at, 5, i));
+            }
+        }
+    }
     all.expand2(vec2(places.pick(12.0, 8.0), places.pick(20.0, 14.0)))
 }
 
@@ -154,6 +175,16 @@ pub(in crate::shell::games::full_table) fn restack_over(painter: &eframe::egui::
 /// The felt's own curve, a little inside its line.
 fn edge(places: &Places) -> Vec<Pos2> {
     ice::long_outline(places, -6.0, 0.0)
+}
+
+/// A chip's width in your stack. A tall window can leave so little felt that
+/// only a few full-size piles fit: then the chips are the small window's size,
+/// and there are many more of them.
+fn chip_size(places: &Places, room: &Walls) -> f32 {
+    let full = places.pick(66.0, 46.0) * 0.92;
+    let less = full * 0.7;
+    let few = !places.small && Heap::holds(room, full) < 8;
+    if few && Heap::holds(room, less) > Heap::holds(room, full) { less } else { full }
 }
 
 /// Draw the stack worth `owns` table units and let it be played with. Called
@@ -191,7 +222,8 @@ fn play(
 ) -> Option<(u64, Spot)> {
     let (now, moves) = (scene.now(), scene.moves());
     let poker = places.poker;
-    let d = poker.map_or(places.pick(66.0, 46.0) * 0.92, |p| p.felt_d);
+    let room = walls(places, friends);
+    let d = poker.map_or_else(|| chip_size(places, &room), |p| p.felt_d);
     // Once the chips are worth ten times as much, so is each of the stack's.
     let times = poker.map_or(1, |_| (scene.flights.values.first().copied().unwrap_or(5) / WORTH[0]).max(1));
     let heap = &mut scene.heap;
@@ -202,7 +234,7 @@ fn play(
         }
         None => counts(owns / times),
     };
-    heap.lay(&owns, walls(places, friends), d);
+    heap.lay(&owns, room, d);
     heap.ring = poker.filter(|_| ring_open).map(|p| (p.ring, p.r));
     if heap.chips() == 0 {
         return None;
@@ -498,7 +530,7 @@ mod tests {
             for friends in [false, true] {
                 let rect = Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0));
                 let places = if friends { Places::friends(rect) } else { Places::long(rect) };
-                let d = places.pick(66.0, 46.0) * 0.92;
+                let d = chip_size(&places, &walls(&places, friends));
                 for owns in [40, 600, 5_000, 40_000, 1_000_000] {
                     let mut heap = crate::shell::games::full_table::toys::heap::Heap::default();
                     let room = walls(&places, friends);
@@ -531,7 +563,7 @@ mod tests {
                     "alone" => Places::long(rect),
                     _ => Places::friends(rect),
                 };
-                let d = places.poker.map_or(places.pick(66.0, 46.0) * 0.92, |p| p.felt_d);
+                let d = places.poker.map_or_else(|| chip_size(&places, &walls(&places, table == "friends")), |p| p.felt_d);
                 let owns = |chips: u64| match places.poker {
                     Some(p) => poker_counts(chips, if p.tall { 60 } else { 130 }),
                     None => counts(chips),
@@ -567,6 +599,39 @@ mod tests {
         assert!(found.is_empty(), "{} times\n{}", found.len(), found.join("\n"));
     }
 
+    /// A million shells is a massive stack at every window, and among friends
+    /// none of it lies on your own cards.
+    #[test]
+    fn a_big_stack_is_many_piles_at_every_window() {
+        for (w, h) in [(960.0, 660.0), (1280.0, 800.0), (1280.0, 960.0), (1366.0, 768.0), (1600.0, 1000.0), (1600.0, 1200.0), (1720.0, 1300.0), (2560.0, 1440.0)] {
+            for friends in [false, true] {
+                let rect = Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0));
+                let places = if friends { Places::friends(rect) } else { Places::long(rect) };
+                let d = chip_size(&places, &walls(&places, friends));
+                let mut heap = crate::shell::games::full_table::toys::heap::Heap::default();
+                heap.lay(&counts(1_000_000), walls(&places, friends), d);
+                assert!(heap.piles.len() >= 5, "{w}x{h} friends {friends}: {}", heap.piles.len());
+                if !friends {
+                    continue;
+                }
+                let lift = heap.lift();
+                for pile in &heap.piles {
+                    let top = pile.at.y - (pile.chips.len() - 1) as f32 * lift - d * 0.34;
+                    let covers = Rect::from_min_max(pos2(pile.at.x - d * 0.48, top), pos2(pile.at.x + d * 0.48, pile.at.y + d * 0.34));
+                    for k in 1..=4u8 {
+                        for hand in 0..k {
+                            let at = HandAt { place: Place::Middle, h: hand, k, places: 1, count: k };
+                            for i in 0..5 {
+                                let card = places.card(at, 5, i);
+                                assert!(!covers.intersects(card), "{w}x{h}: {covers:?} on your card {card:?} of {k} hands");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// The words round a bet stand clear of your stack, at every place.
     #[test]
     fn no_pile_lies_on_a_side_bets_name() {
@@ -574,7 +639,7 @@ mod tests {
         let mut found = Vec::new();
         for (w, h) in [(960.0, 660.0), (1280.0, 720.0), (1280.0, 800.0), (1366.0, 768.0), (1600.0, 900.0), (1720.0, 1300.0), (1920.0, 1080.0), (2560.0, 1440.0), (3440.0, 1440.0)] {
             let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0)));
-            let d = places.pick(66.0, 46.0) * 0.92;
+            let d = chip_size(&places, &walls(&places, false));
             for owns in [40, 600, 5_000, 40_000, 1_000_000] {
                 let mut heap = crate::shell::games::full_table::toys::heap::Heap::default();
                 heap.lay(&counts(owns), walls(&places, false), d);
@@ -601,7 +666,7 @@ mod tests {
         let mut found = Vec::new();
         for (w, h) in [(960.0, 660.0), (1000.0, 1000.0), (1280.0, 720.0), (1280.0, 960.0), (1366.0, 768.0), (1600.0, 1000.0), (1720.0, 1300.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
             let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0)));
-            let d = places.pick(66.0, 46.0) * 0.92;
+            let d = chip_size(&places, &walls(&places, false));
             for owns in [1_000, 1_000_000, 1_000_000_000_000u64] {
                 let mut heap = crate::shell::games::full_table::toys::heap::Heap::default();
                 heap.lay(&counts(owns), walls(&places, false), d);
