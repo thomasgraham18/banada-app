@@ -100,7 +100,7 @@ impl App {
         // The slab it stands on, the buddy, and its name over it.
         // Short of his words.
         let small = if behind.top() < s.at(cx, foot + 70.0).y { ((behind.left() - s.at(cx + 16.0, 0.0).x) / s.k / SLAB).min(1.0) } else { 1.0 };
-        slab(&painter, s.at(cx, foot - 35.0 * small), s.k * small, ui.ctx().pixels_per_point());
+        slab(&painter, s.at(cx, foot - 58.0), s.k * small, ui.ctx().pixels_per_point());
         if t < 1.0 {
             cubes(&painter, &s, cx, foot, t * LENGTH.as_secs_f32());
         }

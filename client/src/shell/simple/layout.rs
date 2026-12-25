@@ -706,9 +706,10 @@ pub fn reveal(rect: Rect, beside: f32, name: &str, said: &str, measure: &Measure
     let font = s.size(28.0 * WALRUS_SIZE);
     let mut spoken = line(measure, walrus_job(said, font, wrap * s.k), pos2(x, who.rect.bottom() + 10.0 * s.k), Anchor::LeftTop);
     let over = (spoken.rect.bottom() - (rect.bottom() - 8.0)).max(0.0);
+    // Right beside him in his own band too.
+    let near = if wide { 0.0 } else { (walrus.rect.left() - 44.0 * s.k - who.rect.right().max(spoken.rect.right())).max(0.0) };
     for l in [&mut who, &mut spoken] {
-        l.at.y -= over;
-        l.rect = l.rect.translate(vec2(0.0, -over));
+        l.moved(vec2(near, -over));
     }
 
     let words = "Come in";
