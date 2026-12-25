@@ -556,6 +556,8 @@ fn trim(name: &str) -> f32 {
         "react-hmm" | "react-hum" => 1.8,
         "react-chuckle" | "react-grumble" => 1.5,
         "react-ohh" => 1.25,
+        // Their loudest instant came a hair over the voices' ceiling.
+        "18-very-late" | "20-hatch" => 0.97,
         _ => 1.0,
     }
 }
