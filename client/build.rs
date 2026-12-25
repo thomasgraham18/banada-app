@@ -15,7 +15,6 @@ fn pack_sounds() {
     refuse_old(folder.as_deref());
     pack_places(folder.as_deref());
     pack_voices(folder.as_deref());
-    pack_clicks(folder.as_deref());
     pack_music(folder.as_deref());
     pack_igloo21(folder.as_deref());
 }
@@ -73,21 +72,6 @@ fn pack_music(folder: Option<&Path>) {
     generated("music.rs", format!("const MUSIC: &[&[u8]] = &[{}];\n", tracks.join(", ")));
 }
 
-/// `clicks.rs`: the takes of the button tap, `clicks/key-1.ogg` and on.
-fn pack_clicks(folder: Option<&Path>) {
-    let clicks = folder.map(|f| f.join("clicks")).filter(|f| f.is_dir());
-    if let Some(clicks) = &clicks {
-        println!("cargo:rerun-if-changed={}", clicks.display());
-    }
-    let takes: Vec<String> = (1..=8)
-        .filter_map(|n| {
-            let path = clicks.as_ref()?.join(format!("key-{n}.ogg"));
-            path.is_file().then(|| packed(&path))
-        })
-        .collect();
-    generated("clicks.rs", format!("const CLICKS: &[&[u8]] = &[{}];\n", takes.join(", ")));
-}
-
 fn sounds_folder() -> Option<PathBuf> {
     println!("cargo:rerun-if-env-changed=BANADA_SOUNDS");
     let home = env::var_os("USERPROFILE").or_else(|| env::var_os("HOME"));
@@ -123,7 +107,8 @@ fn pack_voices(folder: Option<&Path>) {
             clips.push(format!("({name:?}, {line:?}, {})", packed(&clip)));
         }
     }
-    generated("voices.rs", format!("const CLIPS: &[(&str, &str, &[u8])] = &[{}];\n", clips.join(", ")));
+    // `static`, so that there is one of each: `voices.rs` knows a take by where it lies.
+    generated("voices.rs", format!("static CLIPS: &[(&str, &str, &[u8])] = &[{}];\n", clips.join(", ")));
 }
 
 fn pack_places(folder: Option<&Path>) {

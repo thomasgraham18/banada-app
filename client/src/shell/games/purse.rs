@@ -57,10 +57,21 @@ fn shell_wide(tall: f32) -> f32 {
     Sticker::Shell.size().x / Sticker::Shell.size().y * tall
 }
 
-/// The least width the purse asks for: the shell and the number at full size.
+/// The least width the purse asks for: the shell and, at full size, the wider
+/// of the number and the words over it.
 pub(super) fn wants(ui: &egui::Ui, sizes: &Sizes, save: &IglooSave) -> f32 {
     let number = ui.painter().layout_no_wrap(kit::roll::room_for(&kit::roll::written(ui.ctx(), save.shown())), sizes.digits.clone(), Color32::WHITE);
-    shell_wide(sizes.shell) + sizes.gap + number.size().x
+    shell_wide(sizes.shell) + sizes.gap + number.size().x.max(line(ui, sizes, f32::INFINITY, "YOUR SHELLS", Color32::WHITE).size().x)
+}
+
+/// The width the whole row takes: the number and the treats beside it.
+pub(super) fn whole(ui: &egui::Ui, sizes: &Sizes, save: &IglooSave) -> f32 {
+    wants(ui, sizes, save) + before(sizes, &Treats::lay(ui, sizes, save))
+}
+
+/// What the treats add to the row: twice the space before the shell.
+fn before(sizes: &Sizes, treats: &Treats) -> f32 {
+    treats.wide() + sizes.gap * 2.6
 }
 
 /// One line of the purse's capitals or sentences, no wider than `room`.
@@ -160,9 +171,10 @@ fn row(ui: &mut egui::Ui, rect: Rect, sizes: &Sizes, shells: &Rolled, save: &Igl
     let (right, middle) = (rect.right(), rect.center().y);
     let shell = shell_wide(sizes.shell);
     let treats = Treats::lay(ui, sizes, save);
-    // Twice the space before the shell.
-    let treats_all = treats.wide() + sizes.gap * 2.6;
-    let treats = (wants(ui, sizes, save) + treats_all <= rect.width()).then_some(treats);
+    let treats_all = before(sizes, &treats);
+    // They stay as long as the number can be read beside them, written smaller.
+    let least = ui.painter().layout_no_wrap(kit::roll::room_for(&shells.text), FontId::new(sizes.least, sizes.digits.family.clone()), Color32::WHITE);
+    let treats = (shell + sizes.gap + least.size().x + treats_all <= rect.width()).then_some(treats);
     let treats_all = treats.as_ref().map_or(0.0, |_| treats_all);
     let room = (rect.width() - shell - sizes.gap - treats_all).max(0.0);
     let laid = shells.lay(ui.painter(), room, &sizes.digits, sizes.least, 0.0);

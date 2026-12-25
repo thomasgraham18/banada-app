@@ -34,7 +34,14 @@ use crate::games::pulse::synth::Sound;
 #[cfg(not(windows))]
 mod tape;
 #[cfg(not(windows))]
-pub use tape::{Player, Stream};
+pub use tape::Stream;
+#[cfg(all(not(windows), not(test)))]
+pub use tape::Player;
+/// The tests hear every page through this one (`balance`).
+#[cfg(test)]
+pub use super::tape::Player;
+#[cfg(all(windows, not(test)))]
+pub use WavePlayer as Player;
 
 /// A stretch of music: its samples, the channels taking turns.
 #[derive(Default)]
@@ -85,7 +92,7 @@ const HEADER: u32 = size_of::<WAVEHDR>() as u32;
 
 /// The music: one sound output, kept open while the game is.
 #[cfg(windows)]
-pub struct Player {
+pub struct WavePlayer {
     out: HWAVEOUT,
     /// The rate and channels `out` was opened for.
     format: (u32, u16),
@@ -99,10 +106,10 @@ pub struct Player {
 }
 
 #[cfg(windows)]
-impl Player {
-    pub fn open() -> Option<Player> {
+impl WavePlayer {
+    pub fn open() -> Option<WavePlayer> {
         let format = (RATE, 1);
-        open_output(format).map(|out| Player { out, format, playing: None, looping: None, from: 0 })
+        open_output(format).map(|out| WavePlayer { out, format, playing: None, looping: None, from: 0 })
     }
 
     /// Play from this many seconds in, instead of whatever was playing.
@@ -144,6 +151,7 @@ impl Player {
 
     /// Play `first` once, then `around` over and over until `stop`. Both have
     /// the same rate and channels.
+    #[cfg_attr(test, allow(dead_code, reason = "the tests hear loops through `tape`"))]
     pub fn play_looped(&mut self, first: &Arc<Song>, around: &Arc<Song>) -> bool {
         if (first.rate, first.channels) != (around.rate, around.channels) || around.pcm.is_empty() || !self.play(first, 0.0) {
             return false;
@@ -210,7 +218,7 @@ impl Player {
 }
 
 #[cfg(windows)]
-impl Drop for Player {
+impl Drop for WavePlayer {
     fn drop(&mut self) {
         self.stop();
         // SAFETY: open, and nothing plays any more.
@@ -394,7 +402,7 @@ mod tests {
     #[cfg(windows)]
     #[ignore = "needs a sound output"]
     fn a_sound_output_says_how_far_it_is() {
-        let mut player = Player::open().expect("no sound output");
+        let mut player = WavePlayer::open().expect("no sound output");
         // The synth's kind of song, then a stereo recording's.
         for (rate, channels) in [(RATE, 1), (44_100, 2)] {
             let song = Arc::new(Song { pcm: vec![0; 3 * rate as usize * usize::from(channels)], rate, channels });

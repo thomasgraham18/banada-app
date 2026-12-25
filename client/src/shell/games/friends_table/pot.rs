@@ -177,7 +177,7 @@ impl PotTable {
             (format!("{how} · {} points", points(last)), tone, String::new())
         };
         let head = labels::Head::new(title, line, tone);
-        labels::headline(ui, &felt.places, &mut show.scene, u64::from(view.round), felt.places.headline(true), &head, false);
+        labels::headline(ui, &felt.places, &mut show.scene, u64::from(view.round), felt.places.headline(), &head, false);
     }
 
     /// The buttons, or what is being waited for, or how it all came out.
@@ -278,7 +278,7 @@ impl Screen for PotTable {
         felt.seats(ui, &mut anim, &answer, &faces, &added);
         if let Some((seat, _)) = answer.me.zip(answer.mine()) {
             let happy = if last.is_some_and(|g| g > 0) { anim.won_since(answer.round) } else { None };
-            felt.my_buddy(ui, &answer, faces[seat].as_ref(), happy);
+            felt.my_buddy(ui, &answer, faces[seat].as_ref(), happy, None, None);
             felt.my_hands(ui, &mut anim, &answer);
         }
         // His face at how you came out, once a round.

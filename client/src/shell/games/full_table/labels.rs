@@ -3,8 +3,9 @@
 //! results.
 
 use banada_core::blackjack::{self as rules, Card};
+use banada_core::shells::Shells;
 use banada_ui as kit;
-use eframe::egui::{self, epaint::Shadow, pos2, text::LayoutJob, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, epaint::Shadow, pos2, text::LayoutJob, vec2, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
 use super::{
     draw::{self, ink, rgb, rgba, Xf},
@@ -103,23 +104,52 @@ pub(in crate::shell::games) fn total_badge(ui: &egui::Ui, places: &Places, fan: 
     let galley = painter.layout_no_wrap(words.clone(), font, shade(text));
     let (least, high, pad) = places.pick((32.0, 28.0, 7.0), (25.0, 22.0, 5.0));
     let wide = places.len(least).max(galley.size().x + places.len(2.0 * pad + 4.0));
-    let centre = places.at(pos2(fan.x0 + fan.all() - places.pick(3.0, 2.0), fan.top + places.pick(2.0, 1.0)));
+    let centre = places.at(pos2(badge_x(places, fan, wide / places.len(1.0)), fan.top + places.pick(2.0, 1.0)));
     let area = Rect::from_center_size(centre, vec2(wide, places.len(high).max(galley.size().y)));
     painter.rect(area, area.height() / 2.0, shade(fill), Stroke::new(places.len(2.0), ink::GROUND), StrokeKind::Inside);
     painter.galley(area.center() - galley.size() / 2.0, galley, shade(text));
     top::named(ui, area, &format!("{name} {}", words.replace('/', " or ")));
 }
 
+/// The badge's middle, `wide` units of it: on the last card's corner, moved
+/// out where it would reach over that card's rank.
+pub(in crate::shell::games) fn badge_x(places: &Places, fan: &Fan, wide: f32) -> f32 {
+    let right = fan.x0 + fan.all();
+    (right - places.pick(3.0, 2.0)).max(right - fan.w * (1.0 - RANK) + wide / 2.0)
+}
+
+/// How much of a card's width its corner rank takes ("10" the widest).
+pub(in crate::shell::games) const RANK: f32 = 0.6;
+
+/// What playing by the book just paid, said quietly under the purse, so that
+/// a purse that goes up after a lost hand says why.
+pub(in crate::shell::games) fn by_book(ui: &egui::Ui, places: &Places, paid: Shells) {
+    let Some(purse) = top::purse_place(ui).filter(|_| paid > Shells::ZERO) else { return };
+    let words = format!("+{} by the book", paid.short());
+    let font = kit::mono_bold(places.label(places.pick(12.0, 11.0)));
+    let color = kit::pal::mint().gamma_multiply(0.8);
+    let painter = ui.painter();
+    let galley = painter.layout_no_wrap(words.clone(), font, color);
+    let area = Rect::from_min_size(pos2(purse.right() - galley.size().x, purse.bottom() + places.len(2.0)), galley.size());
+    painter.galley(area.min, galley, color);
+    top::named(ui, area, &words);
+}
+
 /// A small tag under a hand, its middle at `c` (units): "Win", "insured 25".
 pub(in crate::shell::games) fn tag(ui: &egui::Ui, places: &Places, c: Pos2, words: &str, tone: Tone) {
+    tag_in(ui, places, c, words, tone.color());
+}
+
+/// The same in a colour of its own: poker has more words than hands go.
+pub(in crate::shell::games) fn tag_in(ui: &egui::Ui, places: &Places, c: Pos2, words: &str, color: Color32) {
     let painter = ui.painter();
     let size = places.pick(13.0, 11.0);
     let font = kit::mono_bold(places.label(size));
-    let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), font.clone(), tone.color(), 0.06));
+    let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), font.clone(), color, 0.06));
     let pad = vec2(places.len(places.pick(10.0, 7.0)), places.len(places.pick(5.0, 3.0)));
     let area = Rect::from_center_size(places.at(c), galley.size() + 2.0 * pad);
-    painter.rect(area, places.len(9.0), rgba(0x070b_1ff2), Stroke::new(places.len(1.5).max(1.0), tone.color()), StrokeKind::Inside);
-    painter.galley(area.min + pad, galley, tone.color());
+    painter.rect(area, places.len(9.0), rgba(0x070b_1ff2), Stroke::new(places.len(1.5).max(1.0), color), StrokeKind::Inside);
+    painter.galley(area.min + pad, galley, color);
     top::named(ui, area, words);
 }
 
@@ -146,14 +176,20 @@ impl Head {
 
 /// The result, its top middle at `top` (units), popping up. `aside`: large,
 /// beside the table (solo); else in the middle of it. `id`: a new one pops
-/// anew.
-pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, top_at: Pos2, head: &Head, aside: bool) {
+/// anew. Says where it stands.
+///
+/// Poker's is smaller, as its drawing's: it stands between the shared cards
+/// and yours. It never takes a second line, and its quiet one (`!aside`) is
+/// the same box in calm letters.
+pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &mut Scene, id: u64, top_at: Pos2, head: &Head, aside: bool) -> Rect {
     let painter = ui.painter();
     let tone = head.tone();
     let calm = tone == Tone::Lose;
+    let poker = places.poker.is_some();
     // A friends' table loss is one quiet line.
-    let quiet = calm && !aside;
+    let quiet = calm && !aside && !poker;
     let size = match () {
+        _ if poker => places.pick(27.0, 17.0),
         _ if aside => places.pick(30.0, 19.0),
         _ if quiet => places.pick(15.0, 12.0),
         _ if tone == Tone::Win => places.pick(32.0, 21.0),
@@ -161,15 +197,27 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     };
     let color = match tone {
         Tone::Win => ink::MINT,
+        Tone::Lose if poker && !aside => ink::WARM,
         Tone::Lose => ink::CORAL,
         Tone::Even => ink::CYAN,
     };
     let most = places.len(places.pick(560.0, 380.0));
-    let spaced = |words: &str, size: f32, spacing: f32, color: Color32| {
-        let font = kit::mono_bold(places.label(size));
-        let mut job = kit::spaced_job(&words.to_uppercase(), font.clone(), color, spacing);
+    // Poker's lines are made smaller rather than broken in two.
+    let lay = |words: &str, size: f32, font: &dyn Fn(f32) -> FontId, spacing: f32, color: Color32| {
+        let mut job = kit::spaced_job(words, font(size), color, spacing);
+        job.wrap.max_width = if poker { f32::INFINITY } else { most };
+        let galley = painter.layout_job(job);
+        if !poker || galley.size().x <= most {
+            return galley;
+        }
+        let mut job = kit::spaced_job(words, font(size * most / galley.size().x * 0.98), color, spacing);
         job.wrap.max_width = most;
+        job.wrap.max_rows = 1;
+        job.wrap.break_anywhere = true;
         painter.layout_job(job)
+    };
+    let spaced = |words: &str, size: f32, spacing: f32, color: Color32| {
+        lay(&words.to_uppercase(), size, &|size| kit::mono_bold(places.label(size)), spacing, color)
     };
     let title = spaced(&head.title, size, 0.06, color);
     let amount_size = if aside { places.pick(28.0, 19.0) } else { size };
@@ -177,16 +225,20 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
         painter.layout_no_wrap(head.amount.clone(), kit::mono_bold(places.label(amount_size)), ink::MUTED)
     });
     let under = (!head.under.is_empty()).then(|| {
-        let size = if aside { places.pick(16.0, 12.0) } else if quiet { places.pick(13.0, 11.0) } else { places.pick(15.0, 12.0) };
-        let mut job = kit::spaced_job(&head.under, kit::text_medium(places.font(size)), if quiet { ink::BODY } else { ink::TEXT }, 0.0);
-        job.wrap.max_width = most;
-        painter.layout_job(job)
+        let size = match () {
+            _ if poker => places.pick(15.0, 12.0),
+            _ if aside => places.pick(16.0, 12.0),
+            _ if quiet => places.pick(13.0, 11.0),
+            _ => places.pick(15.0, 12.0),
+        };
+        lay(&head.under, size, &|size| kit::text_medium(places.font(size)), 0.0, if quiet { ink::BODY } else { ink::TEXT })
     });
     let gap = places.len(10.0);
     let first_wide = title.size().x + amount.as_ref().map_or(0.0, |a| gap + a.size().x);
     let first_high = title.size().y.max(amount.as_ref().map_or(0.0, |a| a.size().y));
-    let under_gap = places.len(places.pick(7.0, 4.0));
+    let under_gap = places.len(if poker { places.pick(3.0, 1.0) } else { places.pick(7.0, 4.0) });
     let (pad_x, pad_y) = match () {
+        _ if poker => places.pick((26.0, 6.0), (14.0, 4.0)),
         _ if aside => places.pick((30.0, 14.0), (16.0, 8.0)),
         _ if quiet => places.pick((14.0, 7.0), (9.0, 4.0)),
         _ if tone == Tone::Win => places.pick((32.0, 13.0), (18.0, 7.0)),
@@ -207,6 +259,7 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     let mut shapes = Vec::new();
     let (edge, edge_wide, fill) = match tone {
         Tone::Win => (ink::MINT, 2.0, rgba(0x070b_1ff2)),
+        Tone::Lose if poker && !aside => (ink::LINE, 1.0, rgba(0x070b_1ff2)),
         Tone::Lose if aside => (rgba(0xff8a_7a80), 1.0, rgba(0x070b_1ff2)),
         Tone::Lose => (Color32::TRANSPARENT, 0.0, rgba(0x070b_1fcc)),
         Tone::Even => (ink::LINE, 1.0, rgba(0x070b_1ff2)),
@@ -243,6 +296,7 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     if !head.under.is_empty() {
         top::named(ui, area, &head.under);
     }
+    area
 }
 
 /// What Mr. Walrus says, in its bubble; new words pop up.
@@ -259,7 +313,11 @@ pub(in crate::shell::games) fn bubble(ui: &egui::Ui, places: &Places, scene: &mu
 fn bubble_fit(painter: &egui::Painter, places: &Places, says: &str, corner: Pos2, most: f32) -> (Pos2, f32) {
     let bottom = shoe::top(places);
     // No higher than this: the top row stands there.
-    let room = places.len(bottom - places.pick(90.0, 50.0));
+    let mut under: f32 = places.pick(90.0, 50.0);
+    if places.poker.is_some() {
+        under = under.max(places.purse.y + places.pick(14.0, 12.0));
+    }
+    let room = places.len(bottom - under) - 0.5;
     let widest = (most * 2.4).min(places.vw - corner.x - 8.0).max(most);
     let mut wide = most;
     loop {
@@ -273,6 +331,13 @@ fn bubble_fit(painter: &egui::Painter, places: &Places, says: &str, corner: Pos2
         }
         wide = (wide + 12.0).min(widest);
     }
+}
+
+/// Is there room for a long story under the top row and above the card box?
+pub(in crate::shell::games) fn room_for_a_story(painter: &egui::Painter, places: &Places) -> bool {
+    let (corner, most) = places.bubble();
+    let longest = "That\u{2019}s a link off my watch chain in Bartholom\u{2026}\u{2019}s ear. I\u{2019}ll win it back. Any day now.";
+    bubble_fit(painter, places, longest, corner, most).0.y >= places.pick(90.0, 50.0) - 0.5
 }
 
 fn bubble_pad(places: &Places) -> Vec2 {
@@ -289,7 +354,7 @@ fn walrus_job(places: &Places, says: &str) -> LayoutJob {
 
 /// The same bubble somewhere else: its top left and the most it is wide.
 pub(in crate::shell::games) fn bubble_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, at: (Pos2, f32), says: &str) {
-    boxed_words(ui, places, scene, at, says, walrus_job(places, says));
+    boxed_words(ui, places, scene, at, says, walrus_job(places, says), bubble_pad(places));
 }
 
 /// The same box with a buddy's words in it, in the table's own letters.
@@ -297,15 +362,57 @@ pub(in crate::shell::games) fn buddy_bubble_at(ui: &egui::Ui, places: &Places, s
     let font = sans(places, places.pick(15.0, 12.0)).font;
     let mut job = kit::spaced_job(says, font.clone(), ink::TEXT, 0.0);
     job.sections.iter_mut().for_each(|s| s.format.line_height = Some(font.size * 1.25));
-    boxed_words(ui, places, scene, at, says, job);
+    boxed_words(ui, places, scene, at, says, job, bubble_pad(places));
 }
 
-fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str, mut job: LayoutJob) {
+/// A buddy's words centred on `mid`'s x, their top there, or their foot when
+/// `above`; kept between `left` and `right` (units).
+pub(in crate::shell::games) fn chat_bubble(ui: &egui::Ui, places: &Places, scene: &mut Scene, mid: Pos2, above: bool, (left, right): (f32, f32), says: &str) {
+    let font = sans(places, places.pick(15.0, 12.0)).font;
+    let mut job = kit::spaced_job(says, font.clone(), ink::TEXT, 0.0);
+    job.sections.iter_mut().for_each(|s| s.format.line_height = Some(font.size * 1.25));
+    let most = places.pick(220.0, 172.0);
+    let mut pad = bubble_pad(places) / places.s;
+    if places.poker.is_some_and(|p| p.tall) {
+        // Between the felt's edge and the ring beside the name.
+        pad.x -= 3.0;
+    }
+    let mut probe = job.clone();
+    probe.wrap.max_width = places.len(most - 2.0 * pad.x).max(1.0);
+    let size = ui.painter().layout_job(probe).size() / places.s + 2.0 * pad;
+    let x = (mid.x - size.x / 2.0).min(right - size.x).max(left);
+    let y = if above { mid.y - size.y } else { mid.y };
+    boxed_words(ui, places, scene, (pos2(x, y), most), says, job, pad * places.s);
+}
+
+/// Narrow the job as far as it takes no more lines, so that no word is left
+/// alone on the last one.
+fn balance(painter: &egui::Painter, job: &mut LayoutJob) {
+    let rows = |wide: f32| {
+        let mut probe = job.clone();
+        probe.wrap.max_width = wide;
+        painter.layout_job(probe).rows.len()
+    };
+    let (mut low, mut high) = (job.wrap.max_width / 2.0, job.wrap.max_width);
+    let lines = rows(high);
+    if lines < 2 {
+        return;
+    }
+    for _ in 0..6 {
+        let mid = (low + high) / 2.0;
+        if rows(mid) > lines { low = mid } else { high = mid }
+    }
+    job.wrap.max_width = high.ceil();
+}
+
+fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str, mut job: LayoutJob, pad: Vec2) {
     let painter = ui.painter();
-    let pad = bubble_pad(places);
     job.wrap.max_width = (places.len(most) - 2.0 * pad.x).max(1.0);
     // As many lines as the words take (the story's are long).
     job.wrap.max_rows = 8;
+    if places.poker.is_some() {
+        balance(painter, &mut job);
+    }
     let galley = painter.layout_job(job);
     let rect = Rect::from_min_size(places.at(corner), galley.size() + 2.0 * pad);
     let round = places.len(12.0);
@@ -323,9 +430,9 @@ fn headline_id() -> egui::Id {
     egui::Id::unique("full-table-headline")
 }
 
-/// The results line's box, moved under the headline drawn this frame if the
+/// A box of words (the results line, "Fair deal"), moved under the headline drawn this frame if the
 /// two would meet: a long amount makes either of them wide.
-fn clear_of_headline(ui: &egui::Ui, places: &Places, area: Rect) -> Rect {
+pub(in crate::shell::games) fn clear_of_headline(ui: &egui::Ui, places: &Places, area: Rect) -> Rect {
     let frame = ui.ctx().cumulative_frame_nr();
     let head = ui.data(|d| d.get_temp::<(u64, Rect)>(headline_id())).filter(|h| h.0 == frame);
     match head {
@@ -384,7 +491,7 @@ mod tests {
                 for (i, title) in ["You lose", "You win 888.8 quintillion"].into_iter().enumerate() {
                     scene.begin(1.0, false, &[5]);
                     let head = Head::new(title.to_owned(), String::new(), if i == 0 { Tone::Lose } else { Tone::Win });
-                    headline(ui, &places, &mut scene, i as u64, places.headline(false), &head, true);
+                    headline(ui, &places, &mut scene, i as u64, places.headline(), &head, true);
                     log(ui, &places, &[1, -1, 0, 1, -1], "−888.8 quintillion");
                     let drawn = ui.data(|d| d.get_temp::<(u64, Rect)>(headline_id())).map(|h| h.1);
                     let room = places.area(places.log());

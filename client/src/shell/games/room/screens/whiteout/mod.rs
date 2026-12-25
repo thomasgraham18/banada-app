@@ -236,7 +236,7 @@ impl Whiteout {
         chosen = self.choose(ui, &page).or(chosen);
         seats::pot(ui, &page);
 
-        let row = TopRow { title: "Whiteout", modes: &[], chosen: 0, right: Some("Cards"), also: None, save: host.save, note: None, book: None };
+        let row = TopRow { title: "Whiteout", modes: &[], chosen: 0, right: Some("Cards"), also: &[], extra: None, save: host.save, note: None, short: false, book: None };
         if tabletop::top_row_bare(ui, &Stage::new(&ctx, rect), &row, moves) == Some(Top::Right) {
             self.panel = if self.panel == Some(Panel::Cards) { None } else { Some(Panel::Cards) };
         }

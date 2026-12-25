@@ -580,8 +580,10 @@ pub fn tap_power(save: &IglooSave, stage: u32) -> Shells {
     let warm = if b.warm_mittens { 2 } else { 1 };
     let hands = Shells::from((1 + u64::from(stage.min(3))) * warm);
     let plain = hands.max(base_rate(save).div_rem(TAP_PART).0.times(warm));
-    let percent = 100 + MITTEN_PERCENT * u64::from(b.level(Tool::Mittens));
-    (plain.times(percent) + Shells::from(99u32)).div_rem(100).0
+    let level = b.level(Tool::Mittens);
+    let percent = 100 + MITTEN_PERCENT * u64::from(level);
+    // Every pair does something, also while a tap is a single shell.
+    (plain.times(percent) + Shells::from(99u32)).div_rem(100).0.max(plain + Shells::from(level))
 }
 
 /// Shells a minute with no flurry and nobody visiting: what the crew does

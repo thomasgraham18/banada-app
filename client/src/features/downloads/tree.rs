@@ -106,6 +106,7 @@ impl Tree {
         Ok(Tree { root, files: manifest.files.clone() })
     }
 
+    #[cfg(test)]
     pub fn all_paths(&self) -> BTreeSet<String> {
         self.root.file_paths().into_iter().collect()
     }

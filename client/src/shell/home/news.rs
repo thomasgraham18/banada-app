@@ -229,6 +229,7 @@ pub(super) fn show(ui: &mut egui::Ui, top: egui::Pos2, wide: f32, size: f32, lin
             });
         });
     }
+    crate::shell::buddy::village::keep_clear(&ui, "home news", ui.min_rect());
     asked
 }
 

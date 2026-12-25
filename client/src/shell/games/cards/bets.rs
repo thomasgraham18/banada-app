@@ -11,12 +11,11 @@ use banada_core::{
     shells::Shells,
 };
 
+pub(super) use crate::shell::games::full_table::CHIPS;
 use crate::shell::games::full_table::Why;
 
-/// What the chips of the rack are worth, in chips.
-pub(super) const CHIPS: [u32; 5] = [5, 10, 25, 50, 100];
-/// The places, by where they are on the table: left, middle, right. The first
-/// hand is always the middle one.
+/// The places, by where they are on the table: left, middle, right. Any of
+/// them may be bet first, or alone.
 pub(super) const MIDDLE: usize = 1;
 
 /// One place's bet and its side bets (Pairs, 21+3, Bounty), in chips.
@@ -186,8 +185,14 @@ impl Bets {
     pub fn step(&mut self, right: bool) {
         let mut row: Vec<usize> = (0..3).filter(|&i| self.on[i].main > 0).collect();
         match () {
-            _ if row.is_empty() => row.push(MIDDLE),
-            _ => row.extend([MIDDLE, 2, 0].into_iter().find(|&i| self.on[i].main == 0)),
+            _ if row.is_empty() => row.extend([0, MIDDLE, 2]),
+            _ => {
+                row.extend([MIDDLE, 2, 0].into_iter().find(|&i| self.on[i].main == 0));
+                // With the middle free they walk as they lie.
+                if self.on[MIDDLE].main == 0 {
+                    row.sort_unstable();
+                }
+            }
         }
         let at = row.iter().position(|&i| i == self.cursor).or_else(|| row.iter().position(|&i| i == MIDDLE)).unwrap_or(0);
         let next = if right { (at + 1).min(row.len() - 1) } else { at.saturating_sub(1) };
@@ -223,10 +228,6 @@ impl Bets {
                 None
             }
             Press::Ring(spot) => {
-                // The first hand is the middle one.
-                if spot != MIDDLE && self.on[spot].main == 0 && self.mains() == 0 {
-                    return Some(Full::Ring(MIDDLE));
-                }
                 if !self.up {
                     return Some(Full::Ring(spot));
                 }
@@ -244,9 +245,6 @@ impl Bets {
                 let bare = self.on[spot].main == 0;
                 if bare && !self.up {
                     return Some(Full::Ring(spot));
-                }
-                if bare && spot != MIDDLE && self.mains() == 0 {
-                    return Some(Full::Ring(MIDDLE));
                 }
                 let along = if bare { CHIPS[0] } else { 0 };
                 let now = self.on[spot].sides[side];
@@ -315,23 +313,17 @@ impl Bets {
     }
 
     /// Take a bet off the table: a side bet, or a hand's bet with its side
-    /// bets. False: the middle hand stays while another has a bet.
-    pub fn take_off(&mut self, spot: usize, side: Option<usize>) -> bool {
+    /// bets.
+    pub fn take_off(&mut self, spot: usize, side: Option<usize>) {
         match side {
             Some(side) => self.put(|on| on[spot].sides[side] = 0, spot),
-            None => {
-                if spot == MIDDLE && self.outer() {
-                    return false;
-                }
-                self.put(|on| on[spot] = PlaceBet::default(), spot);
-            }
+            None => self.put(|on| on[spot] = PlaceBet::default(), spot),
         }
-        true
     }
 
     /// Take `chip` chips off a bet: the chip on top. A hand's bet that would
-    /// be under the least goes altogether. False: it stays (see `take_off`).
-    pub fn peel(&mut self, spot: usize, side: Option<usize>, chip: u32) -> bool {
+    /// be under the least goes altogether.
+    pub fn peel(&mut self, spot: usize, side: Option<usize>, chip: u32) {
         match side {
             Some(side) => {
                 let left = self.on[spot].sides[side].saturating_sub(chip);
@@ -345,7 +337,6 @@ impl Bets {
                 self.put(|on| on[spot].main = left, spot);
             }
         }
-        true
     }
 
     fn put(&mut self, change: impl FnOnce(&mut [PlaceBet; 3]), spot: usize) {
@@ -404,7 +395,7 @@ impl Bets {
         self.history.clear();
         self.on = Default::default();
         self.unit = Some(unit);
-        self.last = MIDDLE;
+        (self.last, self.cursor) = (MIDDLE, MIDDLE);
         self.meant = None;
     }
 
@@ -412,8 +403,6 @@ impl Bets {
     pub fn why(&self, press: Press, _purse: u32) -> Why {
         let hand = |spot: usize, want: u32| if MAX_BET.saturating_sub(self.on[spot].main) < want { Why::Table } else { Why::Shells };
         match press {
-            Press::Ring(spot) if spot != MIDDLE && self.on[spot].main == 0 && self.mains() == 0 => Why::Middle,
-            Press::Tab(spot, _) if spot != MIDDLE && self.on[spot].main == 0 && self.mains() == 0 => Why::Middle,
             Press::Ring(_) | Press::Tab(..) if !self.up => Why::NoChip,
             Press::Tab(spot, side) if self.on[spot].sides[side] >= SIDE_MAX => Why::SideFull,
             Press::Tab(..) => Why::Shells,

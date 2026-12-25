@@ -136,7 +136,7 @@ impl BuddyUi {
         nav
     }
 
-    /// The tabs under the bar; the Collection says what it is beside them.
+    /// The tabs under the bar.
     fn tabs(&mut self, ui: &mut egui::Ui, sheet: &Sheet) -> Option<Nav> {
         let (fit, y) = (sheet.fit, tabs_y(sheet));
         // In one place on every page, so that the next press finds it there.

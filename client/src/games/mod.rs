@@ -18,6 +18,7 @@ pub mod gift;
 pub mod holdem;
 pub mod levels;
 pub mod market;
+pub mod plinko;
 pub mod pulse;
 pub mod save;
 #[cfg(test)]

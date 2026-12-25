@@ -389,7 +389,7 @@ impl<'a> Stage<'a> {
         let square = size * (0.92 / tall).min(1.0);
         let dust = snow::Dust::idle(&self.alive, seed(&d));
         let shake = dust.wiggle() * square;
-        self.stand_buddy(d, at, square, dust, move |painter, ground| {
+        self.stand_buddy(d, at, square, dust, true, move |painter, ground| {
             let ground = ground + vec2(shake, 0.0);
             // Mirrored: they look left, towards the middle of their own plot.
             let pose = Pose { flip: true, play: time.map(|t| (crate::sprite::Play::Idle, t)), ..Pose::default() };
@@ -405,8 +405,8 @@ impl<'a> Stage<'a> {
     /// The patch, shadow and lip of snow of a buddy standing at `at` (as tall
     /// as `at.width` where the scale is 1), with `draw` between them: it gets
     /// where the feet are. `square`: the side of the square it is drawn in,
-    /// `dust`: the snow on it.
-    pub fn stand_buddy(&mut self, d: Dressed, at: Place, square: f32, dust: snow::Dust, draw: impl FnOnce(&Painter, Pos2) + 'a) {
+    /// `dust`: the snow on it. `lip`: its feet are in the snow, not all of it on top.
+    pub fn stand_buddy(&mut self, d: Dressed, at: Place, square: f32, dust: snow::Dust, lip: bool, draw: impl FnOnce(&Painter, Pos2) + 'a) {
         let high = at.width * self.layout.per_unit(at.y);
         let ground = self.layout.to_screen(at.group, at.x, at.y);
         let width = high * 0.8;
@@ -462,7 +462,9 @@ impl<'a> Stage<'a> {
                 snow::fly(painter, over, &[arc(0.0), arc(0.25)], age);
             }
         });
-        self.lip(at, width, self.palette.snow(at.y - 40.0));
+        if lip {
+            self.lip(at, width, self.palette.snow(at.y - 40.0));
+        }
     }
 
     /// Paint it all: what lies, what stands from the back, the light, what is
