@@ -509,6 +509,7 @@ impl Scene {
     pub fn back(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, tilt: f32, after: f64) {
         if self.motion.appears(motion::key("back-in", id)) {
             card_sounds::play(Cue::Deal, self.now + after);
+            voices::dealt();
             if !self.hushed {
                 voices::walrus(voices::Line::Deal, 4, self.now);
             }

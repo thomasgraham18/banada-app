@@ -19,7 +19,10 @@ use super::{
     *,
 };
 use crate::games::by_book;
-use crate::services::igloo_sound::{self, Hit};
+use crate::services::{
+    igloo_sound::{self, Hit},
+    voices,
+};
 use crate::shell::games::full_table::{self as ft, count, Dropped, Nudge, Paid, Pile, Place, Places, Spot, Tally, Width};
 
 mod draw;
@@ -1015,7 +1018,13 @@ impl Cards {
         }
         self.solo.scene.play(ft::Clip::Pleased);
         // A chuckle, a bigger one for a big tip.
-        self.solo.thanks = Some(if chips >= 50 { ("Ho ho ho! Too kind.", time + 2.7) } else { ("Heh heh.", time + 1.9) });
+        self.solo.thanks = Some(if voices::tipped(time) {
+            ("Oh, thank you.", time + 2.7)
+        } else if chips >= 50 {
+            ("Ho ho ho! Too kind.", time + 2.7)
+        } else {
+            ("Heh heh.", time + 1.9)
+        });
     }
 
     /// A choice of yours: counted for tonight if the table took it.
