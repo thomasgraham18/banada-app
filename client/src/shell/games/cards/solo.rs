@@ -1018,8 +1018,8 @@ impl Cards {
         }
         self.solo.scene.play(ft::Clip::Pleased);
         // A chuckle, a bigger one for a big tip.
-        self.solo.thanks = Some(if voices::tipped(time) {
-            ("Oh, thank you.", time + 2.7)
+        self.solo.thanks = Some(if let Some(words) = voices::tipped(time) {
+            (words, time + 2.7)
         } else if chips >= 50 {
             ("Ho ho ho! Too kind.", time + 2.7)
         } else {

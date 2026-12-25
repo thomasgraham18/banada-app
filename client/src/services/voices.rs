@@ -71,6 +71,8 @@ pub enum Line {
     TipAsk,
     NoTip,
     TipThanks,
+    /// The other thanks, now and then.
+    TipThanksKindly,
     YouLose,
     ThreeWins,
     Streak,
@@ -137,6 +139,7 @@ impl Line {
             Line::TipAsk => &["21"],
             Line::NoTip => &["22"],
             Line::TipThanks => &["23"],
+            Line::TipThanksKindly => &["24"],
             Line::YouLose => &["07", "02", "08"],
             Line::ThreeWins => &["14"],
             Line::Streak => &["13"],
@@ -189,6 +192,8 @@ const PATIENCE: f64 = 20.0;
 /// How long he waits for a tip once he has asked, in seconds, drawn anew each
 /// time between these.
 const TIP_WAIT: (f64, f64) = (5.0, 10.0);
+/// His thanks are "thank you kindly" one time in this many, by chance.
+const KINDLY_ONE_IN: u64 = 4;
 /// A wait with no tip ends in his grumble one time in this many (otherwise in
 /// nothing), and never twice in `GRUMBLE_APART` seconds.
 const GRUMBLE_ONE_IN: u64 = 4;
@@ -323,11 +328,7 @@ impl Cast {
     }
 
     /// The recording to play for `line`, the takes in turn.
-    fn pick<'a>(&mut self, clips: &[(&str, &str, &'a [u8])], voice: &'static str, mut line: Line) -> Option<&'a [u8]> {
-        // Until his spoken thanks are recorded and approved, a chuckle.
-        if line == Line::TipThanks && !clips.iter().any(|c| c.0 == voice && c.1.starts_with("23-")) {
-            line = Line::Chuckle;
-        }
+    fn pick<'a>(&mut self, clips: &[(&str, &str, &'a [u8])], voice: &'static str, line: Line) -> Option<&'a [u8]> {
         let named = |name: &str| line.names().iter().position(|n| name == *n || name.strip_prefix(n).is_some_and(|r| r.starts_with('-')));
         let mut takes: Vec<_> = clips.iter().filter(|c| c.0 == voice).filter_map(|c| named(c.1).map(|at| (at, c.2))).collect();
         takes.sort_by_key(|t| t.0);
@@ -386,16 +387,17 @@ impl Cast {
         self.tip = None;
     }
 
-    /// A tip was given. True when he thanks for it aloud: he had asked.
-    fn tipped(&mut self, now: f64) -> bool {
-        let Some(tip) = self.tip.filter(|t| t.line != Line::TipThanks && now - t.seen <= GONE) else { return false };
+    /// A tip was given. What he says aloud to thank for it, if he had asked.
+    fn tipped(&mut self, now: f64) -> Option<Line> {
+        let tip = self.tip.filter(|t| matches!(t.line, Line::TipAsk | Line::NoTip) && now - t.seen <= GONE)?;
         // An ask that hasn't begun is left unsaid.
         if self.queued == Some((WALRUS, Line::TipAsk)) {
             self.queued = None;
         }
         // Right after what he is saying, never over it.
-        self.tip = Some(TipWait { line: Line::TipThanks, due: Some(now.max(self.busy_until + PAUSE)), ..tip });
-        true
+        let line = if self.one_in(KINDLY_ONE_IN) { Line::TipThanksKindly } else { Line::TipThanks };
+        self.tip = Some(TipWait { line, due: Some(now.max(self.busy_until + PAUSE)), ..tip });
+        Some(line)
     }
 
     /// The wait after his ask is over: what he says now, if anything.
@@ -608,9 +610,10 @@ pub fn dealt() {
     cast(Cast::dealt);
 }
 
-/// Mr. Walrus was tipped. True when he says his thanks aloud.
-pub fn tipped(now: f64) -> bool {
-    HAVE && CAST.with_borrow_mut(|c| c.tipped(now))
+/// Mr. Walrus was tipped. The words he says aloud for it, if he does.
+pub fn tipped(now: f64) -> Option<&'static str> {
+    let line = HAVE.then(|| CAST.with_borrow_mut(|c| c.tipped(now))).flatten()?;
+    Some(if line == Line::TipThanksKindly { "Oh, thank you kindly." } else { "Oh, thank you." })
 }
 
 /// Mr. Walrus says it one time in `n`.
@@ -785,8 +788,7 @@ mod tests {
     #[test]
     fn every_line_has_its_recording() {
         use Line::*;
-        // (His spoken thanks, 23, waits for a yes: a chuckle until then.)
-        let walrus = [Deal, YouWin, TipAsk, NoTip, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore];
+        let walrus = [Deal, YouWin, TipAsk, NoTip, TipThanks, TipThanksKindly, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore];
         // 07 and 14 are words only until a take keeps his accent.
         let tour = ["01", "02", "03", "04", "05", "06", "08", "09", "10", "11", "12", "13", "15", "16", "17", "18", "19"];
         let mut wanted: Vec<(&str, &str)> = walrus.iter().flat_map(|l| l.names().iter().map(|n| (WALRUS, *n))).collect();
@@ -806,7 +808,7 @@ mod tests {
     fn asked() -> Vec<(&'static str, Line)> {
         use Line::*;
         let buddy = [Hello, Packs, Installing, Chatter, Asleep, Broke, FriendIn, Fed];
-        let walrus = [Deal, YouWin, TipAsk, NoTip, TipThanks, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore];
+        let walrus = [Deal, YouWin, TipAsk, NoTip, TipThanks, TipThanksKindly, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore];
         let noises = [Chuckle, Laugh, Hmm, Ohh, Hum, Ha, Grumble];
         let mut all: Vec<(&str, Line)> = Species::ALL.iter().flat_map(|&s| buddy.map(|l| (of(s), l))).collect();
         all.extend(walrus.into_iter().chain(noises).map(|l| (WALRUS, l)));
@@ -880,12 +882,26 @@ mod tests {
         let mut c = grumbling();
         c.tip.as_mut().unwrap().seen = 2.0;
         c.busy_until = 3.0;
-        assert!(c.tipped(2.0));
-        assert!(!c.tipped(2.0), "once");
+        let thanks = c.tipped(2.0).unwrap();
+        assert_eq!(c.tipped(2.0), None, "once");
         let heard = watched(&mut c, 2.0, 30.0);
-        assert!(matches!(heard[..], [(at, Line::TipThanks)] if (3.0..4.0).contains(&at)), "{heard:?}");
+        assert!(matches!(heard[..], [(at, line)] if line == thanks && (3.0..4.0).contains(&at)), "{heard:?}");
         // With no ask, a tip gets no words.
-        assert!(!Cast::default().tipped(1.0));
+        assert_eq!(Cast::default().tipped(1.0), None);
+    }
+
+    #[test]
+    fn he_mostly_says_thank_you_and_now_and_then_kindly() {
+        let mut c = Cast::default();
+        let said: Vec<Line> = (0..400)
+            .map(|n| {
+                let now = f64::from(n);
+                c.tip = Some(TipWait { line: Line::NoTip, due: None, seen: now });
+                c.tipped(now).unwrap()
+            })
+            .collect();
+        let kindly = said.iter().filter(|&&l| l == Line::TipThanksKindly).count();
+        assert!((60..=140).contains(&kindly), "{kindly}");
     }
 
     #[test]
