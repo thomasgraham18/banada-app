@@ -1,33 +1,14 @@
-//! The column beside the buddy: the treat jar, the three tricks and this
-//! week's five steps to a bonus day.
+//! What hangs on the board: the three tricks, and this week's five steps to a
+//! bonus day.
 
 use super::*;
 
-/// How tall the jar and its number are, in units.
-pub(super) const JAR: f32 = 188.0;
 /// A trick's row.
-const TRICK: f32 = 82.0;
+const TRICK: f32 = 72.0;
 /// Under it while Windows' animations are off.
 const STILL_NOTE: f32 = 26.0;
 /// The week's circles.
-const CIRCLE: f32 = 92.0;
-/// Under its words, which may take two lines: clear of the shelf's glow.
-const UNDER_WEEK: f32 = 38.0;
-
-/// The jar. Returns its height.
-pub(super) fn jar(ui: &mut egui::Ui, fit: Fit, desk: &Desk, x: f32, y: f32) -> f32 {
-    let painter = ui.painter().clone();
-    let jar = desk.igloo.get().jar;
-    let art = fit.rect(x, y, 140.0, JAR);
-    igloo_art::paint_jar(&painter, art, jar as f32 / Trick::ALL[2].at() as f32);
-    let left = x + 170.0;
-    fit.label(&painter, left, y + 40.0, Align::Min, 19.0, kit::pal::amber(), "Treat jar");
-    fit.text(&painter, left, y + 98.0, Align::Min, text_strong, 64.0, kit::pal::warm_white(), &jar.to_string());
-    fit.text(&painter, left, y + 156.0, Align::Min, text, 23.0, kit::pal::muted(), "Fill it to teach tricks.");
-    let named = ui.interact(art, ui.scope_id().with("jar"), Sense::hover());
-    named.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Treat jar: {jar} in it")));
-    JAR
-}
+const CIRCLE: f32 = 72.0;
 
 pub(super) fn tricks_tall(desk: &Desk) -> f32 {
     let jar = desk.igloo.get().jar;
@@ -45,14 +26,14 @@ impl Pantry {
         for trick in Trick::ALL {
             let known = jar >= trick.at();
             let mut tall = TRICK;
-            let name_y = if known { top + TRICK / 2.0 } else { top + 30.0 };
+            let name_y = if known { top + TRICK / 2.0 } else { top + 26.0 };
             fit.words(&painter, x, name_y, Align::Min, text_strong, 27.0, 0.0, kit::pal::warm_white(), width - 200.0, trick.label());
             if known {
                 let mut ui = ui.new_child(egui::UiBuilder::new().id_salt(trick.label()).max_rect(ui.max_rect()));
                 let parts = [Part::Words("Show me")];
                 let mut button = Button::outline("Show me", &parts, kit::pal::mint());
                 button.enabled = desk.moves && !doing;
-                if fit.button(&mut ui, fit.rect(x + width - 160.0, top + 15.0, 160.0, 52.0), &button).clicked() {
+                if fit.button(&mut ui, fit.rect(x + width - 160.0, top + 11.0, 160.0, 50.0), &button).clicked() {
                     self.doing = Some((Doing::Trick(trick), ui.input(|i| i.time)));
                     self.says = Some(format!("{} has been practising.", desk.name()));
                 }
@@ -63,7 +44,7 @@ impl Pantry {
             } else {
                 let state = format!("{jar} of {}", trick.at());
                 fit.text(&painter, x + width, name_y, Align::Max, mono, 26.0, kit::pal::muted(), &state);
-                fit.progress(&painter, fit.rect(x, top + 58.0, width, 6.0), jar as f32 / trick.at() as f32, kit::pal::amber());
+                fit.progress(&painter, fit.rect(x, top + 50.0, width, 6.0), jar as f32 / trick.at() as f32, kit::pal::amber());
             }
             top += tall;
             painter.hline(fit.pos(x, 0.0).x..=fit.pos(x + width, 0.0).x, fit.pos(0.0, top - 1.0).y, Stroke::new(1.0, kit::look().line_soft));
@@ -83,7 +64,7 @@ fn week_words(desk: &Desk) -> (String, Color32) {
 }
 
 pub(super) fn week_tall(ui: &egui::Ui, fit: Fit, desk: &Desk, width: f32) -> f32 {
-    40.0 + CIRCLE + 40.0 + fit.second_line(ui.painter(), text, 23.0, width, &week_words(desk).0) + UNDER_WEEK
+    40.0 + CIRCLE + 40.0 + fit.second_line(ui.painter(), text, 23.0, width, &week_words(desk).0) + 20.0
 }
 
 /// This week's five steps to a bonus day. Returns their height.
@@ -106,12 +87,12 @@ pub(super) fn week(ui: &mut egui::Ui, fit: Fit, desk: &Desk, x: f32, y: f32, wid
             let place = Rect::from_center_size(at, Vec2::splat(radius * 2.0 - 1.0));
             fit::dashed(&painter, place, radius, fit.len(2.5).max(1.0), kit::look().line);
             if i == TREATS_A_WEEK - 1 {
-                let words = if circle < 80.0 { "+1" } else { "+1 day" };
+                let words = "+1";
                 fit.words(&painter, x + i as f32 * step + circle / 2.0, y + 40.0 + circle / 2.0, Align::Center, mono, 18.0, 0.0, kit::pal::muted(), circle - 6.0, words);
             }
         }
     }
     let (words, color) = week_words(desk);
     let more = fit.two_lines(&painter, x, y + 40.0 + circle + 30.0, Align::Min, text, 23.0, color, width, &words);
-    40.0 + circle + 40.0 + more + UNDER_WEEK
+    40.0 + circle + 40.0 + more + 20.0
 }

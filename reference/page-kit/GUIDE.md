@@ -58,8 +58,9 @@ Nothing on it scrolls, and the left menu is hidden. `client/src/shell/games/full
   table uses that and does not draw its own. In a drawing, `<div class="felt">` shows it. Around it is a rim of pale lines.
 - Cards are dark with big ranks; a total is a warm white pill on the last card's corner. The hand whose turn it is has a purple ring (`ink::VIOLET`), never mint or blue.
 - Keys: the two you always have are large and in the middle, mint Hit and coral Stand. What just became possible (Double, Split,
-  Surrender) stands in fixed places in a centred row above them; when splitting is possible it is the only one lit.
-  What only tidies up (Undo, Clear, ×2, Max) is small, grey blue and never lit. The letter sits in a little box.
+  Surrender) stands above them: Double and Surrender joined in the middle, and when splitting is possible they slide aside,
+  about 0.2 seconds, and Split comes in between, the only one lit.
+  What only tidies up (Undo, Clear, ×2, Max) is small, grey blue and never lit. The letter sits in a little box on the key's corner, never in the label.
 - The end of a round: a win is loud and mint with the amount. A loss is quiet, "You lose" in coral in a thin outline, top left.
   No sums, no reasons unless the result looks odd.
 - Help stays hidden until asked for.
