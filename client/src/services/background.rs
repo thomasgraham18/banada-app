@@ -302,9 +302,10 @@ mod imp {
         }
         let id = if crate::services::dirs::is_portable() { Toast::POWERSHELL_APP_ID } else { APP_ID };
         let (show, ctx) = (show.clone(), ctx.clone());
-        let result = Toast::new(id)
-            .title(title)
-            .text1(body)
+        let toast = Toast::new(id).title(title).text1(body);
+        // With Banada muted it comes without Windows' sound.
+        let toast = if crate::services::sound::muted() { toast.sound(None) } else { toast };
+        let result = toast
             .on_activated(move |_| {
                 show.raise();
                 ctx.request_repaint();

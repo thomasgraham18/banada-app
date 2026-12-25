@@ -513,6 +513,12 @@ pub struct Settings {
     /// The buddy never says anything unhinged (stored this way round so a
     /// missing field means "it may").
     pub skip_unhinged: bool,
+    /// How loud all of Banada is, 0 to 100 (`Settings::loudness`). `None`: full,
+    /// as it was mixed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_volume: Option<u8>,
+    /// All of it is silent; `app_volume` stays for when it isn't.
+    pub app_muted: bool,
     /// No card and chip sounds at the tables (this way round so a missing
     /// field means they play).
     pub skip_card_sounds: bool,
@@ -579,7 +585,31 @@ pub struct Settings {
     pub other: serde_json::Map<String, serde_json::Value>,
 }
 
+/// The stops of the slider of `Settings::app_volume`: one every 5.
+pub const VOLUME_STOPS: usize = 21;
+
 impl Settings {
+    /// Where the slider of the whole app's volume stands, of `VOLUME_STOPS`.
+    pub fn volume_stop(&self) -> usize {
+        usize::from(self.app_volume.unwrap_or(100).min(100)) * (VOLUME_STOPS - 1) / 100
+    }
+
+    /// The slider was put at `stop`. Whoever moves it wants to hear it.
+    pub fn set_volume_stop(&mut self, stop: usize) {
+        let to = (stop.min(VOLUME_STOPS - 1) * 100 / (VOLUME_STOPS - 1)) as u8;
+        self.app_volume = (to < 100).then_some(to);
+        self.app_muted = false;
+    }
+
+    /// What every sound is multiplied by. Squared, as ears go by ratios: the
+    /// middle of the slider sounds about half as loud.
+    pub fn loudness(&self) -> f32 {
+        if self.app_muted {
+            return 0.0;
+        }
+        (f32::from(self.app_volume.unwrap_or(100).min(100)) / 100.0).powi(2)
+    }
+
     /// May Banada come up with something by itself: a Windows pop-up, a buddy
     /// that speaks up, a friend at the door? The one place that decides it.
     pub fn may_disturb(&self) -> bool {
@@ -696,6 +726,8 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         skip_table_music: take(&mut fields, "skip_table_music"),
         music_volume: take(&mut fields, "music_volume"),
         pause_music: take(&mut fields, "pause_music"),
+        app_volume: take(&mut fields, "app_volume"),
+        app_muted: take(&mut fields, "app_muted"),
         skip_room_sound: take(&mut fields, "skip_room_sound"),
         skip_place_sounds: take(&mut fields, "skip_place_sounds"),
         place_volume: take(&mut fields, "place_volume"),
@@ -816,6 +848,7 @@ impl SettingsStore {
             Some(Loaded::SetAside) => (Settings::default(), true),
             Some(Loaded::Defaults | Loaded::LeaveAlone) | None => (Settings::default(), false),
         };
+        super::sound::set_volume(settings.loudness());
         let (fail_tx, failures) = mpsc::channel();
         // A file we couldn't read or move must not be saved over.
         let saves = dir
@@ -841,6 +874,7 @@ impl SettingsStore {
         let before = self.settings.clone();
         change(&mut self.settings);
         if self.settings != before {
+            super::sound::set_volume(self.settings.loudness());
             if let Some((tx, _)) = &self.saves {
                 let _ = tx.send(self.settings.clone());
             }
@@ -922,6 +956,26 @@ mod tests {
     impl Drop for TempDir {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn banada_starts_at_full_volume_and_mute_keeps_the_level() {
+        // Whoever comes from an older version hears it as it was.
+        let mut s: Settings = lenient(serde_json::from_str(r#"{"skip_room_sound":true}"#).unwrap());
+        assert!(!s.app_muted && s.loudness() == 1.0 && s.volume_stop() == VOLUME_STOPS - 1 && s.skip_room_sound);
+        s.set_volume_stop(10);
+        assert!(s.app_volume == Some(50) && s.volume_stop() == 10 && (0.2..0.3).contains(&s.loudness()));
+        s.app_muted = true;
+        assert!(s.loudness() == 0.0 && s.volume_stop() == 10);
+        let back = lenient(serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap());
+        assert!(back.app_muted && back.app_volume == Some(50));
+        // Moving it is meant to be heard.
+        s.set_volume_stop(20);
+        assert!(!s.app_muted && s.app_volume.is_none() && s.loudness() == 1.0);
+        for stop in 0..VOLUME_STOPS {
+            s.set_volume_stop(stop);
+            assert_eq!(s.volume_stop(), stop);
         }
     }
 

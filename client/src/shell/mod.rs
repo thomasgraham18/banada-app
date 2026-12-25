@@ -24,6 +24,7 @@ mod snow_run;
 pub(crate) mod sizes;
 pub mod tour;
 mod window_size;
+mod sound_panel;
 mod space_page;
 #[cfg(feature = "ui-testing")]
 mod test_control;
@@ -1484,6 +1485,7 @@ impl eframe::App for App {
         kit::smooth::rest_when_away(self.settings.get().rest_when_away);
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
+        sound_panel::before(&ctx);
         if self.jam.asking() {
             // Taken out, so no text field gets it too.
             let copied = ctx.input_mut(|i| {
@@ -1630,7 +1632,7 @@ impl eframe::App for App {
         self.close_blocked_banner(ui);
 
         let owner = self.owner();
-        self.help.show(ui, &owner, &mut self.notes);
+        self.help.show(ui, &owner, &mut self.notes, self.games.whole_window(self.page));
 
         if !wrapping {
             if let Some(go) = self.update_banner(ui) {
@@ -1805,6 +1807,8 @@ impl eframe::App for App {
         if self.settings.get().buddy.tour.is_none() {
             self.games.night_slip(&ctx, self.page);
         }
+
+        sound_panel::show(&ctx, &mut self.settings, self.buddy.moves());
 
         // The player card, over whatever page asked for it.
         if !wrapping {

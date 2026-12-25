@@ -10,8 +10,16 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- Your chip corner is one L with no wall inside it, and your mouse stays on the chips you hold.
+- Chips stay where you let go, a flick throws them, and they bounce and roll. A mess stays until you pick it up or restack.
+- A burst pile stays burst: no chip pulls itself back into a stack.
+- An empty place at Igloo 21 is a neon plus instead of "+ hand".
+- With several split hands at Igloo 21, the cards stay much bigger.
+- **Sound at the tables:** the Sound key at the top of every table drops a small panel with one volume for all of Banada, a mute and the room sound. The same volume is in Settings.
 - **Brick by Brick:** when the ice is full, a loose brick you can't see melts first, not one you just knocked out by the pointer.
+- At Igloo 21 a side bet's win stays up almost two seconds longer, while the hand goes on.
 - **Buddy names**: more unkind words are turned down.
+- **A new shell:** your shells are a pink and violet scallop now, everywhere they show.
 - **This PC**: a chosen app shows a real tick.
 - A blackjack on an odd bet of 1-shell chips pays the half shell, rounded your way (25 pays 38).
 - In very tall, narrow windows your chip stack stands up the left, not along the bottom.
@@ -24,6 +32,8 @@ Semantic Versioning.
 - **While you were out:** come home and what your crew cut counts up, each job says what it brought, and Collect (or Space) sends the shells flying into your purse.
 - **Cleaned out at Igloo 21:** when you can't cover the smallest chip, Mr. Walrus says so kindly, each chip shows how long until your village brings it, and B opens Brick by Brick.
 - At Igloo 21: Repeat shows its R, Space answers No thanks, Ask Mr. Walrus answers during insurance, and a push reads "last 0".
+- At Igloo 21, after Mr. Walrus asks for a tip he waits a few seconds before anything more, grumbles only now and then, and answers a tip.
+- At Igloo 21 a blackjack fans your two cards out in electric purple neon and counts the win in purple, instead of throwing a ring of chips.
 - At Igloo 21, holding a chip lights the Tip box instead of laying a box over Mr. Walrus.
 - At Igloo 21 your spare chips stand up the whole left side while nothing lies on the left place.
 - At Igloo 21, Double and Surrender stand joined in the middle and slide aside to let Split in.
@@ -37,7 +47,7 @@ Semantic Versioning.
 - At Igloo 21's friends' table the React key keeps clear of the other keys, friends' names sit under their buddies' paws, and a split of yours no longer hides a friend's total.
 - Igloo 21 in a tall window keeps a big stack on your left: smaller chips and many more piles, among friends too.
 - **Twelve new name tag frames** in the Snow Market, such as Tactical, Night Ops and Night Drive. Point at one and your buddy's sign wears it.
-- Igloo 21 has things to play with while you think: bend a card's corner, poke Mr. Walrus or your buddy, knock on the felt (each part of the table has its own note), and a flipped chip from your stack now tumbles.
+- Igloo 21 has things to play with while you think: bend a card's corner, poke Mr. Walrus or your buddy, knock on the felt (a heavy, soft thock, deeper on the near side), and a flipped chip from your stack now tumbles.
 - **Chips you can't afford yet** at Igloo 21 are empty spots with a ring that fills as you get closer, and the chip drops in once it's yours. The Tactical set keeps them classified, with a black bar over the number.
 - **Your Discord profile tells on you:** it says which Banada game you're at, with a picture for each and a line from
   Mr. Walrus about your streaks, your blackjacks and who's at the table. A Get Banada button sits under it. The
@@ -58,6 +68,7 @@ Semantic Versioning.
 - What your buddy grows into next is a surprise until it gets there: its walk counts the days and says no more.
 - The names of ages and animals have their capitals.
 - **Story, Collection and About** each have a color of their own beside Today, so you notice they are there. The small switches on the game pages and on Minecraft's page look the same.
+- **Request help** looks new: the pop-up says plainly that the other person will see your screen and use your PC, and the bars, the Stop button, the friends list, the guestbook and WinUtil's lists have the same rounded boxes.
 - **Mr. Walrus is a real 3D figure now**, everywhere he shows up: soft skin, a woven vest, ivory tusks, gold buttons, and eyes with lids that blink, wink and look around. No dark outline and no sticker edge. He moves just as he did.
 - **Igloo Hold'em has a new table**, solo and with friends: Mr. Walrus deals, the chips fly, you size a raise
   by laying chips in your ring, and the friends' table has the Rules and the room's sound too.

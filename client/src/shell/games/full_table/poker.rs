@@ -224,6 +224,7 @@ impl Places {
             long: true,
             crowd: false,
             poker: Some(own),
+            longest: 5,
         }
     }
 

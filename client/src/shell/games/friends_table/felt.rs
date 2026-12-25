@@ -507,8 +507,7 @@ impl Felt<'_> {
             let fan = p.hand_fan(at, cards.len());
             let mut here = Vec::new();
             for (i, (card, id)) in cards.iter().zip(&self.cloth.ids[seat][h]).enumerate() {
-                show.scene.glow(ui.painter(), p, Spot::Hand(at), p.card(at, cards.len(), i));
-                if show.scene.card_covered(ui.painter(), p, (self.cloth.round, seat, 1, *id as usize), p.card(at, cards.len(), i), Some(*card), dim, Cover::of(&fan, i)) {
+                if show.scene.hand_card(ui.painter(), p, Spot::Hand(at), i, (self.cloth.round, seat, 1, *id as usize), p.card(at, cards.len(), i), Some(*card), dim, Cover::of(&fan, i)) {
                     here.push(*card);
                 }
             }
@@ -517,7 +516,7 @@ impl Felt<'_> {
             }
             let live = dealt && !answer.over && chair.hands.get(h).is_some_and(|h| !h.done);
             let name = if of == 1 { "You have".to_owned() } else { format!("Hand {}", h + 1) };
-            labels::total_badge(ui, p, &fan, &here, live, dim, &name);
+            labels::total_badge(ui, p, &show.scene.leaning(Spot::Hand(at), &fan), &here, live, dim, &name);
         }
     }
 

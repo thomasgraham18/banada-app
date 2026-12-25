@@ -4,7 +4,7 @@
 
 use banada_ui::tip::Tip as _;
 use banada_ui::{
-    self as kit,
+    self as kit, boxed,
     buddy as art,
     scene::{self, Layout, Placed, Plate, Plot, Shown, Stage},
     sprite::Pose,
@@ -299,18 +299,29 @@ pub(super) fn more(ui: &mut egui::Ui, (house, plate): (Rect, usize), rest: &[usi
     let response = ui.interact(hit, ui.scope_id().with("more-friends"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "More friends"));
     let mut picked = None;
-    egui::Popup::menu(&response).show(|ui| {
-        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-            for &i in rest {
-                let place = &places[i];
-                let here = if place.here { "" } else { " · away" };
-                if ui.button(format!("{}{here}", name(place))).clicked() {
-                    picked = Some(place.key.to_owned());
-                    ui.close();
+    let color = kit::accent();
+    let shown = egui::Popup::menu(&response)
+        .frame(boxed::frame(color, boxed::ROUND).inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 13 }))
+        .show(|ui| {
+            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                for (n, &i) in rest.iter().enumerate() {
+                    let place = &places[i];
+                    let here = if place.here { "" } else { " · away" };
+                    let row = boxed::row(ui, &format!("{}{here}", name(place)), 190.0, false);
+                    if n + 1 < rest.len() {
+                        ui.painter().hline(row.rect.x_range().shrink(8.0), row.rect.bottom() + 0.5, egui::Stroke::new(1.0, kit::look().line.gamma_multiply(0.35)));
+                    }
+                    if row.clicked() {
+                        picked = Some(place.key.to_owned());
+                        ui.close();
+                    }
                 }
-            }
+            });
         });
-    });
+    if let Some(shown) = shown {
+        boxed::lip(&ui.ctx().layer_painter(shown.response.layer_id), shown.response.rect, color, boxed::ROUND);
+    }
     picked
 }
 

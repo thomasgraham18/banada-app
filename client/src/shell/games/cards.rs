@@ -65,6 +65,9 @@ pub(super) const REST: f64 = 0.7;
 pub(super) const STANDS: f64 = 2.5;
 pub(super) const SPLIT_STANDS: f64 = 2.5;
 pub(super) const SKIP_AFTER: f64 = 0.35;
+/// A side bet's win stays up this much longer, while the game goes on under it
+/// (Thomas: it was so easy to miss).
+pub(super) const SIDE_LINGERS: f64 = 1.75;
 /// Which Igloo 21 is on screen.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Mode {
@@ -561,7 +564,7 @@ impl Cards {
             chosen: modes.iter().position(|m| *m == mode).unwrap_or(0),
             right: Some("Rules"),
             // The room's sound, where the build has it.
-            also: tabletop::room_sound(desk.settings),
+            also: tabletop::SOUND,
             extra: None,
             save: &shown,
             note: note.as_ref().map(|(words, color)| (words.as_str(), *color)),
@@ -589,8 +592,7 @@ impl Cards {
                 ui.ctx().request_repaint();
             }
             Some(Top::Also(_)) => {
-                tabletop::turn_room_sound(desk.settings);
-                ui.ctx().request_repaint();
+                crate::shell::sound_panel::pressed(ui.ctx());
             }
             Some(Top::Extra) => {}
             Some(Top::Book) => {

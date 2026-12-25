@@ -459,7 +459,7 @@ fn no_key_lies_on_the_arch() {
                     page.show(ui, &mut desk);
                 });
                 out.textures_delta.clear();
-                keys = out.platform_output.accesskit_update.expect("it is on").nodes.into_iter().filter(|(_, n)| n.label().is_some_and(|l| l.starts_with("Sound o") || l == "Rules")).filter_map(|(_, n)| n.bounds()).collect();
+                keys = out.platform_output.accesskit_update.expect("it is on").nodes.into_iter().filter(|(_, n)| n.label().is_some_and(|l| l == "Sound" || l == "Rules")).filter_map(|(_, n)| n.bounds()).collect();
             }
             assert_eq!(keys.len(), 2);
             let lay = page.lay.expect("drawn");

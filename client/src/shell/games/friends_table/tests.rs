@@ -894,3 +894,14 @@ fn your_buddy_answers_the_result_at_the_friends_table_as_at_solos() {
     }
     assert!(wins > 0 && losses > 0 && answered >= wins, "{wins} wins, {losses} losses, {answered} answered");
 }
+
+/// A side bet's words stay 1.5 to 2 seconds longer than the 1.7 they had, and
+/// after a counted number has gone they still have that long.
+#[test]
+fn a_side_bets_words_stay_longer_at_the_friends_table() {
+    let mut anim = super::show::Show::default();
+    anim.called = Some((f64::INFINITY, "Pairs wins".into(), String::new()));
+    anim.words_stay(20.0);
+    let until = anim.called.as_ref().map_or(0.0, |c| c.0);
+    assert!((21.5..=22.0).contains(&until), "{until}");
+}

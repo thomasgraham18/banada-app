@@ -657,7 +657,9 @@ impl Go<'_> {
         painter.galley(pos2(x, middle - words.size().y / 2.0), words.clone(), ink);
         if let Some(amount) = amount {
             x += words.size().x + between / 2.0;
-            sticker::paint(painter, Rect::from_min_size(pos2(x, middle - shell.y / 2.0), shell), Sticker::Shell);
+            let picture = Rect::from_min_size(pos2(x, middle - shell.y / 2.0), shell);
+            sticker::on_coral(painter, sticker::fitted(picture, Sticker::Shell, 0.5), Sticker::Shell, 1.0);
+            sticker::paint(painter, picture, Sticker::Shell);
             x += shell.x + between / 2.0;
             painter.galley(pos2(x, middle - amount.size().y / 2.0), amount, ink);
         }
