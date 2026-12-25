@@ -38,6 +38,9 @@ pub trait Tip: Sized {
     fn tip_titled(self, color: Color32, title: &str, words: impl ToString) -> Self;
     /// A big amount, what it counts, and what a click does.
     fn tip_amount(self, color: Color32, amount: &str, of: &str, hint: &str) -> Self;
+    /// A named note that opens on a click, in the same card: `title` over
+    /// words lettered in `font` and `ink`.
+    fn note_on_click(self, color: Color32, title: &str, words: &str, font: egui::FontId, ink: Color32) -> Self;
     /// Anything, inside the same card.
     fn tip_ui(self, add: impl FnOnce(&mut Ui)) -> Self;
     /// An Igloo 21 side bet: what wins, shown as hands. `chips`: 0 is not on.
@@ -108,6 +111,21 @@ impl Tip for Response {
             }
             ui.add_space(3.0);
             centred(ui, width, hint);
+        });
+        self
+    }
+
+    fn note_on_click(self, color: Color32, title: &str, words: &str, font: egui::FontId, ink: Color32) -> Self {
+        let anchor = self.ctx.layer_transform_to_global(self.layer_id).map_or(self.rect, |t| t * self.rect);
+        egui::Popup::menu(&self).align(egui::RectAlign::BOTTOM).frame(Frame::NONE).gap(GAP).width(WIDE + 80.0).show(|ui| {
+            card(ui, color, anchor, |ui| {
+                let head = line(ui, title.to_uppercase(), mono(14.0), color, 1.5);
+                let body = balanced(ui, words, font, ink, 260.0);
+                let width = head.size().x.max(body.size().x);
+                centred(ui, width, head);
+                ui.add_space(3.0);
+                centred(ui, width, body);
+            });
         });
         self
     }

@@ -296,8 +296,8 @@ impl Hatch {
                     let dim = Pose { alpha: 0.3 + 0.5 * progress, angle: shake, ..Pose::default() };
                     let shape = Dressed { stage: Stage::Hatchling, ..Dressed::plain(Buddy { species, ..like }) };
                     art::paint_ice(painter, rect.shrink(side * 0.08), cracked.min(2), Pose { angle: shake, ..Pose::default() });
-                    let inside = Color32::from_rgb(0x1f, 0x4d, 0x8a);
-                    buddy3d::paint_shape(painter, &shape, Rect::from_center_size(rect.center() + vec2(0.0, side * 0.04), Vec2::splat(side * 0.46)), inside, dim);
+                    let inside = Color32::from_rgb(0x9f, 0xd8, 0xff);
+                    buddy3d::paint_shape(painter, &shape, Rect::from_center_size(rect.center() + vec2(0.0, side * 0.11), Vec2::splat(side * 0.4)), inside, dim);
                     ui.add_space(space::S);
                     let said = format!("\u{201c}{}\u{201d}", hint(species));
                     // Under the middle of its block.

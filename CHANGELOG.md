@@ -87,6 +87,13 @@ Semantic Versioning.
 - Downloads: the "Downloaded before" list and the "Use Downloads folder" button. What you have now says "Downloaded" where it stands.
 
 ### Fixed
+- The first-start questions and every block of ice are drawn in neon blocks, no more old sticker art.
+- Clicking your shells no longer pushes what stands beside the number.
+- Help keeps its lifebuoy beside it in small windows.
+- No leftover lines under the games in the game room.
+- On your buddy's card, the buy key stays, dimmed, when your shells don't reach far.
+- Mr. Walrus's lantern note and the emote tip glow like every other tip.
+- On the Minecraft page, the button under a failed download is no longer cut off in the smallest window.
 - Brick by Brick writes every large price the same short way, such as 13M, and says it right when one friend lives in the Guest igloo.
 - Each pair of Mittens in Brick by Brick adds at least one shell a tap, for a young buddy too.
 - Mr. Walrus's tour points more clearly: the Pantry keeps its tabs and your shells on screen, and no pointer lies over a key's letter or the bricks.
