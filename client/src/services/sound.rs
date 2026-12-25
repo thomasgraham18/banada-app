@@ -15,9 +15,15 @@ use std::{
 use windows_sys::Win32::Media::{
     Audio::{
         waveOutClose, waveOutGetPosition, waveOutOpen, waveOutPrepareHeader, waveOutReset, waveOutUnprepareHeader, waveOutWrite, PlaySoundW,
-        CALLBACK_NULL, HWAVEOUT, WHDR_BEGINLOOP, WHDR_ENDLOOP, SND_ASYNC, SND_MEMORY, SND_NODEFAULT, WAVEFORMATEX, WAVEHDR, WAVE_FORMAT_PCM, WAVE_MAPPER,
+        CALLBACK_EVENT, CALLBACK_NULL, HWAVEOUT, WHDR_BEGINLOOP, WHDR_ENDLOOP, WHDR_INQUEUE, SND_ASYNC, SND_MEMORY, SND_NODEFAULT, WAVEFORMATEX, WAVEHDR,
+        WAVE_FORMAT_PCM, WAVE_MAPPER,
     },
     MMTIME, TIME_BYTES, TIME_SAMPLES,
+};
+#[cfg(windows)]
+use windows_sys::Win32::{
+    Foundation::{CloseHandle, HANDLE},
+    System::Threading::{CreateEventW, GetCurrentThread, SetThreadPriority, WaitForSingleObject, THREAD_PRIORITY_HIGHEST},
 };
 
 #[cfg(windows)]
@@ -48,6 +54,12 @@ impl Song {
 
 #[cfg(windows)]
 fn open_output((rate, channels): (u32, u16)) -> Option<HWAVEOUT> {
+    open_with((rate, channels), 0, CALLBACK_NULL)
+}
+
+/// `told` is what `how` says Windows tells when it is done with a buffer.
+#[cfg(windows)]
+fn open_with((rate, channels): (u32, u16), told: usize, how: u32) -> Option<HWAVEOUT> {
     let mut out: HWAVEOUT = std::ptr::null_mut();
     let format = WAVEFORMATEX {
         wFormatTag: WAVE_FORMAT_PCM as u16,
@@ -58,8 +70,9 @@ fn open_output((rate, channels): (u32, u16)) -> Option<HWAVEOUT> {
         wBitsPerSample: 16,
         cbSize: 0,
     };
-    // SAFETY: both pointers are valid for the call; no callback is used.
-    let failed = unsafe { waveOutOpen(&mut out, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) };
+    // SAFETY: both pointers are valid for the call; `told` is nothing or an
+    // event that outlives the output, never a function.
+    let failed = unsafe { waveOutOpen(&mut out, WAVE_MAPPER, &format, told, 0, how) };
     (failed == 0).then_some(out)
 }
 
@@ -225,6 +238,155 @@ impl Drop for Player {
         self.stop();
         // SAFETY: open, and nothing plays any more.
         unsafe { waveOutClose(self.out) };
+    }
+}
+
+/// Stereo frames in one of a `Stream`'s blocks: 10 ms.
+pub const BLOCK: usize = 441;
+/// Blocks queued at most: what is written is heard 40 ms later.
+#[cfg(windows)]
+const BLOCKS: usize = 4;
+
+/// No sound outside Windows: there is never a stream.
+#[cfg(not(windows))]
+pub struct Stream(std::convert::Infallible);
+
+#[cfg(not(windows))]
+impl Stream {
+    pub fn open() -> Option<Stream> {
+        None
+    }
+
+    pub fn free(&self) -> bool {
+        match self.0 {}
+    }
+
+    pub fn write(&mut self, _block: &[i16; 2 * BLOCK]) -> bool {
+        match self.0 {}
+    }
+
+    pub fn wait(&self) {
+        match self.0 {}
+    }
+
+    pub fn played(&mut self) -> u64 {
+        match self.0 {}
+    }
+}
+
+/// An output that never ends: small blocks of 16-bit stereo, 44100 frames a
+/// second, filled as fast as they are played. For the thread that feeds it,
+/// which it puts ahead of the others.
+#[cfg(windows)]
+pub struct Stream {
+    out: HWAVEOUT,
+    /// Set by Windows each time it is done with a block.
+    done: HANDLE,
+    /// Boxed and never moved while Windows has them: each header points into
+    /// its samples.
+    blocks: Vec<(Box<WAVEHDR>, Box<[i16; 2 * BLOCK]>)>,
+    next: usize,
+    /// Frames heard, and the device's own count when last asked (it wraps).
+    played: u64,
+    position: u32,
+}
+
+#[cfg(windows)]
+impl Stream {
+    pub fn open() -> Option<Stream> {
+        // SAFETY: no name and no security attributes; an event that resets itself.
+        let done = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
+        if done.is_null() {
+            return None;
+        }
+        let Some(out) = open_with((44_100, 2), done as usize, CALLBACK_EVENT) else {
+            // SAFETY: made above and given to nothing.
+            unsafe { CloseHandle(done) };
+            return None;
+        };
+        // Dropping it from here on closes both.
+        let mut stream = Stream { out, done, blocks: Vec::new(), next: 0, played: 0, position: 0 };
+        for _ in 0..BLOCKS {
+            let mut pcm = Box::new([0i16; 2 * BLOCK]);
+            let mut header = Box::new(WAVEHDR { lpData: pcm.as_mut_ptr().cast(), dwBufferLength: (4 * BLOCK) as u32, ..Default::default() });
+            // SAFETY: `out` is open; header and samples are boxed and stay in
+            // `blocks` until `drop` took them back.
+            if unsafe { waveOutPrepareHeader(stream.out, &mut *header, HEADER) } != 0 {
+                return None;
+            }
+            stream.blocks.push((header, pcm));
+        }
+        // SAFETY: the pseudo handle of the calling thread is always valid.
+        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
+        Some(stream)
+    }
+
+    /// Is the next block Windows' no longer?
+    pub fn free(&self) -> bool {
+        let header: *const WAVEHDR = &*self.blocks[self.next].0;
+        // SAFETY: the header is alive; Windows writes its flags from another
+        // thread, hence the volatile read of that one field.
+        let flags = unsafe { std::ptr::addr_of!((*header).dwFlags).read_volatile() };
+        flags & WHDR_INQUEUE == 0
+    }
+
+    /// Queue the next block. `false`: the device is gone.
+    pub fn write(&mut self, block: &[i16; 2 * BLOCK]) -> bool {
+        if !self.free() {
+            return true;
+        }
+        let (header, _) = &mut self.blocks[self.next];
+        // SAFETY: the block is not queued, so its samples are ours to fill,
+        // through the very pointer Windows was given; `lpData` holds exactly
+        // one block. The header was prepared in `open`.
+        let queued = unsafe {
+            std::ptr::copy_nonoverlapping(block.as_ptr(), header.lpData.cast::<i16>(), block.len());
+            waveOutWrite(self.out, &mut **header, HEADER) == 0
+        };
+        self.next = (self.next + 1) % self.blocks.len();
+        queued
+    }
+
+    /// Until a block is done, or 20 ms.
+    pub fn wait(&self) {
+        // SAFETY: the event is ours and open.
+        unsafe { WaitForSingleObject(self.done, 20) };
+    }
+
+    /// Frames heard since it was opened.
+    pub fn played(&mut self) -> u64 {
+        let mut time = MMTIME { wType: TIME_SAMPLES, ..Default::default() };
+        // SAFETY: as in `Player::position`.
+        let now = unsafe {
+            if waveOutGetPosition(self.out, &mut time, size_of::<MMTIME>() as u32) != 0 {
+                return self.played;
+            }
+            match time.wType {
+                TIME_SAMPLES => time.u.sample,
+                TIME_BYTES => time.u.cb / 4,
+                _ => return self.played,
+            }
+        };
+        self.played += u64::from(now.wrapping_sub(self.position));
+        self.position = now;
+        self.played
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Stream {
+    fn drop(&mut self) {
+        // SAFETY: `out` is open. After the reset Windows is done with the
+        // headers, whose samples are still held here; then the event is
+        // nobody's but ours.
+        unsafe {
+            waveOutReset(self.out);
+            for (header, _pcm) in &mut self.blocks {
+                waveOutUnprepareHeader(self.out, &mut **header, HEADER);
+            }
+            waveOutClose(self.out);
+            CloseHandle(self.done);
+        }
     }
 }
 

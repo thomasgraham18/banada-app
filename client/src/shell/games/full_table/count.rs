@@ -1,0 +1,160 @@
+//! A big win's count, as times only: when each chip lands, what the number
+//! shows by then, and when the last hit comes (`Big.count` on the approved
+//! page). It paints nothing and plays nothing, so a table can be asked about
+//! any moment. Amounts are chips, times egui's seconds.
+
+use banada_core::blackjack::{self as rules, Card};
+
+/// A step's chip flies this long and lands on the step.
+pub(in crate::shell::games) const FLIGHT: f64 = 0.3;
+/// A small win's one flight a pile, and how far apart they leave.
+pub(in crate::shell::games) const SMALL_FLIGHT: f64 = 0.42;
+const APART: f64 = 0.06;
+/// The most the last of them may leave after the first, so that a small win is
+/// never slow however many piles it pays.
+const APART_ALL: f64 = 0.18;
+/// The wait before a big number's first step.
+const LEAD: f64 = 0.3;
+/// The number burns from this many top bets.
+const BURNS: f64 = 2.5;
+
+/// By tier: steps, seconds, and the breath before the last hit.
+const TIERS: [(usize, f64, f64); 4] = [(5, 0.6, 0.0), (10, 1.1, 0.09), (15, 1.9, 0.17), (20, 2.9, 0.26)];
+
+/// How big a win of `gain` is: from half a top bet, one, and two and a half.
+pub(in crate::shell::games) fn tier(gain: u64, top: u32) -> u8 {
+    let tops = gain as f64 / f64::from(top.max(1));
+    match () {
+        _ if tops >= BURNS => 3,
+        _ if tops >= 1.0 => 2,
+        _ if tops >= 0.5 => 1,
+        _ => 0,
+    }
+}
+
+/// Is his hidden card turned slowly? Only what is yours is asked: what rides,
+/// and each of your hands with whether it was given up. His cards aren't taken.
+pub(in crate::shell::games) fn slow_flip(riding: u64, top: u32, mine: &[(&[Card], bool)]) -> bool {
+    riding >= 3 * u64::from(top) && mine.iter().any(|(cards, given_up)| !given_up && rules::total(cards).0 <= 21)
+}
+
+/// One note of the count.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(in crate::shell::games) struct Step {
+    pub at: f64,
+    /// Which pile gets a chip now, and how much it is. `None`: nothing is paid
+    /// anywhere (a side bet's win already lies there).
+    pub pile: Option<(usize, u64)>,
+    /// The number from here on.
+    pub shown: u64,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub(in crate::shell::games) struct Count {
+    pub from: u64,
+    pub to: u64,
+    pub top: u32,
+    pub tier: u8,
+    pub start: f64,
+    pub steps: Vec<Step>,
+    /// When the last hit comes.
+    pub lands: f64,
+}
+
+impl Count {
+    /// From `from` (what was counted already) to `to`, `piles` being what each
+    /// paid pile gets. `moves` false: it is all there at once.
+    pub fn new(from: u64, to: u64, piles: &[u64], top: u32, start: f64, moves: bool) -> Count {
+        let from = from.min(to);
+        let gain = to - from;
+        let tier = tier(gain, top);
+        let (n, secs, breath) = TIERS[usize::from(tier)];
+        let n = n.max(piles.len());
+        // Each gap is shorter than the one before.
+        let weight = |i: usize| 1.0 - 0.62 * (i as f64 / (n - 1) as f64).powf(0.8);
+        let sum: f64 = (0..n).map(weight).sum();
+        let first = start + if tier > 0 { LEAD } else { 0.0 };
+        let m = piles.len();
+        let share = |k: usize| (n / m + usize::from(k < n % m)) as u128;
+        let part = |k: usize, paid: u128| ((u128::from(piles[k]) * paid * 2 + share(k)) / (share(k) * 2)) as u64;
+        let mut at = first;
+        let steps = (0..n)
+            .map(|i| {
+                if i > 0 {
+                    at += weight(i - 1) / sum * secs;
+                }
+                let pile = (m > 0).then(|| {
+                    let (k, paid) = (i % m, (i / m) as u128);
+                    (k, part(k, paid + 1) - part(k, paid))
+                });
+                let shown = from + ((u128::from(gain) * (i as u128 + 1) * 2 + n as u128) / (n as u128 * 2)) as u64;
+                Step { at: if moves { at } else { start }, pile, shown }
+            })
+            .collect();
+        let mut count = Count { from, to, top, tier, start, steps, lands: start };
+        if moves {
+            // A small win's chips may still be in the air at the last note.
+            let flying = if tier == 0 && m > 0 { start + count.leaves(m - 1) + SMALL_FLIGHT } else { start };
+            count.lands = (at + breath).max(flying);
+        }
+        count
+    }
+
+    /// How long after the start a small win's flight to pile `k` leaves.
+    pub fn leaves(&self, k: usize) -> f64 {
+        let piles = self.steps.iter().filter_map(|s| s.pile).map(|p| p.0 + 1).max().unwrap_or(0);
+        k as f64 * APART.min(APART_ALL / piles.saturating_sub(1).max(1) as f64)
+    }
+
+    pub fn landed(&self, now: f64) -> bool {
+        now >= self.lands
+    }
+
+    /// How many notes have sounded.
+    pub fn done(&self, now: f64) -> usize {
+        if self.landed(now) { self.steps.len() } else { self.steps.iter().take_while(|s| s.at <= now).count() }
+    }
+
+    /// What the number reads at `now`.
+    pub fn shown(&self, now: f64) -> u64 {
+        if self.landed(now) {
+            return self.to;
+        }
+        self.done(now).checked_sub(1).map_or(self.from, |i| self.steps[i].shown)
+    }
+
+    /// From this many chips the number burns.
+    pub fn burning(&self, shown: u64) -> bool {
+        shown as f64 >= BURNS * f64::from(self.top)
+    }
+
+    /// When it first burns, if it ever does.
+    pub fn burns_at(&self) -> Option<f64> {
+        if self.tier == 0 {
+            return None;
+        }
+        if self.burning(self.from) {
+            return Some(self.start);
+        }
+        self.steps.iter().find(|s| self.burning(s.shown)).map(|s| s.at)
+    }
+
+    /// How hot the number is, 0 to 1.
+    pub fn heat(&self, now: f64) -> f32 {
+        (self.shown(now) as f64 / (BURNS * f64::from(self.top))).min(1.0) as f32
+    }
+
+    /// End it at `now`: everything is there and the hit comes. False if it had.
+    pub fn skip(&mut self, now: f64) -> bool {
+        if self.landed(now) {
+            return false;
+        }
+        self.lands = now;
+        self.steps.iter_mut().for_each(|s| s.at = s.at.min(now));
+        true
+    }
+}
+
+#[cfg(test)]
+#[path = "count_tests.rs"]
+mod tests;

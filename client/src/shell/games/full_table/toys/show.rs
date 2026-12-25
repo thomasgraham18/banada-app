@@ -5,11 +5,13 @@ use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Rect, Sense, Stroke, St
 
 use banada_ui as kit;
 
-use super::heap::Walls;
-use crate::shell::games::full_table::Place;
+use super::heap::{outline, Walls};
 use super::stack::counts;
 use crate::services::card_sounds::{self, Cue};
-use crate::shell::games::full_table::{chips, draw, Places, Scene};
+use crate::shell::games::full_table::{chips, draw, Place, Places, Scene};
+
+/// How long the edge glows after a chip has left it.
+const GLOW_SECS: f64 = 0.7;
 
 /// Your part of the felt, in the table's units: everything left of the bets and
 /// the buttons, and across the top to your cards.
@@ -98,9 +100,7 @@ pub(in crate::shell::games) fn stack(
     let pointer = ui.input(|i| i.pointer.latest_pos()).map(to_units);
 
     // Picking up: only a press on a chip takes the pointer.
-    let mut over = false;
     if let Some(p) = pointer {
-        over = heap.walls().parts.iter().any(|r| r.contains(p));
         if moves && (heap.held.is_some() || heap.pick(p).is_some()) {
             let at = Rect::from_center_size(places.at(p), vec2(4.0, 4.0));
             let response = ui
@@ -125,16 +125,26 @@ pub(in crate::shell::games) fn stack(
         ui.ctx().request_repaint();
     }
 
-    // The walls, faintly, while you are at it.
+    // The edge of your felt shows only where a chip runs into it, and fades.
     let painter = ui.painter().clone();
-    if over || heap.held.is_some() || !heap.air.is_empty() {
-        for part in &heap.walls().parts {
-            painter.rect_stroke(
-                places.area(*part),
-                places.len(10.0),
-                Stroke::new(1.0, draw::ink::VIOLET.gamma_multiply(0.3)),
-                StrokeKind::Inside,
-            );
+    if let Some(at) = heap.take_bump() {
+        heap.glow = Some((at, now));
+    }
+    if let Some((at, since)) = heap.glow {
+        let fade = 1.0 - ((now - since) / GLOW_SECS) as f32;
+        if fade <= 0.0 {
+            heap.glow = None;
+        } else {
+            let (d, line) = (heap.d, outline(&heap.walls().parts, 12.0, heap.d * 0.15));
+            for (i, &a) in line.iter().enumerate() {
+                let b = line[(i + 1) % line.len()];
+                let near = 1.0 - a.lerp(b, 0.5).distance(at) / (d * 2.4);
+                if near > 0.0 {
+                    let color = draw::ink::VIOLET.gamma_multiply(near * fade);
+                    painter.line_segment([places.at(a), places.at(b)], Stroke::new(places.len(2.0).max(1.5), color));
+                }
+            }
+            ui.ctx().request_repaint();
         }
     }
 

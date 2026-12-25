@@ -42,6 +42,7 @@ pub mod pretend;
 pub mod prism_setup;
 pub mod quiz;
 pub mod ranks;
+pub mod rare;
 pub mod receipt;
 pub mod remote_help;
 pub mod rooms;

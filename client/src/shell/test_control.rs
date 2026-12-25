@@ -507,9 +507,21 @@ impl App {
             // The crown of the hands of the day on the player and a friend.
             "solo" => {
                 self.need_buddy()?;
-                let words = ["hand", "lost", "pushed", "bust", "blackjack", "split", "both", "four", "insurance", "even", "surrendered", "sides", "beside", "pair", "places", "places-over", "bets", "reshuffle"];
+                let words = ["hand", "lost", "pushed", "bust", "blackjack", "split", "both", "four", "insurance", "even", "surrendered", "sides", "beside", "pair", "places", "places-over", "bets", "reshuffle", "win-good", "win-big", "win-huge", "win-flip", "win-blackjack", "win-side", "win-rare"];
                 let word = one_of(first, &words, str::to_owned, "state")?;
                 self.games.test_solo(word, &mut self.settings, &mut self.friends);
+                self.go(Page::Igloo21);
+                self.test_state()
+            }
+            "rare" => {
+                self.need_buddy()?;
+                let how = one_of(first, &["none", "some", "all"], str::to_owned, "book")?;
+                self.games.test_rare(how);
+                self.test_state()
+            }
+            "book" => {
+                self.need_buddy()?;
+                self.games.test_book();
                 self.go(Page::Igloo21);
                 self.test_state()
             }
@@ -623,7 +635,7 @@ impl App {
                 self.test_state()
             }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, story <chapters>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, chess <state>, crown [off], trophies, winter, decor <key|all|none>, items <all|none|names>, haul <shells>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, sign <state>, account <off|needed|waiting|in>, reveal [back], useful [off], state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, story <chapters>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, rare <none|some|all>, book, chess <state>, crown [off], trophies, winter, decor <key|all|none>, items <all|none|names>, haul <shells>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, sign <state>, account <off|needed|waiting|in>, reveal [back], useful [off], state.".into()),
         }
     }
 

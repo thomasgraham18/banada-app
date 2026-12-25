@@ -598,7 +598,7 @@ fn answer(mut stream: TcpStream, state: &str) -> Option<Callback> {
 
 /// The mark on the browser's tab, inside the page: nothing else is served.
 fn tab_icon() -> String {
-    const SVG: &str = include_str!("../../../assets/brand/neon-script-b/neon-script-b-icon-tile.svg");
+    const SVG: &str = include_str!("../../../assets/brand/neon-cubes/banada-small.svg");
     let escaped: String = SVG
         .bytes()
         .map(|b| match b {
