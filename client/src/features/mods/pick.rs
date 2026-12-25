@@ -10,7 +10,7 @@ use banada_ui::{
     text, text_strong,
     tip::Tip as _,
 };
-use eframe::egui::{self, pos2, vec2, Align, Color32, FontId, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder};
+use eframe::egui::{self, pos2, vec2, Align, Color32, FontId, Layout, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder};
 
 use super::{
     job::{Job, Outcome, STEPS},
@@ -239,10 +239,12 @@ fn log_link(ui: &mut Ui, size: Size, at: egui::Pos2, align: Align, open: bool, a
 fn log(ui: &mut Ui, size: Size, job: &Job) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size.px(130.0)), Sense::hover());
     ui.painter().rect_stroke(rect, size.px(10.0), Stroke::new(1.0, look().line_soft), StrokeKind::Inside);
-    let mut child = ui.new_child(UiBuilder::new().max_rect(rect.shrink(size.px(8.0))).id_salt("mods-log"));
+    let mut child = ui.new_child(UiBuilder::new().max_rect(rect.shrink(size.px(8.0))).layout(Layout::top_down(Align::Min)).id_salt("mods-log"));
     egui::ScrollArea::vertical().max_height(child.max_rect().height()).auto_shrink([false, false]).stick_to_bottom(true).show(&mut child, |ui| {
         let font = size.font(mono, 14.0);
         ui.spacing_mut().item_spacing.y = 3.0;
+        // The bar stands over the right edge: the lines stop short of it.
+        ui.set_max_width(ui.available_width() - 12.0);
         let line = |ui: &mut Ui, words: String| {
             ui.add(egui::Label::new(egui::RichText::new(words).font(font.clone()).color(pal::muted())).wrap());
         };
