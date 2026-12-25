@@ -58,6 +58,7 @@ Semantic Versioning.
 - What your buddy grows into next is a surprise until it gets there: its walk counts the days and says no more.
 - The names of ages and animals have their capitals.
 - **Story, Collection and About** each have a color of their own beside Today, so you notice they are there. The small switches on the game pages and on Minecraft's page look the same.
+- **Request help** looks new: the pop-up says plainly that the other person will see your screen and use your PC, and the bars, the Stop button, the friends list, the guestbook and WinUtil's lists have the same rounded boxes.
 - **Mr. Walrus is a real 3D figure now**, everywhere he shows up: soft skin, a woven vest, ivory tusks, gold buttons, and eyes with lids that blink, wink and look around. No dark outline and no sticker edge. He moves just as he did.
 - **Igloo Hold'em has a new table**, solo and with friends: Mr. Walrus deals, the chips fly, you size a raise
   by laying chips in your ring, and the friends' table has the Rules and the room's sound too.
