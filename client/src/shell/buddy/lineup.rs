@@ -260,15 +260,17 @@ pub(in crate::shell) fn ask_card(ctx: &egui::Context, key: &str) {
 }
 
 /// A buddy drawn in `rect` (a seat at a table, a guest) is a button: it
-/// opens its card. `whose`: who it belongs to, for the tip.
+/// opens its card (an empty `key`: your own). `whose`: who it belongs to, for
+/// the tip.
 pub(in crate::shell) fn opens_card(ui: &egui::Ui, rect: Rect, key: &str, whose: &str) {
     use banada_ui::tip::Tip as _;
+    let words = if key.is_empty() { "Your card".to_owned() } else { format!("{whose}'s card") };
     let response = ui.interact(rect, ui.scope_id().with(("whose-card", key)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{whose}'s card")));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words.clone()));
     if response.clicked() {
         ask_card(ui.ctx(), key);
     }
-    response.tip(whose);
+    response.tip(if key.is_empty() { &words } else { whose });
 }
 
 /// What paints your buddy at a table: while it is away from its place it is on

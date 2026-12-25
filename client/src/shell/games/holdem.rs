@@ -6,7 +6,7 @@
 
 mod friends;
 mod lesson;
-mod lines;
+pub(super) mod lines;
 mod lobby;
 mod solo;
 mod table;

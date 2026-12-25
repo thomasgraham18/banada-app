@@ -413,6 +413,11 @@ impl Places {
         self.rect.min + p.to_vec2() * self.s
     }
 
+    /// Where a point on the screen is, in units.
+    pub fn unit(&self, p: Pos2) -> Pos2 {
+        ((p - self.rect.min) / self.s).to_pos2()
+    }
+
     /// A rectangle in units as one on the screen.
     pub fn area(&self, r: Rect) -> Rect {
         Rect::from_min_max(self.at(r.min), self.at(r.max))
@@ -897,6 +902,25 @@ impl Places {
     pub fn tip_zone(&self) -> Rect {
         let (w, h) = self.pick((200.0, 140.0), (130.0, 92.0));
         Rect::from_min_size(pos2(self.cx - w / 2.0, self.yb - h - 6.0), vec2(w, h))
+    }
+
+    /// How far inside the felt's edge `p` is, in units; below nothing: off it.
+    pub fn on_felt(&self, p: Pos2) -> f32 {
+        let across = (p.x - self.cx).abs();
+        if !self.long {
+            let far = vec2(across / self.rx, (p.y - self.cy).max(0.0) / self.ry).length();
+            // `ice::outline`: its two far corners are round as well.
+            let (high, r) = (self.cy - self.yb, (self.cy - self.yb).min(46.0));
+            let corner = vec2((across - self.rx + r).max(0.0) / r, (self.cy - p.y).max(0.0) / high).length();
+            let round = if across > self.rx - r { (1.0 - corner) * r } else { f32::INFINITY };
+            return (p.y - self.yb).min((1.0 - far) * self.rx.min(self.ry)).min(round);
+        }
+        // `ice::long_outline`, whose corners are rounder at the bottom.
+        let foot = self.vh - self.pick(12.0, 8.0) - self.rim;
+        let r = if p.y < (self.yb + foot) / 2.0 { 40.0 } else { self.pick(150.0, 96.0) };
+        let half = vec2(self.rx, (foot - self.yb) / 2.0);
+        let out = vec2(across, (p.y - (self.yb + foot) / 2.0).abs()) - half + Vec2::splat(r);
+        r - out.max(Vec2::ZERO).length() - out.max_elem().min(0.0)
     }
 
     /// Where a headline's top middle stands: left of him, over the felt's rim,
