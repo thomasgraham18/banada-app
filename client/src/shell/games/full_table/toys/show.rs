@@ -61,11 +61,7 @@ fn walls(places: &Places, friends: bool) -> Walls {
                 pos2(seat.chip.x + p(65.0, 46.0), seat.chip.y + p(30.0, 22.0)),
             ));
         }
-        let (dx, w, h) = places.pick((520.0, 84.0, 34.0), (322.0, 64.0, 28.0));
-        off.push(Rect::from_min_size(
-            pos2(places.cx - dx, places.rack - h / 2.0),
-            vec2(w, h),
-        ));
+        off.push(places.react());
     }
     // And the Restack button.
     off.push(restack_room(places, pos2(left, top)));
