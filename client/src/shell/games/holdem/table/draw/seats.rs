@@ -159,11 +159,21 @@ impl Table {
         }
         if let Some(note) = who.note.filter(|_| !gone) {
             let style = labels::sans(places, places.pick(12.0, 11.0));
-            let wide = places.seat_name(at).width().max(picture.width() * 1.2);
-            // A very small window has a shorter word for it.
-            let full = ui.painter().layout_no_wrap(note.to_owned(), style.font.clone(), ink::CYAN).size().x;
-            let shown = if full > places.len(wide) { "Stand-in" } else { note };
-            centred(ui, places, pos2(picture.center().x, picture.top()), wide, shown, note, &style, ink::CYAN);
+            let wide = places.seat_note_wide(at);
+            let fits = |words: &str| ui.painter().layout_no_wrap(words.to_owned(), style.font.clone(), ink::CYAN).size().x <= places.len(wide);
+            let mid = pos2(picture.center().x, picture.top());
+            // Over two lines where one has no room; a very small window has a
+            // shorter word for it.
+            let half = note.match_indices(' ').map(|(i, _)| i).min_by_key(|&i| i.abs_diff(note.len() / 2)).map(|i| (&note[..i], &note[i + 1..]));
+            match half {
+                Some((a, b)) if !fits(note) && fits(a) && fits(b) => {
+                    centred(ui, places, mid - vec2(0.0, places.pick(15.0, 12.5)), wide, a, note, &style, ink::CYAN);
+                    tt::words(ui.painter(), places.at(mid), Align2::CENTER_TOP, places.len(wide), b, &style, ink::CYAN);
+                }
+                _ => {
+                    centred(ui, places, mid, wide, if fits(note) { note } else { "Stand-in" }, note, &style, ink::CYAN);
+                }
+            }
         }
         let turn = self.on_turn(input, chair);
         let area = places.seat_name(at);

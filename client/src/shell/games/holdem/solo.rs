@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use banada_core::{
     blackjack::in_shells,
+    buddy::Temper,
     holdem::{
         advice, decide, mine, table, Game, Gesture, Mine, Move, Rng, Shown, Style, TableView, Emote, SEATS, START,
     },
@@ -237,7 +238,7 @@ impl SoloTable {
             };
             // Not every time: a table that never stops talking is tiring.
             if all_in || self.dice.below(5) == 0 {
-                self.manners[seat].said = Some((lines::said(temper, event, &mut self.dice).to_owned(), time));
+                quip(&mut self.manners, &mut self.dice, seat, (temper, event), time);
             }
         }
         let game = &live.game;
@@ -591,9 +592,19 @@ impl SoloTable {
                 self.manners[seat].reaction = Some((if won { Emote::Cheer } else { Emote::Facepalm }, time));
             } else if out || won && self.dice.below(2) == 0 {
                 let event = if out { Event::Out } else { Event::Win };
-                self.manners[seat].said = Some((lines::said(who.temper, event, &mut self.dice).to_owned(), time));
+                quip(&mut self.manners, &mut self.dice, seat, (who.temper, event), time);
                 self.manners[seat].reaction = Some((if out { Emote::Facepalm } else { Emote::Cheer }, time));
             }
         }
+    }
+}
+
+/// A buddy says something, unless another of its temper just said the very
+/// same.
+fn quip(manners: &mut [Manner], dice: &mut Rng, seat: usize, (temper, event): (Temper, Event), time: f64) {
+    let words = lines::said(temper, event, dice);
+    let echo = manners.iter().filter_map(|m| m.said.as_ref()).any(|(said, at)| said == words && time - at < 8.0);
+    if !echo {
+        manners[seat].said = Some((words.to_owned(), time));
     }
 }

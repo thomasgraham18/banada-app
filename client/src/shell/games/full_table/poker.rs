@@ -333,7 +333,7 @@ impl Places {
         let seat = self.poker_seat(at);
         let w = if open { self.pick(56.0, 36.0) } else { self.pick(44.0, 29.0) };
         let step = if open { w + self.pick(5.0, 3.0) } else { w * 0.62 };
-        let left = seat.cards.x - (w + step) / 2.0;
+        let left = seat.cards.x + if open { self.open_aside(at) } else { 0.0 } - (w + step) / 2.0;
         let top = seat.cards.y - if open { seat.lift } else { 0.0 };
         [0.0, 1.0].map(|c| Rect::from_min_size(pos2(left + c * step, top), vec2(w, w * 1.4)))
     }
@@ -346,7 +346,29 @@ impl Places {
             _ if open => self.pick(56.0, 36.0) * 1.4 - seat.lift + self.pick(16.0, 11.5),
             _ => self.pick(62.0, 41.0),
         };
-        seat.cards + vec2(0.0, down)
+        seat.cards + vec2(if open { self.open_aside(at) } else { 0.0 }, down)
+    }
+
+    /// How far open cards move over from a buddy that stands beside them, so
+    /// that no tail or wing touches the wider pair.
+    fn open_aside(&self, at: usize) -> f32 {
+        let seat = self.poker_seat(at);
+        let across = seat.cards.x - seat.buddy.x;
+        if at >= 5 || across.abs() < 1.0 {
+            return 0.0;
+        }
+        let half = self.pick(56.0, 36.0) + self.pick(5.0, 3.0) / 2.0;
+        let clear = self.seat_picture(at).width() / 2.0 + self.pick(8.0, 6.0) + half;
+        across.signum() * (clear - across.abs()).max(0.0)
+    }
+
+    /// The widest that words centred over a seat's buddy may be: a buddy at
+    /// the rim's side has little room on the felt.
+    pub fn seat_note_wide(&self, at: usize) -> f32 {
+        let (seat, picture) = (self.poker_seat(at), self.seat_picture(at));
+        let wide = self.seat_name(at).width().max(picture.width() * 1.2);
+        let beside = at < 5 && (seat.cards.x - seat.buddy.x).abs() >= 1.0;
+        if beside { wide.min(2.0 * (self.rx - 6.0 - (seat.buddy.x - self.cx).abs())) } else { wide }
     }
 
     /// The dealer button at a seat; `None`: yours.

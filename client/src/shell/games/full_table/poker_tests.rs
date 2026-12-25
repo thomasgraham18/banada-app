@@ -360,7 +360,7 @@ fn a_buddys_name_stands_clear_under_its_picture() {
 fn his_long_lines_end_above_the_card_box_and_clear_of_the_purse() {
     use crate::shell::games::full_table::{labels, shoe};
     let lines = [
-        "All bets are in. Best hand wins.",
+        "Bets go to the pot. Best hand wins.",
         "Leave this game? You finish last.",
         "NorthernL\u{2026} raised. 2,000 to stay in.",
         "I\u{2019}d fold. Too dear for that hand.",
@@ -383,6 +383,26 @@ fn his_long_lines_end_above_the_card_box_and_clear_of_the_purse() {
             assert!(places.rect.contains_rect(bubble.shrink(1.0)), "{w}x{h}: {line} off the page");
             assert!(bubble.bottom() <= places.at(pos2(0.0, shoe::top(&places))).y + 1.0, "{w}x{h}: {line} on the box");
             assert!(bubble.top() >= places.at(places.purse).y + places.len(places.pick(14.0, 12.0)) - 1.0, "{w}x{h}: {line} in the purse");
+        }
+    }
+}
+
+/// Beside a buddy the open cards leave room for a tail, and what is said over
+/// it stays on the felt.
+#[test]
+fn a_buddy_at_the_side_has_room_round_it() {
+    for (w, h) in pages() {
+        let p = at(w, h);
+        for i in 0..5 {
+            let (picture, cards) = (p.seat_picture(i), p.seat_cards(i, true));
+            let pair = cards[0].union(cards[1]);
+            if (pair.center().x - picture.center().x).abs() > 1.0 {
+                let gap = (picture.left() - pair.right()).max(pair.left() - picture.right());
+                assert!(gap >= p.pick(8.0, 6.0) - 0.1, "{w}x{h} place {i}: {gap}");
+                let half = p.seat_note_wide(i) / 2.0;
+                assert!((picture.center().x - p.cx).abs() + half <= p.rx - 5.9, "{w}x{h} place {i}: words on the rim");
+                assert!(half >= 26.0, "{w}x{h} place {i}: {half}");
+            }
         }
     }
 }
