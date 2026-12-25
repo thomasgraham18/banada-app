@@ -86,6 +86,10 @@ pub struct Heap {
     pub air: Vec<Loose>,
     pub held: Option<Held>,
     walls: Walls,
+    /// Where a chip last ran into the edge of your felt, till it is shown.
+    bumped: Option<Pos2>,
+    /// The same, and when: the edge glows there for a moment.
+    pub glow: Option<(Pos2, f64)>,
     /// A chip's width.
     pub d: f32,
     /// What was last laid out.
@@ -111,6 +115,11 @@ impl Heap {
 
     pub fn walls(&self) -> &Walls {
         &self.walls
+    }
+
+    /// Where a chip has just run into the edge, if one has.
+    pub fn take_bump(&mut self) -> Option<Pos2> {
+        self.bumped.take()
     }
 
     pub fn chips(&self) -> usize {
@@ -351,6 +360,10 @@ impl Heap {
             h.speed = vec2(0.0, 0.0);
         }
         (h.at, h.moved, h.last) = (at, true, now);
+        let held_in = self.walls.inside(at, self.d);
+        if held_in.distance(at) > 0.5 {
+            self.bumped = Some(held_in);
+        }
     }
 
     /// Let go. A press without a drag is the trick: the top chip flips, a press
@@ -490,6 +503,9 @@ impl Heap {
             }
             let next = c.at + c.speed * dt;
             let held_in = self.walls.inside(next, d);
+            if held_in.distance(next) > 0.5 {
+                self.bumped = Some(held_in);
+            }
             if (held_in.x - next.x).abs() > 0.01 {
                 c.speed.x *= -0.6;
             }
@@ -519,6 +535,46 @@ impl Heap {
     }
 }
 
+/// The edge of your felt as one line round it: the rectangles of `parts`, which
+/// share their top left corner, joined into one shape with round corners.
+/// Points about `step` apart, closed.
+pub fn outline(parts: &[Rect], corner: f32, step: f32) -> Vec<Pos2> {
+    let Some(&tall) = parts.iter().max_by(|a, b| a.max.y.total_cmp(&b.max.y)) else {
+        return Vec::new();
+    };
+    let (min, mut turns) = (tall.min, vec![tall.min]);
+    match parts.iter().find(|p| p.max.x > tall.max.x) {
+        Some(wide) => turns.extend([
+            pos2(wide.max.x, min.y),
+            wide.max,
+            pos2(tall.max.x, wide.max.y),
+        ]),
+        None => turns.push(pos2(tall.max.x, min.y)),
+    }
+    turns.extend([tall.max, pos2(min.x, tall.max.y)]);
+    let mut line = Vec::new();
+    let n = turns.len();
+    for i in 0..n {
+        let (before, at, after) = (turns[(i + n - 1) % n], turns[i], turns[(i + 1) % n]);
+        let r = corner
+            .min(at.distance(before) / 2.0)
+            .min(at.distance(after) / 2.0);
+        let (from, to) = (at + (before - at).normalized() * r, at + (after - at).normalized() * r);
+        for k in 0..=6 {
+            let t = k as f32 / 6.0;
+            line.push(from.lerp(at, t).lerp(at.lerp(to, t), t));
+        }
+        // Along the side to the next corner.
+        let next = corner
+            .min(after.distance(at) / 2.0)
+            .min(after.distance(turns[(i + 2) % n]) / 2.0);
+        let end = after + (at - after).normalized() * next;
+        let pieces = (to.distance(end) / step).ceil().max(1.0) as usize;
+        line.extend((1..pieces).map(|k| to.lerp(end, k as f32 / pieces as f32)));
+    }
+    line
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -532,6 +588,31 @@ mod tests {
         };
         h.lay(&[(0, 25), (3, 7)], walls, 60.0);
         h
+    }
+
+    #[test]
+    fn the_edge_is_one_line_with_nothing_inside_it() {
+        let parts = [
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(200.0, 600.0)),
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(350.0, 250.0)),
+        ];
+        let line = outline(&parts, 10.0, 8.0);
+        for p in &line {
+            let inner = parts.iter().any(|r| r.shrink(11.0).contains(*p));
+            let held = parts.iter().any(|r| r.expand(8.0).contains(*p));
+            assert!(!inner && held, "{p:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_chip_at_the_edge_bumps_it() {
+        let mut h = heap();
+        let top = h.piles[0].at - vec2(0.0, (h.piles[0].chips.len() - 1) as f32 * h.lift());
+        assert!(h.grab(top, 0.0));
+        h.drag(pos2(200.0, 300.0), 0.1);
+        assert_eq!(h.take_bump(), None);
+        h.drag(pos2(900.0, 300.0), 0.2);
+        assert!(h.take_bump().is_some_and(|p| p.x < 400.0));
     }
 
     fn settle(h: &mut Heap) {

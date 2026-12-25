@@ -14,6 +14,10 @@ Semantic Versioning.
 ### Added
 - **Emotes at Igloo 21:** right-click your buddy at the solo table for a wheel of eight moves, from a fist pump to a spin and a bow. Click one, or hold, slide and let go.
 
+### Fixed
+- **Your chip area at Igloo 21** no longer shows two overlapping boxes. Its edge only glows where a chip runs into it.
+- **Mr. Walrus's long lines** no longer cover the card box in smaller windows.
+
 ## [0.120.0] - 2026-12-24
 
 <!-- release: big -->
