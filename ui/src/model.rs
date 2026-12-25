@@ -334,6 +334,9 @@ struct Clip {
     joints: HashMap<String, Change>,
 }
 
+/// The most a buddy's body and head get longer or flatter in a move.
+const FIRM: f32 = 0.03;
+
 /// A species' clips, by name.
 #[derive(Default)]
 pub struct Moves(HashMap<String, Clip>);
@@ -391,6 +394,22 @@ impl Moves {
             clips.insert(name, clip);
         }
         Some(Moves(clips))
+    }
+
+    /// With hardly any squash and stretch of the body and the head: a buddy hops,
+    /// it doesn't go up and down like an accordion. All of it growing or
+    /// shrinking stays, and so does how it settles down to sleep.
+    pub(crate) fn firm(mut self) -> Moves {
+        let clips = self.0.iter_mut().filter(|(name, _)| !matches!(name.as_str(), "sleep" | "wake"));
+        for (joint, change) in clips.flat_map(|(_, clip)| clip.joints.iter_mut()) {
+            if matches!(joint.as_str(), "root" | "body" | "head") {
+                for by in change.stretch.iter_mut().flat_map(|t| t.values.iter_mut()) {
+                    let whole = by.iter().product::<f32>().max(1e-6).cbrt();
+                    *by = by.map(|v| whole * (v / whole).clamp(1.0 - FIRM, 1.0 + FIRM));
+                }
+            }
+        }
+        self
     }
 
     /// Has it this clip?
@@ -1484,6 +1503,31 @@ mod tests {
             for x in 0..7i32 {
                 let want = (((x - 3).pow(2) + (y - 2).pow(2)) as f32).sqrt();
                 assert!((d[(y * 7 + x) as usize] - want).abs() < 1e-3);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod firm_tests {
+    use banada_core::buddy::{Species, Stage};
+
+    use super::*;
+
+    /// No buddy's body goes up and down like an accordion in any move of it.
+    #[test]
+    fn no_buddy_squashes_or_stretches_much() {
+        for &species in Species::ALL {
+            for stage in Stage::ALL {
+                let Some(f) = crate::model_files::of(species, false, stage) else { continue };
+                for (clip, joints) in f.moves.0.iter().map(|(name, c)| (name.as_str(), &c.joints)).filter(|(name, _)| !matches!(*name, "sleep" | "wake")) {
+                    for joint in ["root", "body", "head"] {
+                        for [x, y, z] in joints.get(joint).and_then(|c| c.stretch.as_ref()).iter().flat_map(|t| &t.values) {
+                            let longer = y / (x * z).sqrt();
+                            assert!((0.93..1.07).contains(&longer), "{species:?} {stage:?} {clip} {joint}: {longer}");
+                        }
+                    }
+                }
             }
         }
     }

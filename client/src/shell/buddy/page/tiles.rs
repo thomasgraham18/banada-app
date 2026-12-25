@@ -193,6 +193,9 @@ const UNDER: f32 = 21.0;
 const LEAST: f32 = 112.0;
 /// What their words keep clear of the ring.
 const INSET: f32 = 14.0;
+/// Where the picture begins: under the figure at the top right, also while it
+/// is lifted.
+const TOP: f32 = 28.0;
 /// The room between tiles.
 pub(super) const GAP: f32 = 6.0;
 
@@ -213,7 +216,7 @@ pub(super) fn height(ui: &egui::Ui, fit: Fit, width: f32, tiles: &[Tile]) -> f32
     let words = tiles.iter().map(|one| {
         fit.second_line(ui.painter(), text_strong, NAME, room, one.title) + fit.second_line(ui.painter(), text, UNDER, room, &one.under)
     });
-    PICTURE + 82.0 + words.fold(0.0, f32::max)
+    TOP + PICTURE + 70.0 + words.fold(0.0, f32::max)
 }
 
 /// One bare tile in `rect` (units): picture, name, a small line, and what it
@@ -239,14 +242,14 @@ pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, one: &Tile, best: b
     }
     let over = goes.is_some() && response.hovered();
     let alpha = if one.done { 0.45 } else { 1.0 };
-    let lift = if over { 6.0 } else { 0.0 };
-    let picture = fit.rect(x + 4.0, y + 12.0 - lift, w - 8.0, PICTURE);
+    let lift = if over { 4.0 } else { 0.0 };
+    let picture = fit.rect(x + 4.0, y + TOP - lift, w - 8.0, PICTURE);
     let pose = kit::sprite::Pose { alpha, ..Default::default() };
     sticker::paint_in(&painter, sticker::fitted(picture, one.sticker, 0.5), one.sticker, pose);
     let name = if over { kit::accent() } else { kit::pal::text().gamma_multiply(alpha) };
     let under = if one.done { mint } else { kit::pal::muted() };
     let middle = x + w / 2.0;
-    let first = y + 12.0 + PICTURE + 21.0;
+    let first = y + TOP + PICTURE + 21.0;
     let more = fit.two_lines(&painter, middle, first, Align::Center, text_strong, NAME, name, w - INSET, one.title);
     fit.two_lines(&painter, middle, first + 30.0 + more, Align::Center, text, UNDER, under, w - INSET, &one.under);
     figures(fit, &painter, x + w - 8.0, y + 16.0, Align::Max, 21.0, mint.gamma_multiply(alpha), &format!("+{}", one.points));
