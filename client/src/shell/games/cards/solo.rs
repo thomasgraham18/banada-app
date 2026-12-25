@@ -508,7 +508,10 @@ impl Solo {
             }
             Step::Home => {
                 // His cards and yours go to the discard pile with the chips.
-                self.scene.sweep();
+                // The practice hand stays up while he talks about it.
+                if !self.practice {
+                    self.scene.sweep();
+                }
                 let home = self.scene.home();
                 self.scene.home_count(home);
             }

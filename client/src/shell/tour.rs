@@ -326,7 +326,7 @@ impl TourUi {
                             ui.add_space(space::M);
                             // Buttons beside the words, or under them where
                             // there is no room for both.
-                            if ui.available_width() > beside + 390.0 * k {
+                            if ui.available_width() > beside + 300.0 * k {
                                 let words_room = ui.available_width() - beside;
                                 ui.allocate_ui_with_layout(vec2(words_room, side.y), Layout::top_down(Align::Min), |ui| {
                                     ui.set_width(words_room);

@@ -519,7 +519,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     }
 
     // Once the chips leave for home, the cards are on their way to the pile.
-    let swept = show.stage >= At::Home;
+    let swept = show.stage >= At::Home && !solo.practice;
     // Mr. Walrus's cards.
     let n = show.dealer.max(2);
     let fan = places.dealer_fan(n);
