@@ -119,7 +119,11 @@ impl Table {
         let some = legal.filter(|l| l.raise.is_some());
         let worth = self.raise.worth();
         let faces: Vec<(String, String)> = worth.iter().map(|&v| (thousands(v), format!("{} chip", thousands(v)))).collect();
-        let chips: Vec<rack::RackChip> = faces.iter().map(|(label, name)| rack::RackChip { label, name }).collect();
+        // What of your stack isn't in the raise yet: a chip over it can't be had.
+        let left = input.mine.zip(input.view).and_then(|(m, v)| Some((m.seat, v.seats.get(m.seat)?.stack))).map_or(u32::MAX, |(me, own)| {
+            own.saturating_sub(legal.map_or(0, |l| self.laid(input, &l, me)))
+        });
+        let chips: Vec<rack::RackChip> = faces.iter().zip(worth).map(|((label, name), v)| rack::RackChip { label, name, near: rack::near(left.into(), v) }).collect();
         let held = self.raise.held();
         let clicked = rack::rack(ui, places, &mut self.scene, &chips, held.unwrap_or(usize::MAX), some.is_some());
         match clicked {

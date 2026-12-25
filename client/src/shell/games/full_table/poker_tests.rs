@@ -360,8 +360,8 @@ fn a_buddys_name_stands_clear_under_its_picture() {
 fn his_long_lines_end_above_the_card_box_and_clear_of_the_purse() {
     use crate::shell::games::full_table::{labels, shoe};
     let lines = [
-        "Every bet is in the pot now. Best hand wins it.",
-        "Leave this game? It counts as finishing last.",
+        "All bets are in. Best hand wins.",
+        "Leave this game? You finish last.",
         "NorthernL\u{2026} raised. 2,000 to stay in.",
         "I\u{2019}d fold. Too dear for that hand.",
         "Blinds go up. Bigger chips, too.",

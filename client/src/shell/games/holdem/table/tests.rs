@@ -372,7 +372,7 @@ fn every_line_of_the_walrus() {
         (Line::Street(Street::Flop), "The flop."),
         (Line::Street(Street::Turn), "The turn."),
         (Line::Street(Street::River), "The river."),
-        (Line::EveryBet, "Every bet is in the pot now. Best hand wins it."),
+        (Line::EveryBet, "All bets are in. Best hand wins."),
         (Line::WellPlayed, "Well played."),
     ];
     for (line, words) in all {

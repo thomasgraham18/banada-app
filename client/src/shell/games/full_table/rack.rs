@@ -211,7 +211,7 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
         let shut = chip.near < 1.0;
         let free = scene.locks.step(i, chip.near, scene.now, scene.moves);
         let on = i == picked && !shut;
-        let name = if shut { format!("{}, not enough shells yet", chip.name) } else if on { format!("{}, picked", chip.name) } else { chip.name.to_owned() };
+        let name = if shut { format!("{}, not enough left", chip.name) } else if on { format!("{}, picked", chip.name) } else { chip.name.to_owned() };
         let round = Rect::from_center_size(centre, Vec2::splat(d));
         let response = press(ui, id(("chip", i)), round, &name, enabled);
         // Only the chip itself is it, not its square's corners.

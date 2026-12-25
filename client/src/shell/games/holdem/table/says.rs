@@ -86,7 +86,7 @@ pub fn line(line: &Line, name: &dyn Fn(usize) -> String) -> String {
         Line::Street(Street::Flop) => "The flop.".to_owned(),
         Line::Street(Street::Turn) => "The turn.".to_owned(),
         Line::Street(Street::River) => "The river.".to_owned(),
-        Line::EveryBet => "Every bet is in the pot now. Best hand wins it.".to_owned(),
+        Line::EveryBet => "All bets are in. Best hand wins.".to_owned(),
         Line::WellPlayed => "Well played.".to_owned(),
     }
 }

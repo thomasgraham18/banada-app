@@ -288,7 +288,11 @@ pub(in crate::shell::games) fn bubble(ui: &egui::Ui, places: &Places, scene: &mu
 fn bubble_fit(painter: &egui::Painter, places: &Places, says: &str, corner: Pos2, most: f32) -> (Pos2, f32) {
     let bottom = shoe::top(places);
     // No higher than this: the top row stands there.
-    let room = places.len(bottom - places.pick(90.0, 50.0));
+    let mut under: f32 = places.pick(90.0, 50.0);
+    if places.poker.is_some() {
+        under = under.max(places.purse.y + places.pick(14.0, 12.0));
+    }
+    let room = places.len(bottom - under) - 0.5;
     let widest = (most * 2.4).min(places.vw - corner.x - 8.0).max(most);
     let mut wide = most;
     loop {

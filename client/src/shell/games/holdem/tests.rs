@@ -259,7 +259,7 @@ fn leave_game_asks_first_and_costs_what_it_says() {
     rig.click("Leave game");
     let said = rig.frames(2);
     assert!(!over(&rig), "the first press only asks");
-    assert!(said.contains("Leave this game? It counts as finishing last.") && said.contains("counts as finishing last"), "{said}");
+    assert!(said.contains("Leave this game? You finish last.") && said.contains("counts as finishing last"), "{said}");
     rig.click("Keep playing");
     assert!(!over(&rig) && rig.frames(2).contains("FOLD"));
     rig.click("Leave game");

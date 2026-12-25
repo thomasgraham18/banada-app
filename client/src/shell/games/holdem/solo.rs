@@ -378,7 +378,7 @@ impl SoloTable {
         let alone = view.is_some_and(won_alone);
         let shown = solo.as_ref().map_or(0, |s| s.show);
         let walrus = match () {
-            _ if self.leaving => Some("Leave this game? It counts as finishing last."),
+            _ if self.leaving => Some("Leave this game? You finish last."),
             _ if self.thanks.is_some_and(|t| time < t.1) => self.thanks.map(|t| t.0),
             _ if lobby => Some(says::WELCOME),
             _ if over.is_some() => over.map(|s| if s.place() == Some(1) { says::WON_GAME } else { says::LOST_GAME }),
