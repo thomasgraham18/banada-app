@@ -7,7 +7,11 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+<!-- release: big -->
+
 ### Changed
+- **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
+- Igloo 21: the Rules list the keys at the solo and friends' tables.
 - **Build on the Minecraft island** while the pack downloads: left click breaks a block, right click places it, middle click picks one. The igloo made room, and the trees, flag and fire are blocks too.
 
 ## [0.130.0] - 2026-12-24
