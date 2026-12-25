@@ -2,7 +2,7 @@
 name = "banada-panel"
 # Its own version: the standalone app is released apart from Banada.
 version = "0.4.0"
-license = "MIT"
+license = "LicenseRef-All-Rights-Reserved"
 edition.workspace = true
 description = "Banada Panel: run, watch and look after your own Minecraft server"
 

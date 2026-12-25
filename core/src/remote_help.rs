@@ -2,7 +2,7 @@
 //!
 //! Banada doesn't do remote control itself. It downloads the **unmodified**
 //! RustDesk program and runs it as a separate program (RustDesk is AGPL-3.0:
-//! none of its code may be linked or copied into Banada, which is MIT). Its
+//! none of its code may be linked or copied into Banada, which is closed). Its
 //! licence and a link to the exact source are saved next to it.
 //!
 //! The version is pinned here with its size and SHA-256, so a friend only
