@@ -194,7 +194,7 @@ pub(in crate::shell::games) fn stack(
     if let Some(hard) = heap.step(dt) {
         handled(Handling::Land, 1, hard);
     }
-    if moves && (heap.held.is_some() || !heap.air.is_empty()) {
+    if moves && (heap.held.is_some() || !heap.air.is_empty() || !heap.homing.is_empty()) {
         ui.ctx().request_repaint();
     }
 
@@ -242,16 +242,23 @@ pub(in crate::shell::games) fn stack(
     let hop = scene.flights.came_home(now).map_or(0.0, |t| {
         (((now - t) / 0.3) as f32 * std::f32::consts::PI).sin() * d * 0.09
     });
-    for i in order {
+    // Those going home are drawn last: they fly over the rest.
+    let going = |i: usize, level: usize| heap.homing.iter().any(|c| c.pile == i && c.level == level);
+    for &i in &order {
         let pile = &heap.piles[i];
         for (level, &colour) in pile.chips.iter().enumerate() {
-            chip(
-                colour,
-                pile.at - vec2(0.0, level as f32 * lift + hop * (level > 0) as u8 as f32),
-                level == 0,
-                0.0,
-            );
+            if !going(i, level) {
+                chip(
+                    colour,
+                    pile.at - vec2(0.0, level as f32 * lift + hop * (level > 0) as u8 as f32),
+                    level == 0,
+                    0.0,
+                );
+            }
         }
+    }
+    for c in &heap.homing {
+        chip(heap.piles[c.pile].chips[c.level], heap.drawn(c.pile, c.level), c.t <= 0.0 && c.level == 0, 0.0);
     }
     if let Some(held) = &heap.held {
         // Held still, it shivers, harder the longer you hold.
@@ -266,7 +273,7 @@ pub(in crate::shell::games) fn stack(
 
     // The count, from three in a row, beside the chip that is highest up.
     if heap.streak >= 3 {
-        if let Some(c) = heap.air.iter().max_by(|a, b| a.h.total_cmp(&b.h)) {
+        if let Some(c) = heap.air.iter().filter(|c| c.counted).max_by(|a, b| a.h.total_cmp(&b.h)) {
             // Beside it or over it: on the felt and on no chip.
             let (mid, side) = count_spot(heap, c, heap.side);
             heap.side = side;
@@ -303,8 +310,9 @@ pub(in crate::shell::games) fn stack(
     );
     if restack.clicked() {
         let count = heap.chips();
-        heap.restack();
+        heap.send_home();
         handled(Handling::Stack, count, 0.4);
+        ui.ctx().request_repaint();
     }
 }
 
