@@ -10,6 +10,7 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **Settings > Sound:** a page of its own with the volume of all of Banada, and a slider and a mute each for music, voices, cards, chips, fire and wind, Plinko and bricks, buttons and Windows pop-ups. What you had chosen stays.
 - **Sound at the tables:** the Sound key at the top of every table drops a small panel with one volume for all of Banada, a mute and the room sound. The same volume is in Settings.
 - **Brick by Brick:** when the ice is full, a loose brick you can't see melts first, not one you just knocked out by the pointer.
 - **Buddy names**: more unkind words are turned down.

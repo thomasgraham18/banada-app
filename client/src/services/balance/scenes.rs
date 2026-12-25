@@ -78,7 +78,7 @@ pub fn play(scene: Scene, notch: u8) -> Page {
     let mut mixed: Frames = Vec::new();
     if let Some(band) = &mut band {
         let own = igloo.then_some(share);
-        band.set(mixer::Levels { song: own, room: Some(share), hits: own });
+        band.set(mixer::Levels { song: own, room: Some(share), hits: own, cards: own });
         // The song's loudest stretch comes some way in.
         band.render(&mut vec![0.0; 2 * mixer::frames(9.0) as usize]);
     }
@@ -117,7 +117,7 @@ pub fn play(scene: Scene, notch: u8) -> Page {
             tape::at(now, "clicks");
             clicks::heard(ctx, notch);
             tape::at(now, "cards");
-            card_sounds::tick(ctx, notch, igloo);
+            card_sounds::tick(ctx, notch, notch, igloo);
             tape::at(now, "bricks");
             brick_sounds::tick(ctx, notch);
             tape::at(now, "island");

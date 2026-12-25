@@ -37,7 +37,7 @@ const SHUTS: f32 = 0.19;
 /// The bar, standing here and lying in Settings, and the mute key.
 const BAR: Vec2 = vec2(54.0, 124.0);
 const BAR_FLAT: f32 = 44.0;
-const MUTE: f32 = 44.0;
+pub(super) const MUTE: f32 = 44.0;
 
 /// The key's place, in which frame it was drawn there, and whether the panel
 /// is open.
@@ -220,9 +220,13 @@ fn inside(ui: &mut Ui, panel: Rect, by: f32, settings: &mut SettingsStore, room:
     now.percent(ui, pos2(side, bar.top() + 21.0 * by), Align2::CENTER_CENTER, 19.0 * by);
     now.mute(ui, Rect::from_center_size(pos2(side, bar.bottom() - (MUTE / 2.0 + 2.0) * by), Vec2::splat(MUTE * by)), by);
     now.save(settings);
-    let heard = !settings.get().skip_room_sound;
+    let heard = !settings.get().skip_room_sound && !settings.get().mute_fire;
     if room && room_switch(ui, Rect::from_center_size(pos2(panel.center().x, panel.bottom() - 23.0 * by), vec2(WIDE - 24.0, 28.0) * by), by, heard) {
-        settings.update(|s| s.skip_room_sound = heard);
+        // Asked for here it is heard, also where fire and wind were muted.
+        settings.update(|s| {
+            s.skip_room_sound = heard;
+            s.mute_fire &= heard;
+        });
         ui.ctx().request_repaint();
     }
 }
@@ -354,7 +358,7 @@ impl Control {
 }
 
 /// The square key with the speaker, coral while `muted`. `true`: pressed.
-fn mute_key(ui: &mut Ui, rect: Rect, by: f32, name: &str, muted: bool) -> bool {
+pub(super) fn mute_key(ui: &mut Ui, rect: Rect, by: f32, name: &str, muted: bool) -> bool {
     let response = ui.interact(rect, ui.scope_id().with("mute"), Sense::click());
     response.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, muted, name));
     let (edge, ink) = match (muted, response.hovered()) {

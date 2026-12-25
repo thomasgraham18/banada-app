@@ -2,7 +2,7 @@
 // then scripts/pack_icons.py FOLDER. NAME.png is 256 px, NAME.small.png the simpler drawing for small sizes.
 const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),{icon,DRAW}=require('./icons.js'),out=process.argv[2];
 const NAMES={home:'icon-home',games:'icon-games',minecraft:'sign-minecraft',mods:'sign-mods',files:'sign-files',movies:'sign-movies',igloo21:'igloo-21',pot:'igloo-21-pot',holdem:'holdem',plinko:'plinko',sardine:'sardine',salmon:'salmon',jelly:'jelly',market:'icon-market',pantry:'icon-pantry',
-  look:'icon-look',open:'icon-open',friends:'icon-friends',pc:'icon-pc',updates:'icon-updates',help:'icon-help',credits:'icon-credits',check:'icon-check',disk:'icon-disk',winutil:'icon-winutil',hours:'icon-hours',downloads:'icon-downloads',send:'icon-send'};
+  look:'icon-look',open:'icon-open',sound:'icon-sound',friends:'icon-friends',pc:'icon-pc',updates:'icon-updates',help:'icon-help',credits:'icon-credits',check:'icon-check',disk:'icon-disk',winutil:'icon-winutil',hours:'icon-hours',downloads:'icon-downloads',send:'icon-send'};
 for(const k in DRAW)if(/^(trophy|feat|pennant)-/.test(k))NAMES[k]=k.replace('pennant','keep-pennant');
 for(const k of ['snowballs','spyglass','plinth','ledger','founding','year','globe','tusk','crown'])NAMES[k]='keep-'+k;
 (async()=>{const cube=require('../../assets/brand/neon-cubes/source/cube.js').icon;

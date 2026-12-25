@@ -8,6 +8,9 @@ mod draw;
 mod options;
 mod parts;
 mod report;
+mod sound;
+
+pub(super) use sound::trying;
 
 pub use report::{ReportForm, WITH_NOTE};
 
@@ -43,6 +46,7 @@ pub enum Tab {
     #[default]
     Look,
     Open,
+    Sound,
     /// Only with a buddy showing.
     Buddy,
     Friends,
@@ -54,13 +58,14 @@ pub enum Tab {
 }
 
 impl Tab {
-    const ALL: [Tab; 8] = [Tab::Look, Tab::Open, Tab::Buddy, Tab::Friends, Tab::Pc, Tab::Updates, Tab::Help, Tab::Credits];
+    const ALL: [Tab; 9] = [Tab::Look, Tab::Open, Tab::Sound, Tab::Buddy, Tab::Friends, Tab::Pc, Tab::Updates, Tab::Help, Tab::Credits];
 
     /// `buddy`: the name of the one showing.
     fn name(self, buddy: &str) -> &str {
         match self {
             Tab::Look => "Look",
             Tab::Open => "Open and close",
+            Tab::Sound => "Sound",
             Tab::Buddy => buddy,
             Tab::Friends => "Friends",
             Tab::Pc => "This PC",
@@ -199,7 +204,7 @@ fn body(ui: &mut egui::Ui, size: Size, desk: &mut Desk, report: &mut ReportForm,
     let list = options::all(settings, &facts(desk));
     let searching = !find.trim().is_empty();
     let shown = *tab;
-    let side = !searching && !matches!(shown, Tab::Pc | Tab::Credits);
+    let side = !searching && !matches!(shown, Tab::Pc | Tab::Credits | Tab::Sound);
     let vast = size.shape == Shape::Vast;
 
     // The sections' column has a width of its own; the others share the rest.
@@ -246,6 +251,8 @@ fn body(ui: &mut egui::Ui, size: Size, desk: &mut Desk, report: &mut ReportForm,
                     if let Some(read) = super::credits::show(ui, size) {
                         *desk.ask = Some(Ask::Licence(read));
                     }
+                } else if shown == Tab::Sound {
+                    sound::page(ui, size, desk, &list);
                 } else {
                     group(ui, size, desk, &list, shown);
                 }
@@ -287,6 +294,7 @@ fn section(ui: &mut egui::Ui, size: Size, desk: &Desk, tab: Tab, name: &str, cho
     match tab {
         Tab::Look => picture(painter, Sticker::IconLook),
         Tab::Open => picture(painter, Sticker::IconOpen),
+        Tab::Sound => picture(painter, Sticker::IconSound),
         Tab::Buddy => kit::buddy3d::paint_head(painter, &buddy::of(desk.cx.settings.get()), egui::Rect::from_center_size(square.center(), vec2(art.y, art.y)), 1.0),
         Tab::Friends => picture(painter, Sticker::IconFriends),
         Tab::Pc => picture(painter, Sticker::IconPc),
