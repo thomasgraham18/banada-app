@@ -254,6 +254,34 @@ fn the_other_states_of_the_about_tab_fit() {
     });
 }
 
+#[test]
+fn a_skin_is_a_secret_until_it_is_open() {
+    use banada_core::skins::NAMES;
+    assert!(about::skin_cards(0).is_empty());
+    for open in 1..=3 {
+        let cards = about::skin_cards(open);
+        for (n, name) in (1..).zip(NAMES) {
+            assert_eq!(cards.iter().any(|(_, said)| *said == name), n <= open, "{name}, {open} open");
+        }
+    }
+    let elder = |look, night| Dressed { look, night, ..dressed(Stage::Elder) }.age_name();
+    assert_eq!(elder(1, true), elder(0, false), "a skin never names itself");
+}
+
+/// One open and the next for sale, two, and all three.
+#[test]
+fn the_open_skins_fit() {
+    for (bought, guests) in [(false, 0), (true, 0), (true, 9)] {
+        fits_everywhere(&format!("Skins {bought} {guests}"), &[Tab::About], |settings, _, _| {
+            settings.update(|s| {
+                let b = &mut s.buddy;
+                (b.name, b.days, b.elder_since, b.skin_bought, b.skin_guests) = ("Snickerdoodle Bumble".into(), 400, Some(1), bought, guests);
+            });
+            Shelf::default()
+        });
+    }
+}
+
 /// The card your own buddy opens on Home.
 #[test]
 fn your_own_card_fits_over_home() {
