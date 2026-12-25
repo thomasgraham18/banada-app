@@ -67,6 +67,8 @@ Semantic Versioning.
 - Downloads: the "Downloaded before" list and the "Use Downloads folder" button. What you have now says "Downloaded" where it stands.
 
 ### Fixed
+- When you lose three in a row at Igloo 21, Mr. Walrus now has a word about it half the time.
+- Ellie and Hunter: two of their little back-and-forths at home could never be heard. They can now.
 - Each pair of Mittens in Brick by Brick adds at least one shell a tap, for a young buddy too.
 - Mr. Walrus's tour points more clearly: the Pantry keeps its tabs and your shells on screen, and no pointer lies over a key's letter or the bricks.
 - The questions before your egg hatches: the sun and moon no longer cover an hour's name, and the tilted cards keep apart.
