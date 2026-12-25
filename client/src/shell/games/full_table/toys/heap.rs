@@ -266,7 +266,8 @@ impl Heap {
             .map(|p| p.at - vec2(0.0, p.chips.len() as f32 * self.lift()))
     }
 
-    /// Neat again: a pile per colour, ten high at most, rows from the near edge.
+    /// Neat again: piles of one colour, ten high at most, the colours scattered,
+    /// in rows from the near edge.
     pub fn restack(&mut self) {
         self.air.clear();
         self.held = None;
@@ -298,7 +299,16 @@ impl Heap {
             turns.sort_by_key(|t| t.0);
             piles = turns.into_iter().map(|t| t.1).collect();
         }
-        for (chips, at) in piles.into_iter().zip(slots) {
+        piles.truncate(slots.len());
+        // Mixed: each place takes the colour with the fewest of its own beside
+        // it, and of those the one with the most still to lie.
+        for at in slots {
+            let beside = |colour: usize| self.piles.iter().filter(|p| p.chips[0] == colour && p.at.distance(at) < self.d * 1.6).count();
+            let left = |colour: usize| piles.iter().filter(|p| p[0] == colour).count();
+            let Some(i) = (0..piles.len()).min_by_key(|&i| (beside(piles[i][0]), usize::MAX - left(piles[i][0]))) else {
+                break;
+            };
+            let chips = piles.remove(i);
             self.piles.push(Pile { at, chips });
         }
     }
@@ -803,6 +813,30 @@ mod tests {
         settle(&mut h);
         assert_eq!((h.chips(), h.streak), (32, 0));
         assert!(all_inside(&h));
+    }
+
+    #[test]
+    fn the_colours_are_mixed_not_laid_in_rows() {
+        let mut h = Heap::default();
+        let walls = Walls {
+            parts: vec![Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 600.0))],
+            tidy: 400.0,
+            off: Vec::new(),
+            edge: Vec::new(),
+        };
+        h.lay(&[(2, 40), (1, 40), (0, 40)], walls, 60.0);
+        let (mut same, mut beside) = (0, 0);
+        for (i, a) in h.piles.iter().enumerate() {
+            for b in &h.piles[i + 1..] {
+                if a.at.distance(b.at) < h.d * 1.6 {
+                    beside += 1;
+                    same += usize::from(a.chips[0] == b.chips[0]);
+                }
+            }
+            let row: Vec<usize> = h.piles.iter().filter(|p| p.at.y == a.at.y).map(|p| p.chips[0]).collect();
+            assert!(row.len() < 3 || row.iter().any(|&c| c != row[0]), "a row of one colour: {row:?}");
+        }
+        assert!(beside > 0 && same * 4 <= beside, "{same} of {beside} neighbours match: {:?}", h.piles);
     }
 
     #[test]
