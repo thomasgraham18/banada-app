@@ -193,12 +193,14 @@ fn name(ui: &mut egui::Ui, s: &Shown, at: Rect, draft: &mut Draft) {
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(field));
     let response = child.add(edit);
     style::name(ui, &response, "Its name, click to change");
+    // The site would show friends another name in its place (`naming::shown`).
+    let refused = banada_core::naming::refused(&look.name);
     if response.has_focus() || response.hovered() {
-        let line = if response.has_focus() { style::CO } else { faint(style::CO, 0.33) };
+        let line = if refused { kit::pal::coral() } else if response.has_focus() { style::CO } else { faint(style::CO, 0.33) };
         ui.painter().hline(at.x_range(), at.top() + k.l(if s.small { 46.0 } else { 80.0 }), Stroke::new(1.5, line));
     }
-    // Left empty: its name stays.
-    if response.lost_focus() && look.name.trim().is_empty() {
+    // Left empty, or a word friends shouldn't read: its name stays.
+    if response.lost_focus() && (look.name.trim().is_empty() || refused) {
         look.name = draft.base.look.as_ref().map(|l| l.name.clone()).unwrap_or_default();
     }
 }
