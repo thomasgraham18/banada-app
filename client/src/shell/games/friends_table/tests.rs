@@ -109,6 +109,22 @@ fn every_state_says_what_it_should() {
 }
 
 #[test]
+fn place_your_bet_waits_for_the_old_cards_to_be_swept_away() {
+    let mut rig = Rig::new("over");
+    rig.frames(30);
+    let mut swept = 0;
+    for _ in 0..200 {
+        let said = rig.frames(1);
+        if rig.table.anim.scene.sweeping() {
+            swept += 1;
+            assert!(!said.contains("PLACE YOUR BET"), "over the cards: {said}");
+        }
+    }
+    assert!(swept > 0, "no sweep was seen");
+    assert!(rig.frames(1).contains("PLACE YOUR BET"));
+}
+
+#[test]
 fn a_result_stands_for_its_moment_and_then_the_bets_show() {
     let mut rig = Rig::new("over");
     let said = rig.frames(70);
