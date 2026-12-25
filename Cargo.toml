@@ -44,6 +44,10 @@ opt-level = 2
 [profile.dev.package.fearless_simd]
 opt-level = 2
 
+# Mr. Walrus's pictures: seconds to unpack otherwise.
+[profile.dev.package.image-webp]
+opt-level = 2
+
 # The falling bricks of Brick by Brick.
 [profile.dev.package.rapier3d]
 opt-level = 2
