@@ -10,6 +10,10 @@ Semantic Versioning.
 ### Added
 - **Emotes at Igloo 21:** right-click your buddy at the solo table for a wheel of eight moves, from a fist pump to a spin and a bow. Click one, or hold, slide and let go.
 
+### Changed
+- The game room is down to Igloo 21, Igloo Hold'em and Brick by Brick. The other games are put away for
+  more work; your trophies and saves are kept.
+
 ## [0.120.0] - 2026-12-24
 
 <!-- release: big -->
@@ -50,8 +54,6 @@ Semantic Versioning.
   and Deal waits five seconds while the cards are reshuffled. Your chips can go down meanwhile.
 
 ### Changed
-- The game room is down to Igloo 21, Igloo Hold'em and Brick by Brick. The other games are put away for
-  more work; your trophies and saves are kept.
 
 ## [0.110.0] - 2026-12-24
 
