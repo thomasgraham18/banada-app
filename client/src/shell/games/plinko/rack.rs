@@ -299,7 +299,8 @@ impl Rack {
             let editing = ui.memory(|m| m.has_focus(id));
             let held = if i == 0 { &mut self.many } else { &mut self.floor };
             let mut text = match held {
-                Some(text) if editing => text.clone(),
+                // Also in the frame that takes the focus away: it's read below.
+                Some(text) => text.clone(),
                 _ if i == 0 => many_words.clone(),
                 _ => floor_words.clone(),
             };
@@ -337,8 +338,9 @@ impl Rack {
                 }
             }
             if response.lost_focus() {
-                // Escape puts the old one back.
-                if !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                // Escape puts the old one back. Only what was typed counts: the
+                // short words of a large number aren't all of it.
+                if held.is_some() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                     let typed = logic::typed(&text);
                     match (i, typed) {
                         (0, Some(n)) => acts.push(Act::Many(u64::try_from(n).unwrap_or(u64::MAX))),

@@ -391,6 +391,26 @@ fn a_number_is_typed_in() {
     frame(&mut page, &mut igloo, Vec::new());
     let save = &igloo.get().plinko;
     assert_eq!((save.many, save.chip, save.line, save.dropped), (500, 0, 0, 0));
+    // A number too long for the field stays exact, let go with Enter or with a
+    // click elsewhere, and when the field is only looked into.
+    let away = lay.at(lay.cx, lay.slots - 120.0);
+    let click = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    for (digits, enter) in [("12345678901234567", true), ("98765432109876543", false), ("", false), ("", true)] {
+        let want = if digits.is_empty() { igloo.get().plinko.many } else { digits.parse().unwrap() };
+        for events in [
+            vec![egui::Event::PointerMoved(at), button(true)],
+            vec![button(false)],
+            Vec::new(),
+            if digits.is_empty() { Vec::new() } else { vec![egui::Event::Text(digits.into())] },
+            if enter { vec![key(egui::Key::Enter)] } else { vec![egui::Event::PointerMoved(away), click(away, true)] },
+            if enter { Vec::new() } else { vec![click(away, false)] },
+            Vec::new(),
+            Vec::new(),
+        ] {
+            frame(&mut page, &mut igloo, events);
+        }
+        assert_eq!(igloo.get().plinko.many, want, "{digits:?}, Enter: {enter}");
+    }
 }
 
 /// With nothing falling, only the paced frames of what idles (the buddies, the
