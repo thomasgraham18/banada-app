@@ -12,6 +12,9 @@ Semantic Versioning.
   Mr. Walrus about your streaks, your blackjacks and who's at the table. A Get Banada button sits under it. The
   switch in Settings still turns it all off.
 
+### Changed
+- Igloo 21: the Rules list the keys at the solo and friends' tables.
+
 ## [0.130.0] - 2026-12-24
 
 <!-- release: big -->
