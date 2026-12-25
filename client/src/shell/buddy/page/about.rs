@@ -365,7 +365,7 @@ fn reroll(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, widt
         Some(Reroll { done: true, .. }) => {
             let Some(kept) = buddy.about.settled else { return y };
             heading(ui, fit, x, y, kit::pal::mint(), "Settled");
-            let words = format!("The {} is {name}, for good.", kept.label().to_lowercase());
+            let words = format!("The {} is {name}, for good.", kept.in_words());
             paragraph(ui, fit, x, words_at, width, 26.0, kit::pal::text(), &words)
         }
         Some(Reroll { offer, .. }) => {
@@ -386,7 +386,7 @@ fn reroll(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, widt
                 let line = if is_new { format!("New: {animal}") } else { format!("Now: {animal}") };
                 fit.words(&painter, middle, top + 194.0, Align::Center, text_strong, 21.0, 0.0, kit::pal::muted(), each, &line);
                 let button = Rect::from_min_size(pos2(left, top + 216.0), vec2(each, 56.0));
-                if violet(ui, fit, button, &format!("Keep the {}", animal.to_lowercase())) {
+                if violet(ui, fit, button, &format!("Keep the {}", who.buddy.species.in_words())) {
                     choice = Some(is_new);
                 }
             }

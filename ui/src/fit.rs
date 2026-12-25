@@ -382,11 +382,12 @@ impl Fit {
         }
     }
 
-    /// The tabs: one outlined strip in `rect`, the chosen one filled in the
-    /// accent, with the same room around every word. `names`
-    /// are the accessible names; they show in capitals. Returns the one
-    /// clicked.
-    pub fn segmented(self, ui: &mut egui::Ui, rect: Rect, names: &[&str], chosen: usize) -> Option<usize> {
+    /// The tabs: one outlined strip in `rect`, each word in its own quiet color
+    /// so that none is overlooked, the chosen one outlined with a soft glow and
+    /// the same room around every word. `names` are the accessible names; they
+    /// show in capitals. `colors`: one for each, `tab_colors` unless they mean
+    /// something. Returns the one clicked.
+    pub fn segmented(self, ui: &mut egui::Ui, rect: Rect, names: &[&str], colors: &[Color32], chosen: usize) -> Option<usize> {
         let font = self.font(mono_bold, 16.0);
         let pad = self.len(14.0);
         let spaced = |spacing| names.iter().map(|n| self.galley(ui.painter(), font.clone(), spacing, pal::muted(), &n.to_uppercase())).collect::<Vec<_>>();
@@ -407,16 +408,18 @@ impl Fit {
             let response = ui.interact(side, ui.scope_id().with(("fit-tab", names[i])), Sense::click());
             response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == chosen, names[i]));
             let painter = ui.painter();
+            let own = colors[i % colors.len()];
             let color = if i == chosen {
-                let accent = crate::accent();
-                soft(painter, side, radius, accent.gamma_multiply(0.53 * look().glow), self.len(18.0), false);
-                painter.rect_filled(side, self.len(12.0), accent);
-                pal::on_fill()
+                let corner = self.len(12.0);
+                soft(painter, side, corner, own.gamma_multiply(0.3 * look().glow), self.len(12.0), false);
+                painter.rect_filled(side, corner, look().ground.lerp_to_gamma(own, 0.15));
+                painter.rect_stroke(side, corner, Stroke::new(self.len(2.0).max(1.0), own), StrokeKind::Inside);
+                own
+            } else if response.hovered() {
+                painter.rect_filled(side, self.len(12.0), own.gamma_multiply(0.09));
+                own
             } else {
-                if response.hovered() {
-                    painter.rect_filled(side, self.len(12.0), crate::accent().gamma_multiply(0.08));
-                }
-                pal::muted()
+                pal::muted().lerp_to_gamma(own, 0.85)
             };
             painter.galley_with_override_text_color(side.center() - galley.size() / 2.0, galley, color);
             if response.on_hover_cursor(CursorIcon::PointingHand).clicked() && i != chosen {
@@ -455,6 +458,11 @@ impl Fit {
         }
         responses
     }
+}
+
+/// The colors of up to four tabs, in their order.
+pub fn tab_colors() -> [Color32; 4] {
+    [crate::accent(), pal::violet(), pal::amber(), pal::mint()]
 }
 
 /// The size at which something `width_at(size)` wide goes into `room`, not
@@ -677,7 +685,7 @@ mod tests {
             fit.title(&painter, 0.0, 50.0, Align::Min, 90.0, 100.0, "A long title");
             fit.card(&painter, fit.rect(0.0, 0.0, 300.0, 100.0), 20.0, 1.5, pal::mint(), 1.0);
             fit.progress(&painter, fit.rect(0.0, 120.0, 300.0, 4.0), 0.5, pal::mint());
-            assert_eq!(fit.segmented(ui, fit.rect(0.0, 140.0, 400.0, 48.0), &["Today", "Story"], 0), None);
+            assert_eq!(fit.segmented(ui, fit.rect(0.0, 140.0, 400.0, 48.0), &["Today", "Story"], &tab_colors(), 0), None);
             let parts = [Part::Words("Level up"), Part::Picture(Sticker::Shell, 26.0), Part::Words("112,051")];
             let response = fit.button(ui, fit.rect(0.0, 200.0, 300.0, 80.0), &Button::lit("Level up", &parts));
             assert!(!response.clicked());

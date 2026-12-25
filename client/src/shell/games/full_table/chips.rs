@@ -107,16 +107,9 @@ fn rim(texture: TextureId, on: &dyn Fn(f32, f32, f32) -> Pos2, y: f32, lift: f32
     Shape::mesh(mesh)
 }
 
-/// Whose art chip `chip` wears. The plain set's big chip is the approved
-/// sheet's matte black and red one, which the Tactical set shares (#99).
-fn art_of(set: Option<ChipSet>, chip: usize) -> Option<ChipSet> {
-    set.or((chip >= BIG).then_some(ChipSet::Tactical))
-}
-
 /// A chip of the rack, `d` points across, its middle at `c`.
 pub(in crate::shell::games) fn face(painter: &Painter, set: Option<ChipSet>, c: Pos2, d: f32, chip: usize, words: &str) -> Vec<Shape> {
     let k = d / 100.0;
-    let set = art_of(set, chip);
     if let Some(mut out) = chip_sets::face(painter, set, chip, c, 48.6 * k, 48.6 * k) {
         out.push(draw::closed(draw::ellipse(c, 48.6 * k, 48.6 * k), 1.4 * k, rgb(0x020615)));
         out.extend(number(painter, set, chip, c, [97.2 * k; 2], words));
@@ -170,7 +163,6 @@ pub(in crate::shell::games) fn pile(painter: &Painter, set: Option<ChipSet>, at:
     for (i, &chip) in colors.iter().enumerate() {
         // Every chip of a pile lies the same way: a clean stack.
         let y = 40.0 - i as f32 * lift;
-        let set = art_of(set, chip);
         if let Some(side) = chip_sets::side(painter.ctx(), set, chip, 0.96 * d) {
             out.push(rim(side, &on, y, lift));
             // Light from the top left: the side turns into shade to the right.
@@ -292,19 +284,5 @@ mod tests {
                 out.textures_delta.clear();
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod big_chip {
-    use super::*;
-
-    /// #99: the plain set's big chip is the black one, and its other chips
-    /// stay plain.
-    #[test]
-    fn the_plain_big_chip_is_the_black_one() {
-        assert_eq!(art_of(None, BIG), Some(ChipSet::Tactical));
-        assert_eq!(art_of(None, BIG - 1), None);
-        assert_eq!(art_of(Some(ChipSet::Campfire), BIG), Some(ChipSet::Campfire));
     }
 }

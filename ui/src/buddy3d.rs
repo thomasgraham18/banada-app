@@ -313,6 +313,39 @@ pub(crate) struct Picture {
     pub held: Held,
 }
 
+/// The soft shadow under card and table buddies, not yet approved by Thomas:
+/// `false` takes it away.
+const SOFT_UNDER: bool = true;
+
+/// The soft shadow a buddy stands on where no scene lays one (the card, a
+/// table): its feet at `ground`, `size` its square's side, `up` how far off the
+/// ground it is held. The higher, the smaller and fainter.
+pub fn paint_contact(painter: &Painter, ground: Pos2, size: f32, up: f32) {
+    if !SOFT_UNDER || smooth::graphics() == Graphics::Potato {
+        return;
+    }
+    let near = 1.0 / (1.0 + up.max(0.0) / size.max(1.0) * 1.5);
+    let half = vec2(0.44, 0.095) * size * (0.6 + 0.4 * near);
+    let dark = |share: f32| Color32::from_black_alpha((share * near * 255.0) as u8);
+    const ROUND: u32 = 32;
+    let mut mesh = eframe::egui::Mesh::default();
+    mesh.colored_vertex(ground, dark(0.8));
+    for (ring, (out, share)) in [(0.6, 0.6), (1.0, 0.0)].into_iter().enumerate() {
+        for i in 0..ROUND {
+            let (sin, cos) = (i as f32 / ROUND as f32 * std::f32::consts::TAU).sin_cos();
+            mesh.colored_vertex(ground + vec2(cos * half.x, sin * half.y) * out, dark(share));
+            let (a, b) = (1 + i, 1 + (i + 1) % ROUND);
+            if ring == 0 {
+                mesh.add_triangle(0, a, b);
+            } else {
+                mesh.add_triangle(a, a + ROUND, b + ROUND);
+                mesh.add_triangle(a, b + ROUND, b);
+            }
+        }
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
 /// For `lit`, which lays it out in a scene itself.
 pub(crate) fn picture_of(ctx: &Context, who: crate::lit::Who, f: &Figure, held: &Held, yaw: f32) -> Picture {
     let (paint, w) = match who {
@@ -386,6 +419,19 @@ fn move_room(pad: f32, wide: f32, ppp: f32) -> f32 {
     pad + ((wide * DANCE_ROOM - pad).max(0.0) * ppp).ceil() / ppp
 }
 
+fn solid_id() -> Id {
+    Id::unique("banada-buddy-solid-edge")
+}
+
+/// Draw what `draw` draws with the solid outline round its buddies, also in an
+/// aura (whose light otherwise runs along the outline). The rest of the aura
+/// stays.
+pub fn solid_edge(ctx: &eframe::egui::Context, draw: impl FnOnce()) {
+    ctx.data_mut(|d| d.insert_temp(solid_id(), true));
+    draw();
+    ctx.data_mut(|d| d.insert_temp(solid_id(), false));
+}
+
 /// Draw it in the square `rect`. False: it has no model. `aura`: in its aura
 /// too, that many seconds in (`None`: it keeps still).
 pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura: Option<Option<f64>>) -> bool {
@@ -418,7 +464,8 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
         let time = aura_moment(painter, &who, rect.width(), time);
         aura::lights(a, at, time, since, pose.alpha, crate::look().light)
     });
-    let edge = aura.map(|(time, a)| aura::Edge::of(a, time.and_then(|_| aura::since(painter.ctx(), a))));
+    let solid = painter.ctx().data(|d| d.get_temp::<bool>(solid_id())).unwrap_or(false);
+    let edge = aura.filter(|_| !solid).map(|(time, a)| aura::Edge::of(a, time.and_then(|_| aura::since(painter.ctx(), a))));
     let (behind, front) = lights.map_or_else(Default::default, |l| (l.behind, l.front));
     let glow = painter.add(Shape::Noop);
     let key = &who;

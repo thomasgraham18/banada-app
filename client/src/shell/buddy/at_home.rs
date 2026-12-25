@@ -208,6 +208,32 @@ pub(super) struct Carried {
     back: f32,
 }
 
+/// Picked up anywhere else it is drawn, by `response` (which senses drags):
+/// how far from its place it is, and whether the mouse has it. Let go, it
+/// falls and slides home. `room`: how far it may be taken, about its place.
+pub(in crate::shell) fn picked_up(ui: &egui::Ui, response: &egui::Response, room: Rect, moves: bool) -> (egui::Vec2, bool) {
+    let id = response.id.with("carried");
+    let mut carried: Option<Carried> = ui.data(|d| d.get_temp(id));
+    if moves && response.dragged_by(egui::PointerButton::Primary) {
+        let was = carried.unwrap_or_default();
+        let by = response.drag_delta();
+        carried = Some(Carried { x: (was.x + by.x).clamp(room.left().min(0.0), room.right().max(0.0)), lift: (was.lift - by.y).clamp(0.0, (-room.top()).max(0.0)), held: true, ..Carried::default() });
+    } else {
+        carried = carried.filter(|_| moves).and_then(|c| Carried { held: false, ..c }.on(ui.input(|i| i.stable_dt).min(0.1)));
+    }
+    match carried {
+        Some(c) => {
+            ui.data_mut(|d| d.insert_temp(id, c));
+            ui.ctx().request_repaint();
+            (vec2(c.x, -c.lift), c.held)
+        }
+        None => {
+            ui.data_mut(|d| d.remove::<Carried>(id));
+            (egui::Vec2::ZERO, false)
+        }
+    }
+}
+
 impl Carried {
     /// Where it is `passed` seconds later. `None`: back in its place.
     fn on(mut self, passed: f32) -> Option<Carried> {

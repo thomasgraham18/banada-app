@@ -20,7 +20,7 @@ pub(super) struct Toy {
     pub shape: ColliderHandle,
     pub color: Color32,
     pub born: f64,
-    /// How often it has been played with: the untouched melt away first.
+    /// How often it has been played with: the untouched melt away first (`melt.rs`).
     pub used: u32,
     /// Clear of the cube, which is in its way from now on.
     pub free: bool,
@@ -54,17 +54,11 @@ impl Ice {
     }
 
     pub(super) fn add_brick(&mut self, color: Color32, at: Vector, vel: Vector, spin: f32) -> u64 {
+        self.make_room();
         self.next_id += 1;
         let id = self.next_id;
         let turn = Vector::new(self.dice.between(-spin, spin), self.dice.between(-spin, spin), self.dice.between(-spin, spin));
         let (body, shape) = self.world.brick(id, at, vel, turn, YAW);
-        // The oldest ones nobody has played with melt away first.
-        let cap = self.cap();
-        let mut live: Vec<(u32, f64, usize)> = self.toys.iter().enumerate().filter(|(_, t)| t.gone.is_none() && Some(t.id) != self.held).map(|(i, t)| (t.used, t.born, i)).collect();
-        live.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        for &(_, _, i) in live.iter().take((live.len() + 1).saturating_sub(cap)) {
-            self.toys[i].gone = Some(self.clock);
-        }
         self.toys.push(Toy { id, body, shape, color, born: self.clock, used: 0, free: false, flash: 0.5, air: true, gone: None, size: 1.0, combo: 0, hit_at: -9.0, go: None });
         id
     }

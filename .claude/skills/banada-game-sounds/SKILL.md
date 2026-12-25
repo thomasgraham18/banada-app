@@ -30,10 +30,11 @@ When Thomas decides something new about sound, change this file the same day. Th
 - A card should sound like a card, so build on the real recordings in `assets/sounds/cards`. The slow card turn they approved is a soft lift and a low, flat tap.
 - **Button clicks are our own**, written in code, the same click and thock everywhere, Brick by Brick too. The recorded keyboard clicks leave the app. The recipe is in the project's files, `banada/plinko/source/sound.js`: `tap()`, `press1()` and `BUTTON`.
 - For Plinko they picked the "big thock": a low, bassy key with weight that doesn't tire you, also on good headphones. Every chip plays its own little tune.
+- The tune's ending says how it went. Plinko: 2x and up end on more notes the more they pay, 1x (your money back) on one soft low note, 0.2 and 0.4 on none. That nothing is wanted: "it like really drives home that feeling of you just lost or you just won".
 - In Plinko the rows build up to an end note, and that note says how you did: full on the big slots, decent on 1x, hardly anything on 0.2 and 0.4.
 - What is heard often must not tire: lower, softer, shorter than feels right the first time.
 - No beeping, bleeping voices. Buddies speak real English in a voice the player picks; Driftish goes once the new voices are approved.
-- **No sound stands out far above the rest.** The click on the felt was "way too loud compared to everything else". It becomes a knock close to today's sound: about 3 dB under one chip landing, fast knocking never above one chip landing, and at least 6 dB under Mr. Walrus's voice, both loudness and peak, at the usual volume.
+- **No sound stands out far above the rest.** The click on the felt was "way too loud compared to everything else". Turned far down it was "incredibly quiet", so the measure is the take Thomas picks: a firm knock with the weight of our keyboard thock, more felt than wood, no drum, and fast knocking never adds up to more than one knock.
 - Music is "perfect background noise": it sits well under the cards. When in doubt, 2 dB lower.
 - The gold standard for feel is Balatro. Never open, copy or ask for its files. Look, names and sounds are our own.
 
