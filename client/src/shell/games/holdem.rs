@@ -30,7 +30,7 @@ enum Side {
 
 #[derive(Default)]
 pub struct Holdem {
-    /// The side picked; until then solo, if it is open.
+    /// The side picked; until then solo.
     side: Option<Side>,
     /// The list of hands is open: as it was left while the page is open.
     list: bool,
@@ -77,20 +77,19 @@ impl Holdem {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) -> Option<Nav> {
-        let opened = Opened::of(&desk.settings.get().buddy);
-        // Until signing in is set up, only solo shows (once it is open).
-        let offered = crate::shell::sign_in::offered(desk.settings.get()) || !opened.solo_holdem();
-        let side = self.side.filter(|_| offered).unwrap_or(if opened.solo_holdem() { Side::Solo } else { Side::Friends });
+        // Until signing in is set up, only solo shows.
+        let offered = crate::shell::sign_in::offered(desk.settings.get());
+        let side = self.side.filter(|_| offered).unwrap_or(Side::Solo);
         // The table moves on only while it is on screen.
         let time = ui.input(|i| i.time);
-        if side == Side::Solo && opened.solo_holdem() {
+        if side == Side::Solo {
             self.solo.advance(ui.ctx(), desk, friends);
         }
         let mut nav = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             let page = ui.max_rect();
             let stage = tt::Stage::new(ui.ctx(), page);
-            let open = side == Side::Solo && opened.solo_holdem();
+            let open = side == Side::Solo;
             let learning = open && solo::SoloTable::learning(desk);
             let among = side == Side::Friends;
             if self.rules && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
@@ -104,16 +103,12 @@ impl Holdem {
                     self.solo.lesson(&mut whole, desk, time);
                     None
                 }
-                _ if open => {
+                _ => {
                     self.solo.page(&mut whole, desk, friends, self.rules, time);
                     None
                 }
-                _ => {
-                    self.solo.locked(&mut whole, desk, self.rules, time);
-                    None
-                }
             };
-            nav = self.top(ui, &stage, desk, side, offered, &opened).or(go);
+            nav = self.top(ui, &stage, desk, side, offered).or(go);
             let rules = if among { friends_rules(self.friends.kind()) } else { solo_rules(desk.igloo.get()) };
             if self.rules && rules_sheet::show(ui, page, "Igloo Hold\u{2019}em", &rules, desk.settings.get(), &mut self.rules) {
                 nav = Some(Nav::Go(Page::Fair));
@@ -123,8 +118,8 @@ impl Holdem {
     }
 
     /// The top row: Igloo 21's, over the table's own room.
-    fn top(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, side: Side, offered: bool, opened: &Opened) -> Option<Nav> {
-        let open = side == Side::Solo && opened.solo_holdem();
+    fn top(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, side: Side, offered: bool) -> Option<Nav> {
+        let open = side == Side::Solo;
         let learning = open && solo::SoloTable::learning(desk);
         let among = side == Side::Friends;
         let playing = if among { self.friends.playing_here() } else { open && !learning && self.solo.playing(desk) };
@@ -188,7 +183,7 @@ impl Holdem {
     }
 
     /// Debug builds and UI testing: a solo state (`new`, `turn`, `showdown`,
-    /// `won`, `lost`, `locked`, `lesson` or `lesson1` to `lesson5`).
+    /// `won`, `lost`, `lesson` or `lesson1` to `lesson5`).
     #[cfg(any(debug_assertions, feature = "ui-testing"))]
     pub fn preview(&mut self, state: &str, igloo: &mut Igloo, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
         self.side = Some(Side::Solo);
@@ -247,7 +242,7 @@ fn solo_rules(save: &IglooSave) -> Vec<(String, String)> {
 
 /// The states `do poker` knows.
 #[cfg(feature = "ui-testing")]
-pub const STATES: [&str; 13] = ["winning", "bluff", "jackpot", "new", "turn", "showdown", "won", "lost", "locked", "lesson", "folded", "allin", "rich"];
+pub const STATES: [&str; 12] = ["winning", "bluff", "jackpot", "new", "turn", "showdown", "won", "lost", "lesson", "folded", "allin", "rich"];
 
 #[cfg(test)]
 mod tests;

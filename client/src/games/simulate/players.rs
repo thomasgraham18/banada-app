@@ -386,7 +386,7 @@ impl Player {
         self.open().has(Page::Bricks) && self.not_held()
     }
 
-    /// Levels, Polar Pulse and solo Hold'em.
+    /// Levels and Polar Pulse.
     pub(super) fn games_open(&self) -> bool {
         self.open().has(Page::Levels) && self.not_held()
     }
@@ -489,7 +489,7 @@ impl Player {
     fn unlocks(&mut self) {
         if self.games_open() && !self.opened.0 {
             self.opened.0 = true;
-            self.news("Levels, Polar Pulse and solo Hold'em open");
+            self.news("Levels and Polar Pulse open");
         }
         if self.market_open() && !self.opened.1 {
             self.opened.1 = true;
@@ -513,11 +513,9 @@ impl Player {
             let won = self.rng.below(2) == 0;
             let paid = economy::solo_game(&mut self.save, u64::from(day), won);
             self.earn(Source::GameRoom, paid);
-            if self.games_open() && self.open().solo_holdem() {
-                let place = 1 + self.rng.below(4) as usize;
-                let paid = economy::holdem::solo_prize(&mut self.save, place).unwrap_or(Shells::ZERO);
-                self.earn(Source::Holdem, paid);
-            }
+            let place = 1 + self.rng.below(4) as usize;
+            let paid = economy::holdem::solo_prize(&mut self.save, place).unwrap_or(Shells::ZERO);
+            self.earn(Source::Holdem, paid);
         }
         if let Some(replays) = does.pulse.filter(|_| self.games_open()) {
             // One new Night a day until all are done.

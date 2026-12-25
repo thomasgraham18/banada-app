@@ -74,7 +74,8 @@ Semantic Versioning.
 - The questions before your egg hatches: the sun and moon no longer cover an hour's name, and the tilted cards keep apart.
 - Plinko's Auto key says Stop while it drops and Waiting at your floor.
 - On its sign a buddy shows its whole head: a hare's hanging ear, wide horns, and both of a crab's claws.
-- The game room no longer offers Hold'em with a big Play before there is a table for you.
+- **Igloo Hold'em alone against buddies** is open from the first day. Levels still thaw on day four.
+- **Brick by Brick:** the crew works the whole day while Banada is closed, up from 12 hours. Long nights still adds two more each.
 - Holding or pointing at a chip, a crate, a treat or anything else you can pick up shows the hand, not Windows' four arrows.
 - At the two loudest volume settings a huge win could crackle. It stays clean now.
 - A buddy could go missing after the window was resized; it stays now.

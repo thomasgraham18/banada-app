@@ -464,7 +464,7 @@ Igloo 21's mixer are all in it; Windows' own output is not tested by it. The lev
   win as his turn begins (`win-huge` burns, `win-flip` turns his card slowly and he draws twice, `win-rare` three sevens).
 - `chess <new|picked|check|promote|capture|won|clocks>`: a table against the first friend's buddy, set up in that
   position (`clocks`: with the friends' live clocks). Squares are clickable by name, as "e2, White pawn".
-- `poker <new|turn|showdown|won|lost|folded|allin|locked|lesson [1-5]>`: Igloo Hold'em solo (`lesson`: the first-time explanation at that step).
+- `poker <new|turn|showdown|won|lost|folded|allin|jackpot|winning|bluff|lesson [1-5]>`: Igloo Hold'em solo (`lesson`: the first-time explanation at that step).
 - `holdem <empty|seated|shells|turn|raise|waiting|runout|choosing|showdown|over|late|full|away|off|six|live>`: the Hold'em friends'
   table against a made-up site (with the held shells, two friends for Home's line and one holding the Lucky Tusk); `live` goes
   back to the real one.

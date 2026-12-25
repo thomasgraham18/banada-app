@@ -123,7 +123,6 @@ fn every_state_says_what_it_should() {
         ("showdown", "You win"),
         ("won", "You win the game"),
         ("lost", "You finish 2nd"),
-        ("locked", "Solo opens in a few days"),
         ("lesson", "Nobody else sees them."),
         ("lesson4", "Press one and see what it does."),
     ] {
@@ -220,21 +219,17 @@ fn skip_counts_as_read_and_the_list_is_still_there_afterwards() {
 }
 
 #[test]
-fn the_page_is_open_from_the_start_and_solo_from_day_four() {
+fn a_new_friend_can_play_solo_on_day_one() {
     let mut rig = Rig::new("new");
     rig.settings.update(|s| (s.buddy.gradual, s.buddy.days) = (Some(true), 1));
     rig.settings.update(|s| s.sign_in_ready = true);
-    // Before day four the friends' table is what it opens on.
+    // It opens on solo's table, not on a friends' table they can't sit at yet.
     rig.page = Holdem::default();
     let said = rig.frames(3);
-    assert!(said.contains("Sign in with Discord to sit at the friends' table."), "{said}");
-    rig.page.side = Some(Side::Solo);
-    let said = rig.frames(3);
-    assert!(said.to_lowercase().contains("solo opens in a few days") && !said.to_lowercase().contains("who’s playing?"), "{said}");
-    // A buddy from before has it all.
-    rig.settings.update(|s| s.buddy.gradual = None);
-    let said = rig.frames(3);
     assert!(said.to_lowercase().contains("who’s playing?"), "{said}");
+    rig.page.side = Some(Side::Friends);
+    let said = rig.frames(3);
+    assert!(said.contains("Sign in with Discord to sit at the friends' table."), "{said}");
 }
 
 #[test]
@@ -383,7 +378,7 @@ fn it_all_fits_the_smallest_window_with_long_names() {
 
 #[test]
 fn holdem_fits_every_window() {
-    let solo = [("new", true), ("turn", false), ("showdown", false), ("won", true), ("locked", false), ("lesson", false), ("lesson3", false), ("lesson4", false), ("lesson5", false)];
+    let solo = [("new", true), ("turn", false), ("showdown", false), ("won", true), ("lesson", false), ("lesson3", false), ("lesson4", false), ("lesson5", false)];
     let friends = [("empty", false), ("seated", false), ("turn", false), ("runout", false), ("showdown", false), ("over", false), ("off", false), ("packed", false), ("full", false), ("away", false), ("late", false), ("choosing", false), ("shells", false)];
     let all = solo.iter().map(|&(s, scrolls)| (false, s, scrolls)).chain(friends.iter().map(|&(s, scrolls)| (true, s, scrolls)));
     for (turn, (with_friends, state, scrolls)) in all.enumerate() {

@@ -33,7 +33,9 @@ fn the_layout_is_the_drawings() {
     close("room", &[p.yb, p.rim, p.arch, p.arch_h, p.wal, p.cy, p.ry], &[228.0, 24.0, 150.0, 170.0, 0.56, 262.0, 626.0]);
     close("middle", &[o.board, o.bw, o.bgap, o.pot, o.pot_d, o.head], &[256.0, 80.0, 11.0, 424.0, 64.0, 388.0]);
     close("yours", &[o.mine, o.cw, o.cgap, o.ring.x, o.ring.y, o.r, p.rack, o.d, o.gap, o.lo, o.lo_h], &[480.0, 100.0, 10.0, 604.3906, 536.0, 48.0, 708.0, 72.0, 92.0, 792.0, 54.0]);
-    close("round", &[o.hands.x, o.hands.y, o.print.x, o.print.y, o.me.x, o.me.y, o.side[0], o.side[1]], &[996.3906, 554.0, 1340.3906, 682.0, 1340.3906, 856.0, 568.0, 535.0]);
+    // Your buddy and the print over it stand higher: drawn, its feet were on
+    // the line round the felt.
+    close("round", &[o.hands.x, o.hands.y, o.print.x, o.print.y, o.me.x, o.me.y, o.side[0], o.side[1]], &[996.3906, 554.0, 1340.3906, 675.0, 1340.3906, 841.0, 568.0, 535.0]);
     let felt: Vec<f32> = o.felt.into_iter().flatten().flat_map(|r| [r.min.x, r.max.x, r.min.y, r.max.y]).collect();
     // Your chips stop short of the dealer button here, not under it as drawn.
     close("felt", &felt, &[60.0, 507.39, 522.0, 634.0, 60.0, 422.3906, 522.0, 856.0]);
@@ -361,6 +363,18 @@ fn a_buddys_name_and_cards_stand_clear_of_its_picture() {
                 assert!(beside || lowest + 1.0 <= cards[0].top(), "{w}x{h} place {i}: {lowest} on cards at {} (open: {open})", cards[0].top());
             }
         }
+    }
+}
+
+/// At 1600x960 its feet stood on the line round the felt.
+#[test]
+fn your_buddys_feet_stand_clear_of_the_felts_edge() {
+    let worst = banada_core::buddy::Species::ALL.iter().map(|&s| reaches_down(s)).fold(0.0f32, f32::max);
+    for (w, h) in PAGES.into_iter().chain([(1600.0, 924.0), (1600.0, 960.0)]) {
+        let p = at(w, h);
+        let (foot, size) = p.poker_painted(p.my_picture());
+        let edge = p.cy + p.ry - p.rim;
+        assert!(foot.y + worst * size + p.pick(10.0, 7.0) <= edge, "{w}x{h}: {} on the edge at {edge}", foot.y + worst * size);
     }
 }
 

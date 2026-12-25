@@ -335,39 +335,6 @@ impl SoloTable {
         self.table.number()
     }
 
-    /// Before the day it opens: the table with nobody at it.
-    pub fn locked(&mut self, ui: &mut egui::Ui, desk: &Desk, covered: bool, time: f64) {
-        self.table.advance(None, None, desk.moves, time);
-        let learns = format!("{} is still learning the rules.", desk.name());
-        let phase = Phase::Lobby(Lobby { title: "Solo opens in a few days", about: (&learns, ""), ..Default::default() });
-        let chairs = std::array::from_fn(|_| Chair::Empty);
-        let input = Input {
-            phase,
-            view: None,
-            mine: None,
-            chairs: &chairs,
-            me: Some(ME),
-            clock: None,
-            keys: &[],
-            trouble: None,
-            walrus: None,
-            leaving: false,
-            leave_costs: "",
-            note: None,
-            picker: None,
-            ask: false,
-            skip: false,
-            show_cards: false,
-            prizes: None,
-            log: &[],
-            tip: None,
-            covered,
-            card_look: desk.card_look(),
-            lesson: false,
-        };
-        self.table.draw(ui, &Places::poker(ui.max_rect()), &input);
-    }
-
     /// The table, over all of the page. `covered`: the rules lie over it.
     pub fn page(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], covered: bool, time: f64) {
         let solo = desk.igloo.get().poker.solo.clone();
