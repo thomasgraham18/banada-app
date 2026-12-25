@@ -54,6 +54,9 @@ const APART: f64 = 0.03;
 /// Notes keep this far apart, and up to `CROWD` more the more chips fall.
 const NOTES: f64 = 0.045;
 const CROWD: f64 = 0.05;
+/// The note for getting it back is heard this often at most, so that a long
+/// queue of chips doesn't hammer on it. Auto's pace is under this.
+const SETTLES: f64 = 0.12;
 /// The output is fed 40 ms ahead: a little later than that, every sound can
 /// start on the dot.
 const LEAD: f64 = 0.045;
@@ -154,6 +157,7 @@ impl Dice {
 struct Ear {
     thocked: Option<f64>,
     sung: Option<f64>,
+    settled: Option<f64>,
     /// Chips in the air.
     crowd: usize,
     dice: Dice,
@@ -201,6 +205,11 @@ impl Ear {
                     20.. => (&[0, 2], 0.06, 0.15),
                     _ => (&[], 0.0, 0.0),
                 };
+                // Getting it back ends on the low home note; less is silent.
+                if (10..20).contains(&tenths) && self.settled.is_none_or(|t| now - t >= SETTLES) {
+                    self.settled = Some(now);
+                    out.push(sound(0.03, What::Tone(0), 0.17 * calm.sqrt(), side));
+                }
                 out.extend(chord.iter().enumerate().map(|(i, &s)| sound(0.03 + i as f64 * apart, What::Tone(s), loud * calm.sqrt(), side)));
                 if tenths >= 1000 {
                     out.extend([0, 2, 4, 5].map(|s| sound(0.82, What::Tone(s), 0.17, (f32::from(s) - 2.5) * 0.12)));

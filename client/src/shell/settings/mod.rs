@@ -340,12 +340,23 @@ fn group(ui: &mut egui::Ui, size: Size, desk: &mut Desk, list: &[Opt], tab: Tab)
     }
 }
 
+/// The sections with something besides options, and what people would type for it.
+const BESIDE: [(Tab, &str, &str); 2] = [
+    (Tab::Help, "Report a problem", "report a problem bug broken crash feedback help from the owner"),
+    (Tab::Credits, "Credits", "credits licences licenses made by thanks music fonts"),
+];
+
+fn beside(find: &str) -> Vec<(Tab, &'static str, &'static str)> {
+    BESIDE.into_iter().filter(|(.., words)| find.split_whitespace().all(|w| words.contains(w))).collect()
+}
+
 /// Everything that matches, each under its section's name. The section to go
 /// to, if one was pressed.
 fn results(ui: &mut egui::Ui, size: Size, desk: &mut Desk, list: &[Opt], find: &str, buddy: &str) -> Option<Tab> {
     let tools: Vec<&str> = doors::list(desk).iter().filter(|d| d.found(find)).map(|d| d.name).collect();
     let hits: Vec<&Opt> = list.iter().filter(|o| !matches!(o.id, Id::Doors) && o.found(find, o.tab.name(buddy))).collect();
-    let n = tools.len() + hits.len();
+    let beside = beside(find);
+    let n = tools.len() + hits.len() + beside.len();
     if n == 0 {
         pieces::middle(ui, size, "nothing", 520.0, |ui| {
             pieces::nothing(ui, size, Sticker::IconCheck, "Nothing by that name", "Try another word, like \u{201c}sound\u{201d}, \u{201c}friends\u{201d} or \u{201c}size\u{201d}.");
@@ -369,6 +380,14 @@ fn results(ui: &mut egui::Ui, size: Size, desk: &mut Desk, list: &[Opt], find: &
         pieces::focus_ring(ui.painter(), size, rect, &response);
         response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked().then_some(tab)
     };
+    for (tab, title, _) in beside {
+        ui.push_id(("found-beside", title), |ui| {
+            go = go.or(section(ui, tab));
+            if Press::new(title).quiet().show(ui, size) {
+                go = Some(tab);
+            }
+        });
+    }
     for (i, name) in tools.iter().enumerate() {
         ui.push_id(("found-tool", i), |ui| {
             go = go.or(section(ui, Tab::Pc));

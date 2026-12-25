@@ -40,9 +40,9 @@ The drawing kit's guide, `reference/page-kit/GUIDE.md`, has how a key and a tip 
 - They look like keys and say only the move: "Double", not what it does. Amounts only on insurance.
 - The two you always have are large and in the middle, mint and coral. What just became possible stands above them. **Double and Surrender are joined in the middle**, one normal gap apart. When Split is possible they slide aside in about 0.2 seconds and Split comes in between; a press during the slide never lands on another key. Thomas took fixed places back: "The fix spot is the middle."
 - **One key calls at a time.** When a split or insurance is possible only that one glows. A steady glow, no pulse.
-- Undo, Clear, ×2 and Max are small, unlit and not squeezed together. The coral Deal says only "Deal", and stays coral when it can't be pressed, only duller. The total bet stands in neon under "Place your bet".
+- Undo, Clear, ×2 and Max are small, unlit and not squeezed together. The coral Deal says only "Deal", and stays coral when it can't be pressed, only duller. The total bet stands under "Place your bet" as a neon sign in our solid cursive, soft electric purple; no number with nothing bet.
 - **The hotkey is never in the label**, on any button. It is a small badge on the corner, and the label is exactly centred.
-- The button for one more hand is only a neon plus sign of our own, no word.
+- The button for one more hand is only a neon plus sign of our own in electric purple, no word.
 - Every key has a letter near WASD, because "we're all gamers", in a small box a little outside its corner. The letters are in the guide. Also: the number of a chip twice lays it on the bet, Shift, Ctrl or Alt with a number lays it on the left, middle or right side bet, the arrows change hands.
 - All letters are listed in the game's Rules.
 - Space never does something you haven't seen coming: it stands only after the cards have landed and Space has been let go for half a second.
@@ -68,7 +68,7 @@ The drawing kit's guide, `reference/page-kit/GUIDE.md`, has how a key and a tip 
 
 - Every click answers at once, and one click is already a whole, satisfying toss. Clicking fast builds up. Nothing is ignored or starts over.
 - Real physics, not a canned trick: flips, small bounces, weight. Catching one in the air is forgiving, and gets harder the longer it lasts. The count shows from three.
-- Hold to spill more. Chips gather chip by chip and stay where they are let go. A chip joins a pile only when it is let go on it: "the magnetism is just a tiny 2-bit strong". No grid, no snapping.
+- Hold to spill more. Chips gather chip by chip and stay where they are let go. A chip joins a pile only when it is dragged and let go on it. A chip that isn't in the hand is never pulled: "If I explode a pile, it should not fall back nicely into a pile." No grid, no snapping.
 - Picking up and throwing is one normal quick flick, never a slow deliberate one.
 - Thrown chips bounce, tumble and can land on their side. The table is a 3D space: gravity pulls into the felt, never to the bottom of the screen.
 - **It is a mess area.** It starts as nice stacks. A mess the player makes stays until the player picks it up.
@@ -81,7 +81,7 @@ The drawing kit's guide, `reference/page-kit/GUIDE.md`, has how a key and a tip 
 - Reactions are small and only for real moments. Idles are calm and varied. The dealer peeks only now and then.
 - Everything loud is on the emote wheel, which opens with a right click on your own buddy.
 - Whatever Mr. Walrus says is written in the same lettering as the "Ask Mr. Walrus" button (`ui/src/walrus.rs`). At blackjack that button is always in reach on your turn, and it alone gives advice on your best move.
-- A chip dragged to the dealer is a tip.
+- A chip dragged to the dealer is a tip. After asking for one he waits 5 to 10 seconds; the grumble about no tip is rare, and a tip gets a little "oh, thank you".
 
 ## The end of a round
 

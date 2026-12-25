@@ -338,8 +338,10 @@ fn bubble_fit(painter: &egui::Painter, places: &Places, says: &str, corner: Pos2
         job.wrap.max_rows = 8;
         let high = painter.layout_job(job).size().y + 2.0 * bubble_pad(places).y;
         if high <= room || wide >= widest {
+            // Two lines are level with "Ask Mr. Walrus" too: they grow both ways.
+            let level = (places.ask().center().y - high / places.s / 2.0).max(under);
             // Half a point clear, so rounding never lays it on the box.
-            return (pos2(corner.x, corner.y.min(bottom - (high + 0.5) / places.s)), wide);
+            return (pos2(corner.x, corner.y.min(level).min(bottom - (high + 0.5) / places.s)), wide);
         }
         wide = (wide + 12.0).min(widest);
     }
@@ -377,24 +379,46 @@ pub(in crate::shell::games) fn buddy_bubble_at(ui: &egui::Ui, places: &Places, s
     boxed_words(ui, places, scene, at, says, job, bubble_pad(places));
 }
 
-/// A buddy's words centred on `mid`'s x, their top there, or their foot when
-/// `above`; kept between `left` and `right` (units).
-pub(in crate::shell::games) fn chat_bubble(ui: &egui::Ui, places: &Places, scene: &mut Scene, mid: Pos2, above: bool, (left, right): (f32, f32), says: &str) {
+/// A buddy's words with their bubble in `put` (units, from
+/// `Places::chat_box`).
+pub(in crate::shell::games) fn chat_bubble(ui: &egui::Ui, places: &Places, scene: &mut Scene, put: Rect, says: &str) {
+    // A hair wider, so that rounding wraps no word.
+    boxed_words(ui, places, scene, (put.min, put.width() + 0.5), says, chat_job(places, says), chat_pad(places) * places.s);
+}
+
+fn chat_job(places: &Places, says: &str) -> LayoutJob {
     let font = sans(places, places.pick(15.0, 12.0)).font;
     let mut job = kit::spaced_job(says, font.clone(), ink::TEXT, 0.0);
     job.sections.iter_mut().for_each(|s| s.format.line_height = Some(font.size * 1.25));
-    let most = places.pick(220.0, 172.0);
+    job.wrap.max_rows = 8;
+    job
+}
+
+/// In units.
+fn chat_pad(places: &Places) -> Vec2 {
     let mut pad = bubble_pad(places) / places.s;
     if places.poker.is_some_and(|p| p.tall) {
         // Between the felt's edge and the ring beside the name.
         pad.x -= 3.0;
     }
-    let mut probe = job.clone();
-    probe.wrap.max_width = places.len(most - 2.0 * pad.x).max(1.0);
-    let size = ui.painter().layout_job(probe).size() / places.s + 2.0 * pad;
-    let x = (mid.x - size.x / 2.0).min(right - size.x).max(left);
-    let y = if above { mid.y - size.y } else { mid.y };
-    boxed_words(ui, places, scene, (pos2(x, y), most), says, job, pad * places.s);
+    pad
+}
+
+/// How large a buddy's words are with their bubble, in units: as they are
+/// usually written, and in narrower bubbles of more lines.
+pub(in crate::shell::games) fn chat_sizes(ui: &egui::Ui, places: &Places, says: &str) -> Vec<Vec2> {
+    let pad = chat_pad(places);
+    let mut sizes: Vec<Vec2> = Vec::new();
+    for part in [1.0, 0.6, 0.42] {
+        let mut job = chat_job(places, says);
+        job.wrap.max_width = places.len(places.pick(220.0, 172.0) * part - 2.0 * pad.x).max(1.0);
+        balance(ui.painter(), &mut job);
+        let size = ui.painter().layout_job(job).size() / places.s + 2.0 * pad;
+        if sizes.last().is_none_or(|s| size.x < s.x - 4.0) {
+            sizes.push(size);
+        }
+    }
+    sizes
 }
 
 /// Narrow the job as far as it takes no more lines, so that no word is left
@@ -464,12 +488,17 @@ pub(in crate::shell::games) fn log(ui: &egui::Ui, places: &Places, nets: &[i8], 
     let font = kit::mono_bold(places.label(places.pick(12.0, 10.5)));
     let words = painter.layout_no_wrap(format!("last {last}"), font, ink::MUTED);
     let pad = vec2(places.len(places.pick(12.0, 8.0)), places.len(places.pick(8.0, 5.0)));
-    let dots = nets.len() as f32 * places.len(dot + gap);
-    let wide = dots + places.len(6.0) + words.size().x + 2.0 * pad.x;
     let high = words.size().y.max(places.len(dot)) + 2.0 * pad.y;
     let room = places.area(places.log());
-    let area = Rect::from_min_size(pos2((room.right() - wide).max(places.rect.left() + places.len(6.0)), room.top()), vec2(wide, high));
-    let area = clear_of_headline(ui, places, area);
+    let area = |shown: usize| {
+        let wide = shown as f32 * places.len(dot + gap) + places.len(6.0) + words.size().x + 2.0 * pad.x;
+        Rect::from_min_size(pos2((room.right() - wide).max(places.rect.left() + places.len(6.0)), room.top()), vec2(wide, high))
+    };
+    // Beside a headline it shows fewer rounds and stays level with his words;
+    // under it only when not even the last one fits.
+    let level = (1..=nets.len()).rev().find(|&n| clear_of_headline(ui, places, area(n)) == area(n));
+    let nets = &nets[nets.len() - level.unwrap_or(nets.len())..];
+    let area = clear_of_headline(ui, places, area(nets.len()));
     painter.rect(area, places.len(12.0), rgba(0x070b_1fe6), Stroke::new(places.len(1.0), ink::LINE), StrokeKind::Inside);
     let mut x = area.left() + pad.x + places.len(dot) / 2.0;
     for &net in nets {

@@ -222,6 +222,14 @@ pub(super) fn kbd(painter: &egui::Painter, places: &Places, c: Pos2, words: &str
     painter.galley(c - galley.size() / 2.0, galley, color);
 }
 
+/// A key's badge on the top left corner of the key at `area` (on screen), half
+/// outside it. A hotkey is never written in a key's words, which stay in its
+/// middle.
+pub(in crate::shell::games) fn badge(painter: &egui::Painter, places: &Places, area: Rect, words: &str, color: Color32, fill: Color32) {
+    let inset = corner_inset(places);
+    kbd(painter, places, area.min + vec2(inset, inset), words, color, fill);
+}
+
 /// The chips of the rack, and what was done with one by the pointer or by its
 /// number. `picked`: the one lifted (none: any number past the last).
 /// One that can't be afforded only shakes.
@@ -343,11 +351,8 @@ pub(in crate::shell::games) fn quiet_box(ui: &mut egui::Ui, places: &Places, rec
     let color = if on || response.hovered() { ink::CYAN } else { ink::TEXT };
     painter.rect(area, round, rgb(0x0a1130), Stroke::new(places.len(1.0).max(1.0), edge), StrokeKind::Inside);
     let style = mono(places, places.pick(13.0, 11.5), 0.08, true);
-    let cap = kbd_size(painter, places, letter);
-    let gap = places.len(places.pick(9.0, 6.0));
-    let room = area.width() - cap.x - gap - places.len(8.0);
-    let said = top::words(painter, pos2(area.center().x - (cap.x + gap) / 2.0, area.center().y), Align2::CENTER_CENTER, room, words, &style, color);
-    kbd(painter, places, pos2(said.right() + gap + cap.x / 2.0, area.center().y), letter, color, ink::GROUND);
+    top::words(painter, area.center(), Align2::CENTER_CENTER, area.width() - places.len(12.0), words, &style, color);
+    badge(painter, places, area, letter, color, ink::GROUND);
     if response.has_focus() {
         painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
     }
@@ -382,9 +387,8 @@ pub(in crate::shell::games) fn rack_buttons(ui: &mut egui::Ui, places: &Places, 
         }
         // No room beside the word: the letter sits on the corner, greyed
         // with its key.
-        let inset = corner_inset(places);
         let color = if look.enabled[i] { rgb(0x8b97c6) } else { rgb(0x69739e) };
-        kbd(ui.painter(), places, places.area(rect).min + vec2(inset, inset), cap, color, ink::GROUND);
+        badge(ui.painter(), places, places.area(rect), cap, color, ink::GROUND);
     }
     clicked
 }
@@ -465,12 +469,10 @@ fn filled(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str, under: &s
     let size = places.pick(22.0, 17.0);
     if under.is_empty() {
         let style = mono(places, size, 0.08, true);
-        let cap = if letter.is_empty() { 0.0 } else { places.len(places.pick(54.0, 42.0)) };
-        let room = shown.width() - places.len(2.0 * CORAL_AIR) - cap;
-        let at = pos2(shown.center().x - cap / 2.0, shown.center().y);
-        let named = top::words(painter, at, Align2::CENTER_CENTER, room, words, &style, ink_of);
+        let room = shown.width() - places.len(2.0 * CORAL_AIR);
+        top::words(painter, shown.center(), Align2::CENTER_CENTER, room, words, &style, ink_of);
         if !letter.is_empty() {
-            kbd(painter, places, pos2(named.right() + places.len(12.0) + cap / 2.0 - places.len(6.0), shown.center().y), letter, ink_of, Color32::TRANSPARENT);
+            badge(painter, places, shown, letter, fill, ink::GROUND);
         }
     } else {
         two_lines(painter, places, shown, CORAL_AIR, (words, places.pick(19.0, 15.0), 0.08), (under, places.pick(12.5, 11.0)), 4.0, ink_of, ink_of);
@@ -512,7 +514,7 @@ pub(in crate::shell::games) mod letter {
 /// One key of poker's table.
 #[derive(Clone, Copy)]
 pub(in crate::shell::games) struct PokerKey<'a> {
-    /// Units. A low one is a small key, with its letter on its outer side.
+    /// Units. A low one is a small key.
     pub rect: Rect,
     /// The key that presses it and what is written for it (`letter`).
     pub letter: Option<(Letter, &'a str)>,
@@ -569,14 +571,7 @@ pub(in crate::shell::games) fn poker_key(ui: &mut egui::Ui, places: &Places, loo
     let style = mono(places, size, if big { 0.07 } else { 0.03 }, true);
     top::words(painter, shown.center(), Align2::CENTER_CENTER, shown.width() - places.len(20.0), words, &style, ink_of);
     if let Some((_, written)) = letter {
-        // On the key's edge, clear of the words.
-        let half = kbd_size(painter, places, written) / 2.0;
-        let at = match () {
-            _ if big => shown.min + vec2(places.len(1.5), places.len(0.5)),
-            _ if rect.center().x > places.cx => pos2(shown.right() + places.len(9.0) - half.x, shown.center().y),
-            _ => pos2(shown.left() - places.len(9.0) + half.x, shown.center().y),
-        };
-        kbd(painter, places, at, written, if enabled { color } else { rgb(0x59638c) }, ink::GROUND);
+        badge(painter, places, shown, written, if enabled { color } else { rgb(0x59638c) }, ink::GROUND);
     }
     if response.has_focus() {
         painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
@@ -622,6 +617,74 @@ fn letter_of(which: Move) -> (Letter, &'static str) {
     }
 }
 
+/// How long the keys take to slide aside or close up, in seconds.
+const SLIDE: f64 = 0.18;
+
+/// For this long after they change, a click does not land on a key that has
+/// just come to where another one was.
+const SETTLING: f64 = 0.3;
+
+#[derive(Clone, Default)]
+struct Sliding {
+    shown: Vec<(Move, Rect)>,
+    /// Where they stood before the last change, and when that was.
+    old: Vec<(Move, Rect)>,
+    since: f64,
+    /// The last frame they were on the table.
+    pass: u64,
+}
+
+fn sliding_id() -> egui::Id {
+    egui::Id::unique("the move keys slide")
+}
+
+/// Where the keys of `can` are this frame: on their way from where they stood
+/// to where `Places::moves` has them. Without `moves` (less motion) they are
+/// simply there.
+pub(in crate::shell::games) fn slid_moves(ui: &egui::Ui, places: &Places, can: &[Move], moves: bool) -> Vec<Rect> {
+    let (now, pass) = (ui.input(|i| i.time), ui.ctx().cumulative_pass_nr());
+    let mut s: Sliding = ui.data(|d| d.get_temp(sliding_id())).unwrap_or_default();
+    // Gone and back again, or another size of table: nothing slides.
+    let gone = pass > s.pass + 1;
+    let kinds_changed = can.len() != s.shown.len() || can.iter().any(|m| !s.shown.iter().any(|k| k.0 == *m));
+    if gone {
+        // Coming onto the table with a split: the others make way for it.
+        let pair: Vec<Move> = can.iter().copied().filter(|&m| m != Move::Split).collect();
+        let parts = can.contains(&Move::Split) && pair.iter().any(|m| !m.big());
+        (s.old, s.since) = if parts { (pair.iter().copied().zip(places.moves(&pair)).collect(), now) } else { (Vec::new(), f64::NEG_INFINITY) };
+    } else if kinds_changed {
+        (s.old, s.since) = (s.shown.clone(), now);
+    }
+    let t = if moves { ((now - s.since) / SLIDE).clamp(0.0, 1.0) as f32 } else { 1.0 };
+    let k = 1.0 - (1.0 - t) * (1.0 - t);
+    let rects: Vec<Rect> = can
+        .iter()
+        .zip(places.moves(can))
+        .map(|(&m, to)| match s.old.iter().find(|o| o.0 == m) {
+            // Only sideways: a key at another height is another table.
+            Some((_, from)) if from.top() == to.top() && from.width() == to.width() => to.translate(vec2((from.left() - to.left()) * (1.0 - k), 0.0)),
+            // Split is not drawn till there is room for it between the two.
+            _ if m == Move::Split && !s.old.is_empty() => Rect::from_center_size(to.center(), vec2(if k < 0.55 { 0.0 } else { to.width() * k }, to.height())),
+            _ => to,
+        })
+        .collect();
+    if t < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    s.shown = can.iter().copied().zip(rects.iter().copied()).collect();
+    s.pass = pass;
+    ui.data_mut(|d| d.insert_temp(sliding_id(), s));
+    rects
+}
+
+/// Did this frame's click on `which` land where another key had only just
+/// been? Then it was meant for that one, and nothing happens.
+pub(in crate::shell::games) fn slid_under(ui: &egui::Ui, places: &Places, which: Move) -> bool {
+    let Some(s) = ui.data(|d| d.get_temp::<Sliding>(sliding_id())) else { return false };
+    let at = ui.input(|i| i.pointer.primary_clicked().then(|| i.pointer.interact_pos()).flatten());
+    ui.input(|i| i.time) - s.since < SETTLING && at.is_some_and(|at| s.old.iter().any(|(m, r)| *m != which && places.area(*r).contains(at)))
+}
+
 /// A move of the hand in `rect` (units, from `Places::moves`): its name alone,
 /// which is its accessible name too. Double, Split and Surrender light up as
 /// they come; with a split on offer, it alone does.
@@ -631,6 +694,10 @@ pub(in crate::shell::games) fn move_button(ui: &mut egui::Ui, places: &Places, r
     // S at once; Space only after a rest.
     let spaced = which == Move::Stand && space_stands(ui, enabled && ui.is_enabled());
     let typed = enabled && typed(ui, key);
+    // Not on the table yet: its key works already.
+    if rect.width() < 1.0 {
+        return typed;
+    }
     let pressed = framed(ui, places, rect, move_color(which), which.big(), lit, name, "", letter, enabled);
     if which == Move::Stand {
         second_key(ui, places, rect, "Space", move_color(which), enabled);
@@ -705,9 +772,7 @@ fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, color: Color32, big: b
         two_lines(painter, places, shown, 6.0, (name, size, 0.02), (under, places.pick(12.0, 10.5)), places.pick(5.0, 3.0), ink_of, Color32::WHITE.gamma_multiply(alpha));
     }
     if !letter.is_empty() {
-        // On the corner, like Undo's and Max's.
-        let inset = corner_inset(places);
-        kbd(painter, places, shown.min + vec2(inset, inset), letter, ink_of, ink::GROUND);
+        badge(painter, places, shown, letter, ink_of, ink::GROUND);
     }
     if response.has_focus() {
         painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
@@ -727,11 +792,9 @@ pub(in crate::shell::games) fn ask_button(ui: &mut egui::Ui, places: &Places, ke
     let mut style = mono(places, places.pick(13.0, 11.0), 0.0, false);
     // The lettering his words share.
     style.font = kit::walrus::font(style.font.size);
-    let cap = if keyed { places.len(places.pick(23.0, 17.0)) } else { 0.0 };
-    let at = pos2(area.center().x + cap / 2.0, area.center().y);
-    let said = top::words(painter, at, Align2::CENTER_CENTER, area.width() - cap - places.len(10.0), "Ask Mr. Walrus", &style, ink::WARM);
+    top::words(painter, area.center(), Align2::CENTER_CENTER, area.width() - places.len(10.0), "Ask Mr. Walrus", &style, ink::WARM);
     if keyed {
-        kbd(painter, places, pos2(said.left() - cap / 2.0 - places.len(2.0), area.center().y), letter::ASK.1, ink::WARM, Color32::TRANSPARENT);
+        badge(painter, places, area, letter::ASK.1, ink::WARM, ink::GROUND);
     }
     if response.has_focus() {
         painter.rect_stroke(area.expand(3.0), places.len(11.0), Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
@@ -796,6 +859,45 @@ mod corner_tests {
         }
     }
 
+    /// Every key that answers to the keyboard: its words stand in its middle,
+    /// and the key's name is only on the badge over its top left corner.
+    #[test]
+    fn a_hotkey_is_on_the_corner_and_never_beside_the_words() {
+        fn texts(shape: &Shape, into: &mut Vec<(String, Pos2)>) {
+            match shape {
+                Shape::Vec(all) => all.iter().for_each(|s| texts(s, into)),
+                Shape::Text(t) => into.push((t.galley.job.text.clone(), t.pos + t.galley.rect.center().to_vec2())),
+                _ => {}
+            }
+        }
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        for (w, h) in [(960.0, 660.0), (1280.0, 800.0), (1920.0, 1080.0), (3440.0, 1440.0)] {
+            let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
+            let coral = places.coral();
+            let at = |x: f32, y: f32| Rect::from_min_size(pos2(x, y), vec2(130.0, 44.0));
+            let keys = [("DEAL 2,000", "SPACE", coral), ("REPEAT", "R", coral.translate(vec2(0.0, -100.0))), ("HANDS", "H", at(100.0, 100.0)), ("Ask Mr. Walrus", "E", places.ask()), ("FOLD", "Q", at(300.0, 100.0))];
+            let input = egui::RawInput { screen_rect: Some(places.rect), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                go(ui, &places, "Deal 2,000", "", true, true);
+                filled(ui, &places, keys[1].2, "Repeat", "", "R", true, true);
+                quiet_box(ui, &places, keys[2].2, "Hands", (Letter::H, "H"), "Hands", false);
+                ask_button(ui, &places, true);
+                poker_key(ui, &places, &PokerKey { rect: keys[4].2, letter: Some((Letter::Q, "Q")), words: "Fold", color: ink::CYAN, lit: false, picked: false, enabled: true });
+            });
+            out.textures_delta.clear();
+            let mut said = Vec::new();
+            out.shapes.iter().for_each(|s| texts(&s.shape, &mut said));
+            for (words, letter, rect) in keys {
+                let area = places.area(rect);
+                let label = said.iter().find(|(t, _)| t.eq_ignore_ascii_case(words)).unwrap_or_else(|| panic!("{w}x{h}: {words} is not written"));
+                // A letter's width of spacing trails the last letter.
+                assert!((label.1.x - area.center().x).abs() <= places.len(1.5).max(1.0), "{w}x{h}: {words} is {} off its key's middle", label.1.x - area.center().x);
+                assert!(said.iter().any(|(t, at)| t == letter && (*at - area.min).length() <= places.len(6.0).max(3.0)), "{w}x{h}: {words} has no {letter} on its top left corner");
+            }
+        }
+    }
+
     #[test]
     fn no_key_letter_lies_under_another_key() {
         let ctx = egui::Context::default();
@@ -828,6 +930,49 @@ mod corner_tests {
                 out.textures_delta.clear();
             }
         }
+    }
+
+    /// Double and Surrender slide aside for Split in a moment, and a click
+    /// where one of them just was does not land on the key that came there.
+    #[test]
+    fn split_slides_in_between_and_steals_no_click() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 720.0)));
+        let pair = [Move::Double, Move::Surrender];
+        let three = [Move::Double, Move::Split, Move::Surrender];
+        let frame = |time: f64, can: &[Move], moves: bool, events: Vec<egui::Event>| {
+            let input = egui::RawInput { screen_rect: Some(places.rect), time: Some(time), events, ..Default::default() };
+            let mut got = (Vec::new(), false);
+            let mut out = ctx.run_ui(input, |ui| {
+                got.0 = slid_moves(ui, &places, can, moves);
+                got.1 = slid_under(ui, &places, Move::Split);
+            });
+            out.textures_delta.clear();
+            got
+        };
+        let (was, to) = (places.moves(&pair), places.moves(&three));
+        assert_eq!(frame(1.0, &pair, true, vec![]).0, was);
+        let first = frame(1.01, &three, true, vec![]).0;
+        assert_eq!((first[0], first[2]), (was[0], was[1]), "they start where they stood");
+        let mid = frame(1.08, &three, true, vec![]).0;
+        assert!(mid[0].left() < was[0].left() && mid[0].left() > to[0].left(), "{mid:?}");
+        // A click where Double just was, on what is Split's by now.
+        let at = places.area(was[0]).intersect(places.area(to[1]));
+        let at = if at.is_positive() { at.center() } else { places.area(was[0]).center() };
+        let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(1.09, &three, true, vec![egui::Event::PointerMoved(at), press(true)]);
+        assert!(frame(1.1, &three, true, vec![press(false)]).1);
+        assert_eq!(frame(1.25, &three, true, vec![]).0, to);
+        frame(2.0, &three, true, vec![press(true)]);
+        assert!(!frame(2.01, &three, true, vec![press(false)]).1, "once they stand, every click counts");
+        assert_eq!(frame(2.02, &pair, false, vec![]).0, was, "with less motion they switch");
+        // Dealt a pair: the two part and Split comes up between them.
+        ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
+        ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
+        let dealt = frame(3.0, &three, true, vec![]).0;
+        assert!(dealt[0] == was[0] && dealt[2] == was[1] && dealt[1].width() < to[1].width() / 2.0, "{dealt:?}");
+        assert_eq!(frame(3.3, &three, true, vec![]).0, to);
     }
 
     /// Why ×2 and Max are greyed stands inside their keys, at every size.

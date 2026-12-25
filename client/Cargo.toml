@@ -15,6 +15,7 @@ path = "src/main.rs"
 ui-testing = ["eframe/inspection", "eframe/x11"]
 
 [dependencies]
+zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 getrandom = "0.3"
 banada-core = { path = "../core" }
 banada-ui = { path = "../ui" }
