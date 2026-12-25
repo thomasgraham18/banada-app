@@ -805,6 +805,8 @@ impl Spot<'_> {
 #[derive(Clone, Copy)]
 struct Roomy {
     text: f32,
+    /// Between the letters of a name, as a share of their size.
+    spacing: f32,
     /// Each side of a place, then of the chosen one.
     pad: [(f32, f32); 2],
     gap: f32,
@@ -813,9 +815,9 @@ struct Roomy {
 }
 
 const ROOMS: [Roomy; 3] = [
-    Roomy { text: 17.0, pad: [(20.0, 28.0); 2], gap: 12.0, picture: 52.0 },
-    Roomy { text: 16.0, pad: [(11.0, 11.0), (16.0, 16.0)], gap: 9.0, picture: 42.0 },
-    Roomy { text: 16.0, pad: [(5.0, 5.0), (8.0, 8.0)], gap: 6.0, picture: 28.0 },
+    Roomy { text: 17.0, spacing: 0.12, pad: [(20.0, 28.0); 2], gap: 12.0, picture: 52.0 },
+    Roomy { text: 16.0, spacing: 0.12, pad: [(11.0, 11.0), (16.0, 16.0)], gap: 9.0, picture: 42.0 },
+    Roomy { text: 16.0, spacing: 0.06, pad: [(9.0, 9.0), (12.0, 12.0)], gap: 6.0, picture: 28.0 },
 ];
 
 /// The height and width of a place's picture, in units.
@@ -848,7 +850,7 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
             .iter()
             .map(|&(page, name)| {
                 let font = fit.font(mono_bold, room.text);
-                let words = ui.painter().layout_job(kit::spaced_job(&name.to_uppercase(), font, kit::pal::muted(), 0.12));
+                let words = ui.painter().layout_job(kit::spaced_job(&name.to_uppercase(), font, kit::pal::muted(), room.spacing));
                 let pad = room.pad[usize::from(lit(page))];
                 Spot { page, name, words, picture: fit.len(picture_size(page, room.picture).1), pad: (fit.len(pad.0), fit.len(pad.1)) }
             })
