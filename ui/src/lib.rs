@@ -31,6 +31,7 @@ pub mod gpu;
 pub mod guide;
 pub mod igloo_art;
 pub mod island;
+pub mod keycap;
 mod item;
 pub mod ice;
 pub mod lit;

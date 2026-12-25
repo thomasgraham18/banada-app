@@ -1,7 +1,7 @@
 //! The Mods feature: install mod packs into game folders (the original app).
 //! This file holds the state and reacts to clicks; anything slow is handed to
-//! the worker thread (see worker.rs). Drawing lives in page.rs (the page),
-//! pick.rs (the picked mod's column); view.rs says what there is to show.
+//! the worker thread (see worker.rs). Drawing lives in page.rs (the wall of
+//! shelves), pick.rs (the picked mod's card); view.rs says what there is to show.
 
 mod job;
 mod page;
@@ -92,13 +92,6 @@ struct Busy {
     task: Option<TaskId>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Tab {
-    All,
-    Installed,
-    Updates,
-}
-
 pub struct Mods {
     worker: Handle,
     /// Is a game with one of the installed packs running?
@@ -107,10 +100,8 @@ pub struct Mods {
     job: Option<Job>,
     games: GameList,
     busy: Option<Busy>,
-    /// Selected game (sidebar) and pack (table), by id.
-    selected_game: String,
+    /// The picked pack, by id: the one the card is about.
     selected_pack: String,
-    tab: Tab,
     filter: String,
     /// Folders the player picked by hand this session, per game id.
     chosen_dirs: HashMap<String, PathBuf>,
@@ -129,9 +120,7 @@ pub struct Mods {
 /// What the player did this frame (collected while drawing, handled after,
 /// so we're not mutating the list while iterating over it).
 enum Action {
-    SelectGame(String),
     SelectPack(String),
-    SetTab(Tab),
     /// Install (or retry, with the folders picked so far).
     Install(GameView),
     /// First click on Uninstall: ask "are you sure?" (pack id).
@@ -155,7 +144,7 @@ enum Action {
     /// Start the pack's game through Steam (pack id).
     Play(String),
     ToggleLog,
-    /// Back to every mod, from an empty shelf.
+    /// Back to every mod, from a find that matched nothing.
     ShowAll,
     Refresh,
 }
@@ -180,9 +169,7 @@ impl Mods {
                 cancelling: false,
                 task: None,
             }),
-            selected_game: String::new(),
             selected_pack: String::new(),
-            tab: Tab::All,
             filter: String::new(),
             chosen_dirs: HashMap::new(),
             focus_filter: false,
@@ -236,22 +223,22 @@ impl Mods {
         }
     }
 
-    /// Keep the selection pointing at something that exists and is visible.
+    /// Keep the selection pointing at a pack that exists: one waiting for an
+    /// update first. Typing in the find field doesn't move it.
     fn fix_selection(&mut self) {
         let GameList::Loaded(rows) = &self.games else {
             return;
         };
-        let groups = groups(rows, &self.filter);
-        if !groups.iter().any(|g| g.id == self.selected_game) {
-            self.selected_game = groups.first().map(|g| g.id.clone()).unwrap_or_default();
+        if rows.iter().any(|r| r.view.entry.id == self.selected_pack) {
+            return;
         }
-        let visible = visible_packs(rows, &self.selected_game, self.tab, &self.filter);
-        if !visible.iter().any(|r| r.view.entry.id == self.selected_pack) {
-            self.selected_pack = visible
-                .first()
-                .map(|r| r.view.entry.id.clone())
-                .unwrap_or_default();
-        }
+        let all = shelved(rows, "");
+        self.selected_pack = all
+            .iter()
+            .find(|r| has_update(r))
+            .or_else(|| all.first())
+            .map(|r| r.view.entry.id.clone())
+            .unwrap_or_default();
     }
 
     /// The operation in flight has ended: clear `busy` and tell the app's
@@ -328,12 +315,11 @@ impl Mods {
                     self.end_busy(cx, Ended::Cancelled(pause.into()));
                     self.job = None;
                     // Show the mod the question is about.
-                    self.tab = Tab::All;
                     self.filter.clear();
                     let mut forget = None;
-                    let mut about = None;
+                    let mut about = false;
                     if let Some(row) = self.row_mut(&game_id) {
-                        about = Some(row.view.entry.game_id().to_owned());
+                        about = true;
                         if ask.problem == Some(PickProblem::NotAFolder) {
                             // Forget the unusable pick so the path line stays honest.
                             // (A pick missing its verify file is kept: the player
@@ -345,8 +331,8 @@ impl Mods {
                         }
                         row.prompt = Some(ask);
                     }
-                    if let Some(game) = about {
-                        (self.selected_game, self.selected_pack) = (game, game_id);
+                    if about {
+                        self.selected_pack = game_id;
                     }
                     if let Some(game) = forget {
                         self.chosen_dirs.remove(&game);
@@ -450,12 +436,7 @@ impl Mods {
     fn perform(&mut self, cx: &mut Cx, action: Action) {
         self.checked = false;
         match action {
-            Action::SelectGame(id) => {
-                self.selected_game = id;
-                self.selected_pack.clear(); // fix_selection picks the first pack
-            }
             Action::SelectPack(id) => self.selected_pack = id,
-            Action::SetTab(tab) => self.tab = tab,
             Action::Install(view) => {
                 let id = view.entry.id.clone();
                 // A game folder chosen with "change" counts as a pick for
@@ -485,7 +466,6 @@ impl Mods {
                     None => Picks::new(),
                 };
                 self.job = Some(Job::new(&view));
-                self.selected_game = view.entry.game_id().to_owned();
                 self.selected_pack = id.clone();
                 self.start(
                     cx,
@@ -602,10 +582,7 @@ impl Mods {
                 self.play(&id, cx);
             }
             Action::ToggleLog => self.log_open = !self.log_open,
-            Action::ShowAll => {
-                self.tab = Tab::All;
-                self.filter.clear();
-            }
+            Action::ShowAll => self.filter.clear(),
             Action::Refresh => {
                 self.job = None;
                 self.checking = true;
@@ -654,7 +631,7 @@ impl Mods {
         let GameList::Loaded(rows) = &self.games else {
             return None;
         };
-        let visible = visible_packs(rows, &self.selected_game, self.tab, &self.filter);
+        let visible = shelved(rows, &self.filter);
         let current = visible
             .iter()
             .position(|r| r.view.entry.id == self.selected_pack);
@@ -874,7 +851,7 @@ impl Feature for Mods {
             _ => None,
         };
         let Some(view) = view else { return false };
-        (self.tab, self.filter) = (Tab::All, String::new());
+        self.filter.clear();
         // The usual install path, with all its checks and its progress.
         self.perform(cx, Action::Install(view));
         true
