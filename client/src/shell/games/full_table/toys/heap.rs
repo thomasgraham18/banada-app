@@ -74,6 +74,8 @@ pub struct Walls {
     /// Rows close up round what is in the way, for a narrow column (solo).
     /// Among friends the piles stand in their old places, together.
     pub close: bool,
+    /// Neat piles stand in one group, the largest there is room for (friends).
+    pub together: bool,
     /// The felt's own edge, clockwise on screen and convex. No chip crosses
     /// it. Empty: only the rectangles hold.
     pub edge: Vec<Pos2>,
@@ -754,6 +756,9 @@ impl Heap {
             // All far apart: the first is as good as any.
             slots.extend(all.first().filter(|_| slots.is_empty()));
         }
+        if self.walls.together {
+            slots = largest_group(slots, d * 1.9);
+        }
         if slots.is_empty() {
             slots.push(self.walls.inside(pos2(left, low), d, full));
         }
@@ -1141,6 +1146,28 @@ impl Heap {
     }
 }
 
+/// The most of `places` that hang together, each within `reach` of another.
+fn largest_group(mut places: Vec<Pos2>, reach: f32) -> Vec<Pos2> {
+    let mut best: Vec<Pos2> = Vec::new();
+    while let Some(first) = places.pop() {
+        let mut group = vec![first];
+        let mut next = 0;
+        while next < group.len() {
+            let from = group[next];
+            let (near, far): (Vec<Pos2>, Vec<Pos2>) = places.into_iter().partition(|p| p.distance(from) < reach);
+            group.extend(near);
+            places = far;
+            next += 1;
+        }
+        if group.len() > best.len() {
+            best = group;
+        }
+    }
+    // From the near edge, as they were.
+    best.sort_by(|a, b| b.y.total_cmp(&a.y).then(a.x.total_cmp(&b.x)));
+    best
+}
+
 /// The edge of your felt as one line round it: the rectangles of `parts`, which
 /// share their top left corner, joined into one shape with round corners.
 /// Points about `step` apart, closed.
@@ -1192,6 +1219,7 @@ mod tests {
         let mut h = Heap::default();
         let walls = Walls {
             close: false,
+            together: false,
             parts: vec![Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 600.0))],
             tidy: 400.0,
             off: Vec::new(),
@@ -1488,6 +1516,7 @@ mod tests {
         let mut h = Heap::default();
         let walls = Walls {
             close: false,
+            together: false,
             parts: vec![Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 600.0))],
             tidy: 400.0,
             off: Vec::new(),

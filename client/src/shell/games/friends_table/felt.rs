@@ -423,7 +423,7 @@ impl Felt<'_> {
         // Their turn's clock under them.
         if let Some(part) = self.clock.filter(|_| playing) {
             let size = p.pick(vec2(72.0, 5.0), vec2(52.0, 4.0));
-            let bar = Rect::from_min_size(pos2(foot.x - size.x / 2.0, foot.y + p.pick(44.0, 32.0)), size);
+            let bar = Rect::from_min_size(pos2(foot.x - size.x / 2.0, foot.y + p.pick(45.0, 35.5)), size);
             labels::clock(ui, p, bar, part, &format!("{}'s clock", face.pal));
         }
     }
