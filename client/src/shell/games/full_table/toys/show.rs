@@ -374,7 +374,7 @@ fn play(
     if let Some(hard) = heap.step(dt) {
         handled(Handling::Land, 1, hard);
     }
-    if moves && (heap.held.is_some() || !heap.air.is_empty() || !heap.homing.is_empty()) {
+    if moves && (heap.held.is_some() || !heap.air.is_empty() || !heap.homing.is_empty() || !heap.fading.is_empty()) {
         ui.ctx().request_repaint();
     }
 
@@ -400,7 +400,11 @@ fn play(
     let size = places.len(d);
     let set = scene.look.chips;
     let auras = &mut scene.auras;
+    // How much of a chip that fades is still seen.
+    let seen = std::cell::Cell::new(1.0);
     let mut chip = |colour: usize, face: egui::Pos2, shadow: bool, turn: f32| {
+        let mut painter = painter.clone();
+        painter.multiply_opacity(seen.get());
         one_chip(&painter, places, set, auras, size, colour, face, shadow, turn)
     };
     let mut order: Vec<usize> = (0..heap.piles.len()).collect();
@@ -425,9 +429,15 @@ fn play(
             }
         }
     }
-    for c in &heap.homing {
-        chip(heap.piles[c.pile].chips[c.level], heap.drawn(c.pile, c.level), c.t <= 0.0 && c.level == 0, 0.0);
+    for &(colour, face, gone, lowest) in &heap.fading {
+        seen.set(1.0 - gone);
+        chip(colour, face, lowest, 0.0);
     }
+    for c in &heap.homing {
+        seen.set(if c.fresh { c.t.clamp(0.0, 1.0) } else { 1.0 });
+        chip(heap.piles[c.pile].chips[c.level], heap.drawn(c.pile, c.level), (c.t <= 0.0 || c.fresh) && c.level == 0, 0.0);
+    }
+    seen.set(1.0);
     // Poker draws these at the end of the frame, over the cards.
     if poker.is_none() {
         in_air(heap, wound, now, &mut chip);
@@ -1043,12 +1053,12 @@ mod tests {
                 for frame in 0..200 {
                     heap.step(1.0 / 60.0);
                     let now = lying(heap);
-                    // Only a chip there was none of yet (change for a bigger
-                    // one) may appear.
+                    // Only one that fades in may be where none was.
+                    let fresh = |colour: usize| heap.homing.iter().filter(|c| c.fresh && heap.piles[c.pile].chips[c.level] == colour).count();
                     for colour in 0..8 {
                         let of = |all: &[(usize, Pos2)]| all.iter().filter(|c| c.0 == colour).count();
                         let sprung = now.iter().filter(|c| c.0 == colour && !last.iter().any(|l| l.0 == colour && l.1.distance(c.1) < 30.0)).count();
-                        assert!(sprung <= of(&now).saturating_sub(of(&last)), "{w}x{h}: {sprung} chips of {colour} jumped in frame {frame}, {} there, {} before", of(&now), of(&last));
+                        assert!(sprung <= fresh(colour), "{w}x{h}: {sprung} chips of {colour} jumped in frame {frame}, {} there, {} before", of(&now), of(&last));
                     }
                     last = now;
                 }

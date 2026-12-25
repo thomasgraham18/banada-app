@@ -243,6 +243,9 @@ pub struct Heap {
     pub side: usize,
     /// Chips on their way back to their place in a neat pile.
     pub homing: Vec<Homing>,
+    /// Chips a smaller room has no place for: colour, where the face was, how
+    /// far gone (0 to 1), and whether it lay lowest.
+    pub fading: Vec<(usize, Pos2, f32, bool)>,
 }
 
 /// A chip going home: which one, from where, and how far along (below 0 it
@@ -253,6 +256,8 @@ pub struct Homing {
     pub level: usize,
     from: Pos2,
     pub t: f32,
+    /// It comes from nowhere and fades in where it lies.
+    pub fresh: bool,
 }
 
 /// How much of the way home a second covers.
@@ -398,10 +403,17 @@ impl Heap {
             // On from the pile the chip under it came from, else the nearest.
             let nearest = || (0..old.len()).filter(|&n| old[n].0 == colour).min_by(|&a, &b| old[a].2.distance_sq(to).total_cmp(&old[b].2.distance_sq(to)));
             let from = last.filter(|l: &(usize, usize)| l.0 == i).and_then(|l| old.iter().position(|o| o.0 == colour && o.1 == l.1));
-            let Some(n) = from.or_else(|| nearest().map(|n| old.iter().position(|o| o.0 == colour && o.1 == old[n].1).unwrap_or(n))) else { continue };
+            let Some(n) = from.or_else(|| nearest().map(|n| old.iter().position(|o| o.0 == colour && o.1 == old[n].1).unwrap_or(n))) else {
+                self.homing.push(Homing { pile: i, level, from: to, t: 0.0, fresh: true });
+                continue;
+            };
             let (_, pile, from) = old.remove(n);
             last = Some((i, pile));
-            self.homing.push(Homing { pile: i, level, from, t: 0.0 });
+            self.homing.push(Homing { pile: i, level, from, t: 0.0, fresh: false });
+        }
+        // The rest has no place there: it fades where it lay.
+        for (n, &(colour, pile, at)) in old.iter().enumerate() {
+            self.fading.push((colour, at, 0.0, n == 0 || old[n - 1].1 != pile));
         }
     }
 
@@ -661,7 +673,7 @@ impl Heap {
             if let Some(n) = nearest {
                 let from = was.swap_remove(n).1;
                 let t = -(self.homing.len() as f32) * 0.012;
-                self.homing.push(Homing { pile, level, from, t });
+                self.homing.push(Homing { pile, level, from, t, fresh: false });
             }
         }
     }
@@ -672,6 +684,9 @@ impl Heap {
         let Some(c) = self.homing.iter().find(|c| c.pile == pile && c.level == level) else {
             return to;
         };
+        if c.fresh {
+            return to;
+        }
         let t = c.t.clamp(0.0, 1.0);
         let k = t * t * (3.0 - 2.0 * t);
         c.from + (to - c.from) * k - vec2(0.0, (std::f32::consts::PI * t).sin() * self.d * 0.7)
@@ -1120,6 +1135,8 @@ impl Heap {
             c.t += dt * HOME_RATE;
         }
         self.homing.retain(|c| c.t < 1.0);
+        self.fading.iter_mut().for_each(|c| c.2 += dt * HOME_RATE);
+        self.fading.retain(|c| c.2 < 1.0);
         hard
     }
 }
