@@ -405,7 +405,7 @@ impl Daily {
         labels::title(ui, places, "Place your bet");
         let faces = CHIPS.map(|v| (thousands(v), format!("{v} chip")));
         let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1 });
-        if let Some(i) = rack::rack(ui, places, &mut self.felt.scene, &chips, if self.up { self.chip } else { usize::MAX }, open) {
+        if let Some(rack::Racked::Pick(i) | rack::Racked::Again(i)) = rack::rack(ui, places, &mut self.felt.scene, &chips, if self.up { self.chip } else { usize::MAX }, open) {
             pressed = Some(Press::Chip(i));
         }
         let max_name = format!("The most: {}", thousands(most));
