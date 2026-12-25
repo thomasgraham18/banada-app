@@ -566,6 +566,10 @@ impl FriendsTable {
 
 /// A press or a key that hurries a result away.
 fn hurried(ui: &egui::Ui, table: Rect) -> bool {
+    // Keys and clicks on the player card aren't for the table.
+    if crate::shell::buddy::lineup::asked_card(ui.ctx()).is_some() {
+        return false;
+    }
     let key = |key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
     let click = ui.input(|i| i.pointer.primary_clicked()).then(|| ui.input(|i| i.pointer.interact_pos())).flatten();
     // Not a click on the book that lies over the table.

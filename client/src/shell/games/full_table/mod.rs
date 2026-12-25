@@ -20,7 +20,7 @@ pub(super) mod emotes;
 pub(super) mod drag;
 pub(super) mod flights;
 pub(super) mod ice;
-mod keys;
+pub(in crate::shell::games) mod keys;
 pub(super) mod labels;
 mod motion;
 mod toys;

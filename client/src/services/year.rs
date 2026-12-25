@@ -975,7 +975,15 @@ impl Recorder {
 
 impl Drop for Recorder {
     fn drop(&mut self) {
+        self.flush();
+    }
+}
+
+impl Recorder {
+    /// Quitting: what waits is tried once more, and on disk when this returns.
+    pub fn flush(&mut self) {
         self.last_try();
+        self.saver = None;
     }
 }
 

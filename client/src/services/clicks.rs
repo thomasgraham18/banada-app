@@ -8,6 +8,7 @@ use std::{cell::RefCell, sync::Arc};
 use eframe::egui::{self, output::OutputEvent, Role};
 
 use super::{
+    brick_sounds,
     card_sounds::{self, decode, level},
     sound::{Player, Song},
 };
@@ -72,7 +73,7 @@ thread_local! {
 pub fn heard(ctx: &egui::Context, notch: Option<u8>) {
     let Some(notch) = notch.filter(|_| HAVE) else { return };
     let clicked = ctx.output(|o| o.events.iter().any(taps));
-    if clicked && !card_sounds::due_by(ctx.input(|i| i.time) + THEIRS) {
+    if clicked && !brick_sounds::cube_heard() && !card_sounds::due_by(ctx.input(|i| i.time) + THEIRS) {
         PLAYING.with_borrow_mut(|t| t.play(notch));
     }
 }

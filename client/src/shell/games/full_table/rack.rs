@@ -33,7 +33,8 @@ pub(in crate::shell::games) fn keys_off(ctx: &egui::Context, off: bool) {
 pub(in crate::shell::games) fn typed(ui: &egui::Ui, key: Letter) -> bool {
     let off = ui.ctx().data(|d| d.get_temp::<bool>(Id::unique("full-table-keys-off"))).unwrap_or(false);
     // Space on a button the keyboard is on presses that button.
-    if off || !ui.is_enabled() || key == Letter::Space && ui.memory(|m| m.focused().is_some()) {
+    // Nor under the player card.
+    if off || crate::shell::buddy::lineup::asked_card(ui.ctx()).is_some() || !ui.is_enabled() || key == Letter::Space && ui.memory(|m| m.focused().is_some()) {
         return false;
     }
     ui.input_mut(|i| {
@@ -153,8 +154,8 @@ fn quiet_key(ui: &mut egui::Ui, places: &Places, rect: Rect, face: &str, why: &s
     let response = press(ui, id(("out", name)), area, name, enabled);
     let round = places.len(places.pick(13.0, 11.0));
     let dead = Some(rgb(0x333b63));
-    let key = keys::Key { rect: area, round, depth: places.len(5.0), edge: places.len(2.0).max(1.0), color: rgb(0x8b97c6), lit: keys::Lit::None, enabled, dead };
-    let shown = key.paint(ui, places, &response, id(("out-lit", name)));
+    let key = keys::Key { rect: area, round, depth: places.len(5.0), edge: places.len(2.0).max(1.0), color: rgb(0x8b97c6), lit: keys::Lit::None, enabled, dead, fill: cap() };
+    let shown = key.paint(ui, places.s, &response, id(("out-lit", name)));
     let painter = ui.painter();
     let color = if enabled { rgb(0x8b97c6) } else { rgb(0x69739e) };
     let style = mono(places, places.pick(13.0, 12.5), 0.07, true);
@@ -203,6 +204,11 @@ pub(in crate::shell::games) fn rack_buttons(ui: &mut egui::Ui, places: &Places, 
         kbd(ui.painter(), places, places.area(rect).min + vec2(inset, inset), cap, color, ink::GROUND);
     }
     clicked
+}
+
+/// The dark of a key's cap, at rest and under the pointer.
+fn cap() -> [Color32; 2] {
+    [rgb(0x0a1130), rgb(0x142150)]
 }
 
 /// A soft light round a box, as `box-shadow: 0 0 blur color`.
@@ -357,8 +363,8 @@ fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, color: Color32, big: b
     let area = places.area(rect);
     let response = press(ui, id(("move", name)), area, name, enabled);
     let round = places.len(places.pick(13.0, 11.0));
-    let key = keys::Key { rect: area, round, depth: places.len(5.0), edge: places.len(2.0).max(1.5), color, lit, enabled, dead: None };
-    let shown = key.paint(ui, places, &response, id(("move-lit", name)));
+    let key = keys::Key { rect: area, round, depth: places.len(5.0), edge: places.len(2.0).max(1.5), color, lit, enabled, dead: None, fill: cap() };
+    let shown = key.paint(ui, places.s, &response, id(("move-lit", name)));
     let painter = ui.painter();
     let alpha = if enabled { 1.0 } else { 0.34 };
     let ink_of = color.gamma_multiply(alpha);
