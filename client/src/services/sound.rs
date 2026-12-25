@@ -585,7 +585,8 @@ pub fn play_once(_sound: Sound) {}
 /// Play a short sound over the music (a new one ends the last).
 #[cfg(windows)]
 pub fn play_once(sound: Sound) {
-    static MADE: OnceLock<Mutex<HashMap<(u8, u32), &'static [u8]>>> = OnceLock::new();
+    type Made = HashMap<(u8, u32), &'static [u8]>;
+    static MADE: OnceLock<Mutex<Made>> = OnceLock::new();
     let Ok(mut made) = MADE.get_or_init(Mutex::default).lock() else { return };
     let by = volume();
     if by == 0.0 {
