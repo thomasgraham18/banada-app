@@ -34,10 +34,15 @@ const TALL: Vec2 = vec2(600.0, 860.0);
 /// Chips you can see in a pile that has grown; the pot is the highest.
 const HIGH: usize = 20;
 
-/// What the rack's chips are worth: ten times as much once the big blind is 100.
+/// How much more than at Igloo 21 poker's chips count for: ten times as much
+/// once the big blind is 100, when a raise in fives would take forever.
+pub(in crate::shell::games) fn times(big_blind: u32) -> u32 {
+    if big_blind >= 100 { 10 } else { 1 }
+}
+
+/// What the rack's chips are worth.
 pub(in crate::shell::games) fn values(big_blind: u32) -> [u64; 5] {
-    let times = if big_blind >= 100 { 10 } else { 1 };
-    [5, 10, 25, 50, 100].map(|v| v * times)
+    super::CHIPS.map(|v| u64::from(v * times(big_blind)))
 }
 
 /// The table's measures that only poker has.

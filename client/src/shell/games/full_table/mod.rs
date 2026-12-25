@@ -58,6 +58,9 @@ pub(super) use cards::Cover;
 pub(super) use toys::stack as play_stack;
 pub(super) use toys::poker_stack;
 
+/// What the rack's five chips are worth, in chips: the same at every table.
+pub(in crate::shell::games) const CHIPS: [u32; 5] = [5, 10, 25, 50, 100];
+
 /// The chips of a full rack. A screen with fewer says so in `Places::chips`.
 pub(super) const RACK: usize = 5;
 

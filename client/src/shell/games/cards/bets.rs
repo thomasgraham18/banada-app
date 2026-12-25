@@ -11,10 +11,9 @@ use banada_core::{
     shells::Shells,
 };
 
+pub(super) use crate::shell::games::full_table::CHIPS;
 use crate::shell::games::full_table::Why;
 
-/// What the chips of the rack are worth, in chips.
-pub(super) const CHIPS: [u32; 5] = [5, 10, 25, 50, 100];
 /// The places, by where they are on the table: left, middle, right. The first
 /// hand is always the middle one.
 pub(super) const MIDDLE: usize = 1;

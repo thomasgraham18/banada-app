@@ -8,10 +8,8 @@ use banada_core::{
     shells::Shells,
 };
 
+pub(super) use crate::shell::games::full_table::CHIPS;
 use crate::shell::games::full_table::Why;
-
-/// The chips of the rack.
-pub(super) const CHIPS: [u32; 5] = [5, 10, 25, 50, 100];
 
 /// What was clicked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

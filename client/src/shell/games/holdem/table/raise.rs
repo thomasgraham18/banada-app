@@ -4,8 +4,7 @@
 
 use banada_core::holdem::{Legal, TableView};
 
-/// The rack. Ten times as much once the big blind is 100.
-const CHIPS: [u32; 5] = [5, 10, 25, 50, 100];
+use crate::shell::games::full_table::{poker::times, CHIPS};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Size {
@@ -51,8 +50,7 @@ impl Raise {
 
     /// What the five rack chips are worth.
     pub fn worth(&self) -> [u32; 5] {
-        let times = if self.big >= 100 { 10 } else { 1 };
-        CHIPS.map(|c| c * times)
+        CHIPS.map(|c| c * times(self.big))
     }
 
     /// The raise it comes to: the smallest while nothing is laid. `None`: no
