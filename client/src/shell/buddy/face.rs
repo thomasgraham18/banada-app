@@ -90,8 +90,10 @@ struct State {
     fresh: bool,
     /// Which of the names are suggested.
     ideas: usize,
-    /// "Buy many" takes most of the shells: asked first.
+    /// A buy, of one level or many, takes most of the shells: asked first.
     asking: bool,
+    /// Its price is too long for the yes key: the line above says it.
+    price_above: bool,
     burst: Option<f64>,
 }
 
@@ -111,6 +113,7 @@ impl State {
             fresh: false,
             ideas: 0,
             asking: false,
+            price_above: false,
             burst: None,
         })
     }
@@ -628,6 +631,18 @@ fn rooms(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, data: &CardData
                 *pressed = Some(Pressed::Hat(hat));
             }
         }
+        // While a buy is asked about, this line says why.
+        if let Some(left_over) = match foot {
+            Foot::Own(own) if state.asking => own.leaves,
+            _ => None,
+        } {
+            let why = match foot {
+                Foot::Own(own) if state.price_above => format!("Costs {}, leaves you {} shells.", own.most_price.words(), left_over.words()),
+                _ => format!("That leaves you {} shells.", left_over.words()),
+            };
+            fit.words(&painter, x + wide / 2.0, words_y, Align::Center, text_strong, 18.0, 0.0, kit::pal::amber(), wide, &why);
+            return;
+        }
         let played = data.played.as_ref().map(|p| format!(", {p} played")).unwrap_or_default();
         let together = format!("{}{played}", kit::plural(days as usize, "day"));
         let left = fit.words(&painter, x, words_y, Align::Min, text, 18.0, 0.0, kit::pal::text_body(), wide * 0.4, &together);
@@ -873,23 +888,40 @@ fn call_it(ui: &egui::Ui, state: &mut State, data: &CardData, pressed: &mut Opti
 /// pressed, and its tip (a colour, a title or none, the words).
 type Choice<'a> = (Kind, &'a str, &'a [Part<'a>], bool, Option<(Color32, String, String)>);
 
+const BETWEEN: f32 = 14.0;
+
 /// Buttons side by side in the middle of `wide`: how wide each is by its
 /// words. Returns which was pressed.
 fn row(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, all: &[Choice]) -> Option<usize> {
+    let places = places(ui, fit, x, y, wide, all);
+    draw(ui, fit, &places, all)
+}
+
+/// Where `row` stands each of its buttons.
+fn places(ui: &egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, all: &[Choice]) -> Vec<Rect> {
     let size = |kind: Kind, parts: &[Part]| match kind {
         Kind::Call => vec2(room::parts_wide(ui.painter(), fit, parts, 18.0) + 44.0, 56.0),
         Kind::Key(_) => vec2((room::parts_wide(ui.painter(), fit, parts, 17.0) + 28.0).max(96.0), 52.0),
     };
     let sizes: Vec<Vec2> = all.iter().map(|b| size(b.0, b.2)).collect();
-    const BETWEEN: f32 = 14.0;
     let between = BETWEEN * (all.len() - 1) as f32;
     let used: f32 = sizes.iter().map(|s| s.x).sum();
     // Long words: every button gives a little.
     let share = ((wide - between) / used).min(1.0);
     let mut at = x + (wide - used * share - between) / 2.0;
+    sizes
+        .into_iter()
+        .map(|size| {
+            let place = Rect::from_min_size(pos2(at, y + (56.0 - size.y) / 2.0), vec2(size.x * share, size.y));
+            at += size.x * share + BETWEEN;
+            place
+        })
+        .collect()
+}
+
+fn draw(ui: &mut egui::Ui, fit: Fit, places: &[Rect], all: &[Choice]) -> Option<usize> {
     let mut hit = None;
-    for (i, ((kind, name, parts, enabled, tip), size)) in all.iter().zip(sizes).enumerate() {
-        let place = Rect::from_min_size(pos2(at, y + (56.0 - size.y) / 2.0), vec2(size.x * share, size.y));
+    for (i, ((kind, name, parts, enabled, tip), &place)) in all.iter().zip(places).enumerate() {
         let mut response = room::button(ui, fit, place, *kind, name, parts, *enabled);
         if let Some((color, title, words)) = tip {
             response = match (title.is_empty(), enabled) {
@@ -901,7 +933,6 @@ fn row(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, all: &[Choice]) -
         if response.clicked() {
             hit = Some(i);
         }
-        at += size.x * share + BETWEEN;
     }
     hit
 }
@@ -981,18 +1012,8 @@ fn mine(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, own: &OwnFoot, s
         return;
     }
     let buy = format!("Buy {}", own.most);
-    if state.asking && own.leaves.is_some() {
-        let price = own.most_price.words();
-        let (yes, no) = ([Part::Words(&buy), shell(), Part::Words(&price)], [Part::Words("Not now")]);
-        let leaves = own.leaves.map(|l| (kit::pal::coral(), String::new(), format!("Leaves you {}", l.count())));
-        match row(ui, fit, x, y, wide, &[(Kind::Call, "Buy them all", &yes, true, leaves), (Kind::Key(amber), "Not now", &no, true, None)]) {
-            Some(0) => (*pressed, state.asking) = (Some(Pressed::BuyMost), false),
-            Some(_) => state.asking = false,
-            None => {}
-        }
-        return;
-    }
-    state.asking = false;
+    // Where "Level up" would buy it: only one level can be, so it is the buy.
+    let one = own.most == 1;
     let price = own.price.map_or_else(String::new, |p| p.words());
     let up = [Part::Words("Level up"), shell(), Part::Words(&price)];
     let many = [Part::Words(&buy)];
@@ -1005,7 +1026,45 @@ fn mine(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, own: &OwnFoot, s
     } else if let (Some(parts), Some((_, price))) = (&dimmed, &short) {
         all.push((Kind::Key(amber), "Buy as many as I can", parts, false, Some((amber, String::new(), price.clone()))));
     }
+    if state.asking && own.leaves.is_some() {
+        let price = own.most_price.words();
+        let (words, name) = if one { ("Buy 1", "Yes, level up") } else { (buy.as_str(), "Buy them all") };
+        let (priced, bare, no) = ([Part::Words(words), shell(), Part::Words(&price)], [Part::Words(words)], [Part::Words("Not now")]);
+        // "Not now" takes the very place that was pressed, so pressed twice
+        // nothing is bought; the yes stands beside it, towards the other key.
+        let pressed_key = places(ui, fit, x, y, wide, &all)[usize::from(!one)];
+        let space = if one { x + wide - pressed_key.right() } else { pressed_key.left() - x } - BETWEEN;
+        let full = room::parts_wide(ui.painter(), fit, &priced, 18.0) + 44.0;
+        state.price_above = full > space;
+        let yes: &[Part] = if state.price_above { &bare } else { &priced };
+        let width = if state.price_above { (room::parts_wide(ui.painter(), fit, yes, 18.0) + 44.0).min(space) } else { full };
+        let (from, to) = if one {
+            let from = pressed_key.right() + BETWEEN;
+            (from, from + width)
+        } else {
+            let to = pressed_key.left() - BETWEEN;
+            (to - width, to)
+        };
+        let beside = Rect::from_min_max(pos2(from, y), pos2(to, y + 56.0));
+        let keys: [Choice; 2] = [(Kind::Key(amber), "Not now", &no, true, None), (Kind::Call, name, yes, true, None)];
+        match draw(ui, fit, &[pressed_key, beside], &keys) {
+            Some(0) => state.asking = false,
+            Some(_) => {
+                state.asking = false;
+                if one {
+                    *pressed = Some(Pressed::LevelUp);
+                    state.cheer(ui.input(|i| i.time));
+                } else {
+                    *pressed = Some(Pressed::BuyMost);
+                }
+            }
+            None => {}
+        }
+        return;
+    }
+    state.asking = false;
     match row(ui, fit, x, y, wide, &all) {
+        Some(0) if one && own.leaves.is_some() => state.asking = true,
         Some(0) => {
             *pressed = Some(Pressed::LevelUp);
             state.cheer(ui.input(|i| i.time));

@@ -399,9 +399,11 @@ mod tests {
         let much = foot(5_000);
         assert!(much.most > 1);
         assert_eq!(much.leaves.map(|left| left + much.most_price), Some(Shells::from(5_000_u32)));
-        // One level is what "Level up" buys, and nothing to buy is nothing to ask.
+        // One level that takes most of the shells is asked about too.
         let one = foot(100);
-        assert_eq!((one.most, one.leaves), (1, None));
+        assert_eq!(one.most, 1);
+        assert_eq!(one.leaves.map(|left| left + one.most_price), Some(Shells::from(100_u32)));
+        // Nothing to buy is nothing to ask.
         assert_eq!(foot(0).leaves, None);
         // With too few shells the Buy key stays, dimmed, as drawn.
         assert_eq!(foot(0).short.map(|s| s.0), Some(10));

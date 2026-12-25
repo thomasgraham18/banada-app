@@ -25,8 +25,6 @@ pub const PER_DAY: u32 = 2;
 
 /// Said whenever.
 pub const ANYTIME: &[&str] = &[
-    // Thomas's own.
-    "Man, I miss Big Yahu.",
     // Seeded.
     "In my iceberg, we marry the fish. Is nice. Very slippery wedding.",
     "I ate a whole seagull today. Feathers and all. Zero regrets. Some regrets.",

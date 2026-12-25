@@ -70,7 +70,7 @@ The full rules are in the skill `banada-game-table`.
 | Chips keep their perspective and thick edge, and lie exactly in the middle of their ring | 24 | |
 | Hit, Stand and the others look like keyboard keys and say only the move. Hit mint, Stand coral, in the middle; Double, Split, Surrender above them (next line) | 24 | Wide bars with explanations. Chip-shaped buttons |
 | **Double and Surrender stand joined in the middle**, with only the normal gap between keys. When Split is possible they slide aside, quick and smooth, about 0.2 seconds, and Split comes in between them. No key has a fixed place of its own (#385, later) | 25 | A fixed place for each key (#50), decided the same day and taken back |
-| **Key letters stand slightly outside the key's edge, on every key** (#55) | 24 | Letters inside, in the corner |
+| **A button's hotkey is never in its label.** The label sits exactly in the middle of the button, and the key is a small badge on the top left corner, standing slightly outside the edge, as on Hit, Stand, Double and the chips. This holds for every button on every page and pop-up (#55, #390) | 25 | A key written beside the words, as on Deal, Repeat and Drop. Letters inside, in the corner |
 | Letters: W hit, S or Space stand, A split, D double, E Ask Mr. Walrus or take insurance, S no insurance, X surrender, Z undo, C clear, F max, R repeat, 1 to 5 chips | 24 | H, S, D, P, R |
 | No mouse needed: a chip's number twice bets it, Shift, Ctrl, Alt and a number for the side bets, arrows between hands | 24 | |
 | A key glows steadily with a soft circling light only when its move has just become possible. When you can split, only Split glows | 24 | A pulse. Glow on several |
