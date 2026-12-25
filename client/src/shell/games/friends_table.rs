@@ -431,6 +431,7 @@ impl FriendsTable {
             places.purse = ((purse.center() - rect.min) / places.s).to_pos2();
         }
         self.anim.begin(time, desk.moves);
+        self.anim.clearing(bare);
         self.anim.scene.look = desk.card_look();
         let clock = self.clock(&answer).filter(|_| !bare).map(|c| c.1);
         let felt = Felt { places, cloth: &cloth, reactions: &reactions, moves: desk.moves, chips: true, time, bare, clock };
@@ -439,6 +440,11 @@ impl FriendsTable {
         let headed = !bare && answer.over && !cloth.busy(&answer);
         full_table::rack::watch_space(ui);
         felt::room(ui, &places, &mut self.anim, !headed);
+        // Between rounds the last one's cards lie in the discard pile; the next
+        // is dealt from a fresh shuffle.
+        if bare {
+            self.anim.scene.discards(ui.painter(), &places, self.anim.scene.swept());
+        }
         {
             let save = desk.igloo.get();
             let owns = rules::chips_in(self.purse.unwrap_or(save.shells), economy::bet_unit(save));

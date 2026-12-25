@@ -54,6 +54,11 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     ice::table(ui.painter(), places);
     solo.scene.box_look = solo.swap.look(&save.table, betting, time);
     solo.scene.shoe(ui.painter(), places);
+    // What has left the shoe and isn't in front of anyone. A new box, and the
+    // pile starts again.
+    let on = solo.show.as_ref().filter(|s| !betting && s.stage < At::Home).map_or(0, |s| s.dealer + s.hands.iter().map(|h| h.cards.len()).sum::<usize>());
+    let fresh = solo.scene.box_look.swap.is_some() || save.table.due() && solo.scene.box_look.fill >= 1.0;
+    solo.scene.discards(ui.painter(), places, if fresh { 0 } else { save.table.dealt().saturating_sub(on) });
     solo.scene.dusk(ui.painter(), places);
     let owns = u64::from(rules::chips_in(solo.purse(save).shells, solo.unit(save)));
     full_table::play_stack(ui, places, &mut solo.scene, owns, false);
@@ -402,7 +407,8 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
                 if open && !rested && rack::repeat_typed(ui) {
                     solo.bets.again = true;
                 }
-                let queued = rested && std::mem::take(&mut solo.bets.again) && open && enough;
+                // Asked for already: it comes back as soon as the table is clear.
+                let queued = std::mem::take(&mut solo.bets.again) && open && enough;
                 if rack::go(ui, places, "Repeat", under, solo.bets.up, open && rested && enough) || queued {
                     return Some(Pressed::Bet(Press::Repeat(again)));
                 }
@@ -416,8 +422,15 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
                 // The chips can go down meanwhile; only the cards wait.
                 rack::coral(ui, places, "Reshuffling", "", false);
                 ft::shoe::progress(ui, places, places.area(places.coral()), t);
-            } else if rack::go(ui, places, &words, &under, bets.up, open && rested && cant.is_none()) {
-                return Some(Pressed::Deal);
+            } else {
+                // Space never deals a bet that can't be seen in its ring: a
+                // press while the chips still fly only lands them.
+                if solo.scene.flights.betting(solo.scene.now()) && rack::space_typed(ui) {
+                    solo.scene.compress(0.08);
+                }
+                if rack::go(ui, places, &words, &under, bets.up, open && rested && cant.is_none()) {
+                    return Some(Pressed::Deal);
+                }
             }
         }
     }
@@ -501,12 +514,14 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         spot::name_over(ui.painter(), places, &solo.scene, c, 1, side.kind.name(), true);
     }
 
+    // Once the chips leave for home, the cards are on their way to the pile.
+    let swept = show.stage >= At::Home;
     // Mr. Walrus's cards.
     let n = show.dealer.max(2);
     let fan = places.dealer_fan(n);
     let lift = solo.peek_since.filter(|_| !show.open()).map_or(0.0, |since| crate::shell::games::full_table::lifted(time - since));
     let mut here = Vec::new();
-    for (i, &card) in first.dealer.iter().enumerate().take(show.dealer) {
+    for (i, &card) in first.dealer.iter().enumerate().take(if swept { 0 } else { show.dealer }) {
         let face = show.face_up(i).then_some(card);
         if i == 1 && lift > 0.0 {
             solo.scene.peeked(ui.painter(), places, (id, 0u32, i), places.dealer_card(n, i), lift);
@@ -515,7 +530,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
             here.push(card);
         }
     }
-    if show.dealer > 0 {
+    if show.dealer > 0 && !swept {
         let live = !show.open() || rules::total(&here).0 < 17 && show.stage < At::Result;
         labels::total_badge(ui, places, &fan, &here, live, false, if show.open() { "Walrus has" } else { "Walrus shows" });
     }
@@ -530,6 +545,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     // The hands' own tags are up while a win is still being counted, as on the
     // approved page.
     let tagged = show.stage >= At::Result && show.stage < At::Cleared;
+    let labelled = tagged && !swept;
     let resulted = show.told && tagged;
     for (h, hand) in show.hands.iter().enumerate() {
         let at = show.at(h);
@@ -537,13 +553,13 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         let count = hand.cards.len();
         let fan = places.hand_fan(at, count);
         let mut here = Vec::new();
-        for (i, (serial, card)) in hand.cards.iter().enumerate() {
+        for (i, (serial, card)) in hand.cards.iter().enumerate().filter(|_| !swept) {
             if solo.scene.card_covered(ui.painter(), places, (id, *serial, 9usize), places.card(at, count, i), Some(*card), dim, Cover::of(&fan, i)) {
                 here.push(*card);
             }
         }
         let ends = show.of(table, h).and_then(|(r, i)| r.hands.get(i));
-        if count > 0 {
+        if count > 0 && !swept {
             let live = show.stage == At::Play && ends.is_some_and(|h| !h.done);
             let name = if of == 1 { "You have".to_owned() } else { format!("Hand {}", h + 1) };
             labels::total_badge(ui, places, &fan, &here, live, dim, &name);
@@ -555,7 +571,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         // What it came to, and what he holds as insurance on it.
         let x = places.hand_x(at);
         let low = places.mine_y - places.lift(at.place) + places.mine_w * 1.4;
-        if let Some(outcome) = ends.and_then(|h| h.outcome).filter(|_| tagged) {
+        if let Some(outcome) = ends.and_then(|h| h.outcome).filter(|_| labelled) {
             let (words, tone) = tag_of(outcome);
             // One hand that did not win needs no tag: the few words say it.
             if of > 1 || tone == Tone::Win {
@@ -563,7 +579,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
             }
         }
         let held = show.insured[hand.spot];
-        if held > 0 && at.h == 0 && (!show.peeked || rules::natural(&first.dealer)) && show.stage < At::Cleared {
+        if held > 0 && at.h == 0 && (!show.peeked || rules::natural(&first.dealer)) && !swept {
             labels::tag(ui, places, pos2(x, low - places.pick(13.0, 10.0)), &format!("insured {}", money.short(held)), Tone::Even);
         }
     }

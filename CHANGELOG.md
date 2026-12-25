@@ -7,9 +7,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.130.0] - 2026-12-24
+
 <!-- release: big -->
 
 ### Changed
+- Igloo 21: after a hand the cards turn face down, slide together and go to a discard pile instead of vanishing. Space on a result hurries it all and puts the same bet back, so you can keep playing by tapping Space.
 - **Brick by Brick looks new:** everything fits one window, with keys for every buy and questions as cards over the ice.
   Every click knocks a brick out of the cube, and the loose ones can be stacked, thrown and juggled.
   Hunter sits on his half-built wall and watches the work; his paw marks what pays for itself fastest.
@@ -17,10 +20,10 @@ Semantic Versioning.
 ### Added
 - **Chips you can't afford yet** at Igloo 21 are empty spots with a ring that fills as you get closer, and the chip drops in once it's yours. The Tactical set keeps them classified, with a black bar over the number.
 - **Igloo 21 without the mouse:** press a chip's number again to bet it, Shift, Ctrl or Alt with a number drops it on a side bet, and the left and right arrows move between your hands. Space stands too, once you have let it rest.
-- **Igloo 21 has its own song.** It never ends, a drum and ice notes join in as you put more down, and everything goes quiet when he turns a card that matters. Your Table music setting and volume work for it.
-- **Wins count up** at Igloo 21, a note higher with every chip. A big one trembles, a huge one burns, and Space or a click skips to the end.
-- **A slow turn:** with three top bets riding, Mr. Walrus turns his hidden card slowly.
-- **Rare hands:** twelve ways to win have a name, such as Good Catch for three sevens, and a little book keeps the ones you found. They bring no shells.
+- **Igloo 21 has its own song when you play alone.** It never ends, a drum and ice notes join in as you put more down, and everything goes quiet when he turns a card that matters. Your Table music setting and volume work for it.
+- **Wins count up** at Igloo 21 when you play alone, a note higher with every chip. A big one trembles, a huge one burns, and Space or a click skips to the end.
+- **A slow turn:** when you play alone with three top bets riding, Mr. Walrus turns his hidden card slowly.
+- **Rare hands:** when you play alone, twelve ways to win have a name, such as Good Catch for three sevens, and a little book keeps the ones you found. They bring no shells.
 - **Emotes at Igloo 21:** right-click your buddy at the solo table for a wheel of eight moves, from a fist pump to a spin and a bow. Click one, or hold, slide and let go.
 
 ### Changed
@@ -31,9 +34,11 @@ Semantic Versioning.
   Change name, Hats, How we met and All about under it. The old pop-up is gone.
 - The card also opens from the boards, a friend's buddy visiting you, the friends' tables and Game Night.
 - **New icons:** a neon block for each app, in its own colour. Banada is blue with an igloo, Banada Admin purple with a lookout tower, Banada Panel orange with a server.
+  It stands in the corner of each window too.
 
 ### Fixed
 - The results line above the Igloo 21 table shows your last five and no longer runs into "You win" or "You lose".
+- A single chip and small piles sit in the middle of their ring again at Igloo 21.
 - E answers Mr. Walrus's insurance question again. "No thanks" is on S, so a Space pressed in a hurry can't answer for you.
 - **Mr. Walrus at Igloo 21 only speaks in words:** his old made-up noises at the table are gone.
 - Someone just starting out bets 5, 10 and 25 shells at Igloo 21: a village's earnings no longer set chips the purse can't pay for, at your own table or in games with friends.
