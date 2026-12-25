@@ -45,6 +45,10 @@ pub mod screen;
 pub mod screenshot;
 pub mod settings;
 pub mod sound;
+#[cfg(any(test, all(not(windows), feature = "ui-testing")))]
+pub mod tape;
+#[cfg(test)]
+mod balance;
 pub mod table_music;
 pub mod thock;
 pub mod brick_sounds;

@@ -1376,6 +1376,8 @@ impl eframe::App for App {
         self.help.logic(ctx);
         #[cfg(feature = "ui-testing")]
         self.run_test_command(ctx);
+        #[cfg(all(not(windows), not(test), feature = "ui-testing"))]
+        crate::services::tape::roll();
         self.poll(ctx);
         let s = self.settings.get();
         let notch = (!s.skip_card_sounds).then(|| s.card_volume.unwrap_or(card_sounds::USUAL_NOTCH));
@@ -1399,7 +1401,9 @@ impl eframe::App for App {
             Music::Table => (music.filter(|_| !self.hidden), false),
             Music::Own => (None, false),
         };
-        table_music::tick(ctx, notch, paused);
+        let talking = voices::talking(ctx.input(|i| i.time));
+        table_music::tick(ctx, notch, paused, talking);
+        igloo_sound::talk(talking);
         let room = (looking && !s.skip_room_sound).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         let shown = at_igloo && ctx.input(|i| i.viewport().minimized != Some(true));
         igloo_sound::tick(ctx, shown.then_some(igloo_sound::Want { song: music, room, hits: card_notch }));

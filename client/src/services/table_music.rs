@@ -31,8 +31,10 @@ include!(concat!(env!("OUT_DIR"), "/music.rs"));
 /// Is there anything to hear?
 pub const HAVE: bool = !MUSIC.is_empty();
 
-/// Under the cards and the voices.
-const SOFT: f32 = 0.35;
+/// Under the cards and the voices, and over Home's wind and fire.
+const SOFT: f32 = 0.44;
+/// What is left of it while somebody speaks.
+const ASIDE: f32 = 0.6;
 /// This long with nothing else playing before it starts, so that a player that
 /// is only just heard of isn't talked over, and so that a game's own song has
 /// gone before this one comes back.
@@ -42,8 +44,9 @@ const RATE: u64 = 44_100;
 /// It comes in over this long, and goes over this long.
 const IN_SECS: f32 = 2.0;
 const OUT_SECS: f32 = 0.8;
-/// A new volume is reached over this long.
-const LEVEL_SECS: f32 = 0.3;
+/// A lower volume is reached over this long, and a higher one over this long.
+const DOWN_SECS: f32 = 0.3;
+const UP_SECS: f32 = 1.5;
 /// A track goes round until it has played this long, then the next comes.
 const TURN: u64 = 180 * RATE;
 /// Two tracks cross over this long.
@@ -119,7 +122,8 @@ impl Desk {
             } else {
                 (self.fade - 1.0 / (OUT_SECS * second)).max(0.0)
             };
-            self.level += (self.to - self.level) / (LEVEL_SECS / 3.0 * second);
+            let over = if self.to < self.level { DOWN_SECS } else { UP_SECS };
+            self.level += (self.to - self.level) / (over / 3.0 * second);
             if self.silent() {
                 *pair = [0, 0];
                 continue;
@@ -221,7 +225,7 @@ struct Band {
 }
 
 impl Band {
-    fn tick(&mut self, ctx: &egui::Context, notch: Option<u8>, paused: bool) {
+    fn tick(&mut self, ctx: &egui::Context, notch: Option<u8>, paused: bool, talking: bool) {
         let now = ctx.input(|i| i.time);
         let free = notch.filter(|_| HAVE);
         if free.is_none() {
@@ -232,7 +236,7 @@ impl Band {
             ctx.request_repaint_after(Duration::from_secs_f64(waits));
         }
         // Pausing isn't leaving: the key starts it again at once.
-        let heard = free.filter(|_| !paused && waits <= 0.0).map(|notch| level(notch) * SOFT);
+        let heard = free.filter(|_| !paused && waits <= 0.0).map(|notch| level(notch) * SOFT * if talking { ASIDE } else { 1.0 });
         if heard == self.level {
             return;
         }
@@ -256,9 +260,25 @@ thread_local! {
 }
 
 /// Every frame: `notch` is its volume, `None` when it may not be heard here and
-/// now. `paused`: the player's own pause.
-pub fn tick(ctx: &egui::Context, notch: Option<u8>, paused: bool) {
-    BAND.with_borrow_mut(|b| b.tick(ctx, notch, paused));
+/// now. `paused`: the player's own pause. `talking`: somebody speaks, and it
+/// gives way.
+pub fn tick(ctx: &egui::Context, notch: Option<u8>, paused: bool, talking: bool) {
+    BAND.with_borrow_mut(|b| b.tick(ctx, notch, paused, talking));
+}
+
+/// Track `n` from `from` seconds in, as it is heard at `notch` once it has come
+/// in, with somebody speaking or not in each 60th of a second: for `balance`.
+#[cfg(test)]
+pub fn heard(n: usize, from: f64, talking: &[bool], notch: u8) -> Option<Vec<i16>> {
+    let mut desk = Desk::new(track(n)?, (from * RATE as f64) as u64);
+    desk.set(Some(level(notch) * SOFT));
+    desk.fade = 1.0;
+    let mut out = vec![0; talking.len() * RATE as usize / 60 * 2];
+    for (block, &talking) in out.chunks_mut(RATE as usize / 60 * 2).zip(talking) {
+        desk.set(Some(level(notch) * SOFT * if talking { ASIDE } else { 1.0 }));
+        desk.render(block);
+    }
+    Some(out)
 }
 
 #[cfg(test)]

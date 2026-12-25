@@ -57,9 +57,10 @@ impl Cue {
 pub const NOTCHES: usize = 5;
 pub const USUAL_NOTCH: u8 = 2;
 
-/// How loud notch `n` is, as a share of the recording.
+/// How loud notch `n` is, as a share of the recording. The last one stays under
+/// full scale: a table's sounds, the music and a voice add up (`balance`).
 pub(super) fn level(notch: u8) -> f32 {
-    [0.12, 0.25, 0.45, 0.7, 1.0][usize::from(notch).min(NOTCHES - 1)]
+    [0.12, 0.25, 0.45, 0.62, 0.8][usize::from(notch).min(NOTCHES - 1)]
 }
 
 /// Igloo 21 is mixed to the page it was approved on: how loud each sound is
@@ -71,7 +72,10 @@ fn igloo_gain(cue: Cue, notch: u8) -> f32 {
         Cue::Bet | Cue::Win | Cue::Sweep => 0.35,
         Cue::Burst | Cue::Land | Cue::Shuffle => 0.45,
     };
-    (usual * LIFT * level(notch) / level(USUAL_NOTCH)).min(1.0)
+    // Chips fall on the song and a win's last hit: turned up all the way they
+    // leave those room, or the sum would clip.
+    let most = if matches!(cue, Cue::Deal | Cue::Turn) { 1.0 } else { 0.6 };
+    (usual * LIFT * level(notch) / level(USUAL_NOTCH)).min(most)
 }
 
 /// 1.6 dB.
@@ -268,7 +272,7 @@ mod tests {
     fn at_the_igloo_the_usual_notch_is_the_pages_mix() {
         assert_eq!(igloo_gain(Cue::Deal, USUAL_NOTCH), 0.3 * LIFT);
         assert_eq!(igloo_gain(Cue::Burst, USUAL_NOTCH), 0.45 * LIFT);
-        assert!((igloo_gain(Cue::Bet, 4) - 0.35 * LIFT / level(USUAL_NOTCH)).abs() < 1e-6);
+        assert!((igloo_gain(Cue::Deal, 4) - 0.3 * LIFT * level(4) / level(USUAL_NOTCH)).abs() < 1e-6);
         assert!(Cue::ALL.iter().all(|&cue| igloo_gain(cue, 4) <= 1.0), "the samples would clip");
     }
 
