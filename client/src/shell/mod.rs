@@ -1408,7 +1408,8 @@ impl eframe::App for App {
             Music::Own => (None, false),
         };
         let talking = voices::talking(ctx.input(|i| i.time));
-        table_music::tick(ctx, notch, paused, talking);
+        let lift = if self.page == Page::Plinko { table_music::AT_PLINKO } else { 1.0 };
+        table_music::tick(ctx, notch, lift, paused, talking);
         igloo_sound::talk(talking);
         let room = (looking && !s.skip_room_sound).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         let shown = !self.hidden && ctx.input(|i| i.viewport().minimized != Some(true));
