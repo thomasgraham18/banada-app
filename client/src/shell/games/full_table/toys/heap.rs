@@ -156,6 +156,8 @@ pub struct Heap {
     messed: bool,
     /// Hits in a row on chips in the air.
     pub streak: u32,
+    /// Which of its places the count of them stands in.
+    pub side: usize,
 }
 
 impl Heap {
