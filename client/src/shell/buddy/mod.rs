@@ -28,6 +28,7 @@ mod ellie;
 mod potter;
 pub(in crate::shell) mod profile;
 mod quiz;
+mod room;
 mod smalltalk;
 pub(in crate::shell) mod story;
 pub mod tale;
