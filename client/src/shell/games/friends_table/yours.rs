@@ -281,6 +281,11 @@ impl FriendsTable {
         if left == 0 {
             return None;
         }
+        // While a result stands the site's clock has that time on top, and
+        // would sit at "15 seconds" without moving: it waits for the bets.
+        if answer.phase == Phase::Betting && answer.over && self.cleared != Some(answer.round) && left > BET_SECS * 1000 {
+            return None;
+        }
         let (title, all) = match answer.phase {
             Phase::Betting => ("Bets are open", BET_SECS),
             Phase::Asking => ("Insurance", ASK_SECS),

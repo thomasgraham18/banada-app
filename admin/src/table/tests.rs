@@ -195,8 +195,9 @@ fn a_round_of_two_from_the_bets_to_the_money() {
     assert_eq!(owed(&a), [(20, 40, true)]);
     assert!(night.ask("a", Ask::Got { round: before.round }).owed.is_empty());
     assert_eq!(owed(&night.look("b")).len(), 1, "mine only");
-    // The next clock waits for the Walrus's two cards to be laid.
-    assert_eq!(night.bet("a", 5).left_ms, BET_SECS * 1000 + 2 * WALRUS_MS);
+    // The next clock waits for the Walrus's two cards to be laid and the
+    // result to be seen, however quick the first bet.
+    assert_eq!(night.bet("a", 5).left_ms, BET_SECS * 1000 + 2 * WALRUS_MS + RESULT_MS);
 }
 
 #[test]
@@ -267,7 +268,7 @@ fn no_answer_in_time_takes_the_default_and_three_rounds_without_a_bet_the_seat()
     for round in 2..=3 {
         assert_eq!(night.look("b").me, Some(1), "{round}");
         night.bet("a", 10);
-        night.wait(BET_SECS * 1000 + 2 * WALRUS_MS + 1000, &["a", "b", "c"]);
+        night.wait(BET_SECS * 1000 + 2 * WALRUS_MS + RESULT_MS + 1000, &["a", "b", "c"]);
         night.finish(&["a"]);
     }
     assert_eq!((night.look("b").me, night.look("c").me), (None, None));
