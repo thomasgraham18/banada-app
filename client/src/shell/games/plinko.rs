@@ -69,6 +69,8 @@ pub struct Plinko {
     /// The arch as it shows, in blocks, and how many are lit.
     level: f32,
     lit: u32,
+    /// Mr. Walrus has said what the arch is for.
+    told: bool,
     /// What Mr. Walrus says, and until when.
     says: Option<(&'static str, f64)>,
     /// Since when the board shakes.
@@ -83,8 +85,9 @@ impl Plinko {
     /// What is in the air is paid already.
     pub fn left(&mut self, igloo: &mut Igloo) {
         self.board.clear();
-        (self.run, self.open, self.rules, self.says, self.shake) = (Run::default(), false, false, None, None);
-        (self.rack.arcs, self.rack.heat, self.lights) = (Vec::new(), [0.0; 5], Lights::default());
+        (self.run, self.open, self.rules, self.told, self.says, self.shake) = (Run::default(), false, false, false, None, None);
+        self.rack.rest();
+        self.lights = Lights::default();
         igloo.write_now();
     }
 
@@ -324,7 +327,9 @@ impl Plinko {
         seen.shells = logic::shown(&seen, self.board.held());
         let stage = Stage::new(ui.ctx(), area);
         let mut also = vec![if desk.settings.get().skip_card_sounds { "Sound off" } else { "Sound on" }];
-        also.extend(tabletop::room_sound(desk.settings));
+        // In a narrower window the long words would lie on the arch.
+        let narrow = area.width() < 1340.0;
+        also.extend(tabletop::room_sound(desk.settings).iter().map(|&name| if narrow { tabletop::brief_of(name) } else { name }));
         let row = TopRow {
             title: "Plinko",
             modes: &[],

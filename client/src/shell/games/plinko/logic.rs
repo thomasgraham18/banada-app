@@ -20,7 +20,8 @@ pub const HOUSE: &str = "On the house.";
 pub const SMALLER: &str = "Try a smaller chip.";
 pub const EMPTY: &str = "Your purse is empty.";
 pub const FLOOR: &str = "That is your floor.";
-pub const HEADS_UP: &str = "Heads up!";
+pub const FILLS: &str = "Fill my arch for free chips.";
+pub const POURS: &str = "Arch is full! 90 free chips.";
 pub const NEVER: &str = "Well. I never.";
 
 /// Who is dropping, between frames.
@@ -100,7 +101,7 @@ impl Table<'_> {
         if !drop.pour.is_empty() {
             self.board.rain(&drop.pour);
             self.poured = true;
-            self.says.push(HEADS_UP);
+            self.says.push(POURS);
         }
         true
     }

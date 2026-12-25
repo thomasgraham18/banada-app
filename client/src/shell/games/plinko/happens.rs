@@ -67,6 +67,10 @@ impl Plinko {
         let full = (self.level + 0.02) as u32;
         if full > self.lit && !wet {
             sounds::play(Cue::Arch(full), 0.0);
+            // What it is for, once each time the page is opened.
+            if full >= 5 && self.says.is_none() && !std::mem::replace(&mut self.told, true) {
+                self.says = Some((logic::FILLS, self.board.time + 2.6));
+            }
         }
         self.lit = full;
     }
