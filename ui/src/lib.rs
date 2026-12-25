@@ -50,6 +50,7 @@ pub mod pieces;
 pub mod notch;
 pub mod portrait;
 pub mod quiz_art;
+pub mod real;
 pub mod roll;
 pub mod scene;
 pub mod sealed;

@@ -95,6 +95,12 @@ impl eframe::App for Check {
         if let Some(out) = self.out.clone() {
             for (row, off) in [(0.0, false), (1.0, true)] {
                 gpu::switch_off(off);
+                if self.walrus {
+                    for (n, how) in [igloo_art::Walrus::Pleased, igloo_art::Walrus::Winking, igloo_art::Walrus::Groaning].into_iter().enumerate() {
+                        igloo_art::paint_walrus(&painter, pos2(200.0 + 400.0 * n as f32, 300.0 + 320.0 * row), 300.0, how, Pose::default());
+                    }
+                    continue;
+                }
                 // At a moment both have: the processor's are twelve a second.
                 for n in 0..5 {
                     let play = Some((Play::ALL[n + 3], 0.5));

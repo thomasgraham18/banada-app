@@ -45,6 +45,7 @@ def packed_glb(g, d):
             kind[view(p['indices'])] = INDEX
             kind[view(p['attributes']['POSITION'])] = 4095
             kind[view(p['attributes']['NORMAL'])] = 254
+            if 'TEXCOORD_0' in p['attributes']: kind[view(p['attributes']['TEXCOORD_0'])] = 16383
     for a in g.get('animations', []):
         for s in a['samplers']: kind[view(s['output'])] = 8191
     acc = {a['bufferView']: a for a in g['accessors']}
