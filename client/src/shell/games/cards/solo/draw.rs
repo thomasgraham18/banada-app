@@ -279,6 +279,13 @@ fn riding(chips: u64) -> f32 {
     chips as f32 / CHIPS[0] as f32
 }
 
+/// The total as the sign writes it: to the shell while that stays short
+/// ("277.5M"), else as the chips say it ("979B").
+fn written(money: Money, chips: u32) -> String {
+    let whole = money.whole(chips);
+    if whole.chars().count() > 7 { money.short(chips) } else { whole }
+}
+
 /// No hand is on: the chips, the places and Deal.
 fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     let Frame { places, save, money, time, .. } = *frame;
@@ -297,7 +304,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     labels::title(ui, places, "Place your bet");
     // What is riding, all hands and side bets together, in neon under it.
     let total = bets.total();
-    sign::total(ui, places, frame.desk.moves, &money.whole(total), riding(total.into()));
+    sign::total(ui, places, frame.desk.moves, &written(money, total), riding(total.into()));
     solo.log(ui, places);
     if save.table.untouched() {
         hint(ui, places, FIRST_HAND);
@@ -601,7 +608,8 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     // The total powers down into a small line while the hand is played; what
     // the hand says when it ends takes its place.
     if show.stage < At::Result && !show.side_head && !first.asks {
-        sign::dealt(ui, places, frame.desk.moves, &money.whole(show.taken as u32), riding(show.taken));
+        let cards = places.dealer_fan(show.dealer.max(2)).rect_all();
+        sign::dealt(ui, places, pos2(cards.left() - places.pick(16.0, 10.0), cards.center().y), frame.desk.moves, &written(money, show.taken as u32), riding(show.taken));
     }
 
     // Mr. Walrus's cards.

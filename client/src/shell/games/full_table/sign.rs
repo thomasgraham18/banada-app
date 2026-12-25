@@ -1,7 +1,7 @@
 //! The total bet in neon, under "Place your bet" (Thomas, December 25): our
-//! cursive lit as one solid tube, its colour by how much is riding, with a
-//! small "BET" line left of it once the cards are dealt. With nothing bet there
-//! is nothing at all.
+//! cursive lit as one solid tube, its colour by how much is riding, and a
+//! small "BET" line beside Mr. Walrus's cards once they are dealt. With nothing
+//! bet there is nothing at all.
 //!
 //! The measures are the approved sketch's, in the table's units below the
 //! title's middle.
@@ -9,7 +9,7 @@
 use super::{draw::ink, labels, Places};
 use crate::shell::games::tabletop as top;
 use banada_ui::sprite;
-use eframe::egui::{self, pos2, vec2, Align2, Color32, Id, Rect};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Id, Pos2, Rect};
 
 /// The colour from this many of your smallest chips riding.
 const TIERS: [(f32, Color32); 3] = [(0.0, ink::NEON), (20.0, Color32::from_rgb(255, 82, 224)), (80.0, Color32::from_rgb(255, 77, 141))];
@@ -151,7 +151,7 @@ fn room(places: &Places) -> Room {
 }
 
 /// The whole number; `shrunk` shows it that much smaller about a new middle.
-fn figures(ui: &egui::Ui, room: &Room, chars: &[char], riding: f32, alpha: impl Fn(usize) -> f32, shrunk: Option<(f32, f32)>) -> Rect {
+fn figures(ui: &egui::Ui, room: &Room, chars: &[char], riding: f32, alpha: impl Fn(usize) -> f32, shrunk: Option<(f32, Pos2)>) -> Rect {
     let mut high = room.high;
     let mut each = widths(ui.ctx(), chars, high / 0.68);
     let mut all: f32 = each.iter().sum();
@@ -167,7 +167,7 @@ fn figures(ui: &egui::Ui, room: &Room, chars: &[char], riding: f32, alpha: impl 
         let mut scale = 1.0;
         if let Some((kept, middle)) = shrunk {
             // A picture scales about the middle of its bottom edge.
-            let foot = pos2(room.x + (rect.center().x - room.x) * kept, middle + (rect.bottom() - area.center().y) * kept);
+            let foot = middle + (rect.center_bottom() - area.center()) * kept;
             rect = rect.translate(foot - rect.center_bottom());
             scale = kept;
         }
@@ -220,8 +220,10 @@ pub(in crate::shell::games) fn total(ui: &egui::Ui, places: &Places, moves: bool
     ui.data_mut(|d| d.insert_temp(id(), lights));
 }
 
-/// Once the cards are dealt: the sign powers down into a small "BET" line.
-pub(in crate::shell::games) fn dealt(ui: &egui::Ui, places: &Places, moves: bool, words: &str, riding: f32) {
+/// Once the cards are dealt: the sign powers down into a small "BET" line that
+/// ends at `by` (units), just left of the dealer's cards: under the title, where
+/// there is no hand yet, it would lie on them.
+pub(in crate::shell::games) fn dealt(ui: &egui::Ui, places: &Places, by: Pos2, moves: bool, words: &str, riding: f32) {
     if riding <= 0.0 {
         return;
     }
@@ -229,26 +231,28 @@ pub(in crate::shell::games) fn dealt(ui: &egui::Ui, places: &Places, moves: bool
     let mut lights: Lights = ui.data(|d| d.get_temp(id())).unwrap_or_default();
     let since = *lights.down.get_or_insert(now);
     let part = if moves { ((now - since) / DOWN).clamp(0.0, 1.0) as f32 } else { 1.0 };
-    let y = middle(places) + places.pick(68.0, 47.0);
+    let at = places.at(by);
     if part < 1.0 {
         ui.ctx().request_repaint();
         if !lights.shown.is_empty() {
             let big = room(places);
-            let to = places.at(pos2(places.cx, y)).y;
-            let middle = big.top + big.high / 2.0;
+            // About where the middle of the line will be.
+            let to = at - vec2(places.len(50.0), 0.0);
+            let middle = pos2(big.x, big.top + big.high / 2.0);
             figures(ui, &big, &lights.shown, lights.riding, |_| 1.0 - part, Some((1.0 - part * 0.6, middle + (to - middle) * part)));
         }
     }
     ui.data_mut(|d| d.insert_temp(id(), lights));
     let color = tint(riding).gamma_multiply(part);
     let said = format!("Bet {words}");
-    let area = labels::line(ui.painter(), places, places.cx, y, Align2::CENTER_CENTER, 300.0, &said, &labels::mono(places, places.pick(18.0, 13.0), 0.12, true), color);
+    let area = labels::line(ui.painter(), places, by.x, by.y, Align2::RIGHT_CENTER, 200.0, &said, &labels::mono(places, places.pick(18.0, 13.0), 0.12, true), color);
     top::named(ui, area, &said);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use banada_ui as kit;
 
     #[test]
     fn the_colour_goes_purple_magenta_hot_pink_and_is_never_yellow() {
@@ -260,6 +264,42 @@ mod tests {
             // Yellow has red and green over blue.
             assert!(c.b() > c.g(), "{c:?}");
         }
+    }
+
+    /// One frame of the betting screen's sign: what it wrote in text, and
+    /// whether it asked for another frame.
+    fn drawn(riding: f32, words: &str, moves: bool) -> (String, bool) {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0)));
+        let input = egui::RawInput { max_texture_side: Some(8192), screen_rect: Some(places.rect), time: Some(1.0), ..Default::default() };
+        // The first frame of a context asks for a second one by itself.
+        let mut first = ctx.run_ui(input.clone(), |_| {});
+        first.textures_delta.clear();
+        let mut first = ctx.run_ui(input.clone(), |_| {});
+        first.textures_delta.clear();
+        let mut out = ctx.run_ui(input, |ui| total(ui, &places, moves, words, riding));
+        out.textures_delta.clear();
+        let text = out.shapes.iter().filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+            _ => None,
+        });
+        let pictures = out.shapes.iter().filter(|s| matches!(s.shape, egui::Shape::Mesh(_))).count();
+        let again = out.viewport_output.values().any(|v| v.repaint_delay.is_zero());
+        (format!("{} pictures {}", pictures, text.collect::<Vec<_>>().join(" ")), again)
+    }
+
+    #[test]
+    fn with_nothing_bet_there_is_nothing_at_all() {
+        assert_eq!(drawn(0.0, "0", true).0, "0 pictures ");
+    }
+
+    #[test]
+    fn it_lights_up_and_stands_still_when_animations_are_off() {
+        let (lit, moving) = drawn(5.0, "125", true);
+        assert_eq!(lit, "3 pictures TOTAL BET");
+        assert!(moving);
+        assert_eq!(drawn(5.0, "125", false), ("3 pictures TOTAL BET".to_owned(), false));
     }
 
     #[test]
