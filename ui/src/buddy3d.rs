@@ -364,6 +364,12 @@ pub(crate) fn snowed(ctx: &eframe::egui::Context, amount: f32, draw: impl FnOnce
     ctx.data_mut(|d| d.insert_temp(snow_id(), 0.0f32));
 }
 
+/// The room round a square `wide` in which it dances or does an emote: at
+/// least `DANCE_ROOM`, and whole pixels more than the `pad` it has at rest.
+fn move_room(pad: f32, wide: f32, ppp: f32) -> f32 {
+    pad + ((wide * DANCE_ROOM - pad).max(0.0) * ppp).ceil() / ppp
+}
+
 /// Draw it in the square `rect`. False: it has no model. `aura`: in its aura
 /// too, that many seconds in (`None`: it keeps still).
 pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura: Option<Option<f64>>) -> bool {
@@ -371,7 +377,9 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
     let aura = aura.zip(d.buddy.aura.as_ref());
     let pad = rect.width() * if aura.is_some() { room(d).max(AURA_ROOM) } else { room(d) };
     // It gets up on its hind legs and jumps.
-    let pad = if pose.dance.is_some() || pose.emote.is_some() { pad.max(rect.width() * DANCE_ROOM) } else { pad };
+    // The extra room is whole pixels, so that the picture keeps lying on the
+    // pixels it lay on at rest: as sharp, and where it stood.
+    let pad = if pose.dance.is_some() || pose.emote.is_some() { move_room(pad, rect.width(), painter.ctx().pixels_per_point()) } else { pad };
     // Unless it's mirrored it looks to the right.
     let play = pose.play;
     let pose = Pose { flip: !pose.flip, ..pose };
@@ -887,3 +895,22 @@ pub(crate) fn cut_off(d: &Dressed, time: f64) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod move_room_tests {
+    /// An emote's picture lies on the same pixels as the one at rest: a
+    /// picture half a pixel off is blurred and seems to jump.
+    #[test]
+    fn the_room_for_a_move_is_whole_pixels_more_than_at_rest() {
+        for ppp in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5] {
+            for wide in [38.0, 45.3, 61.7, 96.0, 126.0, 240.5] {
+                for pad in [0.0, wide * 0.08, wide * 0.21, wide * 0.5, wide * 0.7] {
+                    let room = super::move_room(pad, wide, ppp);
+                    let more = (room - pad) * ppp;
+                    assert!((more - more.round()).abs() < 1e-3, "{more} pixels at {ppp}, {wide}, {pad}");
+                    assert!(room >= wide * super::DANCE_ROOM - 1e-3 && room >= pad);
+                }
+            }
+        }
+    }
+}
