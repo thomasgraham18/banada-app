@@ -23,6 +23,7 @@ Semantic Versioning.
   how you met in little rooms under it. A sleeping friend's buddy really sleeps, and Prestige got a button worth pressing.
   The card's old back with best games and PC details is gone.
 - **Name your buddy anything:** type the name yourself, or take one of three ideas. Mr. Walrus turns down the rude ones.
+- **The simple first screen looks new:** a little neon block world stands beside the button and builds itself while Minecraft downloads. Drag it to turn it, click a block to make it hop. Somebody is still stuck in the ice.
 
 ### Fixed
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.

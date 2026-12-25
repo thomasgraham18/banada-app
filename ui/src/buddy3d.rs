@@ -477,7 +477,7 @@ fn stand(f: &Figure, rect: Rect) -> Stand {
 }
 
 /// Is this villager still in the middle of its move `clip`, `t` seconds in?
-pub(crate) fn villager_plays(who: Villager, clip: &str, t: f64) -> bool {
+pub fn villager_plays(who: Villager, clip: &str, t: f64) -> bool {
     model_files::villager(who).is_some_and(|f| f.moves.length(clip).is_some_and(|l| t < f64::from(l)))
 }
 

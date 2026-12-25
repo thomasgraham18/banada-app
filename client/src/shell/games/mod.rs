@@ -11,6 +11,7 @@ mod fair;
 mod friends_table;
 mod full_table;
 pub(in crate::shell) use full_table::keys;
+pub(in crate::shell) use full_table::keys::{Key, Lit};
 #[cfg(all(debug_assertions, feature = "ui-testing"))]
 pub(super) use full_table::AURA;
 mod holdem;

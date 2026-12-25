@@ -36,7 +36,8 @@ pub(in crate::shell) enum Lit {
     Comes,
 }
 
-/// One key, in points. Card tables and Brick by Brick press the same one.
+/// One key, in points. Card tables, Brick by Brick and the simple Banada press
+/// the same one.
 pub(in crate::shell) struct Key {
     pub rect: Rect,
     pub round: f32,
