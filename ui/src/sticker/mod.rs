@@ -1,5 +1,6 @@
-//! Places and things as 3D stickers, made in Blender with their own line and
-//! border (`files.rs`, written by scripts/pack_places.py). A picture is opened
+//! Places and things as pictures: 3D stickers made in Blender with their own line
+//! and border, and the village's igloos and buildings in neon blocks, made by
+//! reference/neon-village (`files.rs`, written by scripts/pack_places.py). A picture is opened
 //! once, kept as a texture and then placed, turned, squashed or faded for free.
 //! What is made of light (glows, smoke, notes, sparks) stays drawn: `neon`.
 //! A thing bought in a finish gets a texture of its own for that finish, made
@@ -175,12 +176,6 @@ fn ice_mask(what: Sticker) -> Option<&'static [u8]> {
         Sticker::IceRink => mask!("ice-rink"),
         Sticker::IceWindow => mask!("ice-window"),
         Sticker::IceWindowDark => mask!("ice-window-dark"),
-        Sticker::IglooAsleep => mask!("igloo-asleep"),
-        Sticker::IglooAwake => mask!("igloo-awake"),
-        Sticker::LittleAmber => mask!("little-amber"),
-        Sticker::LittleCyan => mask!("little-cyan"),
-        Sticker::LittleMint => mask!("little-mint"),
-        Sticker::LittleViolet => mask!("little-violet"),
         Sticker::Plinth => mask!("plinth"),
         Sticker::PolarPulse => mask!("polar-pulse"),
         Sticker::SnowFort => mask!("snow-fort"),
@@ -212,7 +207,7 @@ fn ice_light(painter: &Painter, rect: Rect, what: Sticker, tint: Color32, warp: 
     } else {
         0.0
     };
-    let warm = matches!(what, Sticker::IglooAwake | Sticker::Hut | Sticker::LittleAmber | Sticker::LittleCyan | Sticker::LittleMint | Sticker::LittleViolet).then_some(Color32::from_rgb(255, 150, 70));
+    let warm = (what == Sticker::Hut).then_some(Color32::from_rgb(255, 150, 70));
     // By its width too, so that two of a kind need not move together.
     ice.light_warped(painter, rect, time, warm, what as u32 * 131 + rect.width() as u32, tint, warp);
 }
