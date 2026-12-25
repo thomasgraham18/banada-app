@@ -131,7 +131,7 @@ impl Plinko {
         }
         if poured {
             self.crew.walrus("pleased", now);
-            sounds::play(Cue::Pour);
+            sounds::play(Cue::Pour, 0.0);
         }
     }
 
@@ -228,7 +228,7 @@ impl Plinko {
             self.act(desk, |t| t.tick(real));
         }
         self.arch(desk, real);
-        sounds::crowd(self.board.balls.len());
+        sounds::drawn(self.board.balls.len(), real);
 
         let save = desk.igloo.get();
         let held = self.board.held();

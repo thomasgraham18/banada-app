@@ -53,6 +53,7 @@ pub mod scene;
 pub mod sealed;
 pub mod signature;
 pub mod smooth;
+pub mod sound_desk;
 pub mod sprite;
 pub mod sticker;
 pub mod tip;

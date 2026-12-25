@@ -129,7 +129,7 @@ impl Layout {
             let top = (self.top + self.bottom) / 2.0 - 222.0;
             return std::array::from_fn(|i| pos2(self.cx - self.side(), top + CHIP / 2.0 + i as f32 * step));
         }
-        let x = self.cx - self.half + 32.0 + CHIP / 2.0;
+        let x = self.cx - self.half + 45.0 + CHIP / 2.0;
         let column = std::array::from_fn(|i| pos2(x, self.top + 79.0 + CHIP / 2.0 + i as f32 * (CHIP + 9.0)));
         let clear = |at: &Pos2| (0..ROWS).all(|r| Rect::from_center_size(self.peg(r, -1), vec2(30.0, 18.0)).distance_to_pos(*at) > CHIP / 2.0 + 10.0);
         if column.iter().all(clear) {

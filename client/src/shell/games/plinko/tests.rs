@@ -399,9 +399,8 @@ fn how_long_the_chip_pictures_take() {
 fn a_tape_of_the_page() {
     use crate::services::plinko_sounds::{Cue, Tape};
     let Ok(to) = std::env::var("BANADA_TAPE") else { return };
-    const NOTCH: u8 = 6;
     let (mut save, mut board, mut run, lay) = (purse(50_000_000), Board::default(), Run::default(), lay());
-    let mut tape = Tape::new(NOTCH);
+    let mut tape = Tape::default();
     let (mut lit, mut level, mut poured) = (0, 0.0f32, false);
     let fall = |right: u32| rules::Fall { path: ((1u32 << right) - 1) as u16, chip: 5u32.into(), wins: 5u32.into() };
     for frame in 0..60 * 78 {
@@ -424,7 +423,7 @@ fn a_tape_of_the_page() {
         });
         if poured {
             println!("{now:5.1} the arch pours");
-            cues.push(Cue::Pour);
+            cues.push((Cue::Pour, 0.0));
         }
         if at(60.0) || at(68.0) {
             board.release(&lay, fall(if at(60.0) { 11 } else { 12 }), 0, false);
@@ -433,11 +432,11 @@ fn a_tape_of_the_page() {
         level += ((board.fill / rules::FULL as f32).max(board.waiting.len() as f32 / rules::POUR as f32) * 15.0 - level) * (1.0 - (-7.0f32 / 60.0).exp());
         let full = (level + 0.02) as u32;
         if full > lit && board.waiting.is_empty() {
-            cues.push(Cue::Arch(full));
+            cues.push((Cue::Arch(full), 0.0));
         }
         lit = full;
         for event in events {
-            cues.push(super::happens::cue(&lay, event));
+            cues.push((super::happens::cue(&lay, event), event.ago()));
             if let Event::Landed { k, .. } = event {
                 if rules::PAYS[k] >= 100 {
                     println!("{now:5.1} lands on {}x", rules::PAYS[k] / 10);
