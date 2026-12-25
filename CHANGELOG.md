@@ -10,6 +10,9 @@ Semantic Versioning.
 ### Added
 - **Chips you can't afford yet** at Igloo 21 are empty spots with a ring that fills as you get closer, and the chip drops in once it's yours. The Tactical set keeps them classified, with a black bar over the number.
 
+### Changed
+- Igloo 21: the Rules list the keys at the solo and friends' tables.
+
 ## [0.130.0] - 2026-12-24
 
 <!-- release: big -->
