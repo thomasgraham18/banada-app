@@ -896,6 +896,10 @@ impl Heap {
     /// away, on your felt, and on no pile or other chip if there is room.
     fn clear_spot(&self, from: Pos2, k: usize, chance: (f32, f32), force: f32, taken: &[Pos2]) -> Pos2 {
         let d = self.d;
+        // Among friends, all that piles stand clear of. Alone (`close`) only
+        // the first two, the Restack key and the used cards: the empty place
+        // after them is free felt for a single chip.
+        let taboo = self.walls.off.len().min(if self.walls.close { 2 } else { usize::MAX });
         let mut best = (-1.0, from);
         for i in 0..80 {
             // Round and round, further out as it goes on looking.
@@ -908,7 +912,7 @@ impl Heap {
                 self.walls.inside(p, d, 0.0).distance(p) < 0.5
             });
             // And not on a friend, their cards or a button.
-            if !open || self.walls.off.iter().any(|r| r.expand(d * 0.4).contains(to)) {
+            if !open || self.walls.off[..taboo].iter().any(|r| r.expand(d * 0.4).contains(to)) {
                 continue;
             }
             let room = self
