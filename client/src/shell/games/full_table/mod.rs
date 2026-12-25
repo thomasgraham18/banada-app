@@ -22,6 +22,7 @@ pub(super) mod flights;
 pub(super) mod ice;
 pub(in crate::shell::games) mod keys;
 pub(super) mod labels;
+mod lock;
 mod motion;
 mod toys;
 pub(super) mod places;
@@ -145,6 +146,8 @@ pub(super) struct Scene {
     /// Fire on your chips.
     pub auras: auras::Auras,
     faces: Vec<String>,
+    /// Which chips of the rack can't be afforded yet.
+    locks: lock::Locks,
     /// How the player's cards look.
     pub look: Look,
     /// The cards drawn this frame and in the last one, and that frame's time.
