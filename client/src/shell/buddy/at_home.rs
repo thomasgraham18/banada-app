@@ -116,7 +116,7 @@ impl Moment {
         // The angel it made lies under it; the rest is in front.
         let extra = |under: bool| {
             if let Some(extra) = act.extra.filter(|e| matches!(e, potter::Extra::Angel(_)) == under) {
-                potter::paint(painter, extra, home, pos2(x, ground), drawn, act.turned);
+                potter::paint(painter, extra, home, pos2(x, ground), drawn, act.turned, banada_ui::buddy3d::eyes(&self.dressed));
             }
         };
         extra(true);

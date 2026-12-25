@@ -8,7 +8,7 @@ use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed},
     fit::Fit,
-    sprite::{Play, Pose},
+    sprite::{Play, Pose, Room},
 };
 use eframe::egui::{self, pos2, vec2, Painter, Pos2, Rect, Stroke, Vec2};
 
@@ -153,7 +153,7 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, stands: &face::St
             kit::paint::neon_line(painter, vec![line[0], end], 3.0, kit::pal::cyan());
         }
     }
-    let mut pose = Pose { alpha: if asleep { 0.85 } else { 1.0 }, room: Some(stands.room()), ..Pose::default() };
+    let mut pose = Pose { alpha: if asleep { 0.85 } else { 1.0 }, ..Pose::default() };
     let time = ui.input(|i| i.time);
     let moves = moves && kit::smooth::watched(ui.ctx());
     #[cfg(debug_assertions)]
@@ -164,7 +164,7 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, stands: &face::St
         (pose.play, pose.dance) = (act.play, act.dance.filter(|_| play.is_none()));
         kit::smooth::next(ui.ctx());
     } else if moves && buddy.mood == Mood::UpToDate && !asleep {
-        act = buddy.act(time, d, size);
+        act = buddy.act(time, d, size).on_card();
         (pose.angle, pose.scale, pose.flip, pose.play) = (act.angle, act.scale, act.turned, act.play);
         ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
     } else if moves {
@@ -192,13 +192,15 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, stands: &face::St
     let aside = ui.ctx().animate_value_with_time(ui.scope_id().with("aside"), aside / size, 0.25) * size;
     let ground = ground - vec2(aside, 0.0);
     let (foot, size) = placed(d, &act, stands, ground, size);
+    pose.room = Some(Room { busy: act.habit.is_some(), ..stands.room() });
     // The ring of its aura stays on the snow.
     pose.up = (ground.y - foot.y).max(0.0);
     // What it made keeps clear of the wall and the buttons, too: it lies
     // where the buddy steps back to, and stays there.
     let (behind, made) = stands.back();
     let home = match act.extra {
-        Some(potter::Extra::Angel(_)) => behind - vec2(LIES, 0.06) * made,
+        // All of it on the floor, not over its front edge.
+        Some(potter::Extra::Angel(_)) => pos2(behind.x - LIES * made, (behind.y - 0.06 * made).min(painter.clip_rect().bottom() - (potter::ANGEL + 0.03) * made)),
         Some(potter::Extra::Snowball { .. }) => behind - vec2(0.2 * made, 0.0),
         Some(potter::Extra::Block { .. }) => behind,
         _ => stood,
@@ -206,7 +208,7 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, stands: &face::St
     let made = if home == stood { size } else { made };
     let extra = |under: bool| {
         if let Some(extra) = act.extra.filter(|e| matches!(e, potter::Extra::Angel(_)) == under) {
-            potter::paint(painter, extra, home, pos2(foot.x, ground.y), made, act.turned);
+            potter::paint(painter, extra, home, pos2(foot.x, ground.y), made, !act.turned, buddy3d::eyes(d));
         }
     };
     extra(true);
@@ -236,6 +238,28 @@ mod tests {
     use crate::shell::buddy::tricks;
     use crate::games::economy::Trick;
 
+    /// On its card it rests looking right. It looks at what it does.
+    #[test]
+    fn it_faces_what_it_does() {
+        for habit in 1..=9u8 {
+            for i in 1..100 {
+                let act = BuddyUi::habit(habit, i as f32 / 100.0 * potter::length(habit), 100.0, 1.0).on_card();
+                match act.extra {
+                    // The snowball: only while it rolls it out.
+                    Some(potter::Extra::Snowball { .. }) => assert_eq!(act.turned, i >= 65, "{habit} at {i}"),
+                    Some(potter::Extra::Block { .. } | potter::Extra::Spyglass(_) | potter::Extra::Spray(_)) => assert!(!act.turned, "{habit} at {i}: its back to it"),
+                    _ => {}
+                }
+                // It pokes and taps leaning forward.
+                if matches!(habit, 2 | 9) {
+                    assert!(act.angle >= 0.0, "{habit} at {i} leans back");
+                }
+            }
+        }
+        let walk = |t: f32| BuddyUi::habit(4, t * potter::length(4), 100.0, 1.0).on_card();
+        assert!(!walk(0.2).turned && walk(0.8).turned, "it walks backwards");
+    }
+
     /// All it does by itself on the card, for the 28 at each age.
     #[test]
     fn no_habit_and_no_trick_takes_it_behind_a_button() {
@@ -247,21 +271,14 @@ mod tests {
                 for (size, lying, line_y) in rooms {
                     let stands = face::Stands::new(size, lying, true, line_y, &d);
                     let full = stands.rest().1;
-                    let of = |(shift, pose, extra): (Vec2, Pose, Option<potter::Extra>)| Act { x: shift.x * full, lift: -shift.y * full, angle: pose.angle, scale: pose.scale, turned: pose.flip, extra, ..Act::default() };
-                    type At = Box<dyn Fn(f32) -> (Vec2, Pose, Option<potter::Extra>)>;
-                    let habits = (1..=9u8).map(|h| (format!("habit {h}"), Box::new(move |t| potter::at(h, t)) as At));
-                    let tricks = Trick::ALL.into_iter().map(|trick| {
-                        let at = move |t| {
-                            let (shift, pose) = tricks::at(trick, t);
-                            (shift, pose, None)
-                        };
-                        (format!("{trick:?}"), Box::new(at) as At)
-                    });
+                    type At = Box<dyn Fn(f32) -> Act>;
+                    let habits = (1..=9u8).map(|h| (format!("habit {h}"), Box::new(move |t: f32| BuddyUi::habit(h, t * potter::length(h) * 0.9999, full, 1.0).on_card()) as At));
+                    let tricks = Trick::ALL.into_iter().map(|trick| (format!("{trick:?}"), Box::new(move |t| BuddyUi::does(trick, t, full)) as At));
                     for (name, at) in habits.chain(tricks) {
                         let mut before: Option<(Pos2, f32)> = None;
                         for i in 0..=60 {
                             let t = i as f32 / 60.0;
-                            let act = Act { over: name == "Backflip", ..of(at(t)) };
+                            let act = at(t);
                             let (ground, own) = if steps_back(&act) { stands.back() } else { stands.rest() };
                             let (foot, own) = placed(&d, &act, &stands, ground, own);
                             let said = format!("{species:?} {stage:?} {name} {t:.2} in {size}");
@@ -292,24 +309,11 @@ mod tests {
         use banada_ui::buddy::Hat;
         const FPS: f64 = 30.0;
         // What it does one after another, each for so many seconds, standing in between.
-        type Does = Box<dyn Fn(f64) -> (Vec2, Pose, bool)>;
+        type Does = Box<dyn Fn(f64, f32) -> Act>;
         let acts = || {
-            let habits = (1..=9u8).map(|h| {
-                let long = f64::from(potter::length(h));
-                let at = move |t: f64| {
-                    let (shift, pose, _) = potter::at(h, (t / long) as f32);
-                    (shift, pose, false)
-                };
-                (format!("habit {h}"), long, Box::new(at) as Does)
-            });
-            let tricks = Trick::ALL.into_iter().map(|trick| {
-                let at = move |t: f64| {
-                    let (shift, pose) = tricks::at(trick, t as f32 / tricks::LENGTH);
-                    (shift, pose, trick == Trick::Backflip)
-                };
-                (format!("{trick:?}"), f64::from(tricks::LENGTH), Box::new(at) as Does)
-            });
-            let plays = [Play::Special, Play::Happy, Play::Wave].map(|play| (format!("{play:?}"), 1.2, Box::new(move |t| (Vec2::ZERO, Pose { play: Some((play, t)), ..Pose::default() }, false)) as Does));
+            let habits = (1..=9u8).map(|h| (format!("habit {h}"), f64::from(potter::length(h)), Box::new(move |t: f64, size| BuddyUi::habit(h, t as f32, size, 1.0).on_card()) as Does));
+            let tricks = Trick::ALL.into_iter().map(|trick| (format!("{trick:?}"), f64::from(tricks::LENGTH), Box::new(move |t: f64, size| BuddyUi::does(trick, t as f32 / tricks::LENGTH, size)) as Does));
+            let plays = [Play::Special, Play::Happy, Play::Wave].map(|play| (format!("{play:?}"), 1.2, Box::new(move |t, _| Act { play: Some((play, t)), ..Act::default() }) as Does));
             habits.chain(tricks).chain(plays).collect::<Vec<_>>()
         };
         let one = |species: Species| {
@@ -324,19 +328,17 @@ mod tests {
                         for frame in 0..((long + 1.0) * FPS) as u32 {
                             let t = f64::from(frame) / FPS;
                             time += 1.0 / FPS;
-                            let (shift, pose, over) = if t < *long { at(t) } else { (Vec2::ZERO, Pose::default(), false) };
+                            let act = if t < *long { at(t, stands.rest().1) } else { Act::default() };
                             let mut now = None;
                             let input = egui::RawInput { time: Some(time), ..Default::default() };
                             let mut drawn = ctx.run_ui(input, |ui| {
-                                let full = stands.rest().1;
-                                let act = Act { x: shift.x * full, lift: -shift.y * full, angle: pose.angle, scale: pose.scale, turned: pose.flip, over, ..Act::default() };
-                                let reach = match face::reach(ui, &d, pose.play) {
+                                let reach = match face::reach(ui, &d, act.play) {
                                     face::Reach::Stands if steps_back(&act) => face::Reach::Out,
                                     reach => reach,
                                 };
                                 let (ground, own) = stands.now(ui, reach);
                                 let (foot, own) = placed(&d, &act, &stands, ground, own);
-                                let pose = Pose { play: pose.play.or(Some((Play::Idle, time))), room: Some(stands.room()), ..pose };
+                                let pose = Pose { angle: act.angle, scale: act.scale, flip: act.turned, play: act.play.or(Some((Play::Idle, time))), room: Some(Room { busy: act.habit.is_some(), ..stands.room() }), ..Pose::default() };
                                 now = buddy3d::points_now(ui.ctx(), ui.layer_id(), &d, art::square(standing(&d, foot, own), own), pose);
                             });
                             drawn.textures_delta.clear();
@@ -349,7 +351,7 @@ mod tests {
                             let deep = points.iter().filter(|p| p.x < clear.min || p.x > clear.max).map(|p| p.y - key).fold(0.0, f32::max);
                             assert!(deep < 0.5, "behind a button: {said}");
                             // Turning round it is the other way round at once.
-                            let at = (Pos2::ZERO + by, pose.flip);
+                            let at = (Pos2::ZERO + by, act.turned);
                             let quick = before.replace(at).filter(|b| b.1 == at.1).map_or(0.0, |b| at.0.distance(b.0));
                             assert!(quick < 40.0, "a jerk: {quick:.0} {said}");
                         }

@@ -56,6 +56,8 @@ pub struct Room {
     /// The buttons in its two lower corners: between which sides it is clear of
     /// them, and how high they begin.
     pub keys: Option<(egui::Rangef, f32)>,
+    /// It is in the middle of a habit: no time to stretch or look about.
+    pub busy: bool,
 }
 
 /// A buddy's moves, as its model has them.
