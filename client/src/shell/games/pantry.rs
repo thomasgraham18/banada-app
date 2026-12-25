@@ -75,15 +75,15 @@ impl Kitchen {
         let (size, small) = (sheet.size, sheet.arrangement == Arrangement::Small);
         let width = size.x;
         if small {
-            let stall = stall::Stall { small, width, line: 640.0, sign: (112.0, 90.0) };
+            let stall = stall::Stall { small, width, line: 680.0, sign: (106.0, 124.0) };
             let grown = ((stall.line - stall.roof() - BUBBLE) / FIGURE).min(0.75);
             return Kitchen { stall, grown, nana: width * 0.17, buddy: width * 0.48, jar: width * 0.79, board: None };
         }
         // Room under the line for the counter and the words under it.
         let line = size.y - 340.0;
         // The stall is only as tall as what is in it: a tall window has more sky.
-        let top = (line - FIGURE - BUBBLE - 270.0).max(118.0);
-        let stall = stall::Stall { small, width, line, sign: (top, 150.0) };
+        let top = (line - FIGURE - BUBBLE - 290.0).max(112.0);
+        let stall = stall::Stall { small, width, line, sign: (top, 176.0) };
         let grown = ((line - stall.roof() - BUBBLE) / FIGURE).clamp(0.6, 1.0);
         let wide = (width * 0.23).min(600.0);
         let board = width - stall.post() - 24.0 - wide;
@@ -124,7 +124,7 @@ impl Pantry {
         painter.extend(stall.frame(fit));
         // The title on the sign, and what it has to say.
         let (sign, high) = stall.sign;
-        let (title, words_at, size, said) = if small { (sign + 32.0, sign + 70.0, 58.0, 24.0) } else { (sign + 56.0, sign + 118.0, 88.0, 29.0) };
+        let (title, words_at, size, said) = if small { (sign + 44.0, sign + 100.0, 52.0, 23.0) } else { (sign + 66.0, sign + 142.0, 82.0, 29.0) };
         debug_assert!(words_at < sign + high);
         title_of(ui, fit, width / 2.0, title, size, width - 40.0, "What's for dinner?");
         let words = self.says.clone().unwrap_or_else(|| format!("{} watches your hands.", desk.name()));
