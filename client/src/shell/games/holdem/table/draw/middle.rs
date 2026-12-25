@@ -174,7 +174,14 @@ impl Table {
             let r = tt::words(ui.painter(), area.center(), Align2::CENTER_CENTER, area.width(), &c.secs.to_string(), &style, color);
             tt::named(ui, r, &format!("{} seconds left", c.secs));
         }
-        self.mine_chips(ui, places, input, me, extra);
+    }
+
+    /// The chips you lay on top of your bet, or just sent.
+    fn adding(&self, input: &Input, me: usize) -> u32 {
+        match self.show.sent() {
+            0 => your_turn(input, &self.show).map_or(0, |l| self.laid(input, &l, me)),
+            sent => sent,
+        }
     }
 
     /// A chip of the rack dragged into the ring, and your raise dragged off it.
@@ -215,8 +222,11 @@ impl Table {
         }
     }
 
-    /// "1,000 chips" under your ring, and "Not bet yet" while you build.
-    fn mine_chips(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input, me: usize, extra: u32) {
+    /// "1,000 chips" under your ring, and "Not bet yet" while you build. The
+    /// fire over your stack can rise over it: it is written on top of it.
+    pub(super) fn mine_chips(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input) {
+        let Some(me) = self.seat_of_mine(input) else { return };
+        let extra = self.adding(input, me);
         let chips = match input.phase {
             Phase::Lobby { stacks, .. } => stacks,
             _ => self.show.stack(me).saturating_sub(extra),
@@ -231,8 +241,16 @@ impl Table {
         let (a, b) = (w(&words, &big), w("chips", &small));
         let left = places.at(top).x - (a + gap + b) / 2.0;
         let y = places.at(top).y + places.len(places.pick(11.0, 8.0));
+        if self.scene.auras.hot() {
+            for k in 0..8 {
+                let off = egui::Vec2::angled(k as f32 * std::f32::consts::TAU / 8.0) * 1.6;
+                tt::words(painter, pos2(left, y) + off, Align2::LEFT_CENTER, a + 4.0, &words, &big, ink::GROUND);
+                tt::words(painter, pos2(left + a + gap, y + places.len(1.5)) + off, Align2::LEFT_CENTER, b + 4.0, "chips", &small, ink::GROUND);
+            }
+        }
+        let quiet = if self.scene.auras.hot() { ink::WARM } else { ink::MUTED };
         let one = tt::words(painter, pos2(left, y), Align2::LEFT_CENTER, a + 4.0, &words, &big, ink::WARM);
-        let two = tt::words(painter, pos2(left + a + gap, y + places.len(1.5)), Align2::LEFT_CENTER, b + 4.0, "chips", &small, ink::MUTED);
+        let two = tt::words(painter, pos2(left + a + gap, y + places.len(1.5)), Align2::LEFT_CENTER, b + 4.0, "chips", &small, quiet);
         let all = one.union(two);
         tt::named(ui, all, &format!("Your chips: {words}"));
         ui.interact(all, Id::unique("poker-my-chips"), Sense::hover()).tip(says::TIP_CHIPS);
@@ -269,18 +287,18 @@ impl Table {
         }
     }
 
-    /// What is painted before the fire and must stay readable in it: your
-    /// chips' number, the words in your ring, and the names and cards of the
-    /// seats. In a tall window they stand right over your stack.
-    pub(super) fn under_the_fire(&self, places: &Places, input: &Input, me: usize) -> Vec<Rect> {
-        let mut all = vec![Rect::from_min_size(places.my_chips() - vec2(places.pick(66.0, 50.0), 0.0), places.pick(vec2(132.0, 22.0), vec2(100.0, 17.0)))];
-        let laid = your_turn(input, &self.show).map_or(0, |l| self.laid(input, &l, me));
+    /// What the fire over your stack may not reach: your ring while nothing
+    /// lies in it, the cards, the seats and the printed box. In a tall window
+    /// they stand right over your stack.
+    pub(super) fn over_the_fire(&self, places: &Places, laid: u32, me: usize) -> Vec<Rect> {
+        let mut all = vec![places.my_card(0).union(places.my_card(1)), places.hands_key(), places.print_box()];
+        all[0].max.y = places.makes().y + places.pick(15.0, 11.0);
         if self.show.bet(me) + self.show.sent() + laid == 0 {
-            all.push(Rect::from_center_size(places.spot_at(MINE.1), places.pick(vec2(78.0, 40.0), vec2(62.0, 34.0))));
+            all.push(places.your_ring_box());
         }
         for at in 0..SEATS - 1 {
             let [a, b] = places.seat_cards(at, false);
-            all.extend([places.seat_name(at), a.union(b)]);
+            all.extend([places.seat_name(at), places.seat_ring_box(at), a.union(b)]);
         }
         all
     }
@@ -302,9 +320,9 @@ impl Table {
         };
         let net = self.show.net().filter(|_| self.show.stage() == Stage::Said).unwrap_or(0);
         let round = self.game * 1000 + u64::from(input.view.map_or(0, |v| v.hand));
-        for area in self.under_the_fire(places, input, me) {
-            let area = places.area(area);
-            self.scene.auras.keep_clear(area.center(), area.size() * 0.62);
+        let laid = self.adding(input, me);
+        for area in self.over_the_fire(places, laid, me) {
+            self.scene.auras.shy_of(places.area(area));
         }
         let read = ft::Read { phase, round, riding, top: 1, drawn: self.show.board().len(), net, wins: Some(0) };
         self.scene.burn(ui, places, &read);

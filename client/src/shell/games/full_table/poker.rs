@@ -322,7 +322,6 @@ impl Places {
     }
 
     /// Your ring's box.
-    #[cfg(test)]
     pub fn your_ring_box(&self) -> Rect {
         let own = self.own();
         Rect::from_center_size(own.ring, vec2(2.0 * own.r, 1.74 * own.r))

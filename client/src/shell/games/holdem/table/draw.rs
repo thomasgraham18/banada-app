@@ -297,6 +297,7 @@ impl Table {
         self.pot(ui, places, input);
         self.ring(ui, places, input, legal);
         self.cards(ui, places, input);
+        self.mine_chips(ui, places, input);
         self.holding(ui, places, input);
         pressed = pressed.or(self.keys(ui, places, input, legal));
         self.words(ui, places, input);
