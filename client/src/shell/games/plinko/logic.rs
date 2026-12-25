@@ -20,8 +20,8 @@ pub const HOUSE: &str = "On the house.";
 pub const SMALLER: &str = "Try a smaller chip.";
 pub const EMPTY: &str = "Your purse is empty.";
 pub const FLOOR: &str = "That is your floor.";
-pub const FILLS: &str = "Fill my arch for free chips.";
-pub const POURS: &str = "Arch is full! 90 free chips.";
+pub const FILLS: &str = "Free chips when full.";
+pub const POURS: &str = "Full! 90 free chips.";
 pub const NEVER: &str = "Well. I never.";
 
 /// Who is dropping, between frames.
