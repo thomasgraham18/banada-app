@@ -263,6 +263,11 @@ impl Table {
         *self = Table { scene, show: Show::unlaid(), game: self.game + 1, settle: false, ..Table::default() };
     }
 
+    /// Another table is on screen: a count still going is over.
+    pub fn put_aside(&mut self) {
+        self.scene.put_aside();
+    }
+
     /// Follow `view`, which must be saved. True while it is still being shown.
     pub fn advance(&mut self, view: Option<&TableView>, mine: Option<&Mine>, moves: bool, time: f64) -> bool {
         if std::mem::take(&mut self.settle) {

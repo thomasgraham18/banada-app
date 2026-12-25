@@ -670,6 +670,18 @@ impl FriendsTable {
         // friend.
         let rect = p.react();
         let (w, h) = (rect.width(), rect.height());
+        if self.reacting {
+            // It stands over your chips, on a panel of its own.
+            let up = 4.0 * (h + p.pick(4.0, 3.0));
+            let panel = p.area(Rect::from_min_max(rect.min - vec2(0.0, up), rect.max).expand(p.pick(9.0, 7.0)));
+            ui.interact(panel, ui.scope_id().with("reactions"), Sense::click());
+            ui.painter().rect(panel, p.len(12.0), egui::Color32::from_rgb(0x07, 0x0b, 0x1f), egui::Stroke::new(p.len(1.5), kit::pal::muted()), egui::StrokeKind::Inside);
+            let beside = ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|at| !panel.contains(at)));
+            if beside || rack::typed(ui, egui::Key::Escape) {
+                self.reacting = false;
+                ui.ctx().request_repaint();
+            }
+        }
         if rack::out_button(ui, p, rect, "React", "React", wait <= 0.0) {
             self.reacting = !self.reacting;
             ui.ctx().request_repaint();
@@ -702,8 +714,9 @@ impl FriendsTable {
             labels::title(ui, &p, "Bets are open");
             self.betting_clock(ui, &p, answer);
         } else if !answer.over {
-            if let Some((said, part, _)) = self.clock(answer) {
+            if let Some((said, part, secs)) = self.clock(answer) {
                 move_clock(ui, &p, part, &said);
+                labels::clock_secs(ui, &p, p.move_clock(), secs);
             }
         }
         let free = answer.seats.iter().any(|c| c.key.is_empty() || c.show || c.gone);
