@@ -12,6 +12,7 @@ Semantic Versioning.
 ### Added
 - **Buddy names**: more unkind words are turned down.
 - **This PC**: a chosen app shows a real tick.
+- A blackjack on an odd bet of 1-shell chips pays the half shell, rounded your way (25 pays 38).
 - In very tall, narrow windows your chip stack stands up the left, not along the bottom.
 - Your chip stack no longer stands under the left hand's bets.
 - A bought deck shows on the card box, and its covered cards keep a whole suit.
@@ -56,6 +57,7 @@ Semantic Versioning.
 - **The Snow Market looks new:** six tabs over a night scene, where whatever you pick stands beside your igloo before you buy it. Card decks and chips are together under Games, and everything the village does together is under Together.
 - **Everything for your igloo and the village is built out of blocks now**, on Home too: the sled, the lights, the moon, the kite and all the rest. What you made gold is still gold.
 - The old neon name tag, the card backs and the ice chips left the shop. If you have them, you keep them and can still use them.
+- **The Pantry is Nana Moss's stall:** a sign and awning of neon blocks over everyone, the treats in the counter, the jar and your buddy standing on it, and the tricks on a board beside them.
 - **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
 - **Your buddy's Today page is calmer:** the things that earn points are pictures with a few words, without boxes. Nearly yours is three in a row, Won so far shows your latest achievements beside your trophies, and Came to the door is a plain list.
 - **The Collection is tidied:** trophies and keepsakes stand on two shelves in new block pictures, hats stand on one shelf, and the achievements fit a normal screen without scrolling.
@@ -103,6 +105,8 @@ Semantic Versioning.
 - Mr. Walrus's lantern note and the emote tip glow like every other tip.
 - On the Minecraft page, the button under a failed download is no longer cut off in the smallest window.
 - Brick by Brick writes every large price the same short way, such as 13M, and says it right when one friend lives in the Guest igloo.
+- When you lose three in a row at Igloo 21, Mr. Walrus now has a word about it half the time.
+- Ellie and Hunter: two of their little back-and-forths at home could never be heard. They can now.
 - Each pair of Mittens in Brick by Brick adds at least one shell a tap, for a young buddy too.
 - Mr. Walrus's tour points more clearly: the Pantry keeps its tabs and your shells on screen, and no pointer lies over a key's letter or the bricks.
 - The questions before your egg hatches: the sun and moon no longer cover an hour's name, and the tilted cards keep apart.

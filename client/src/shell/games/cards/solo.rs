@@ -359,7 +359,9 @@ impl Solo {
             add += half.times(now.saturating_sub(s.taken_halves).into());
             if s.stage < show::Stage::Counted && save.table.over() {
                 let back = i64::from(now) + save.table.gain().halves;
-                let by = half.times(back.unsigned_abs());
+                // Won half chips round up, as the purse was paid them.
+                let spare = rules::halves_paid(1, unit).saturating_sub(half);
+                let by = half.times(back.unsigned_abs()) + spare.times(save.table.gain().rounded_up.max(0).unsigned_abs());
                 if back > 0 {
                     take += by;
                 } else {
