@@ -163,9 +163,9 @@ impl Emotes {
         self.reacts = reaction(d.buddy.temper, kit::buddy3d::four_legged(d), ended, round).map(|emote| (emote, time));
     }
 
-    /// Does it move just now, by pick or by itself?
+    /// Does it move just now, by pick or by itself, or is it about to?
     pub fn moving(&self) -> bool {
-        self.plays.is_some()
+        self.plays.is_some() || self.reacts.is_some()
     }
 
     /// What it does or means to do by itself.
@@ -206,6 +206,16 @@ impl Emotes {
                 over.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Emotes"));
                 self.open = Some(Open { at: rect.center(), since: time });
             }
+        }
+        self.does(ui, d, time)
+    }
+
+    /// What it does just now, by pick or by itself: the emote and how many
+    /// seconds into it. For a table without the wheel, this in place of `hear`.
+    pub fn does(&mut self, ui: &egui::Ui, d: &Dressed, time: f64) -> Option<(Emote, f64)> {
+        if !self.warmed {
+            kit::buddy3d::emote_warm(d);
+            self.warmed = true;
         }
         if let Some(emote) = self.waits {
             if kit::buddy3d::emote_ready(d, emote) {

@@ -20,7 +20,7 @@ Semantic Versioning.
 ### Changed
 - **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
 - Igloo 21: the Rules list the keys at the solo and friends' tables.
-- **Your buddy reacts at Igloo 21 by itself:** a fist pump or happy hops when you win, a spin and a bow for a blackjack, a smile for a small win, sometimes a shrug when you lose. Its temper decides how often, and between hands it looks about, stretches and scratches.
+- **Your buddy reacts at Igloo 21 by itself,** alone and at the friends' table: a fist pump or happy hops when you win, a spin and a bow for a blackjack, a smile for a small win, sometimes a shrug when you lose. Its temper decides how often, and between hands it looks about, stretches and scratches.
 - **No more sticker icons:** the signs, the games, the shops, Settings, the PC tools, the treats and every trophy are neon blocks now. Brick by Brick is the Banada cube.
 - **Your buddy by the Windows clock** looks out of an ice cube, so Banada is easier to spot there.
 - The small buttons at the foot of the sidebar are square outlines, like the start screen's, and light up in their own colour.

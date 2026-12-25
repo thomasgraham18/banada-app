@@ -110,6 +110,8 @@ pub struct FriendsTable {
     bet: Bets,
     /// What moves on the table.
     anim: show::Show,
+    /// What your own buddy does by itself when a round ends.
+    emotes: crate::shell::games::full_table::emotes::Emotes,
     /// What Mr. Walrus answered when asked, for that round and beat.
     asked: Option<(u64, u64, &'static str)>,
     /// His thanks for a tip, and until when he says them.
@@ -162,6 +164,7 @@ impl Default for FriendsTable {
             big: Default::default(),
             bet: Bets::new(),
             anim: Default::default(),
+            emotes: Default::default(),
             on_ring: 0,
             cheered: 0,
             stood: None,
