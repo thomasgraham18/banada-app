@@ -234,6 +234,9 @@ pub struct Heap {
     seed: u32,
     /// You have moved something since it was last laid out neat.
     messed: bool,
+    /// Cards or a bet made it move: it isn't laid anew by itself after that, or
+    /// every pile would jump.
+    kept: bool,
     /// Hits in a row on chips in the air.
     pub streak: u32,
     /// Which of its places the count of them stands in.
@@ -311,7 +314,8 @@ impl Heap {
     /// Lay out `owns` (colour, how many) in `walls`. Piles stay where they lie
     /// unless the room or what you have has changed.
     pub fn lay(&mut self, owns: &[(usize, u64)], walls: Walls, d: f32) {
-        let anew = self.piles.is_empty() || self.d != d || !self.messed && self.homing.is_empty();
+        let kept = self.kept && self.walls == walls;
+        let anew = self.piles.is_empty() || self.d != d || !self.messed && !kept && self.homing.is_empty();
         if self.owns == owns && self.walls == walls && self.d == d {
             return;
         }
@@ -321,16 +325,22 @@ impl Heap {
             self.restack();
             return;
         }
+        // What was on its way goes on from where it is.
+        let going = (!self.homing.is_empty()).then(|| self.lying());
         if changed {
             self.match_owns();
         }
         self.hold_piles();
+        if let Some(old) = going {
+            self.glide(old);
+        }
     }
 
     /// The room changes because cards come to lie, or go: every pile keeps its
     /// colour, only those in the way move, and they glide there.
     pub fn shift(&mut self, owns: &[(usize, u64)], walls: Walls, d: f32) {
-        let mut old: Vec<(usize, Pos2)> = self.piles.iter().map(|p| (p.chips[0], p.at)).collect();
+        let old = self.lying();
+        self.kept = true;
         let back = self.aside.take().filter(|a| a.0 == walls);
         if back.is_none() {
             self.aside = Some((self.walls.clone(), self.piles.clone()));
@@ -357,14 +367,41 @@ impl Heap {
             }
         }
         self.match_owns();
+        self.glide(old);
+    }
+
+    /// Where every chip of the piles is drawn: its colour, its pile's number
+    /// and its place.
+    fn lying(&self) -> Vec<(usize, usize, Pos2)> {
+        let chips = self.piles.iter().enumerate().flat_map(|(i, p)| p.chips.iter().enumerate().map(move |(level, &colour)| (i, level, colour)));
+        chips.map(|(i, level, colour)| (colour, i, self.drawn(i, level))).collect()
+    }
+
+    /// The piles have just changed, their chips lay as in `old`: each glides
+    /// from where one of its colour was, those of one pile together.
+    fn glide(&mut self, mut old: Vec<(usize, usize, Pos2)>) {
         self.homing.clear();
         let lift = self.lift();
+        let mut move_in: Vec<(usize, usize, usize, Pos2)> = Vec::new();
         for (i, pile) in self.piles.iter().enumerate() {
-            let same = (0..old.len()).filter(|&n| old[n].0 == pile.chips[0]).min_by(|&a, &b| old[a].1.distance_sq(pile.at).total_cmp(&old[b].1.distance_sq(pile.at)));
-            let Some(from) = same.map(|n| old.swap_remove(n).1) else { continue };
-            if from.distance(pile.at) > 1.0 {
-                self.homing.extend((0..pile.chips.len()).map(|level| Homing { pile: i, level, from: from - vec2(0.0, level as f32 * lift), t: 0.0 }));
+            for (level, &colour) in pile.chips.iter().enumerate() {
+                let to = pile.at - vec2(0.0, level as f32 * lift);
+                // One that lies there already stays.
+                match old.iter().position(|o| o.0 == colour && o.2.distance(to) < 1.0) {
+                    Some(n) => drop(old.remove(n)),
+                    None => move_in.push((i, level, colour, to)),
+                }
             }
+        }
+        let mut last = None;
+        for (i, level, colour, to) in move_in {
+            // On from the pile the chip under it came from, else the nearest.
+            let nearest = || (0..old.len()).filter(|&n| old[n].0 == colour).min_by(|&a, &b| old[a].2.distance_sq(to).total_cmp(&old[b].2.distance_sq(to)));
+            let from = last.filter(|l: &(usize, usize)| l.0 == i).and_then(|l| old.iter().position(|o| o.0 == colour && o.1 == l.1));
+            let Some(n) = from.or_else(|| nearest().map(|n| old.iter().position(|o| o.0 == colour && o.1 == old[n].1).unwrap_or(n))) else { continue };
+            let (_, pile, from) = old.remove(n);
+            last = Some((i, pile));
+            self.homing.push(Homing { pile: i, level, from, t: 0.0 });
         }
     }
 
@@ -528,7 +565,7 @@ impl Heap {
         self.streak = 0;
         self.air.clear();
         self.held = None;
-        self.messed = false;
+        (self.messed, self.kept) = (false, false);
         let mut piles: Vec<Vec<usize>> = Vec::new();
         for &(colour, n) in &self.owns {
             let mut left = n;

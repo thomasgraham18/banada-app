@@ -1029,6 +1029,7 @@ mod tests {
             let mut heap = Heap::default();
             heap.lay(&counts(5_000), tall.clone(), d);
             let was = heap.piles.clone();
+            let lying = |heap: &Heap| (0..heap.piles.len()).flat_map(|i| (0..heap.piles[i].chips.len()).map(move |level| (heap.piles[i].chips[level], heap.drawn(i, level)))).collect::<Vec<_>>();
             let drawn = |heap: &Heap| (0..heap.piles.len()).map(|i| (heap.piles[i].chips[0], heap.drawn(i, 0))).collect::<Vec<_>>();
             heap.shift(&counts(4_900), low, chip_size(&places, &walls(&places, false)));
             // As it starts, every pile that stays is drawn where one of its
@@ -1036,16 +1037,39 @@ mod tests {
             for (colour, at) in drawn(&heap) {
                 assert!(was.iter().any(|p| p.chips[0] == colour && p.at.distance(at) < 1.0) || !heap.homing.is_empty(), "{w}x{h}");
             }
-            for _ in 0..200 {
-                heap.step(1.0 / 60.0);
-            }
+            // The bet is paid a frame later: still nothing jumps, on the way
+            // there and back.
+            let settle = |heap: &mut Heap, mut last: Vec<(usize, Pos2)>| {
+                for frame in 0..200 {
+                    heap.step(1.0 / 60.0);
+                    let now = lying(heap);
+                    // Only a chip there was none of yet (change for a bigger
+                    // one) may appear.
+                    for colour in 0..8 {
+                        let of = |all: &[(usize, Pos2)]| all.iter().filter(|c| c.0 == colour).count();
+                        let sprung = now.iter().filter(|c| c.0 == colour && !last.iter().any(|l| l.0 == colour && l.1.distance(c.1) < 30.0)).count();
+                        assert!(sprung <= of(&now).saturating_sub(of(&last)), "{w}x{h}: {sprung} chips of {colour} jumped in frame {frame}, {} there, {} before", of(&now), of(&last));
+                    }
+                    last = now;
+                }
+            };
+            let before = lying(&heap);
+            heap.lay(&counts(4_875), walls(&places, false), chip_size(&places, &walls(&places, false)));
+            settle(&mut heap, before);
             assert!(heap.homing.is_empty(), "{w}x{h}");
             // And none is left standing where the bets and cards come.
             assert!(heap.piles.iter().all(|p| !heap.walls.in_the_way(p.at, heap.d)), "{w}x{h}: a pile stayed under the bet");
+            let before = lying(&heap);
+            heap.shift(&counts(4_875), tall.clone(), d);
+            settle(&mut heap, before);
+            // With the same money it is the same stack again.
+            let mut heap = Heap::default();
+            heap.lay(&counts(5_000), tall.clone(), d);
+            heap.shift(&counts(5_000), walls(&places, false), chip_size(&places, &walls(&places, false)));
             heap.shift(&counts(5_000), tall, d);
             let now: Vec<_> = heap.piles.iter().map(|p| (p.chips[0], p.at)).collect();
             let kept = was.iter().filter(|p| now.contains(&(p.chips[0], p.at))).count();
-            assert!(kept + 1 >= was.len(), "{w}x{h}: {kept} of {}", was.len());
+            assert_eq!(kept, was.len(), "{w}x{h}: {kept} of {}", was.len());
         }
     }
 }
