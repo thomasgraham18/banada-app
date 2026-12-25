@@ -31,7 +31,7 @@ fn measure(shape: Shape) -> Measure {
     match shape {
         Shape::Vast => Measure { card: 520.0, item: 230.0, picture: 178.0 },
         Shape::Usual => Measure { card: 410.0, item: 168.0, picture: 124.0 },
-        Shape::Narrow | Shape::Tiny => Measure { card: 300.0, item: 118.0, picture: 76.0 },
+        Shape::Narrow | Shape::Tiny => Measure { card: 300.0, item: 132.0, picture: 76.0 },
     }
 }
 
@@ -381,7 +381,7 @@ fn rack(mods: &mut Mods, ui: &mut Ui, size: Size, packs: &[&Row], drag: &mut Dra
             .map(|row| {
                 let mut job = spaced_job(&row.view.entry.name, size.font(text_strong, 16.5), pal::text(), 0.0);
                 job.halign = Align::Center;
-                job.wrap.max_width = (each - size.px(8.0)).max(1.0);
+                job.wrap.max_width = (each - size.px(22.0)).max(1.0);
                 job.wrap.max_rows = 2;
                 ui.painter().layout_job(job)
             })
@@ -437,7 +437,7 @@ fn thing(mods: &mut Mods, ui: &mut Ui, size: Size, row: &Row, cell: Rect, pictur
         Some(b) => (kit::accent(), b.what),
         None => status_words(&status_of(&row.view)),
     };
-    state(&painter, size, pos2(cell.center().x, under + tall + size.px(15.0)), Align::Center, 15.5, color, (cell.width() - size.px(4.0)) / size.u, said);
+    state(&painter, size, pos2(cell.center().x, under + tall + size.px(15.0)), Align::Center, 15.5, color, (cell.width() - size.px(22.0)) / size.u, said);
 
     if response.drag_started() {
         mods.dragging = Some(id.clone());
