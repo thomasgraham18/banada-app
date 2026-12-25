@@ -583,6 +583,11 @@ impl Heap {
         c.from + (to - c.from) * k - vec2(0.0, (std::f32::consts::PI * t).sin() * self.d * 0.7)
     }
 
+    /// How many neat piles of chips `d` across `walls` has places for.
+    pub fn holds(walls: &Walls, d: f32) -> usize {
+        Heap { walls: walls.clone(), d, ..Heap::default() }.slots(16).len()
+    }
+
     /// Up to `want` places for neat piles, rows from the near edge.
     fn slots(&self, want: usize) -> Vec<Pos2> {
         let d = self.d;
@@ -596,6 +601,10 @@ impl Heap {
             .iter()
             .map(|r| r.min.x)
             .fold(f32::MAX, f32::min);
+        // A tall window leaves a column barely two piles wide: there they
+        // stand closer, so both columns fit.
+        let narrow = self.walls.tidy - left < d * 2.6;
+        let apart = d * if narrow { 1.1 } else { 1.3 };
         let mut y = low - d * 0.45;
         let mut row = 0;
         while y >= high + d && slots.len() < want {
@@ -607,7 +616,7 @@ impl Heap {
                 .map(|r| r.max.x)
                 .fold(left, f32::max)
                 .min(self.walls.tidy);
-            let mut x = left + d * 0.55 + if row % 2 == 1 { d * 0.2 } else { 0.0 };
+            let mut x = left + d * 0.55 + if row % 2 == 1 && !narrow { d * 0.2 } else { 0.0 };
             let mut laid = false;
             while x <= right - d * 0.5 && slots.len() < want {
                 // By a round corner the row starts further in.
@@ -623,19 +632,19 @@ impl Heap {
                 );
                 if self.walls.off.iter().any(|r| r.intersects(covers)) {
                     // Past what is in the way, not a whole pile further on.
-                    x += if self.walls.close { 2.0 } else { d * 1.3 };
+                    x += if self.walls.close { 2.0 } else { apart };
                     continue;
                 }
                 slots.push(pos2(x, y));
                 laid = true;
-                x += d * 1.3;
+                x += apart;
             }
             // A row that found no room closes up to the next height that does.
             (y, row) = if laid || !self.walls.close { (y - d * 1.16, row + 1) } else { (y - 4.0, row) };
         }
-        // Among friends the room comes in scraps: none holds a pile alone,
-        // far from all the others.
-        if !self.walls.close && slots.len() > 1 {
+        // Among friends, and in a tall window, the room comes in scraps: none
+        // holds a pile alone, far from all the others.
+        if (!self.walls.close || self.walls.tidy - left < 160.0) && slots.len() > 1 {
             let all = slots.clone();
             slots.retain(|at| all.iter().any(|b| b != at && b.distance(*at) < d * 2.2));
             // All far apart: the first is as good as any.
