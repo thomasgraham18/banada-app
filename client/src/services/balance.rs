@@ -67,6 +67,11 @@ fn every_page_keeps_its_order() {
                 }
             }
         }
+        // The fire is under every game: heard beside the music, never over it.
+        if let (Some(fire), Some(music)) = (page.get("fire"), page.get("music")) {
+            let under = overall(music) - overall(fire);
+            assert!((1.5..=7.0).contains(&under), "{name}: the fire is {under:.1} under the music");
+        }
         // While somebody speaks, and nothing else of the page's own does.
         if let (Some(voice), Some(bed)) = (page.get("voice"), page.get("igloo").or(page.get("music"))) {
             let (from, to) = spoken(voice);

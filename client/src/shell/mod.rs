@@ -1299,6 +1299,15 @@ fn music_here(page: Page, igloo_has_song: bool) -> Music {
     }
 }
 
+/// Is the igloo's fire heard here? `None`: no game of the igloo is near.
+fn in_the_igloo(page: Page) -> Option<bool> {
+    match page {
+        Page::Igloo21 | Page::Holdem | Page::Plinko | Page::Bricks => Some(true),
+        Page::GameNight => Some(false),
+        _ => None,
+    }
+}
+
 /// The square neon key in the title bar that pauses the music and starts it
 /// again. `true`: pressed.
 fn music_key(ui: &mut egui::Ui, paused: bool) -> bool {
@@ -1403,8 +1412,15 @@ impl eframe::App for App {
         table_music::tick(ctx, notch, paused, talking);
         igloo_sound::talk(talking);
         let room = (looking && !s.skip_room_sound).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
-        let shown = at_igloo && ctx.input(|i| i.viewport().minimized != Some(true));
-        igloo_sound::tick(ctx, shown.then_some(igloo_sound::Want { song: music, room, hits: card_notch }));
+        let shown = !self.hidden && ctx.input(|i| i.viewport().minimized != Some(true));
+        let want = shown.then(|| in_the_igloo(self.page)).flatten().map(|fire| igloo_sound::Want {
+            song: music.filter(|_| at_igloo),
+            room: room.filter(|_| fire),
+            hits: card_notch.filter(|_| at_igloo),
+            table: at_igloo,
+            near: room.is_some(),
+        });
+        igloo_sound::tick(ctx, want);
         let notch = (looking && !s.skip_voices).then(|| s.voice_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         voices::tick(ctx, notch, !s.skip_rude_surprise && !s.skip_unhinged);
         let asks = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
@@ -2350,6 +2366,11 @@ mod tests {
         assert_eq!(music_here(Page::Igloo21, false), Music::Table);
         assert_eq!(music_here(Page::Holdem, true), Music::Table);
         assert_eq!(music_here(Page::PolarPulse, true), Music::Own);
+        // The fire under every game of the igloo, and only there.
+        for page in [Page::Igloo21, Page::Holdem, Page::Plinko, Page::Bricks] {
+            assert_eq!(in_the_igloo(page), Some(true));
+        }
+        assert_eq!((in_the_igloo(Page::GameNight), in_the_igloo(Page::Home)), (Some(false), None));
     }
     use crate::features::ContentUpdate;
 

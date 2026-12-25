@@ -44,6 +44,8 @@ pub enum Do {
 pub enum Under {
     /// A page's music, from its loudest stretch: (track, second).
     Music(usize, f64),
+    /// A game in the igloo: a track, and the fire.
+    Game(usize, f64),
     /// Home: the music, wind and fire, and steps in the snow.
     Home(usize, f64),
     /// Igloo 21's own band.
@@ -70,11 +72,13 @@ pub fn play(scene: Scene, notch: u8) -> Page {
     let busy = !plan.is_empty();
     let ctx = egui::Context::default();
     let igloo = under == Under::Igloo;
-    let mut band = igloo.then(igloo_sound::rehearsal).flatten();
+    let fire = matches!(under, Under::Game(..));
+    let mut band = (igloo || fire).then(igloo_sound::rehearsal).flatten();
     let share = card_sounds::level(notch) / card_sounds::level(card_sounds::USUAL_NOTCH);
     let mut mixed: Frames = Vec::new();
     if let Some(band) = &mut band {
-        band.set(mixer::Levels { song: Some(share), room: Some(share), hits: Some(share) });
+        let own = Some(share).filter(|_| igloo);
+        band.set(mixer::Levels { song: own, room: Some(share), hits: own });
         // The song's loudest stretch comes some way in.
         band.render(&mut vec![0.0; 2 * mixer::frames(9.0) as usize]);
     }
@@ -141,9 +145,9 @@ pub fn play(scene: Scene, notch: u8) -> Page {
         heard.insert("plinko", plinko.out.as_chunks::<2>().0.to_vec());
     }
     if band.is_some() {
-        heard.insert("igloo", mixed);
+        heard.insert(if igloo { "igloo" } else { "fire" }, mixed);
     }
-    if let Under::Music(n, from) | Under::Home(n, from) = under {
+    if let Under::Music(n, from) | Under::Home(n, from) | Under::Game(n, from) = under {
         if let Some(music) = table_music::heard(n, from, &talking, notch) {
             heard.insert("music", music.as_chunks::<2>().0.iter().map(|f| f.map(|s| f32::from(s) / 32768.0)).collect());
         }
@@ -200,7 +204,7 @@ pub fn all() -> Vec<Scene> {
     plan.extend(every(3.5, 0.14, 12, |_| Do::Card(Cue::Deal)));
     plan.extend(every(6.0, 0.3, 6, |_| Do::Card(Cue::Bet)));
     plan.extend(every(8.5, 0.2, 5, |_| Do::Card(Cue::Turn)));
-    scenes.push(Scene { name: "Hold'em", secs: 16.0, under: Under::Music(0, LOUD[0]), plan, crowd: 0 });
+    scenes.push(Scene { name: "Hold'em", secs: 16.0, under: Under::Game(0, LOUD[0]), plan, crowd: 0 });
 
     // Igloo 21, a calm round: betting, dealing, chips to play with, his voice.
     let mut plan = vec![(8.0, Do::Say(voices::WALRUS, Line::YouWin)), (7.6, Do::Card(Cue::Win)), (7.8, Do::Card(Cue::Land)), (12.0, Do::Chips(Handling::Spill, 20, 1.0)), (13.5, Do::Knock)];
@@ -223,7 +227,7 @@ pub fn all() -> Vec<Scene> {
     plan.extend(every(1.0, 0.3, 12, |i| Do::Brick(B::Tap(i as u8 + 1))));
     plan.extend(every(6.0, 0.11, 50, |i| Do::Brick(B::Tap(i as u8 % 20))));
     plan.extend(every(17.5, 0.03, 40, |i| Do::Brick(B::Clack(2.0 + (i % 7) as f32))));
-    scenes.push(Scene { name: "Brick by Brick", secs: 20.0, under: Under::Music(0, LOUD[0]), plan, crowd: 0 });
+    scenes.push(Scene { name: "Brick by Brick", secs: 20.0, under: Under::Game(0, LOUD[0]), plan, crowd: 0 });
 
     // Plinko: one chip, and then a great many with the best slots among them.
     let chip = |from: f64| {
@@ -231,11 +235,11 @@ pub fn all() -> Vec<Scene> {
         plan.push((from + 2.0, Do::Plinko(P::Land { tenths: 20, side: 0.2 })));
         plan
     };
-    scenes.push(Scene { name: "Plinko, chip by chip", secs: 12.0, under: Under::Music(0, LOUD[0]), plan: (0..4).flat_map(|i| chip(1.0 + 2.5 * f64::from(i))).collect(), crowd: 1 });
+    scenes.push(Scene { name: "Plinko, chip by chip", secs: 12.0, under: Under::Game(0, LOUD[0]), plan: (0..4).flat_map(|i| chip(1.0 + 2.5 * f64::from(i))).collect(), crowd: 1 });
     let mut plan = every(1.0, 0.017, 600, |i| Do::Plinko(P::Block { row: (i % 12) as u8, steps: (i % 15) as i8 - 7, side: (i % 9) as f32 / 5.0 - 0.8 }));
     plan.extend(every(3.0, 0.05, 160, |i| Do::Plinko(P::Land { tenths: [2, 5, 10, 20, 40][i % 5], side: 0.3 })));
     plan.extend([(6.0, Do::Plinko(P::Land { tenths: 1000, side: 0.9 })), (6.1, Do::Plinko(P::Land { tenths: 200, side: -0.9 })), (8.0, Do::Plinko(P::Pour))]);
-    scenes.push(Scene { name: "Plinko, a hundred chips", secs: 14.0, under: Under::Music(0, LOUD[0]), plan, crowd: 100 });
+    scenes.push(Scene { name: "Plinko, a hundred chips", secs: 14.0, under: Under::Game(0, LOUD[0]), plan, crowd: 100 });
     scenes
 }
 
