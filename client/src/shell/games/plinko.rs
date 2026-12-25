@@ -85,7 +85,7 @@ impl Plinko {
         self.board.clear();
         (self.run, self.open, self.rules, self.says, self.shake) = (Run::default(), false, false, None, None);
         (self.rack.arcs, self.rack.heat, self.lights) = (Vec::new(), [0.0; 5], Lights::default());
-        igloo.flush();
+        igloo.write_now();
     }
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> Option<Nav> {
@@ -308,7 +308,7 @@ impl Plinko {
         for act in acts {
             let wheel = matches!(act, Act::NudgeChip(_) | Act::NudgeMany(_) | Act::NudgeFloor(_));
             let turning = wheel && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { .. })));
-            if !turning || self.rack.counts(now) {
+            if !turning || !self.rules && self.rack.counts(now) {
                 self.obey(desk, act, off);
             }
             ui.ctx().request_repaint();
