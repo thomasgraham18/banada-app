@@ -323,7 +323,7 @@ impl Games {
 
     /// The game on `page` has the whole window: no signpost beside it.
     pub fn whole_window(&self, page: Page) -> bool {
-        matches!(page, Page::Igloo21 | Page::Holdem) || page == Page::GameNight && self.room.whole_table().is_some()
+        matches!(page, Page::Igloo21 | Page::Holdem | Page::Bricks) || page == Page::GameNight && self.room.whole_table().is_some()
     }
 
     /// A pretend friend's rank, as the owner picked it.

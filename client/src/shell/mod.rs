@@ -30,7 +30,7 @@ mod test_control;
 mod test_village;
 mod wrapped;
 
-use crate::services::{card_sounds, clicks, igloo_sound, place_sounds, table_music, voices};
+use crate::services::{brick_sounds, card_sounds, clicks, igloo_sound, place_sounds, table_music, voices};
 use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews, visit::Treat};
 use banada_ui::{self as kit, space, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
@@ -1320,6 +1320,7 @@ impl eframe::App for App {
         let notch = (!s.skip_card_sounds).then(|| s.card_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         let at_igloo = !self.hidden && self.page == Page::Igloo21;
         card_sounds::tick(ctx, notch, at_igloo);
+        brick_sounds::tick(ctx, notch);
         let card_notch = notch;
         let looking = ctx.input(|i| i.focused && i.viewport().minimized != Some(true));
         let notch = (looking && !s.skip_place_sounds).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));

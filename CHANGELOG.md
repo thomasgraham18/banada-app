@@ -7,6 +7,10 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **Brick by Brick looks new:** everything fits one window, with keys for every buy and questions as cards over the ice.
+  Every click knocks a brick out of the cube, and the loose ones can be stacked, thrown and juggled.
+
 ### Added
 - **Igloo 21 has its own song.** It never ends, a drum and ice notes join in as you put more down, and everything goes quiet when he turns a card that matters. Your Table music setting and volume work for it.
 - **Wins count up** at Igloo 21, a note higher with every chip. A big one trembles, a huge one burns, and Space or a click skips to the end.
