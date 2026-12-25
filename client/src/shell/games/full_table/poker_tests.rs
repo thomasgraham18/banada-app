@@ -302,7 +302,7 @@ fn the_result_stands_clear_between_the_shared_cards_and_yours() {
     let mut wrong = Vec::new();
     for (w, h) in pages() {
         for (head, aside) in &heads {
-            let (places, area) = drawn(w, h, |ui, places, scene| (*places, labels::headline(ui, places, scene, 1, places.headline(true), head, *aside)));
+            let (places, area) = drawn(w, h, |ui, places, scene| (*places, labels::headline(ui, places, scene, 1, places.headline(), head, *aside)));
             let lift = places.pick(8.0, 5.0);
             // A card that won stands higher than it lies.
             let cards = |r: Rect| places.area(r.translate(vec2(0.0, -lift)).union(r));

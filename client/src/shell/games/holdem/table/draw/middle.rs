@@ -379,7 +379,7 @@ impl Table {
             _ => (labels::Tone::Even, true),
         };
         let look = labels::Head::new(head.title, head.sub, tone);
-        labels::headline(ui, places, &mut self.scene, self.game * 1000 + id, places.headline(true), &look, aside);
+        labels::headline(ui, places, &mut self.scene, self.game * 1000 + id, places.headline(), &look, aside);
     }
 }
 
