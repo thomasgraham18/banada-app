@@ -1170,7 +1170,7 @@ impl Model {
                 let wet = shine(&self.materials[mesh.material].name) > 0.0;
                 if let (Some(real), Some(sheets), None, false) = (&self.materials[mesh.material].real, real::sheets(), stance.look, mesh.sheet.is_empty()) {
                     let snow = if wet { 0.0 } else { stance.snow };
-                    let fat = if node.line < 0.0 { (THINNEST * 0.6 * fine + node.line * to.fat * k).max(0.0) } else { 0.0 };
+                    let fat = if node.line < 0.0 { (THINNEST * 0.85 * fine + node.line * to.fat * k).max(0.0) } else { 0.0 };
                     for (p, [x, y, z]) in points.iter_mut().zip(&facings) {
                         *p = [p[0] + x * fat, p[1] - y * fat, p[2] + z * fat];
                     }
