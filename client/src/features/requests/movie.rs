@@ -186,7 +186,7 @@ impl Requests {
         let own = self.mine.iter().find(|n| n.request.kind == title.kind && n.request.tmdb == title.id).map(|n| n.request.stage);
         cubes(ui, size, journey(title.status, own));
         if title.status == Status::Blocked {
-            pieces::tag(ui, size, "Not offered", kit::pal::amber());
+            pieces::tag_square(ui, size, "Not offered", kit::pal::amber());
         }
 
         let Some(open) = self.open.as_deref() else {

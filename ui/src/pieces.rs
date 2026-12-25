@@ -787,12 +787,21 @@ pub fn choice(ui: &mut Ui, size: Size, names: &[&str], chosen: usize) -> Option<
 /// A search field as wide as there is room, with a cross to empty it. `hint`
 /// is also its accessible name.
 pub fn search(ui: &mut Ui, size: Size, value: &mut String, hint: &str) -> Response {
+    search_cornered(ui, size, value, hint, 13.0)
+}
+
+/// `search` with the square corners of the block pages.
+pub fn search_square(ui: &mut Ui, size: Size, value: &mut String, hint: &str) -> Response {
+    search_cornered(ui, size, value, hint, crate::blocks::CORNER)
+}
+
+fn search_cornered(ui: &mut Ui, size: Size, value: &mut String, hint: &str, corner: f32) -> Response {
     let id = ui.make_persistent_id(("pieces-search", hint));
     let focused = ui.memory(|m| m.has_focus(id));
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size.px(48.0)), Sense::hover());
-    let radius = size.px(13.0);
+    let radius = size.px(corner);
     if focused {
-        shine(ui.painter(), size, rect, 13.0, accent(), (0.35, 16.0), (0.0, 0.0));
+        shine(ui.painter(), size, rect, corner, accent(), (0.35, 16.0), (0.0, 0.0));
     }
     let line = if focused { accent() } else { look().line };
     ui.painter().rect_stroke(rect, radius, Stroke::new(size.px(1.5).max(1.0), line), StrokeKind::Inside);
@@ -1062,12 +1071,21 @@ pub fn text_area(ui: &mut Ui, size: Size, value: &mut String, hint: &str, most: 
 
 /// A small outlined word.
 pub fn tag(ui: &mut Ui, size: Size, words: &str, color: Color32) -> Response {
+    tag_cornered(ui, size, words, color, 8.0)
+}
+
+/// `tag` with the square corners of the block pages.
+pub fn tag_square(ui: &mut Ui, size: Size, words: &str, color: Color32) -> Response {
+    tag_cornered(ui, size, words, color, 3.0)
+}
+
+fn tag_cornered(ui: &mut Ui, size: Size, words: &str, color: Color32, corner: f32) -> Response {
     let pad = size.fit(Pos2::ZERO).vec(9.0, 2.0);
     let room = (ui.max_rect().width() - 2.0 * pad.x).max(1.0);
     let galley = fit::line(ui.painter(), room, fit::LEAST_TEXT, size.font(mono_bold, 14.5), 0.0, color, words);
     let (rect, response) = ui.allocate_exact_size(galley.size() + 2.0 * pad, Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, words));
-    ui.painter().rect_stroke(rect, size.px(8.0), Stroke::new(size.px(1.5).max(1.0), color), StrokeKind::Inside);
+    ui.painter().rect_stroke(rect, size.px(corner), Stroke::new(size.px(1.5).max(1.0), color), StrokeKind::Inside);
     ui.painter().galley(rect.min + pad, galley, color);
     response
 }

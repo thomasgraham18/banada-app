@@ -269,7 +269,7 @@ impl Requests {
             ui.spacing_mut().item_spacing.x = gap;
             let response = ui
                 .allocate_ui_with_layout(vec2(field, size.px(48.0)), Layout::top_down(Align::Min), |ui| {
-                    pieces::search(ui, size, &mut self.query, "Find a movie or show")
+                    pieces::search_square(ui, size, &mut self.query, "Find a movie or show")
                 })
                 .inner;
             if self.query.chars().count() > 100 {
@@ -296,7 +296,7 @@ impl Requests {
 
     fn waiting_list(&mut self, ui: &mut egui::Ui, size: Size, action: &mut Option<Action>) {
         let count = self.waiting.len().to_string();
-        pieces::head(ui, size, "Waiting for you", |ui| drop(pieces::tag(ui, size, &count, kit::pal::amber())));
+        pieces::head(ui, size, "Waiting for you", |ui| drop(pieces::tag_square(ui, size, &count, kit::pal::amber())));
         let today = services::local_date();
         let posters = &mut self.posters;
         ui.scope(|ui| {
@@ -354,7 +354,7 @@ impl Requests {
                         let side = size.px(30.0);
                         let (rect, _) = ui.allocate_exact_size(vec2(side, side * CUBE_HIGH), Sense::hover());
                         blocks::cube(ui.painter(), rect, color, lit);
-                        let tag = |ui: &mut egui::Ui, say: &str, color| drop(pieces::tag(ui, size, say, color));
+                        let tag = |ui: &mut egui::Ui, say: &str, color| drop(pieces::tag_square(ui, size, say, color));
                         match r.stage {
                             Stage::Waiting => tag(ui, &format!("Waiting for {owner}"), kit::pal::amber()),
                             Stage::Approved => tag(ui, "Approved", kit::accent()),
