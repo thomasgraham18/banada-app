@@ -856,6 +856,36 @@ pub fn wide(d: &Dressed) -> (f32, f32) {
     wide
 }
 
+/// How far it reaches to either side of its feet while it stands, sleeps or
+/// walks on the spot, with all it wears: row by row,
+/// how high over its feet the row's underside is and how far out it reaches, in
+/// squares.
+pub fn skirt(d: &Dressed) -> Arc<[(f32, f32)]> {
+    static KNOWN: LazyLock<Mutex<HashMap<String, Arc<[(f32, f32)]>>>> = LazyLock::new(Default::default);
+    let who = who(d);
+    if let Some(skirt) = KNOWN.lock().get(&who) {
+        return skirt.clone();
+    }
+    const SIDE: u32 = 72;
+    let mut rows = vec![0.0f32; SIDE as usize];
+    let mut made = None;
+    let poses = [(Play::Idle, 0.0), (Play::Idle, 0.5), (Play::Sleep, 0.2), (Play::Sleep, 0.8), (Play::Walk, 0.25), (Play::Walk, 0.75)];
+    for (play, part) in poses {
+        let Some((rgba, square)) = picture(d, SIDE, false, Some((play, length(d, play) * part))) else { continue };
+        for (i, _) in rgba.as_chunks::<4>().0.iter().enumerate().filter(|(_, p)| p[3] > 60) {
+            let x = (i as u32 % SIDE) as f32 + 0.5 - SIDE as f32 / 2.0;
+            let row = &mut rows[i / SIDE as usize];
+            *row = row.max((x.abs() + 0.5) / square);
+        }
+        made = Some((square_foot(d, square), square));
+    }
+    let skirt: Arc<[(f32, f32)]> = made.map_or_else(Vec::new, |(feet, square)| {
+        rows.iter().enumerate().filter(|(_, out)| **out > 0.0).map(|(y, out)| ((feet - y as f32 - 1.0) / square, *out)).collect()
+    }).into();
+    KNOWN.lock().insert(who, skirt.clone());
+    skirt
+}
+
 /// How far to either side of its feet it reaches in any of its moves but
 /// walking, at any age, in squares. Measured once: drawing them all takes too
 /// long to do while somebody looks. The card's test holds it against them.

@@ -245,9 +245,21 @@ impl Stands {
         let front = if lying { 34.0 } else { 40.0 };
         let (left, right) = buddy3d::wide(d);
         let own = ((floor - front) * of_room).min(size.x * 0.7).min((size.x / 2.0 - 6.0) / left.max(right));
+        // Most stand at the front. One with a low, wide tail, fin or arm stands
+        // as far back as it takes to be clear of the buttons, and no further.
+        let (mut front, mut own) = (front, own);
+        if keys {
+            let key = if lying { KEY_UP_LYING } else { KEY_UP } + 6.0;
+            let between = size.x / 2.0 - KEY_IN - KEY.x - 4.0;
+            let skirt = buddy3d::skirt(d);
+            while front < floor / 2.0 && skirt.iter().any(|(up, out)| front + up * own < key && out * own > between) {
+                front += 1.0;
+                own = own.min((floor - front) * of_room);
+            }
+        }
         let sides = (size.x / 2.0 - 12.0) / buddy3d::roams(d);
         let (own_back, up) = if keys {
-            let up = if lying { KEY_UP_LYING } else { KEY_UP } + 4.0;
+            let up = front.max(if lying { KEY_UP_LYING } else { KEY_UP } + 4.0);
             let small = ((floor - up) * of_room / (1.0 + BENDS * of_room)).min(sides).min(own);
             (small, up + BENDS * small)
         } else {
@@ -947,6 +959,45 @@ mod tests {
                     }
                 }
                 assert!(looked > 0, "{species:?} {play:?}: over before it has stepped back");
+            }
+        };
+        std::thread::scope(|s| {
+            for some in Species::ALL.chunks(7) {
+                s.spawn(move || some.iter().copied().for_each(one));
+            }
+        });
+    }
+
+    /// The 28 at each age, standing, asleep and walking on the spot.
+    #[test]
+    fn it_stands_clear_of_the_buttons() {
+        use banada_core::buddy::{Buddy, Species, Stage};
+        const SIDE: u32 = 96;
+        let rooms = [(vec2(600.0, 548.0), false, 172.0), (vec2(600.0, 767.0), false, 330.0), (vec2(390.0, 390.0), true, 118.0)];
+        let one = |species: Species| {
+            for stage in Stage::ALL {
+                let d = banada_ui::buddy::Dressed { stage, ..banada_ui::buddy::Dressed::plain(Buddy { species, ..Buddy::of("test") }) };
+                let stands = rooms.map(|(size, lying, line_y)| Stands::new(size, lying, true, line_y, &d).rest());
+                for ((size, lying, line_y), (foot, own)) in rooms.into_iter().zip(stands) {
+                    let was = Stands::new(size, lying, false, line_y, &d).rest();
+                    if was.1 > own || was.0.y > foot.y { println!("MOVED {species:?} {stage:?} {size} {:.0}% up {:.0}", own / was.1 * 100.0, was.0.y - foot.y); }
+                }
+                for play in [Play::Idle, Play::Sleep, Play::Walk] {
+                    for part in 0..5 {
+                        let t = buddy3d::length(&d, play) * f64::from(part) / 5.0;
+                        let (pixels, square) = buddy3d::picture(&d, SIDE, false, Some((play, t))).unwrap();
+                        let feet = buddy3d::square_foot(&d, square);
+                        for ((size, lying, _), (foot, own)) in rooms.into_iter().zip(stands) {
+                            let k = own / square;
+                            let key = size.y - if lying { KEY_UP_LYING } else { KEY_UP };
+                            for (i, _) in pixels.as_chunks::<4>().0.iter().enumerate().filter(|(_, p)| p[3] > 127) {
+                                let x = ((i as u32 % SIDE) as f32 + 0.5 - SIDE as f32 / 2.0) * k;
+                                let y = foot.y + ((i as u32 / SIDE) as f32 + 0.5 - feet) * k;
+                                assert!(y < key || x.abs() < size.x / 2.0 - KEY_IN - KEY.x, "{species:?} {stage:?} {play:?} {part} in {size}: {x} {y}");
+                            }
+                        }
+                    }
+                }
             }
         };
         std::thread::scope(|s| {

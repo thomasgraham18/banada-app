@@ -1212,6 +1212,11 @@ impl BuddyUi {
     fn potter(&self, time: f64, d: &Dressed, size: f32) -> Act {
         #[cfg(debug_assertions)]
         if let Some((habit, at)) = self.preview_habit {
+            if at < 0.0 {
+                // Over and over, with a rest of 3 seconds.
+                let every = f64::from(potter::length(habit)) + 3.0;
+                return Self::habit(habit, (time % every) as f32, size, every - time % every);
+            }
             return Act { next: 60.0, ..Self::habit(habit, at * potter::length(habit), size, 60.0) };
         }
         // It listens while its card is open, and holds still for a scene.
@@ -1430,7 +1435,8 @@ impl BuddyUi {
     /// aura); `menu` your card, `names` with its name box open. `answered`
     /// answers the questions, `found` and `howwemet` show what came of them. `asleep` is
     /// it asleep; `potter` awake, and `potter-1` to `potter-9` one habit, held
-    /// mid-movement (`potter-8@1.5`: half its length after it); `moments` all
+    /// mid-movement (`potter-8@1.5`: half its length after it,
+    /// `potter-8@-1`: over and over); `moments` all
     /// four, told. It changes the settings of the copy it runs in.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self, settings: &mut SettingsStore) {
