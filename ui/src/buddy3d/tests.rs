@@ -78,6 +78,20 @@ fn a_head_on_a_sign_is_never_cut_off() {
     }
 }
 
+/// The end of a tail between the ears goes, and all of the head stays.
+#[test]
+fn nothing_stands_between_the_ears() {
+    // Two ears, a head under them and a brim's tip beside; all of the rest solid.
+    let drawn = ["..........", ".#......#.", ".#......#.", ".########.", ".########.", "..........", "..........", "..........", "..........", ".........."];
+    let head: Vec<u8> = drawn.iter().flat_map(|row| row.bytes().flat_map(|b| if b == b'#' { [9, 9, 9, 255] } else { [0; 4] })).collect();
+    let mut all = vec![255u8; head.len()];
+    medallion(&mut all, &head, 10, 20.0, [1, 2, 3]);
+    let at = |x: usize, y: usize| all[(y * 10 + x) * 4 + 3];
+    assert_eq!([at(4, 1), at(5, 2)], [0, 0], "between the ears");
+    assert_eq!([at(1, 1), at(8, 2), at(4, 3), at(4, 4)], [255; 4], "the head");
+    assert_eq!([at(0, 0), at(4, 6)], [255; 2], "beside and under it");
+}
+
 /// Pages with words over Mr. Walrus leave `WALRUS_REACHES` for him.
 #[test]
 fn mr_walrus_reaches_no_higher_than_the_pages_leave_him() {
