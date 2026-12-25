@@ -95,9 +95,12 @@ fn under(places: &Places, spots: &[(Place, At)], p: Pos2) -> Option<(Place, At)>
 }
 
 impl Scene {
-    /// Is this pile in hand, and so not on the table?
-    pub(super) fn holds(&self, pile: Pile) -> bool {
-        matches!(&self.drag, Some(Drag { held: Held::Bet(place, at, _), moving: true, .. }) if pile_at(*place, *at).0 == pile)
+    /// How much of this pile is in hand, and so not on the table.
+    pub(super) fn held(&self, pile: Pile) -> Option<u64> {
+        match &self.drag {
+            Some(Drag { held: Held::Bet(place, at, n), moving: true, .. }) if pile_at(*place, *at).0 == pile => Some(*n),
+            _ => None,
+        }
     }
 
     /// Follow the pointer and light the spots that take what is in hand. Call
@@ -119,6 +122,8 @@ impl Scene {
             self.drag = pointer.filter(|&p| ours(ui, p)).and_then(|p| {
                 let chip = (0..look.labels.len()).find(|&i| places.at(places.rack_chip(i)).distance(p) <= places.len(places.rack_d) / 2.0);
                 let held = match chip {
+                    // Not yours yet.
+                    Some(i) if self.locks.shut(i) => return None,
                     Some(i) => Held::Chip(i),
                     None => {
                         let lies: Vec<_> = look.bets.iter().filter(|b| b.2 > 0).map(|b| (b.0, b.1)).collect();
@@ -129,6 +134,13 @@ impl Scene {
                 };
                 Some(Drag { held, origin: p, at: p, moving: false })
             });
+        }
+        if self.drag.is_none() && look.open && ui.is_enabled() {
+            // A bet that lies there can be picked up.
+            let over = ui.input(|i| i.pointer.hover_pos()).filter(|&p| ours(ui, p));
+            if over.is_some_and(|p| look.bets.iter().any(|&(place, at, n)| n > 0 && under(places, &[(place, at)], p).is_some())) {
+                ui.ctx().set_cursor_icon(CursorIcon::Grab);
+            }
         }
         let drag = self.drag.as_mut()?;
         if let Some(p) = pointer {
@@ -145,12 +157,13 @@ impl Scene {
             self.drag = None;
             return if moving { self.let_go(places, look, held, p, look.open) } else { None };
         }
+        // Closed from the press on, before it has moved.
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         if moving {
-            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
             if let Held::Chip(i) = held {
                 light(ui.painter(), places, &(look.takes)(i), p);
                 if look.tips {
-                    zone(ui.painter(), places, places.area(places.tip_zone()).contains(p));
+                    zone(ui.painter(), places, tips_him(places, p));
                 }
             }
         }
@@ -174,7 +187,7 @@ impl Scene {
                 if let Some((place, at)) = under(places, &(look.takes)(chip), p).filter(|_| open) {
                     return Some(Dropped::Put { chip, place, at, from });
                 }
-                if look.tips && places.area(places.tip_zone()).contains(p) {
+                if look.tips && tips_him(places, p) {
                     return Some(Dropped::Tip { chip, from });
                 }
                 // Back into the rack.
@@ -255,11 +268,18 @@ fn light(painter: &Painter, places: &Places, takes: &[(Place, At)], p: Pos2) {
     painter.add(draw::closed(shape, places.len(3.0), ink::VIOLET));
 }
 
-/// Where a chip in hand tips him: a quiet box, lit while the chip is over it.
+/// Does a chip let go at `p` tip him: on the Walrus, or on the Tip box?
+fn tips_him(places: &Places, p: Pos2) -> bool {
+    [places.tip_zone(), places.tip()].iter().any(|r| places.area(*r).contains(p))
+}
+
+/// While a chip is in hand the Tip box beside his window lights up, brighter
+/// while the chip would tip him. Nothing is laid over him.
 fn zone(painter: &Painter, places: &Places, over: bool) {
-    let area = places.area(places.tip_zone());
-    let color = if over { ink::AMBER } else { ink::LINE };
-    painter.rect(area, places.len(14.0), rgba(0x070b_1f66), egui::Stroke::new(places.len(if over { 3.0 } else { 1.5 }), color), egui::StrokeKind::Inside);
-    let at = egui::pos2(area.center().x, area.top() + places.len(16.0));
-    painter.text(at, egui::Align2::CENTER_CENTER, "TIP", banada_ui::mono_bold(places.label(places.pick(13.0, 11.0))), color);
+    // All of it stays in the gap between his window and the table's edge.
+    let area = places.area(places.tip()).expand(places.len(1.0));
+    let color = if over { ink::AMBER } else { ink::VIOLET };
+    let round = places.len(places.pick(11.0, 9.0));
+    painter.rect_stroke(area.expand(places.len(2.0)), round, egui::Stroke::new(places.len(if over { 4.0 } else { 2.0 }), color.gamma_multiply(0.35)), egui::StrokeKind::Outside);
+    painter.rect_stroke(area, round, egui::Stroke::new(places.len(2.0), color), egui::StrokeKind::Outside);
 }

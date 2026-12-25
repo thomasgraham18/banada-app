@@ -27,6 +27,7 @@ use crate::{
     drawn,
     lit::Lit,
     model::{Corner, Model, Rgb, Stroke, BORDER, COAT, LIGHT, STEPS, THINNEST},
+    real,
 };
 
 /// One picture to draw.
@@ -125,7 +126,7 @@ pub(crate) fn shape(rect: Rect, to: TextureId, shot: Shot) -> Shape {
             }
             // SAFETY: as above; what it changes that egui doesn't set again
             // itself is put back.
-            if let Some(Err(e)) = card.as_mut().map(|c| unsafe { c.draw(gl, texture, &shot) }) {
+            if let Some(Err(e)) = card.as_mut().map(|c| unsafe { c.draw(gl, to, texture, &shot) }) {
                 ctx_failed(e);
             }
         })),
@@ -150,7 +151,7 @@ fn facing_fire(lit: &Lit) -> ([f32; 3], [f32; 3], [f32; 3]) {
 const ROW: i32 = 256;
 
 const BODY: &str = r"
-in vec3 a_at; in vec3 a_facing; in vec4 a_joints; in vec4 a_weights; in vec3 a_kind; in vec4 a_own;
+in vec3 a_at; in vec3 a_facing; in vec4 a_joints; in vec4 a_weights; in vec3 a_kind; in vec4 a_own; in vec2 a_sheet;
 uniform sampler2D u_numbers;
 uniform int u_slots;
 uniform vec2 u_size;
@@ -176,6 +177,7 @@ out float v_light;
 out vec3 v_facing;
 out vec3 v_at;
 out vec4 v_own;
+out vec2 v_uv;
 flat out int v_coat;
 vec4 number(int i) { return texelFetch(u_numbers, ivec2(i % 256, i / 256), 0); }
 void main() {
@@ -194,6 +196,7 @@ void main() {
     v_facing = n;
     v_at = a_at;
     v_own = a_own;
+    v_uv = a_sheet;
     v_coat = int(a_kind.x + 0.5);
     float line = a_kind.y;
     if (number(u_slots * 3 + v_coat * 9).a < 0.0 || (u_line == 1 && line <= 0.0) || (u_mask == 1 && a_kind.z < 0.5)) {
@@ -214,7 +217,8 @@ void main() {
         gl_Position = vec4(on * 2.0 / u_size - 1.0, 0.0, 1.0);
         return;
     }
-    float fat = u_line == 1 ? max(line * u_fat.x, u_fat.y * min(line / 0.25, 1.0)) : 0.0;
+    // Below 0: how thin a hair is; it is never drawn thinner than can be seen.
+    float fat = u_line == 1 ? max(line * u_fat.x, u_fat.y * min(line / 0.25, 1.0)) : line < 0.0 ? max(u_fat.y * 0.85 + line * u_fat.x, 0.0) : 0.0;
     vec3 s = vec3(u_foot.x + p.x * u_k, u_foot.y - p.y * u_k, p.z * u_k) + vec3(n.x, -n.y, n.z) * fat;
     gl_Position = vec4(s.xy * 2.0 / u_size - 1.0, -s.z / u_deep, 1.0);
 }
@@ -238,6 +242,7 @@ out vec4 color;
 
 //FILL
 //SCENE
+//REAL
 //LOOKS
 void main() {
     if (u_pass == 1) { color = vec4(1.0); return; }
@@ -253,6 +258,12 @@ void main() {
         return;
     }
     float wet = row(first + 7).z, gloss = max(row(first + 4).y, wet);
+    if (row(first + 7).a > 1.5) {
+        // As `model::snow_on` has it.
+        float over = v_facing.y + 0.09 * sin(v_at.x * 2.3 + v_at.z) * sin(v_at.z * 1.9 - v_at.y) - 1.0 + 0.45 * u_snow;
+        color = vec4(real(first, u_snow > 0.0 && wet <= 0.0 ? smoothstep(-0.03, 0.03, over) : 0.0), 1.0);
+        return;
+    }
     // As `model::snowy` has it.
     if (u_snow > 0.0 && wet <= 0.0 && v_facing.y + 0.09 * sin(v_at.x * 2.3 + v_at.z) * sin(v_at.z * 1.9 - v_at.y) > 1.0 - 0.45 * u_snow) {
         vec3 s = v_light > 0.6 ? vec3(236.0, 246.0, 255.0) / 255.0 : vec3(190.0, 214.0, 246.0) / 255.0;
@@ -514,7 +525,7 @@ pub(crate) struct Program {
 
 const NAMES: &[&str] = &[
     "u_numbers", "u_slots", "u_size", "u_foot", "u_k", "u_deep", "u_fat", "u_line", "u_mask", "u_from", "u_sharp", "u_snow", "u_a", "u_b", "u_fine", "u_reach", "u_px", "u_wide", "u_border", "u_tint",
-    "u_pass", "u_grow", "u_place", "u_su", "u_sv", "u_sw", "u_lay", "u_lit", "u_shadows", "u_depth", "u_night", "u_at", "u_fire", "u_reach_of", "u_high", "u_edge", "u_step", "u_map", "u_dark", "u_rainbow",
+    "u_pass", "u_grow", "u_place", "u_su", "u_sv", "u_sw", "u_lay", "u_lit", "u_shadows", "u_depth", "u_night", "u_at", "u_fire", "u_reach_of", "u_high", "u_edge", "u_step", "u_map", "u_dark", "u_rainbow", "u_sheet_a", "u_sheet_b",
 ];
 
 impl Program {
@@ -542,7 +553,7 @@ impl Program {
                 gl.attach_shader(id, shader);
                 gl.delete_shader(shader);
             }
-            for (i, name) in ["a_at", "a_facing", "a_joints", "a_weights", "a_kind", "a_own"].iter().enumerate() {
+            for (i, name) in ["a_at", "a_facing", "a_joints", "a_weights", "a_kind", "a_own", "a_sheet"].iter().enumerate() {
                 gl.bind_attrib_location(id, i as u32, name);
             }
             gl.link_program(id);
@@ -559,9 +570,13 @@ impl Program {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Shaped {
     list: glow::VertexArray,
     count: i32,
+    lined: bool,
+    bordered: bool,
+    pictured: bool,
 }
 
 /// What is kept on the graphics card.
@@ -595,6 +610,8 @@ struct Card {
     /// What the fire sees: how near the nearest thing is, for `Kind::Lit`.
     sunlit: glow::Texture,
     sunlit_colour: glow::Texture,
+    /// Mr. Walrus's pictures (`real.rs`), once he is drawn.
+    sheets: Option<[glow::Texture; 2]>,
     models: HashMap<usize, Shaped>,
     /// What each picture shows, so one that stands still isn't drawn again.
     drawn: HashMap<glow::Texture, u64>,
@@ -663,7 +680,7 @@ impl Card {
         unsafe {
             let card = Card {
                 of: Arc::as_ptr(gl) as usize,
-                body: Program::new(gl, BODY, &FLAT.replace("//FILL", drawn::FILL).replace("//SCENE", SCENE).replace("//LOOKS", &format!("{RAINBOW}{LOOKS}")))?,
+                body: Program::new(gl, BODY, &FLAT.replace("//FILL", drawn::FILL).replace("//SCENE", SCENE).replace("//REAL", real::FILL).replace("//LOOKS", &format!("{RAINBOW}{LOOKS}")))?,
                 blur: Program::new(gl, ALL, BLUR)?,
                 cast: linear(gl)?,
                 soft: linear(gl)?,
@@ -685,6 +702,7 @@ impl Card {
                 fine: [0; 2],
                 real: [0; 2],
                 numbers: texture(gl)?,
+                sheets: None,
                 models: HashMap::new(),
                 drawn: HashMap::new(),
             };
@@ -692,11 +710,11 @@ impl Card {
         }
     }
 
-    unsafe fn shaped(&mut self, gl: &glow::Context, model: &Arc<Model>) -> Result<(glow::VertexArray, i32), String> {
+    unsafe fn shaped(&mut self, gl: &glow::Context, model: &Arc<Model>) -> Result<Shaped, String> {
         // Models are kept as long as the program runs, so where one is names it.
         let key = Arc::as_ptr(model) as usize;
         if let Some(s) = self.models.get(&key) {
-            return Ok((s.list, s.count));
+            return Ok(*s);
         }
         let baked = model.baked();
         unsafe {
@@ -716,13 +734,15 @@ impl Card {
             }
             gl.enable_vertex_attrib_array(5);
             gl.vertex_attrib_pointer_f32(5, 4, glow::UNSIGNED_BYTE, true, size_of::<Corner>() as i32, from);
-            let count = baked.faces.len() as i32;
-            self.models.insert(key, Shaped { list, count });
-            Ok((list, count))
+            gl.enable_vertex_attrib_array(6);
+            gl.vertex_attrib_pointer_f32(6, 2, glow::FLOAT, false, size_of::<Corner>() as i32, from + 4);
+            let shaped = Shaped { list, count: baked.faces.len() as i32, lined: baked.lined, bordered: baked.bordered, pictured: baked.pictured };
+            self.models.insert(key, shaped);
+            Ok(shaped)
         }
     }
 
-    unsafe fn draw(&mut self, gl: &glow::Context, to: glow::Texture, shot: &Shot) -> Result<(), String> {
+    unsafe fn draw(&mut self, gl: &glow::Context, picture: TextureId, to: glow::Texture, shot: &Shot) -> Result<(), String> {
         let mut hash = DefaultHasher::new();
         (shot.px, shot.scale.to_bits(), shot.foot.map(f32::to_bits), shot.border, shot.tint.0, shot.tint.1.to_bits(), shot.fine, shot.snow.to_bits()).hash(&mut hash);
         shot.edge.map(|e| (e.low, e.high, e.strength.to_bits())).hash(&mut hash);
@@ -746,6 +766,9 @@ impl Card {
         for s in &shot.stars {
             (s.a.map(f32::to_bits), s.b.map(f32::to_bits), s.half.to_bits(), s.colour).hash(&mut hash);
         }
+        // The card gives a dropped picture's texture to the next one: without
+        // this, a buddy drawn there again looked already drawn and stayed blank.
+        picture.hash(&mut hash);
         let hash = hash.finish();
         if self.drawn.get(&to) == Some(&hash) {
             return Ok(());
@@ -826,6 +849,8 @@ impl Card {
             gl.uniform_3_f32(at("u_grow"), 1.0, 1.0, 1.0);
             gl.uniform_3_f32(at("u_place"), 0.0, 0.0, 0.0);
             gl.uniform_1_i32(at("u_depth"), 1);
+            gl.uniform_1_i32(at("u_sheet_a"), 2);
+            gl.uniform_1_i32(at("u_sheet_b"), 3);
             gl.uniform_1_i32(at("u_lit"), i32::from(fire.is_some()));
             gl.uniform_1_i32(at("u_shadows"), i32::from(fire.is_some_and(|f| f.1)));
             if let Some((lit, shadows, [su, sv, sw])) = fire {
@@ -844,8 +869,10 @@ impl Card {
             }
             let mut layers = Vec::new();
             for (model, numbers) in &shot.layers {
-                let (list, count) = self.shaped(gl, model)?;
-                layers.push((list, count, model.baked().slots.len() as i32, numbers));
+                layers.push((self.shaped(gl, model)?, model.baked().slots.len() as i32, numbers));
+            }
+            if layers.iter().any(|(s, ..)| s.pictured) {
+                self.pictures(gl)?;
             }
             let at = |n: &str| self.body.at(n);
             for mask in [0, 1] {
@@ -855,16 +882,19 @@ impl Card {
                     gl.clear(glow::COLOR_BUFFER_BIT);
                 }
                 gl.uniform_1_i32(at("u_mask"), mask);
-                for (list, count, slots, numbers) in &layers {
+                for (shaped, slots, numbers) in layers.iter().filter(|(s, ..)| mask == 0 || s.bordered) {
                     if mask == 0 || layers.len() > 1 {
                         self.hand_over(gl, numbers);
                     }
                     gl.uniform_1_i32(at("u_slots"), *slots);
-                    gl.bind_vertex_array(Some(*list));
+                    gl.bind_vertex_array(Some(shaped.list));
                     for (line, hidden) in [(0, glow::BACK), (1, glow::FRONT)] {
+                        if line == 1 && !shaped.lined {
+                            continue;
+                        }
                         gl.cull_face(hidden);
                         gl.uniform_1_i32(at("u_line"), line);
-                        gl.draw_elements(glow::TRIANGLES, *count, glow::UNSIGNED_INT, 0);
+                        gl.draw_elements(glow::TRIANGLES, shaped.count, glow::UNSIGNED_INT, 0);
                     }
                 }
             }
@@ -966,11 +996,37 @@ impl Card {
         }
     }
 
+    /// Hand him his pictures: once onto the card, then each time to the drawing.
+    unsafe fn pictures(&mut self, gl: &glow::Context) -> Result<(), String> {
+        unsafe {
+            if self.sheets.is_none() {
+                let from = real::sheets().ok_or("his pictures don't open")?;
+                let one = |which: usize, kind: u32| -> Result<glow::Texture, String> {
+                    let t = linear(gl)?;
+                    gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR_MIPMAP_LINEAR as i32);
+                    gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAX_LEVEL, from.levels.len() as i32 - 1);
+                    for (level, sheets) in from.levels.iter().enumerate() {
+                        let side = (from.side >> level) as i32;
+                        gl.tex_image_2d(glow::TEXTURE_2D, level as i32, kind as i32, side, side, 0, glow::RGBA, glow::UNSIGNED_BYTE, PixelUnpackData::Slice(Some(sheets[which].as_flattened())));
+                    }
+                    Ok(t)
+                };
+                self.sheets = Some([one(0, glow::SRGB8_ALPHA8)?, one(1, glow::RGBA8)?]);
+            }
+            for (i, sheet) in self.sheets.iter().flatten().enumerate() {
+                gl.active_texture(glow::TEXTURE2 + i as u32);
+                gl.bind_texture(glow::TEXTURE_2D, Some(*sheet));
+            }
+            gl.active_texture(glow::TEXTURE0);
+        }
+        Ok(())
+    }
+
     /// Every triangle of `layers`, both sides, for a shadow.
     unsafe fn flatten(&mut self, gl: &glow::Context, layers: &[(Arc<Model>, Vec<[f32; 4]>)]) -> Result<(), String> {
         for (model, numbers) in layers {
             unsafe {
-                let (list, count) = self.shaped(gl, model)?;
+                let Shaped { list, count, .. } = self.shaped(gl, model)?;
                 self.hand_over(gl, numbers);
                 gl.uniform_1_i32(self.body.at("u_slots"), model.baked().slots.len() as i32);
                 gl.bind_vertex_array(Some(list));
@@ -1095,4 +1151,4 @@ impl Card {
 }
 
 // The shaders count on these.
-const _: () = assert!(STEPS == 4 && COAT == 9 && ROW == 256 && size_of::<Corner>() == 72);
+const _: () = assert!(STEPS == 4 && COAT == 9 && ROW == 256 && size_of::<Corner>() == 80);

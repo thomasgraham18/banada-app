@@ -93,7 +93,7 @@ fn who(year: &Year) -> Section {
     Section {
         id: "players",
         title: "The players and their year".into(),
-        lead: format!("{} kinds of friend play a year as the app is: Brick by Brick from day 1, Levels, Polar Pulse and solo Hold'em from day {GAMES_DAY}. Everybody takes Mr. Walrus's tour on day 1. Held back games open one at a time, every two weeks from day 10 (Cold Bluff first).", PROFILES.len()),
+        lead: format!("{} kinds of friend play a year as the app is: Brick by Brick and solo Hold'em from day 1, Levels and Polar Pulse from day {GAMES_DAY}. Everybody takes Mr. Walrus's tour on day 1. Held back games open one at a time, every two weeks from day 10 (Cold Bluff first).", PROFILES.len()),
         findings,
         charts: vec![
             chart("Shells in the purse", "Each step up is ten times more.", Shape::Line, "Day", "Shells", true, main_series(year, |d| log10(d.purse))),
@@ -187,7 +187,7 @@ fn affording(year: &Year) -> Section {
         row.extend(players.iter().map(|p| day_or(of(p))));
         row
     };
-    let items = Item::ALL.iter().enumerate().map(|(i, item)| row(item.label().into(), market::price(*item).to_string(), &|p| p.items[i])).collect();
+    let items = Item::ALL.iter().enumerate().filter(|(_, item)| !market::retired(**item)).map(|(i, item)| row(item.label().into(), market::price(*item).to_string(), &|p| p.items[i])).collect();
     let decks = Deck::ALL.iter().enumerate().map(|(i, &deck)| row(deck.label().into(), decks::price(deck).short(), &|p| p.decks[i])).collect();
     let chips = ChipSet::ALL.iter().enumerate().map(|(i, &set)| row(set.label().into(), decks::chips_price(set).short(), &|p| p.chips[i])).collect();
     let decor = Decor::ALL.iter().enumerate().map(|(i, thing)| row(thing.word().into(), village::price(*thing).to_string(), &|p| p.decor[i])).collect();
@@ -202,7 +202,7 @@ fn affording(year: &Year) -> Section {
     let (mut at_once, mut last_finish) = (Vec::new(), Vec::new());
     for p in &players {
         // The monthly things come later: these are there from the start.
-        let there: Vec<Option<u32>> = Item::ALL.iter().zip(&p.items).filter(|(item, _)| item.arrives().is_none()).map(|(_, day)| *day).collect();
+        let there: Vec<Option<u32>> = Item::ALL.iter().zip(&p.items).filter(|(item, _)| item.arrives().is_none() && !market::retired(**item)).map(|(_, day)| *day).collect();
         let all: Option<Vec<u32>> = there.iter().copied().collect();
         let first = there.iter().flatten().min();
         if let Some((all, first)) = all.and_then(|a| a.into_iter().max()).zip(first) {

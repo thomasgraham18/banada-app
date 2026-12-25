@@ -386,7 +386,7 @@ impl Player {
         self.open().has(Page::Bricks) && self.not_held()
     }
 
-    /// Levels, Polar Pulse and solo Hold'em.
+    /// Levels and Polar Pulse.
     pub(super) fn games_open(&self) -> bool {
         self.open().has(Page::Levels) && self.not_held()
     }
@@ -489,7 +489,7 @@ impl Player {
     fn unlocks(&mut self) {
         if self.games_open() && !self.opened.0 {
             self.opened.0 = true;
-            self.news("Levels, Polar Pulse and solo Hold'em open");
+            self.news("Levels and Polar Pulse open");
         }
         if self.market_open() && !self.opened.1 {
             self.opened.1 = true;
@@ -513,11 +513,9 @@ impl Player {
             let won = self.rng.below(2) == 0;
             let paid = economy::solo_game(&mut self.save, u64::from(day), won);
             self.earn(Source::GameRoom, paid);
-            if self.games_open() && self.open().solo_holdem() {
-                let place = 1 + self.rng.below(4) as usize;
-                let paid = economy::holdem::solo_prize(&mut self.save, place).unwrap_or(Shells::ZERO);
-                self.earn(Source::Holdem, paid);
-            }
+            let place = 1 + self.rng.below(4) as usize;
+            let paid = economy::holdem::solo_prize(&mut self.save, place).unwrap_or(Shells::ZERO);
+            self.earn(Source::Holdem, paid);
         }
         if let Some(replays) = does.pulse.filter(|_| self.games_open()) {
             // One new Night a day until all are done.
@@ -609,9 +607,9 @@ impl Player {
                 self.broke(format!("Igloo 21 refused {places:?} from {before}"));
                 break;
             };
-            self.cards_net += gain;
-            let amount = rules::in_shells(gain.unsigned_abs(), self.save.table_unit);
-            let should = if gain >= 0 {
+            self.cards_net += gain.shells;
+            let (up, amount) = gain.at(self.save.table_unit);
+            let should = if up {
                 self.earn(Source::Igloo21, amount);
                 before + amount
             } else {
@@ -619,10 +617,10 @@ impl Player {
                 before.saturating_sub(amount)
             };
             if should != self.save.shells {
-                self.broke(format!("Igloo 21 said {gain}, the purse went from {before} to {}", self.save.shells));
+                self.broke(format!("Igloo 21 said {gain:?}, the purse went from {before} to {}", self.save.shells));
             }
             self.booked();
-            g.played(gain);
+            g.played(gain.shells);
         }
         g.end_day();
         self.gambler = Some(g);
@@ -639,17 +637,17 @@ impl Player {
             let bet = rules::chips_in(self.save.shells.part(BET_PERCENT, 100), unit).clamp(rules::MIN_BET, rules::MAX_BET);
             let before = self.save.shells;
             let Some(gain) = hand(&mut self.save, bet, &mut self.rng) else { break };
-            self.cards_net += gain;
-            let amount = rules::in_shells(gain.unsigned_abs(), self.save.table_unit);
-            if gain >= 0 {
+            self.cards_net += gain.shells;
+            let (up, amount) = gain.at(self.save.table_unit);
+            if up {
                 self.earn(Source::Igloo21, amount);
                 if before + amount != self.save.shells {
-                    self.broke(format!("Igloo 21 said +{gain}, the purse went from {before} to {}", self.save.shells));
+                    self.broke(format!("Igloo 21 said +{gain:?}, the purse went from {before} to {}", self.save.shells));
                 }
             } else {
                 self.spent += amount;
                 if before.saturating_sub(amount) != self.save.shells {
-                    self.broke(format!("Igloo 21 said {gain}, the purse went from {before} to {}", self.save.shells));
+                    self.broke(format!("Igloo 21 said {gain:?}, the purse went from {before} to {}", self.save.shells));
                 }
             }
             self.booked();
@@ -697,7 +695,7 @@ impl Player {
         if self.opened.1 {
             let today = date(day);
             for (slot, item) in self.items.iter_mut().zip(Item::ALL.iter()) {
-                if market::released(*item, &today) {
+                if market::released(*item, &today) && !market::retired(*item) {
                     first(slot, market::price(*item).into());
                 }
             }
@@ -976,12 +974,12 @@ impl Player {
 /// A hand of Igloo 21 against the Walrus, played by the book
 /// (`odds::by_the_book`). What the round says it brought or cost. `None`: the bet
 /// couldn't be put down.
-pub(super) fn hand(save: &mut IglooSave, bet: u32, rng: &mut Rng) -> Option<i64> {
+pub(super) fn hand(save: &mut IglooSave, bet: u32, rng: &mut Rng) -> Option<rules::Gain> {
     round(save, &[(bet, [0; 3])], rng)
 }
 
 /// The same for one to three places with their side bets.
-pub(super) fn round(save: &mut IglooSave, places: &[(u32, [u32; 3])], rng: &mut Rng) -> Option<i64> {
+pub(super) fn round(save: &mut IglooSave, places: &[(u32, [u32; 3])], rng: &mut Rng) -> Option<rules::Gain> {
     let spots: &[u8] = [&[1][..], &[0, 1], &[0, 1, 2]].get(places.len().checked_sub(1)?)?;
     rules::deal_at_home_places(save, places, spots, rules::SideKind::Bounty, || rng.next()).ok()?;
     while save.table.asking() {
@@ -991,7 +989,7 @@ pub(super) fn round(save: &mut IglooSave, places: &[(u32, [u32; 3])], rng: &mut 
 }
 
 /// Every hand on the table by the book, to the end.
-pub(super) fn play_out(save: &mut IglooSave) -> Option<i64> {
+pub(super) fn play_out(save: &mut IglooSave) -> Option<rules::Gain> {
     while let Some(round) = save.table.current().filter(|_| save.table.playing()) {
         let cards = &round.hands[round.active()?].cards;
         let step = by_the_book(cards, round.dealer[0], rules::can_double(save), rules::can_split(save), rules::can_surrender(save));
@@ -1004,7 +1002,7 @@ pub(super) fn play_out(save: &mut IglooSave) -> Option<i64> {
             Move::Surrender => rules::surrender(save),
         }
     }
-    save.table.over().then(|| save.table.gain().shells)
+    save.table.over().then(|| save.table.gain())
 }
 
 // ------------------------------------------------------------------ The run ---
@@ -1060,6 +1058,7 @@ pub(super) fn sections() -> (Vec<Section>, Vec<Number>) {
     let year = Year::play();
     let mut all = super::measures::sections(&year);
     all.push(super::cards::section(&year));
+    all.push(super::plinko::section(&year));
     all.push(super::cheats::section(&year));
     (all, super::measures::numbers(&year))
 }

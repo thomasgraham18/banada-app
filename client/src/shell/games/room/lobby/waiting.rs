@@ -19,10 +19,10 @@ pub struct Ticket {
     /// The friend (or buddy) to show at the door.
     host: Option<Dressed>,
     game: Option<(Picture, egui::Color32)>,
-    title: String,
+    pub(super) title: String,
     what: String,
     /// What it costs to sit down, or "For fun", and why it can't be done.
-    notes: Vec<String>,
+    pub(super) notes: Vec<String>,
     /// Who sits there, once more than one does.
     with: Option<String>,
     /// The button's word, and whether it may be pressed. `None`: no button.
@@ -165,7 +165,7 @@ pub fn heading(ui: &egui::Ui, fit: Fit, y: f32, width: f32, friends: &[Friend]) 
     let title = fit.label(painter, 0.0, y + 10.0, Align::Min, 16.0, kit::pal::mint(), "Waiting for someone");
     let here = friends.iter().filter(|f| f.here).count();
     // The short form where the two would touch.
-    let words = if width - title.width() / fit.k < 210.0 { format!("{here} in") } else { format!("{} in", kit::plural(here, "friend")) };
+    let words = if width - title.width() / fit.k < 210.0 { format!("{here} online") } else { format!("{} in", kit::plural(here, "friend")) };
     fit.label(painter, width, y + 10.0, Align::Max, 16.0, kit::pal::muted(), &words);
     40.0
 }

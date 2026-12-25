@@ -105,8 +105,8 @@ impl Sweep {
             let face = card.face.filter(|_| t < TURNED);
             let rect = places.area(card.rest);
             let xf = Xf { shift: (at - home) * places.s, angle, scale: vec2(size * narrow, size), ..Xf::about(rect.center()) };
-            if !cards::themed(painter, rect, xf, look, face) {
-                let cover = if t < TURNED { card.cover } else { Cover::No };
+            let cover = if t < TURNED { card.cover } else { Cover::No };
+            if !cards::themed(painter, rect, xf, look, face, cover) {
                 draw::paint(painter, cards::shapes(painter, rect, places.s, face, cover), xf);
             }
         }
@@ -114,10 +114,19 @@ impl Sweep {
 }
 
 /// The top card of the discard pile, when it is empty (units).
-fn spot(places: &Places) -> Rect {
+pub(super) fn spot(places: &Places) -> Rect {
     let w = places.dealer_card(2, 0).width() * 0.82;
-    let centre = places.cx - places.pick(292.0, 205.0);
-    Rect::from_min_size(pos2(centre - w / 2.0, places.yb + places.pick(50.0, 34.0)), vec2(w, w * 1.4))
+    // On the narrow, high friends' table the rules stand on the left.
+    let out = if places.crowd && places.narrow() && places.tall() { places.pick(230.0, 145.0) } else { places.pick(292.0, 205.0) };
+    let centre = places.cx - out;
+    Rect::from_min_size(pos2(centre - w / 2.0, places.yb + places.pick(18.0, 9.5)), vec2(w, w * 1.4))
+}
+
+/// All the tray and a full pile in it can cover (units).
+#[cfg(test)]
+pub(super) fn covered(places: &Places) -> Rect {
+    let tray = spot(places);
+    Rect::from_min_max(tray.min - vec2(0.0, 8.0), tray.max).expand(0.8)
 }
 
 /// The tray, and `count` cards lying in it.
@@ -125,11 +134,11 @@ pub(super) fn pile(painter: &Painter, places: &Places, look: &Look, count: usize
     let tray = spot(places);
     painter.rect_stroke(places.area(tray), places.len(8.0), Stroke::new(places.len(1.5), rgb(0x4b567f)), StrokeKind::Inside);
     for i in 0..count.div_ceil(4).min(9) {
-        let off = vec2(((i % 3) as f32 - 1.0) * 0.7, -2.0 * i as f32);
+        let off = vec2(((i % 3) as f32 - 1.0) * 0.7, -(i as f32));
         let rect = places.area(tray.translate(off));
         let lean = (((i * 37) % 7) as f32 - 3.0).to_radians() * 0.9;
         let xf = Xf { angle: lean, ..Xf::about(Pos2::new(rect.center().x, rect.center().y)) };
-        if !cards::themed(painter, rect, xf, look, None) {
+        if !cards::themed(painter, rect, xf, look, None, Cover::No) {
             draw::paint(painter, cards::shapes(painter, rect, places.s, None, Cover::No), xf);
         }
     }

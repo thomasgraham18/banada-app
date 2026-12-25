@@ -11,6 +11,7 @@ mod check_page;
 mod credits;
 mod home;
 mod optins_page;
+pub(crate) mod presence;
 pub(crate) mod pc_tools;
 mod player;
 mod settings;
@@ -30,7 +31,7 @@ mod test_control;
 mod test_village;
 mod wrapped;
 
-use crate::services::{brick_sounds, card_sounds, clicks, igloo_sound, place_sounds, table_music, voices};
+use crate::services::{brick_sounds, card_sounds, clicks, igloo_sound, island_sounds, place_sounds, plinko_sounds, table_music, voices};
 use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews, visit::Treat};
 use banada_ui::{self as kit, space, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
@@ -88,6 +89,8 @@ pub enum Page {
     Igloo21,
     Holdem,
     Bricks,
+    /// Chips falling through igloo blocks (from the game room).
+    Plinko,
     /// Levels and prestige, bought with shells.
     Levels,
     /// The game room: chess, the board game and the small games.
@@ -175,6 +178,8 @@ pub struct App {
     past_help: History,
     /// What the player's Discord profile shows.
     discord: Discord,
+    /// What it says while the player is in Banada.
+    gossip: presence::Gossip,
     /// The game running on this PC, for Discord (opt-in).
     game_watch: GameWatch,
     /// The game hours counter, and their page.
@@ -335,6 +340,7 @@ impl App {
             pc_watch: Default::default(),
             past_help: Default::default(),
             discord: Default::default(),
+            gossip: Default::default(),
             game_watch: Default::default(),
             playtime: Default::default(),
             hours: Default::default(),
@@ -558,6 +564,7 @@ impl App {
             Page::PolarPulse => "polar-pulse",
             Page::Igloo21 => "igloo-21",
             Page::Bricks => "brick-by-brick",
+            Page::Plinko => "plinko",
             Page::Levels => "levels",
             Page::Holdem => "igloo-holdem",
             Page::GameNight => "game-night",
@@ -581,6 +588,7 @@ impl App {
             "polar-pulse" => Some(Page::PolarPulse),
             "igloo-21" => Some(Page::Igloo21),
             "brick-by-brick" => Some(Page::Bricks),
+            "plinko" => Some(Page::Plinko),
             "levels" => Some(Page::Levels),
             "igloo-holdem" => Some(Page::Holdem),
             "game-night" => Some(Page::GameNight),
@@ -899,13 +907,14 @@ impl App {
         // At a card table, so that its music can step back.
         let has_music = match self.page {
             Page::Igloo21 => table_music::HAVE || igloo_sound::has_song(),
-            Page::Holdem => table_music::HAVE,
+            Page::Holdem | Page::Plinko => table_music::HAVE,
             _ => false,
         };
         let playing_cards = !self.hidden && has_music && !settings.skip_table_music;
         // While sharing a Jam, also to see when the music has stopped.
         let hosting = self.jam.link().is_some();
-        let listens = !crate::services::pretend::on() && (shares || hosting || (!self.hidden && (dances || settings.show_player || playing_cards)));
+        // Also for the music on Banada's pages, which steps aside for anything.
+        let listens = !crate::services::pretend::on() && (shares || hosting || (!self.hidden && (dances || settings.show_player || playing_cards || table_music::HAVE)));
         self.media.listen(listens, self.hidden, || {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())
@@ -1136,12 +1145,17 @@ impl App {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())
         });
-        self.discord.show(discord_activity(shown, playing, self.game_watch.game(), !self.hidden, self.buddy_for_discord()));
+        let scene = self.games.discord_scene(self.page);
+        let (lines, again) = self.gossip.tell(scene, &self.games.igloo.get().stats, std::time::Instant::now());
+        if let Some(again) = again.filter(|_| shown) {
+            ctx.request_repaint_after(again);
+        }
+        self.discord.show(discord_activity(shown, playing, self.game_watch.game(), (!self.hidden).then_some(lines), self.buddy_for_discord()));
         if self.discord.has_shown() && !self.settings.get().discord_hint_shown {
             self.notes.push(
                 Level::Info,
                 "Your Discord profile shows Banada",
-                "Friends can see when you're in Banada or playing one of its packs. You can turn that off in Settings.",
+                "Friends can see what you're playing in Banada and how it's going. You can turn that off in Settings.",
             );
             self.settings.update(|s| s.discord_hint_shown = true);
         }
@@ -1157,7 +1171,7 @@ impl App {
         let b = buddy::of(settings).buddy;
         Some((
             format!("{}{}", discord::BUDDY_PICTURES, buddy_picture(&b)),
-            format!("{}, {}", settings.buddy.name, buddy::of(settings).animal()),
+            format!("{}, {} \u{b7} {}", settings.buddy.name, buddy::of(settings).animal(), standing_words(self.games.igloo.get().rank)),
         ))
     }
 
@@ -1225,9 +1239,10 @@ impl App {
         let words = self.buddy.tray_line(&self.settings.get().buddy.name);
         let shown = self.tray_shows.as_ref();
         if shown.is_none_or(|(d, h, _)| (*d, *h) != (dressed, holding)) {
-            const SIZE: u32 = 32;
-            if let Some(rgba) = kit::buddy::tray_icon(&dressed, holding, SIZE) {
-                tray.set_picture(rgba, SIZE);
+            // As big as Windows shows it, so it isn't made smaller there.
+            let size = (16.0 * ctx.native_pixels_per_point().unwrap_or(1.0)).round().clamp(16.0, 64.0) as u32;
+            if let Some(rgba) = kit::buddy::tray_icon(&dressed, holding, size) {
+                tray.set_picture(rgba, size);
             }
         }
         if shown.is_none_or(|(.., w)| *w != words) {
@@ -1239,7 +1254,7 @@ impl App {
 
 /// A page of the buddy's games and shops.
 fn is_game(page: Page) -> bool {
-    matches!(page, Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::SnowRun | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket)
+    matches!(page, Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::SnowRun | Page::Bricks | Page::Plinko | Page::Levels | Page::Pantry | Page::SnowMarket)
 }
 
 /// Notes a frame that took so long the window didn't respond (a file dialog
@@ -1261,6 +1276,56 @@ fn pretend_mark(ui: &mut egui::Ui) {
     let Some(friend) = crate::services::pretend::get() else { return };
     ui.add_space(space::M);
     kit::badge(ui, &format!("Pretend friend: {}", friend.name), kit::Tone::Warn);
+}
+
+/// Whose music a page has.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Music {
+    /// The quiet tracks around Banada, with the pause key.
+    Around,
+    /// A card table without a song of its own: the same tracks, under
+    /// Settings' Table music.
+    Table,
+    /// The page has its own (Igloo 21's song, Polar Pulse): the tracks go.
+    Own,
+}
+
+fn music_here(page: Page, igloo_has_song: bool) -> Music {
+    match page {
+        Page::Igloo21 if igloo_has_song => Music::Own,
+        Page::Igloo21 | Page::Holdem | Page::Plinko => Music::Table,
+        Page::PolarPulse => Music::Own,
+        _ => Music::Around,
+    }
+}
+
+/// Is the igloo's fire heard here? In the game room too, so that it runs on from
+/// one game to the next.
+fn in_the_igloo(page: Page) -> bool {
+    matches!(page, Page::Igloo21 | Page::Holdem | Page::Plinko | Page::Bricks | Page::GameNight)
+}
+
+/// The square neon key in the title bar that pauses the music and starts it
+/// again. `true`: pressed.
+fn music_key(ui: &mut egui::Ui, paused: bool) -> bool {
+    let (place, response) = ui.allocate_exact_size(egui::vec2(96.0, ui.available_height()), egui::Sense::click());
+    let name = if paused { "Play music" } else { "Pause music" };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    let rect = egui::Rect::from_center_size(place.center(), egui::vec2(82.0, 24.0));
+    let lit = response.hovered() || response.has_focus();
+    let color = if paused { kit::pal::muted() } else { kit::accent() };
+    let painter = ui.painter();
+    if !paused || lit {
+        kit::paint::neon_rect(painter, rect, 1.4, color, if lit { 0.8 } else { 0.4 });
+    } else {
+        painter.rect_stroke(rect, 4.0, egui::Stroke::new(1.2, color), egui::StrokeKind::Inside);
+    }
+    let icon = egui::Rect::from_center_size(egui::pos2(rect.left() + 17.0, rect.center().y), egui::vec2(13.0, 13.0));
+    kit::paint::icon(painter, icon, if paused { kit::Icon::Play } else { kit::Icon::Pause }, color);
+    let words = if lit { kit::pal::text() } else { kit::pal::text_body() };
+    painter.text(egui::pos2(rect.left() + 29.0, rect.center().y), egui::Align2::LEFT_CENTER, "Music", kit::fonts::mono(12.5), words);
+    let hover = if paused { "Play Banada's music" } else { "Pause Banada's music" };
+    banada_ui::tip::Tip::tip(response.on_hover_cursor(egui::CursorIcon::PointingHand), hover).clicked()
 }
 
 /// Takes the web links out of what a pretend friend's frame asks Windows.
@@ -1321,21 +1386,39 @@ impl eframe::App for App {
         let s = self.settings.get();
         let notch = (!s.skip_card_sounds).then(|| s.card_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         let at_igloo = !self.hidden && self.page == Page::Igloo21;
+        // A win counts up at both.
+        let at_poker = !self.hidden && self.page == Page::Holdem;
         card_sounds::tick(ctx, notch, at_igloo);
         brick_sounds::tick(ctx, notch);
+        plinko_sounds::tick(ctx, notch);
+        island_sounds::tick(ctx, notch);
         let card_notch = notch;
         let looking = ctx.input(|i| i.focused && i.viewport().minimized != Some(true));
         let notch = (looking && !s.skip_place_sounds).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         place_sounds::tick(ctx, notch);
-        // The tables' music steps back for whatever else plays on this PC.
-        // Igloo 21 has a song of its own, where this build has it.
-        let free = looking && !s.skip_table_music && self.media.playing().is_none();
-        let music = free.then(|| s.music_volume.unwrap_or(card_sounds::USUAL_NOTCH));
-        let at_table = !self.hidden && (self.page == Page::Holdem || (at_igloo && !igloo_sound::has_song()));
-        table_music::tick(ctx, music.filter(|_| at_table));
+        // The music steps back for whatever else plays on this PC. Igloo 21
+        // has a song of its own, where this build has it.
+        let free = looking && self.media.playing().is_none();
+        let volume = s.music_volume.unwrap_or(card_sounds::USUAL_NOTCH);
+        let music = (free && !s.skip_table_music).then_some(volume);
+        let here = music_here(self.page, igloo_sound::has_song());
+        let (notch, paused) = match here {
+            Music::Around => ((free && !self.hidden).then_some(volume), s.pause_music),
+            Music::Table => (music.filter(|_| !self.hidden), false),
+            Music::Own => (None, false),
+        };
+        let talking = voices::talking(ctx.input(|i| i.time));
+        table_music::tick(ctx, notch, paused, talking);
+        igloo_sound::talk(talking);
         let room = (looking && !s.skip_room_sound).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
-        let shown = at_igloo && ctx.input(|i| i.viewport().minimized != Some(true));
-        igloo_sound::tick(ctx, shown.then_some(igloo_sound::Want { song: music, room, hits: card_notch }));
+        let shown = !self.hidden && ctx.input(|i| i.viewport().minimized != Some(true));
+        let want = (shown && in_the_igloo(self.page)).then(|| igloo_sound::Want {
+            song: music.filter(|_| at_igloo),
+            room,
+            hits: card_notch.filter(|_| at_igloo || at_poker),
+            table: at_igloo || at_poker,
+        });
+        igloo_sound::tick(ctx, want);
         let notch = (looking && !s.skip_voices).then(|| s.voice_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         voices::tick(ctx, notch, !s.skip_rude_surprise && !s.skip_unhinged);
         let asks = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
@@ -1367,7 +1450,7 @@ impl eframe::App for App {
         // All of it on disk before the window and the graphics are torn down,
         // which then gets only a few seconds.
         self.settings.flush();
-        self.games.igloo.flush();
+        self.games.igloo.quit();
         self.year.flush();
         crate::services::quit::saved();
     }
@@ -1388,6 +1471,7 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
         self.screen.look(ctx.input(|i| i.focused));
+        kit::cursor::use_mitten(!self.settings.get().skip_mitten);
         kit::smooth::set(self.settings.get().graphics);
         kit::smooth::set_animations(self.buddy.moves());
         if kit::roll::take_switch(ui.ctx()) {
@@ -1452,7 +1536,19 @@ impl eframe::App for App {
         egui::Panel::top("shell-title-bar")
             .exact_size(TITLE_BAR_HEIGHT)
             .frame(egui::Frame::new().fill(kit::look().ground))
-            .show(ui, |ui| kit::window::title_bar(ui, kit::window::Mark::Banada, pretend_mark));
+            .show(ui, |ui| {
+                // The music's pause key, where the background music is what plays.
+                let around = table_music::HAVE && music_here(self.page, igloo_sound::has_song()) == Music::Around;
+                let paused = self.settings.get().pause_music;
+                let mut pressed = false;
+                kit::window::title_bar_with(ui, kit::window::Mark::Banada, pretend_mark, |ui| {
+                    pressed = around && music_key(ui, paused);
+                });
+                if pressed {
+                    self.settings.update(|s| s.pause_music = !paused);
+                    ui.ctx().request_repaint();
+                }
+            });
 
         // Closed for work: the owner's words and nothing else. Updates still
         // arrive (they are not part of what is closed).
@@ -1495,17 +1591,21 @@ impl eframe::App for App {
             return;
         }
         // Keys, clicks or the mouse moving on a game is playing with the buddy.
-        if matches!(self.page, Page::GameNight | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels)
+        if matches!(self.page, Page::GameNight | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Plinko | Page::Levels)
             && ui.input(|i| i.focused && !i.events.is_empty())
         {
             self.buddy.at_play(&mut self.settings, &mut self.notes);
         }
-        if matches!(self.page, Page::GameNight | Page::Fair | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
+        if matches!(self.page, Page::GameNight | Page::Fair | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Plinko | Page::Levels | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
             self.go(Page::Home);
         }
         // A game or shop that has not opened yet (the page open last time).
         if !buddy::Opened::of(&self.settings.get().buddy).has(self.page) {
             self.go(Page::Buddy);
+        }
+        // Plinko waits for the owner's tick, also when it was open last time.
+        if self.page == Page::Plinko && !self.games.room.plinko_open() {
+            self.go(Page::GameNight);
         }
 
         self.wrapped.refresh(self.settings.get());
@@ -1658,10 +1758,10 @@ impl eframe::App for App {
                 let igloo = games.igloo.get();
                 let wake = ctx.clone();
                 let you = buddy::lineup::you(cx.settings.get(), igloo, friends.rides(), || crate::services::pc::card(move || wake.request_repaint()), media.song(), now_secs());
-                nav = buddy.page(ui, cx.settings, friends, igloo, shelf, you).or(nav);
+                nav = buddy.page(ui, cx.settings, friends, igloo, shelf, you, content.owner().unwrap_or("the owner")).or(nav);
             }
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
-            Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket => {
+            Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Plinko | Page::Levels | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
                 nav = games.show(page, ui, cx.settings, friends.others(), friends.rides(), cx.notes, moves).or(nav);
             }
@@ -1700,7 +1800,10 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
 
-        self.games.night_slip(&ctx, self.page);
+        // It waits for the tour, whose arrows point at things under it.
+        if self.settings.get().buddy.tour.is_none() {
+            self.games.night_slip(&ctx, self.page);
+        }
 
         // The player card, over whatever page asked for it.
         if !wrapping {
@@ -1816,6 +1919,7 @@ impl eframe::App for App {
             }
             Some(Nav::LevelUp(levels)) => {
                 self.games.igloo.update(|s| crate::games::levels::buy(s, levels));
+                voices::walrus(voices::Line::LevelUp, 4, ctx.input(|i| i.time));
                 ctx.request_repaint();
             }
             Some(Nav::Wave(visit)) => {
@@ -1859,14 +1963,24 @@ fn buddy_picture(b: &banada_core::buddy::Buddy) -> String {
     format!("{}-{}-{}.png", b.species.word(), b.glow.word(), b.accent.word())
 }
 
+/// The level or prestige, for the buddy's words on Discord.
+fn standing_words(rank: crate::games::levels::Rank) -> String {
+    match (rank.prestige, rank.master) {
+        (0, _) => format!("Level {}", rank.level),
+        (_, 0) => format!("Prestige {}, level {}", rank.prestige, rank.level),
+        (_, master) => format!("Master {master}"),
+    }
+}
+
 /// What the Discord profile says: Banada's pack being played, else another
-/// game on this PC (`game`, only there if the player opted in), else that
-/// Banada is open. The last isn't said while Banada only waits in the tray.
+/// game on this PC (`game`, only there if the player opted in), else where the
+/// player is in Banada (`here`). The last isn't said while Banada only waits
+/// in the tray.
 fn discord_activity(
     shown: bool,
     playing: Option<features::Playing>,
     game: Option<Game>,
-    open: bool,
+    here: Option<presence::Lines>,
     buddy: Option<(String, String)>,
 ) -> Option<discord::Activity> {
     if !shown {
@@ -1877,6 +1991,7 @@ fn discord_activity(
             details: format!("Playing {}", game.name),
             state: game.detail,
             since: Some(game.since),
+            art: Default::default(),
             buddy,
         }),
         None => match game {
@@ -1884,9 +1999,10 @@ fn discord_activity(
                 details: format!("Playing {}", game.name),
                 state: String::new(),
                 since: Some(game.since),
+                art: Default::default(),
                 buddy,
             }),
-            None => open.then(|| discord::Activity { details: "In the app".into(), state: String::new(), since: None, buddy }),
+            None => here.map(|here| discord::Activity { details: here.details, state: here.state, since: None, art: here.art, buddy }),
         },
     }
 }
@@ -2010,23 +2126,27 @@ impl App {
     /// and only when there is a tray icon to come back from).
     /// The tour's bar, while one is on.
     fn walrus_tour(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
-        let tour = self.settings.get().buddy.tour?;
-        if !buddy::has_buddy(self.settings.get()) {
-            return None;
+        let tour = self.settings.get().buddy.tour.filter(|_| buddy::has_buddy(self.settings.get()));
+        // The practice hand is the card step's alone.
+        if tour.is_none_or(|t| t.step != tour::Step::Cards) {
+            self.games.practised();
         }
+        let tour = tour?;
         if tour::owes_a_treat(tour, &self.settings.get().buddy, self.games.igloo.get()) {
             self.settings.update(|s| s.buddy.tour_treat = true);
             self.games.igloo.update(|s| s.sardines += 1);
         }
         let done = tour::done(tour, &self.settings.get().buddy, self.games.igloo.get());
         let moves = self.buddy.moves();
-        kit::guide::want(ui.ctx(), tour::targets(tour.step, done), moves);
+        let practice = self.games.practising().filter(|_| tour.step == tour::Step::Cards && !done);
+        kit::guide::want(ui.ctx(), tour::practice_targets(practice).unwrap_or_else(|| tour::targets(tour.step, done)), moves);
         let done = self.tour.settled(ui.ctx(), tour.step, done);
         let owner = self.owner();
         let save = &self.settings.get().buddy;
         let scene = tour::Scene {
             tour,
             done,
+            practice,
             page: self.page,
             name: &save.name,
             owner: &owner,
@@ -2040,6 +2160,10 @@ impl App {
             tour::Press::Go(page) => Some(Nav::Go(page)),
             tour::Press::Next => self.tour_to(tour.step.next()?),
             tour::Press::Skip => self.tour_to(tour::Step::Skipped),
+            tour::Press::RealHand => {
+                self.games.practised();
+                None
+            }
             tour::Press::Close => {
                 self.settings.update(|s| s.buddy.tour = None);
                 None
@@ -2051,7 +2175,14 @@ impl App {
     fn tour_to(&mut self, step: tour::Step) -> Option<Nav> {
         let mut next = tour::begin(step, self.games.igloo.get());
         match step {
-            tour::Step::Cards => self.games.solo_table(),
+            tour::Step::Cards => {
+                self.games.solo_table();
+                if !self.settings.get().buddy.practised {
+                    // Marked first: never twice.
+                    self.settings.update(|s| s.buddy.practised = true);
+                    self.games.practise();
+                }
+            }
             tour::Step::End if !self.settings.get().buddy.toured => {
                 next.gift = true;
                 // Marked first: rather never than twice.
@@ -2229,6 +2360,20 @@ fn closed_page(ui: &mut egui::Ui, message: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_never_has_two_musics() {
+        assert_eq!(music_here(Page::Home, true), Music::Around);
+        assert_eq!(music_here(Page::Bricks, true), Music::Around);
+        assert_eq!(music_here(Page::Igloo21, true), Music::Own);
+        assert_eq!(music_here(Page::Igloo21, false), Music::Table);
+        assert_eq!(music_here(Page::Holdem, true), Music::Table);
+        assert_eq!(music_here(Page::Plinko, true), Music::Table);
+        assert_eq!(music_here(Page::PolarPulse, true), Music::Own);
+        // The fire under every game of the igloo, and between them.
+        assert!([Page::Igloo21, Page::Holdem, Page::Plinko, Page::Bricks, Page::GameNight].into_iter().all(in_the_igloo));
+        assert!(![Page::Home, Page::PolarPulse].into_iter().any(in_the_igloo));
+    }
     use crate::features::ContentUpdate;
 
     /// A feature that only reports updates.
@@ -2299,7 +2444,8 @@ mod tests {
     fn discord_shows_the_pack_first_then_another_game() {
         let pack = || Some(features::Playing { name: "The Pack".into(), detail: "Minecraft 26.4".into(), since: 5 });
         let other = || Some(Game { name: "Valheim".into(), since: 9 });
-        let says = |shown, pack, game, open| discord_activity(shown, pack, game, open, None).map(|a| (a.details, a.since));
+        let here = |open: bool| open.then(|| presence::Lines { details: "In the app".into(), state: "Looking very busy.".into(), art: Default::default() });
+        let says = |shown, pack, game, open| discord_activity(shown, pack, game, here(open), None).map(|a| (a.details, a.since));
         assert_eq!(says(true, pack(), None, true), Some(("Playing The Pack".into(), Some(5))));
         // Playing with Banada in the tray still counts; just sitting there doesn't.
         assert_eq!(says(true, pack(), None, false), Some(("Playing The Pack".into(), Some(5))));
@@ -2311,7 +2457,7 @@ mod tests {
         assert_eq!(says(true, pack(), other(), true), Some(("Playing The Pack".into(), Some(5))));
         assert_eq!(says(false, pack(), other(), true), None);
         let corner = Some(("https://example.com/b.png".to_owned(), "Biscuit".to_owned()));
-        let shown = discord_activity(true, None, other(), false, corner.clone()).unwrap();
+        let shown = discord_activity(true, None, other(), None, corner.clone()).unwrap();
         assert_eq!(shown.buddy, corner);
     }
 

@@ -8,7 +8,7 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, vec2, CursorIcon, Rect, Sense};
 
-use super::{below, greeting, news, sign, Do, Home, Section};
+use super::{below, greeting, haul, news, sign, Do, Home, Section};
 use crate::shell::{buddy, hosts, page_frame, sign_in, Nav};
 
 /// The chevron that says there is more below.
@@ -46,6 +46,12 @@ pub(super) fn show(ui: &mut egui::Ui, beside: f32, home: &mut Home) -> Option<Na
             over.set_clip_rect(Rect::from_min_max(seen.min - vec2(beside, 0.0), seen.max));
             let top = first_screen(&mut over, home, &plots, &layout);
             nav = top.nav;
+            // What the crew brought, counted into the purse. It waits for the
+            // welcome back and for Arrange.
+            let waits = home.buddy.arranging.is_some() || home.buddy.welcome || home.cx.settings.get().buddy.tour.is_some();
+            if haul::show(ui.ctx(), home.haul.as_ref(), home.igloo.shown(), waits) {
+                nav = Some(Nav::CollectHaul);
+            }
             // Nothing below can be reached while arranging.
             if home.buddy.arranging.is_some() {
                 return;
@@ -121,7 +127,7 @@ fn greeting_and_sign(ui: &mut egui::Ui, home: &mut Home, layout: &Layout, seen: 
     let name = settings.buddy.name.clone();
     let me = buddy::key(settings);
     let sign_in = sign_in::offered(settings) && settings.account.is_none();
-    let made = home.haul.map(|made| made.long());
+    let made = home.haul.as_ref().map(|h| h.total.long());
     let ruling = home.buddy.talk.home.as_ref().map(|r| r.words.clone());
     let updates: Vec<_> = home.features.iter().enumerate().flat_map(|(i, f)| f.updates().into_iter().map(move |u| (i, u))).collect();
     // What an update being fetched says already isn't said twice.
@@ -170,6 +176,7 @@ fn heading(ui: &egui::Ui, layout: &Layout, words: &str) -> f32 {
     let galley = painter.layout_no_wrap(words.to_owned(), kit::script((82.0 * layout.sign_scale).max(34.0)), kit::pal::warm_white());
     kit::paint::glow_galley(painter, corner, &galley, kit::pal::coral_glow());
     let under = corner.y + galley.size().y + 4.0;
+    buddy::village::keep_clear(ui, "home heading", egui::Rect::from_min_size(corner, galley.size()));
     painter.galley(corner, galley, kit::pal::warm_white());
     under
 }
@@ -201,6 +208,7 @@ fn arranging_words(ui: &mut egui::Ui, home: &mut Home, layout: &Layout) {
 fn arrange_button(ui: &mut egui::Ui, home: &mut Home, layout: &Layout) {
     let chevron = (layout.clear_at_foot(MORE.x, 16.0).x, MORE.x);
     let at = Rect::from_center_size(layout.clear_at_right(ARRANGE.x, ARRANGE.y / 2.0 + 10.0, chevron), ARRANGE);
+    buddy::village::keep_clear(ui, "home arrange button", at);
     let mut over = ui.new_child(egui::UiBuilder::new().id_salt("home-arrange-button").max_rect(at));
     over.painter().rect_filled(at, banada_ui::radius::BUTTON, kit::look().surface.gamma_multiply(0.8));
     if kit::secondary_button(&mut over, "Arrange", true) {

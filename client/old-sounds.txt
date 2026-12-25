@@ -1,0 +1,23 @@
+# Recordings that may never be in a build again, by checksum (sha256): client/build.rs and
+# scripts/release-now.ps1 stop when one is in the sounds folder. One a line: checksum, file, why.
+9aa8fa9dae5e52e8766621854dbcbc1a9800eb6f3f9fdd617e68536912a564cd places/room.ogg the old room at Igloo 21, with the whip crack
+4dbc4284ef86340b4818cd210ab4eaa8b6fe3e4c7413b07db4d9eb024cb901b0 places/campfire.ogg the old campfire on Home, with the whip crack
+08db0d90dade3d007d0463421459329e70c8ae38c02ac85795edac6d5a8efd09 voices/mr-walrus/01-deal.ogg an old take where Mr. Walrus lost his British accent
+f89e772dfaac0adff36ad6baa6cb78f72d2fcc3be6c5bc42d7d264c4b5feb127 voices/mr-walrus/06-win-friends.ogg an old take where Mr. Walrus lost his British accent
+37b453625335a0e302b0de999b26ea8e3a74d2fe0b696d32d0b2f0e330cf3379 voices/mr-walrus/08-lose-big.ogg an old take where Mr. Walrus lost his British accent
+5fde404ae32245d4eb03cea36c4b52a7996d7e8a96946bc21b4778f55d306136 voices/mr-walrus/10-all-in.ogg an old take where Mr. Walrus lost his British accent
+b6a3334ec1d6535f7b188ad0b3f68aaa27208e9381f1ac31da9bd65c84d88ba1 voices/mr-walrus/12-back-2.ogg an old take where Mr. Walrus lost his British accent
+7ef57698ac58f557036302a04b697e256052186279b5dade583b616a5372de84 voices/mr-walrus/15-losing.ogg an old take where Mr. Walrus lost his British accent
+738c61258b719461908991ea324572919bf7578c842b4febda19233ad752327e voices/mr-walrus/3-walrus-one-cushion.ogg an old take where Mr. Walrus lost his British accent
+91bb7cb6225d0bedc3c71ebbd947a9128ac4bfe22283339ae7af36f763312599 voices/walrus-tour/01-welcome.ogg an old take where Mr. Walrus lost his British accent
+37ae48901c19bb15c67e252f6ad77480db425d1d40651ef4bc5d487dcf88304f voices/walrus-tour/02-treat.ogg an old take where Mr. Walrus lost his British accent
+71440491a60debd7a785ddcbe398463bc74368b1b8b962291fbc910ce02bccbf voices/walrus-tour/03-treat-done.ogg an old take where Mr. Walrus lost his British accent
+e3c6bc48dc95dbb82951f6adea60f6cf8e66ed2ba70d6988e92765b5c71b67ac voices/walrus-tour/04-bricks.ogg an old take where Mr. Walrus lost his British accent
+7ac9a1e0d376d155c2697a9fddd44b866d45cad62d4ed84318a91172a74bdaeb voices/walrus-tour/05-bricks-done.ogg an old take where Mr. Walrus lost his British accent
+d7394a3f56715d1a3b15013e0cac5a4604c7a21c2ffd9767475fdb69d755fa29 voices/walrus-tour/06-cards.ogg an old take where Mr. Walrus lost his British accent
+7918f39b10918b7ed286de96467100197dd26e90062e35861c6f168681ed4d02 voices/walrus-tour/12-first.ogg an old take where Mr. Walrus lost his British accent
+de70c450dbf4bb7b1b1c3fdf34c8016a36e9509bd483bb3b4eb2d1d6fc333988 voices/walrus-tour/13-pressed.ogg an old take where Mr. Walrus lost his British accent
+c8a793a8f5edccbbe3cb5e7a47fced6c4cdbfe524a4901f9b32b14b78f3b6845 voices/walrus-tour/16-downloading.ogg an old take where Mr. Walrus lost his British accent
+72b7657dc55fe048b5b75d3be1426f9d086a6e189250e2b9db76e5a89271a595 voices/walrus-tour/19-practice-rigged.ogg an old take where Mr. Walrus lost his British accent
+8e94b60790fec7c163f9f9c0aa23f4e1fab550e7655d3b73292b3747ae52fd94 voices/walrus-tour/07-cards-done.ogg an old take where Mr. Walrus lost his British accent
+fc49781237c7a32139266a506085ca31a2e71795a2b815d14963fa5f3c0254eb voices/walrus-tour/14-reveal.ogg an old take where Mr. Walrus lost his British accent

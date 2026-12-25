@@ -26,13 +26,33 @@ use serde_json::{json, Value};
 
 /// Its name is what Discord writes after "Playing".
 use banada_core::account::APPLICATION;
+use crate::shell::presence::Art;
 
-/// The big picture. Discord fetches it itself, from the public repository.
-/// (`banada-256.png` and `banada-walrus-256.png` beside it are for older versions, which still ask for them.)
-const PICTURE: &str = "https://raw.githubusercontent.com/thomasgraham18/banada-app/main/assets/icon/banada-cube-256.png";
+/// The big pictures. Discord fetches them itself, from the public `banada-downloads` repository, which
+/// `scripts/publish-github.ps1` fills from `assets/`.
+/// (`banada-256.png` and `banada-walrus-256.png` beside the cube are for older versions, which still ask for them.)
+macro_rules! assets {
+    ($file:literal) => {
+        concat!("https://raw.githubusercontent.com/thomasgraham18/banada-downloads/main/assets/", $file)
+    };
+}
+
+/// The button under it, for whoever sees the profile (Discord never shows the
+/// player their own).
+const GET: &str = "https://thomasg.ca/banada/";
+
+/// The big picture for where the player is, and its words.
+fn picture(art: Art) -> (&'static str, &'static str) {
+    match art {
+        Art::App => (assets!("icon/banada-cube-256.png"), "Banada"),
+        Art::Igloo => (assets!("discord/igloo21.png"), "Igloo 21"),
+        Art::Holdem => (assets!("discord/holdem.png"), "Igloo Hold'em"),
+        Art::Bricks => (assets!("discord/bricks.png"), "Brick by Brick"),
+    }
+}
 
 /// Where the buddies' pictures are (`assets/buddies/3d/`), likewise.
-pub const BUDDY_PICTURES: &str = "https://raw.githubusercontent.com/thomasgraham18/banada-app/main/assets/buddies/3d/";
+pub const BUDDY_PICTURES: &str = "https://raw.githubusercontent.com/thomasgraham18/banada-downloads/main/assets/buddies/3d/";
 
 /// Discord takes about 5 changes per 20 seconds.
 const BETWEEN: Duration = Duration::from_secs(5);
@@ -48,6 +68,8 @@ pub struct Activity {
     pub state: String,
     /// Counts up from here (Unix seconds).
     pub since: Option<u64>,
+    /// The big picture.
+    pub art: Art,
     /// The player's buddy, in the corner of the picture: its picture's web
     /// address (Discord fetches it) and its words.
     pub buddy: Option<(String, String)>,
@@ -55,12 +77,14 @@ pub struct Activity {
 
 impl Activity {
     fn json(&self) -> Value {
-        let mut assets = json!({ "large_image": PICTURE, "large_text": "Banada" });
+        let (image, words) = picture(self.art);
+        let mut assets = json!({ "large_image": image, "large_text": words });
         if let Some((picture, words)) = &self.buddy {
             assets["small_image"] = json!(picture);
             assets["small_text"] = json!(fitting(words));
         }
-        let mut activity = json!({ "type": 0, "details": fitting(&self.details), "assets": assets });
+        let buttons = json!([{ "label": "Get Banada", "url": GET }]);
+        let mut activity = json!({ "type": 0, "details": fitting(&self.details), "assets": assets, "buttons": buttons });
         if !self.state.is_empty() {
             activity["state"] = json!(fitting(&self.state));
         }
@@ -366,7 +390,7 @@ mod tests {
     }
 
     fn playing() -> Activity {
-        Activity { details: "Playing the pack".into(), state: "Minecraft 26.4".into(), since: Some(1_700_000_000), buddy: None }
+        Activity { details: "Playing the pack".into(), state: "Minecraft 26.4".into(), since: Some(1_700_000_000), art: Art::App, buddy: None }
     }
 
     #[test]
@@ -385,6 +409,7 @@ mod tests {
         assert_eq!(shown["details"], "Playing the pack");
         assert_eq!(shown["state"], "Minecraft 26.4");
         assert_eq!(shown["timestamps"]["start"], 1_700_000_000);
+        assert_eq!(shown["buttons"][0]["url"], GET);
         assert!(shown["assets"].get("small_image").is_none());
         assert_eq!(heard[2], (PONG, json!({ "still": "there" })));
     }
@@ -413,6 +438,16 @@ mod tests {
         let with = Activity { buddy: Some(("https://example.com/b.png".into(), "Biscuit".into())), ..playing() };
         assert_eq!(with.json()["assets"]["small_image"], "https://example.com/b.png");
         assert_eq!(with.json()["assets"]["small_text"], "Biscuit");
+    }
+
+    #[test]
+    fn every_picture_is_in_the_repository() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets");
+        for art in [Art::App, Art::Igloo, Art::Holdem, Art::Bricks] {
+            let (url, _) = picture(art);
+            let file = url.split_once("/main/assets/").unwrap().1;
+            assert!(assets.join(file).is_file(), "{file}");
+        }
     }
 
     #[test]

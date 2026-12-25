@@ -4,6 +4,7 @@
 //! Without one it is `plain`.
 
 mod below;
+mod haul;
 mod news;
 mod plain;
 mod page;
@@ -59,7 +60,7 @@ struct Home<'a, 'c> {
     /// A firework going off over the village.
     burst: Option<Burst>,
     /// What Brick by Brick's crew brought in while the player was away.
-    haul: Option<banada_core::shells::Shells>,
+    haul: Option<crate::games::bricks::Haul>,
     /// Games newly opened in the game room.
     new_games: Option<String>,
     /// The line about the hands of the day, and what to press.
@@ -85,7 +86,7 @@ pub fn show(
     parcel: Option<usize>,
     playing: bool,
     burst: Option<Burst>,
-    haul: Option<banada_core::shells::Shells>,
+    haul: Option<crate::games::bricks::Haul>,
     new_games: Option<String>,
     hands: Option<(String, &'static str)>,
 ) -> Option<Nav> {
@@ -150,7 +151,8 @@ mod tests {
         shell::sizes,
     };
 
-    fn fits(count: usize, haul: Option<banada_core::shells::Shells>) {
+    fn fits(count: usize, haul: Option<u64>) {
+        let haul = haul.map(|made| crate::games::bricks::Haul { total: made.into(), rows: vec![("Snowman", made.into())] });
         page_fits(count, haul, IglooSave::default(), false);
     }
 
@@ -163,7 +165,7 @@ mod tests {
         igloo
     }
 
-    fn page_fits(count: usize, haul: Option<banada_core::shells::Shells>, igloo: IglooSave, arranging: bool) {
+    fn page_fits(count: usize, haul: Option<crate::games::bricks::Haul>, igloo: IglooSave, arranging: bool) {
         let mut tasks = Tasks::new(std::sync::Arc::new(|| {}));
         let mut notes = Notifications::default();
         let (mut settings, _) = SettingsStore::open(None);
@@ -181,9 +183,59 @@ mod tests {
                 buddy.arranging.get_or_insert_with(Default::default);
             }
             let ctx = ui.ctx().clone();
+            if let Some(haul) = &haul {
+                haul::put_away(&ctx, haul);
+            }
             let mut cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx, friends: &[] };
-            show(ui, 240.0, &features, &mut cx, &content, &mut buddy, &igloo, &stall, &friends, None, false, &mut account, None, false, None, haul, None, None);
+            show(ui, 240.0, &features, &mut cx, &content, &mut buddy, &igloo, &stall, &friends, None, false, &mut account, None, false, None, haul.clone(), None, None);
         });
+    }
+
+    /// Its words on Home, at the six sizes: on the page, and on no sign, face
+    /// or other bubble, with long words and short.
+    #[test]
+    fn what_the_buddy_says_covers_nothing() {
+        let mut tasks = Tasks::new(std::sync::Arc::new(|| {}));
+        let mut notes = Notifications::default();
+        let (mut settings, _) = SettingsStore::open(None);
+        settings.update(|s| {
+            s.install_id = "0123456789abcdef0123456789abcdef".into();
+            s.buddy.name = "Biscuit".into();
+        });
+        let ctx = egui::Context::default();
+        banada_ui::setup(&ctx);
+        let features = crate::features::all(&mut Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx, friends: &[] });
+        let (content, stall, igloo) = (ContentChecks::default(), Shelf::default(), IglooSave::default());
+        let long = "A pack came in. I didn't open it. Much. Bring it inside? I can carry it in for you now.";
+        for (wide, high) in [(960.0, 660.0), (1280.0, 800.0), (1366.0, 768.0), (1720.0, 1300.0), (1920.0, 1080.0), (3440.0, 1440.0)] {
+            for (count, words) in [(0, "Hi."), (0, long), (5, long), (16, long)] {
+                let size = egui::vec2(wide - crate::shell::signpost::width(egui::vec2(wide, high)), high - banada_ui::TITLE_BAR_HEIGHT);
+                let (mut buddy, mut account, mut friends) = (BuddyUi::default(), Account::default(), Friends::default());
+                buddy.test_words = Some(words.to_owned());
+                friends.make_up(count);
+                for _ in 0..4 {
+                    let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)), ..Default::default() };
+                    let mut out = ctx.run_ui(input, |ui| {
+                        egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+                            let ctx = ui.ctx().clone();
+                            let mut cx = Cx { tasks: &mut tasks, notes: &mut notes, settings: &mut settings, egui: &ctx, friends: &[] };
+                            show(ui, 0.0, &features, &mut cx, &content, &mut buddy, &igloo, &stall, &friends, None, false, &mut account, None, false, None, None, None, None);
+                        });
+                    });
+                    out.textures_delta.clear();
+                }
+                let at = format!("{wide}x{high}, {count} friends, {words:?}");
+                let id = egui::Id::unique("speech tag shown");
+                let shown = ctx.data(|d| d.get_temp::<Option<(egui::Rect, Vec<egui::Rect>)>>(id)).flatten();
+                ctx.data_mut(|d| d.insert_temp(id, None::<(egui::Rect, Vec<egui::Rect>)>));
+                let (tag, off) = shown.unwrap_or_else(|| panic!("{at}: nothing said"));
+                assert!(egui::Rect::from_min_size(egui::Pos2::ZERO, size).contains_rect(tag), "{at}: {tag:?} off the page");
+                assert!(off.len() > 4, "{at}: only {off:?} to keep clear of");
+                for o in off {
+                    assert!(!o.intersect(tag).is_positive(), "{at}: {tag:?} on {o:?}");
+                }
+            }
+        }
     }
 
     #[test]

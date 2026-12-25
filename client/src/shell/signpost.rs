@@ -28,6 +28,10 @@ const LEAST_SIGN: f32 = 28.0;
 const LEAST_GAP: f32 = 4.0;
 /// A buddy smaller than this is left out.
 const LEAST_BUDDY: f32 = 60.0;
+/// Narrower than this, the small buttons give Request help its room.
+const ROOMY: f32 = 225.0;
+/// The least Request help takes with its lifebuoy beside its word.
+const HELP_WIDE: f32 = 62.0;
 /// How far a sign's point reaches, as a share of its height.
 const POINT: f32 = 0.4;
 /// Seconds it takes to fold or unfold.
@@ -69,8 +73,8 @@ sizes! {
     foot: [47.0, 78.0, 94.0],
     snow_up: [38.0, 60.0, 76.0],
     snow: [30.0, 50.0, 56.0],
-    quiet: [34.0, 34.0, 42.0],
-    quiet_up: [3.0, 8.0, 8.0],
+    quiet: [32.0, 38.0, 42.0],
+    quiet_up: [4.0, 9.0, 10.0],
 }
 
 impl Sizes {
@@ -122,7 +126,7 @@ fn stands_under(page: Page, id: &str) -> Under {
     match page {
         Page::Home => Under::Home,
         Page::Buddy | Page::Pantry | Page::SnowMarket | Page::Levels => Under::Buddy,
-        Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::SnowRun | Page::Bricks => Under::Games,
+        Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::SnowRun | Page::Bricks | Page::Plinko => Under::Games,
         Page::Activity => Under::Activity,
         // Opened from Settings > This PC.
         Page::Settings | Page::CheckPc | Page::Space | Page::Hours => Under::Settings,
@@ -181,16 +185,22 @@ fn lay(area: Rect, window: Vec2, apart: &[bool], buddy: bool, folded: bool) -> P
     let first = if folded { 12.0 } else { s.first };
 
     // The quiet icons: a row at the foot, or one over the other when folded.
-    let size = if folded { vec2(area.width(), 32.0) } else { Vec2::splat(s.quiet) };
+    let roomy = area.width() >= ROOMY;
+    // Its word grows with the window, so the least it takes grows too.
+    let help = if roomy { s.quiet * 2.25 } else { HELP_WIDE + (s.quiet - 32.0).max(0.0) * 4.0 };
+    let help = help.max(s.quiet * 1.6);
+    // The other three are squares, a little smaller where the row is narrow.
+    let square = if roomy { s.quiet } else { s.quiet.min((area.width() - help - 20.0) / 3.0).floor() };
+    let size = if folded { vec2(area.width(), 32.0) } else { Vec2::splat(square) };
     let quiet_high = if folded { 4.0 * size.y + 6.0 } else { s.quiet_up + s.quiet };
     let quiet = std::array::from_fn(|i| {
         let i = i as f32;
         if folded {
-            return Rect::from_min_size(pos2(area.left(), area.bottom() - quiet_high + i * size.y), size);
+            return Rect::from_min_size(pos2(area.left(), area.bottom() - quiet_high + i * size.y), size).shrink2(vec2((size.x - size.y) / 2.0 + 2.0, 2.0));
         }
-        // Request help has its word beside it, the others are pictures only.
-        let word = s.quiet * 1.15;
-        let gap = ((area.width() - 4.0 * size.x - word) / 5.0).clamp(0.0, 10.0);
+        // Request help has its lifebuoy and its word.
+        let word = help - size.x;
+        let gap = ((area.width() - 4.0 * size.x - word) / 5.0).clamp(0.0, 12.0);
         let from = area.center().x - (4.0 * size.x + word + 3.0 * gap) / 2.0;
         let after = if i > 1.0 { word } else { 0.0 };
         let wide = if i == 1.0 { size.x + word } else { size.x };
@@ -309,7 +319,7 @@ fn heap(painter: &Painter, rect: Rect) {
 }
 
 /// A board with its point to the right.
-fn board(rect: Rect) -> Vec<Pos2> {
+pub(super) fn board(rect: Rect) -> Vec<Pos2> {
     let (r, point) = (rect.height() * 0.09, rect.height() * POINT);
     let shoulder = rect.right() - point;
     vec![
@@ -335,8 +345,9 @@ struct Light {
     chosen: f32,
 }
 
-/// A sign's board, picture and words.
-fn paint_sign(painter: &Painter, post: &Post, rect: Rect, sign: &Sign, light: Light, dressed: Option<&kit::buddy::Dressed>, framed: bool) {
+/// A sign's board, picture and words. `frame`: the one around its words, and
+/// the time that moves it.
+fn paint_sign(painter: &Painter, post: &Post, rect: Rect, sign: &Sign, light: Light, dressed: Option<&kit::buddy::Dressed>, frame: Option<(kit::Item, Option<f64>)>) {
     let look = kit::look();
     let s = &post.sizes;
     // The night's own blue in every theme; by day a white board.
@@ -368,18 +379,31 @@ fn paint_sign(painter: &Painter, post: &Post, rect: Rect, sign: &Sign, light: Li
     if !post.folded {
         let color = look.text_body.lerp_to_gamma(look.text, (0.35 + light.hover + light.chosen).min(1.0));
         let mut from = art.right() + if high < 50.0 { 6.0 } else { 9.0 };
-        from += if framed { 7.0 } else { 0.0 };
         let room = rect.right() - high * POINT * 0.6 - from;
-        let font = kit::text_strong((s.text * shrunk).max(12.0));
-        let words = paint::text_elided(painter, pos2(from, rect.center().y), &sign.label, font, color, room);
-        if framed {
-            super::games::name_frame(painter, words);
+        if let Some((frame, time)) = frame {
+            // A frame has an edge of its own, so it may come a little closer.
+            from -= 4.0;
+            let tag = kit::tag_frame::Tag::fitted(painter, frame, &sign.label, vec2(room + 4.0, high * 0.8));
+            tag.paint(painter, pos2(from, rect.center().y - tag.size().y / 2.0), time);
+        } else {
+            let font = kit::text_strong((s.text * shrunk).max(12.0));
+            paint::text_elided(painter, pos2(from, rect.center().y), &sign.label, font, color, room);
         }
     }
     if sign.count > 0 {
         let corner = if post.folded { rect.right_top() + vec2(-10.0, 3.0) } else { rect.right_top() + vec2(-high * 0.52, 2.0) };
         badge(painter, corner, sign.count);
     }
+}
+
+/// The time that moves a name tag frame; asks for its next picture, a few
+/// times a second. `None`: nothing should move.
+pub(super) fn frame_time(ui: &egui::Ui, moves: bool) -> Option<f64> {
+    if !moves || !kit::smooth::watched(ui.ctx()) {
+        return None;
+    }
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(125));
+    Some((ui.input(|i| i.time) * 8.0).floor() / 8.0)
 }
 
 /// How many, in a red spot.
@@ -403,7 +427,7 @@ pub fn paint_still(painter: &Painter, area: Rect, window: Vec2, signs: &[Sign], 
         dim.set_opacity(0.35 + 0.65 * on);
         // The one being lit flares.
         let chosen = if sign.page == Page::Home { on } else { on * (1.0 - on) * 4.0 };
-        paint_sign(&dim, &post, *rect, sign, Light { hover: 0.0, chosen }, Some(dressed), false);
+        paint_sign(&dim, &post, *rect, sign, Light { hover: 0.0, chosen }, Some(dressed), None);
     }
 }
 
@@ -446,11 +470,11 @@ impl App {
     /// The places, from the top. One that this PC doesn't have has no sign.
     pub(super) fn signs(&self) -> Vec<Sign> {
         let sign = |what, label: &str, page, color| Sign { art: Art::Sticker(what), label: label.to_owned(), page, color, count: 0, apart: false };
-        let mut signs = vec![sign(Sticker::IglooAwake, "Home", Page::Home, kit::pal::cyan())];
+        let mut signs = vec![sign(Sticker::IconHome, "Home", Page::Home, kit::pal::cyan())];
         if buddy::has_buddy(self.settings.get()) {
             let name = &self.settings.get().buddy.name;
-            signs.push(Sign { art: Art::Head, ..sign(Sticker::IglooAwake, name, Page::Buddy, kit::pal::mint()) });
-            signs.push(sign(Sticker::Igloo21, "Games", Page::GameNight, kit::pal::cards()));
+            signs.push(Sign { art: Art::Head, ..sign(Sticker::IconHome, name, Page::Buddy, kit::pal::mint()) });
+            signs.push(sign(Sticker::IconGames, "Games", Page::GameNight, kit::pal::cards()));
         }
         for (id, label, what, color, apart) in [
             ("minecraft", "Minecraft", Sticker::SignMinecraft, kit::pal::mint(), true),
@@ -520,7 +544,7 @@ impl App {
         let mut nav = None;
         let here = self.under(self.page);
         let dressed = buddy::of(self.settings.get());
-        let framed = self.games.igloo.get().uses(kit::Item::TagFrame);
+        let frame = self.games.name_tag(self.page).map(|frame| (frame, frame_time(ui, self.buddy.moves())));
         for (sign, rect) in signs.iter().zip(&post.signs) {
             let rect = rect.translate(vec2(0.0, down));
             let under = self.under(sign.page);
@@ -529,7 +553,7 @@ impl App {
             let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), FADE);
             let chosen = ui.ctx().animate_bool_with_time(response.id.with("chosen"), under == here, FADE * 1.5);
             let shown = rect.translate(vec2(if post.folded { 0.0 } else { 5.0 * hover }, 0.0));
-            paint_sign(ui.painter(), post, shown, sign, Light { hover, chosen }, Some(&dressed), framed && sign.art == Art::Head);
+            paint_sign(ui.painter(), post, shown, sign, Light { hover, chosen }, Some(&dressed), frame.filter(|_| sign.art == Art::Head));
             if response.has_focus() {
                 kit::notch::focus_outline(ui, &board(shown.expand(4.0)));
             }
@@ -565,8 +589,10 @@ impl App {
         let update = self.updates.available().is_some();
         let [activity, help, settings, fold] = post.quiet;
 
-        let bell = quiet_icon(ui, activity, Icon::Bell, "Activity", here == Under::Activity);
-        let corner = bell.rect.center() + vec2(9.0, -9.0);
+        let word = post.says_help();
+        let bell = quiet_icon(ui, activity, Icon::Bell, kit::pal::amber(), "Activity", here == Under::Activity, None);
+        // Unfolded, Help stands right beside it: the count stays over the bell.
+        let corner = top_corner(bell.rect) - vec2(if word.is_some() { 5.0 } else { 0.0 }, 0.0);
         if unread > 0 {
             badge(ui.painter(), corner, unread);
         } else if busy {
@@ -577,20 +603,20 @@ impl App {
         }
 
         let owner = self.owner();
-        let response = quiet_icon(ui, help, Icon::Lifebuoy, "Request help", false);
+        let response = quiet_icon(ui, help, Icon::Lifebuoy, kit::pal::coral(), "Request help", false, word);
         self.help.popup_from(&response, &owner, egui::RectAlign::TOP_START);
         kit::guide::mark(ui, tour::HELP, help, kit::guide::Side::Above);
 
-        let response = quiet_icon(ui, settings, Icon::Sliders, "Settings", here == Under::Settings);
+        let response = quiet_icon(ui, settings, Icon::Sliders, kit::pal::violet(), "Settings", here == Under::Settings, None);
         if update {
-            dot(ui.painter(), response.rect.center() + vec2(9.0, -9.0));
+            dot(ui.painter(), top_corner(response.rect));
         }
         if response.clicked() {
             nav = Some(Nav::Go(Page::Settings));
         }
 
         let hint = if post.folded { "Unfold the sidebar (Ctrl+B)" } else { "Fold the sidebar (Ctrl+B)" };
-        if quiet_icon(ui, fold, Icon::Sidebar, hint, false).clicked() {
+        if quiet_icon(ui, fold, Icon::Sidebar, kit::pal::cyan(), hint, false, None).clicked() {
             self.fold_signpost(ui.ctx());
         }
         nav
@@ -602,25 +628,50 @@ fn dot(painter: &Painter, at: Pos2) {
     painter.circle_filled(at, 3.0, kit::accent());
 }
 
-/// `name` is what it is called and what its tip says. A wide `rect` has room
-/// for a word as well, which only Request help has.
-fn quiet_icon(ui: &mut egui::Ui, rect: Rect, icon: Icon, name: &str, chosen: bool) -> egui::Response {
+impl Post {
+    /// The word in Request help's button. Folded there are only the pictures.
+    fn says_help(&self) -> Option<&'static str> {
+        (!self.folded).then_some("HELP")
+    }
+}
+
+/// Where a small button's count or dot sits.
+fn top_corner(rect: Rect) -> Pos2 {
+    rect.right_top() + vec2(-3.0, 2.0)
+}
+
+/// A small button: a thin square outline that takes `own` colour under the
+/// pointer and on its page, as the start screen's buttons do. `name` is what it
+/// is called and what its tip says. `word` stands in it beside the picture.
+fn quiet_icon(ui: &mut egui::Ui, rect: Rect, icon: Icon, own: Color32, name: &str, chosen: bool, word: Option<&str>) -> egui::Response {
     let response = ui.interact(rect, ui.scope_id().with(name), Sense::click());
-    let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.12);
-    let color = if chosen { kit::accent() } else { kit::pal::text_body().lerp_to_gamma(kit::pal::text(), hover) };
-    // Room for a word: the picture stands at its left.
-    let worded = rect.width() > rect.height() * 1.5;
-    let middle = if worded { pos2(rect.left() + rect.height() * 0.5, rect.center().y) } else { rect.center() };
-    let at = Rect::from_center_size(middle, Vec2::splat((rect.height() * 0.62).min(26.0)));
-    if worded {
-        ui.painter().text(pos2(rect.left() + rect.height() * 0.92, rect.center().y), egui::Align2::LEFT_CENTER, "Help", kit::text_strong((rect.height() * 0.44).min(17.0)), color);
-    }
+    let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered() || chosen, 0.12);
+    let color = kit::pal::text_body().lerp_to_gamma(own, hover);
+    let look = kit::look();
+    let high = rect.height();
+    let round = high * 0.26;
+    let painter = ui.painter();
     if chosen {
-        paint::glow(ui.painter(), rect.center(), rect.height() * 0.6, kit::accent().gamma_multiply(0.3));
+        for (out, alpha) in [(4.0, 0.06), (2.5, 0.12)] {
+            painter.rect_stroke(rect.expand(out * 0.5), round + out * 0.5, Stroke::new(out, own.gamma_multiply(alpha * look.glow)), StrokeKind::Middle);
+        }
     }
-    paint::icon(ui.painter(), at, icon, color);
+    painter.rect_filled(rect, round, look.ground.gamma_multiply(0.72));
+    painter.rect_stroke(rect, round, Stroke::new(if chosen { 2.0 } else { 1.0 }, look.line.lerp_to_gamma(own, hover)), StrokeKind::Inside);
+    let picture = Vec2::splat((high * 0.56).min(24.0));
+    if let Some(word) = word {
+        let font = kit::mono_bold((high * 0.38).clamp(12.0, 16.0));
+        let words = painter.layout_job(kit::spaced_job(word, font, color, 0.05));
+        // The picture and the word together in the middle.
+        let before = picture.x + 5.0;
+        let left = rect.center().x - (before + words.size().x) / 2.0;
+        paint::icon(painter, Rect::from_min_size(pos2(left, rect.center().y - picture.y / 2.0), picture), icon, color);
+        painter.galley(pos2(left + before, rect.center().y - words.size().y / 2.0), words, color);
+    } else {
+        paint::icon(painter, Rect::from_center_size(rect.center(), picture), icon, color);
+    }
     if response.has_focus() {
-        ui.painter().rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, kit::accent()), StrokeKind::Inside);
+        painter.rect_stroke(rect, round, Stroke::new(1.0, kit::accent()), StrokeKind::Inside);
     }
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, name));
     to_the_right(response, name).on_hover_cursor(CursorIcon::PointingHand)
@@ -659,9 +710,28 @@ mod tests {
                 assert!(last <= under || post.room.bottom() <= under + 0.1, "{what}: signs to {last}, {under} under them");
                 assert!(window.y < 600.0 || last <= post.room.bottom() + 1.0, "{what}: the signs scroll");
                 assert!(post.quiet.iter().all(|q| q.bottom() <= window.y), "{what}: icons off the foot");
+                assert!(folded || post.quiet[1].width() >= HELP_WIDE - 0.1, "{what}: no room for the lifebuoy beside Help {}", post.quiet[1].width());
+                // The lifebuoy, the gap and HELP, with air at both ends.
+                let high = post.quiet[1].height();
+                let inside = (high * 0.56).min(24.0) + 5.0 + 2.65 * (high * 0.38).clamp(12.0, 16.0);
+                assert!(folded || post.quiet[1].width() >= inside + 6.0, "{what}: Help touches its edge");
+                assert!(folded || post.quiet.windows(2).all(|w| w[0].right() <= w[1].left() + 0.1), "{what}: small buttons touch");
                 if let Some(snow) = post.snow {
                     assert!(post.quiet.iter().all(|q| q.top() + 4.0 >= snow.bottom()), "{what}: icons in the snow");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn folded_the_small_buttons_are_four_squares_without_a_word() {
+        for window in windows() {
+            for folded in [true, false] {
+                let wide = if folded { FOLDED } else { width(window) };
+                let post = lay(Rect::from_min_max(pos2(0.0, 36.0), pos2(wide, window.y)), window, &ALL, true, folded);
+                let square = |r: &Rect| (r.width() - r.height()).abs() < 0.1;
+                assert_eq!(post.says_help().is_some(), !folded);
+                assert_eq!(post.quiet.iter().map(square).collect::<Vec<_>>(), [true, folded, true, true], "{window:?} folded {folded}");
             }
         }
     }

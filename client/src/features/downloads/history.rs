@@ -36,6 +36,10 @@ pub struct Entry {
     pub bytes: u64,
     /// Local time, "YYYY-MM-DD HH:MM:SS".
     pub when: String,
+    /// "key@stamp" of each thing fetched, in the order of `paths` (see
+    /// `thing`; empty in entries from before it was kept).
+    #[serde(default)]
+    pub got: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -78,6 +82,7 @@ impl History {
         History { entries, saver }
     }
 
+    #[cfg(test)]
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
@@ -91,14 +96,38 @@ impl History {
             .map(|e| e.version.as_str())
     }
 
+    /// Where the newest copy of a thing with these contents went, if it is
+    /// still there.
+    pub fn saved(&self, key: &str, stamp: &str) -> Option<&Path> {
+        let said = format!("{key}@{stamp}");
+        self.entries
+            .iter()
+            .flat_map(|e| e.got.iter().zip(&e.paths))
+            .find(|(got, path)| **got == said && path.exists())
+            .map(|(_, path)| path.as_path())
+    }
+
+    /// The stamp the thing had when it was last fetched.
+    pub fn last_stamp(&self, key: &str) -> Option<&str> {
+        self.entries.iter().flat_map(|e| &e.got).find_map(|got| {
+            let (of, stamp) = got.rsplit_once('@')?;
+            (of == key).then_some(stamp)
+        })
+    }
+
+    /// An entry from before things were kept one by one, that fetched
+    /// something called `name` from this pack.
+    pub fn old_copy(&self, pack_id: &str, pack_name: &str, name: &str) -> Option<(&str, &Path)> {
+        self.entries
+            .iter()
+            .filter(|e| e.got.is_empty() && (e.pack_id == pack_id || (e.pack_id.is_empty() && e.pack == pack_name)))
+            .flat_map(|e| e.paths.iter().map(move |p| (e.version.as_str(), p.as_path())))
+            .find(|(_, path)| path.file_name().is_some_and(|f| f.to_string_lossy() == name))
+    }
+
     pub fn add(&mut self, entry: Entry) {
         self.entries.insert(0, entry);
         self.entries.truncate(KEEP);
-        self.save();
-    }
-
-    pub fn clear(&mut self) {
-        self.entries.clear();
         self.save();
     }
 
@@ -168,6 +197,7 @@ mod tests {
             paths: vec![PathBuf::from(format!(r"C:\Downloads\Pack {n}"))],
             bytes: 10,
             when: "2026-12-17 22:00:00".into(),
+            got: Vec::new(),
         }
     }
 

@@ -21,7 +21,7 @@ include!(concat!(env!("OUT_DIR"), "/places.rs"));
 
 /// Is there anything to hear?
 pub const HAVE: bool = WIND.is_some() || FIRE.is_some() || !STEPS.is_empty();
-/// Is there a room to hear at Igloo 21?
+/// Is there a room to hear in the igloo?
 pub const HAVE_ROOM: bool = ROOM.is_some();
 
 /// A loop's end runs into its start over this long.

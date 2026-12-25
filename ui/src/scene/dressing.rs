@@ -20,10 +20,10 @@ use super::{
 };
 use crate::{
     buddy::Dressed,
-    finish, igloo_art,
+    finish,
     sticker::{self, Sticker},
     tokens::{look, Look},
-    Item,
+    wares, Item,
 };
 
 /// What a project looks like: the thing itself, and the bell that hangs in
@@ -82,25 +82,19 @@ pub struct SecondIgloo {
 /// A spot thing a friend shows: its picture, and how wide it stands. `None`:
 /// it is on their igloo, or nowhere on the ground.
 pub fn keepsake_of(thing: Decor, glow: Glow) -> Option<(Sticker, f32)> {
-    Some(match thing {
-        Decor::Flag => (
-            match glow {
-                Glow::Cyan => Sticker::FlagCyan,
-                Glow::Amber => Sticker::FlagAmber,
-                Glow::Violet => Sticker::FlagViolet,
-                Glow::Mint => Sticker::FlagMint,
-            },
-            120.0,
-        ),
-        Decor::Spruce => (Sticker::Spruce, 150.0),
-        Decor::SnowLantern => (Sticker::SnowLantern, 130.0),
-        Decor::Stones => (Sticker::StoneStack, 120.0),
-        Decor::Chair => (Sticker::DeckChair, 135.0),
-        Decor::FishRack => (Sticker::FishRack, 170.0),
-        Decor::Fort => (Sticker::SnowFort, 180.0),
+    let wide = match thing {
+        Decor::Flag => 120.0,
+        Decor::Spruce => 150.0,
+        Decor::SnowLantern => 130.0,
+        Decor::Stones => 120.0,
+        Decor::Chair => 135.0,
+        Decor::FishRack => 170.0,
+        Decor::Fort => 180.0,
         _ => return None,
-    })
+    };
+    Some((wares::decor(thing, glow), wide))
 }
+
 
 fn glow_of(look: &Look, glow: Glow) -> Color32 {
     match glow {
@@ -122,8 +116,8 @@ impl<'a> Stage<'a> {
         let what = if awake { Sticker::IglooAwake } else { Sticker::IglooAsleep };
         self.sticker(what, home, Shown::default());
         if awake {
-            self.glow(home.moved(10.0, 26.0), 300.0, ink::WARM, 0.8, FLAT);
-            self.glow(home.moved(10.0, -60.0), 90.0, ink::WARM, 0.55, 0.9);
+            self.glow(home.moved(-45.0, 26.0), 300.0, ink::WARM, 0.8, FLAT);
+            self.glow(home.moved(-45.0, -75.0), 110.0, ink::WARM, 0.55, 0.9);
         }
     }
 
@@ -136,16 +130,25 @@ impl<'a> Stage<'a> {
     /// on top, under it.
     pub fn home_name(&self, star: bool) -> Pos2 {
         let top = self.home_top();
-        self.layout.to_screen(Group::Yard, places::HOME.x, top - if star { 32.0 } else { 8.0 })
+        self.layout.to_screen(Group::Yard, places::HOME.x, top - if star { 42.0 } else { 8.0 })
     }
 
     /// A set of the Snow Market's lights over the dome, in the finish `coat`.
     pub fn dome_lights(&mut self, item: Item, coat: u8) {
-        let dome = crate::buddy::igloo_box(self.home_rect());
+        let dome = self.home_rect();
         let time = self.time;
         self.add(places::HOME.moved(0.0, 1.0), move |painter| {
-            finish::paint(painter, coat, time, |painter| igloo_art::paint_lights(painter, item, dome));
+            finish::paint(painter, coat, time, |painter| wares::paint_dome_lights(painter, item, dome));
         });
+    }
+
+    /// The two lamps by the player's door, in the finish `coat`.
+    pub fn path_lamps(&mut self, coat: u8) {
+        let at = places::PATH_LAMPS;
+        self.sticker(Sticker::PathLamps, at, Shown { away: false, finish: coat });
+        for aside in [-0.36, 0.36] {
+            self.glow(at.moved(at.width * aside, -at.width * 0.3), 110.0, ink::WARM, 0.65, 0.9);
+        }
     }
 
     /// The paper star on the dome.
@@ -161,8 +164,7 @@ impl<'a> Stage<'a> {
         self.sticker(what, at, Shown::default());
         let width = at.width * depth(at.y);
         let high = width * what.size().y / what.size().x;
-        self.door(at);
-        self.glow(at.moved(2.0, 4.0), width * 0.6, ink::WARM, 0.7, FLAT);
+        self.glow(at.moved(-width * 0.23, 4.0), width * 0.6, ink::WARM, 0.7, FLAT);
         if let Some((coat, lit)) = bought.window {
             let pane = if lit { Sticker::IceWindow } else { Sticker::IceWindowDark };
             self.hung(pane, Place::new(at.group, at.x - width * 0.27, at.y - high * 0.5, width * 0.2), 0.0, at.y + 1.0, coat);
@@ -173,14 +175,9 @@ impl<'a> Stage<'a> {
             self.smoke(pipe, 0.7);
         }
         if let Some((coat, turned)) = bought.vane {
-            let s = self.layout.scale;
-            let [a, b] = [1.1, 0.85].map(|k| self.layout.to_screen(at.group, 352.0, at.y - high * k));
-            self.add(at.moved(0.0, -1.0), move |painter| {
-                painter.line_segment([a, b], (7.0 * s, Color32::from_rgb(0xb9, 0x84, 0x52)));
-            });
-            let fish = Place::new(at.group, 352.0, at.y - high * 1.3, width * 0.25);
+            let vane = Place::new(at.group, 352.0, at.y - high * 1.42, width * 0.34);
             // The wind turns it round.
-            self.hung_turned(Sticker::VaneFish, fish, 0.0, at.y, coat, turned);
+            self.hung_turned(Sticker::Vane, vane, 0.0, at.y, coat, turned);
         }
     }
 
@@ -293,19 +290,23 @@ impl<'a> Stage<'a> {
     /// unless they are `away`. Gives where its picture is.
     pub fn neighbour_house(&mut self, plot: Plot, glow: Glow, away: bool) -> Rect {
         let at = plot.igloo;
-        let what = match glow {
-            Glow::Cyan => Sticker::LittleCyan,
-            Glow::Amber => Sticker::LittleAmber,
-            Glow::Violet => Sticker::LittleViolet,
-            Glow::Mint => Sticker::LittleMint,
+        let what = match (glow, away) {
+            (Glow::Cyan, false) => Sticker::LittleCyan,
+            (Glow::Amber, false) => Sticker::LittleAmber,
+            (Glow::Violet, false) => Sticker::LittleViolet,
+            (Glow::Mint, false) => Sticker::LittleMint,
+            (Glow::Cyan, true) => Sticker::LittleCyanAway,
+            (Glow::Amber, true) => Sticker::LittleAmberAway,
+            (Glow::Violet, true) => Sticker::LittleVioletAway,
+            (Glow::Mint, true) => Sticker::LittleMintAway,
         };
-        let rect = self.sticker(what, at, Shown { away, finish: 0 });
+        // An empty one has a picture of its own, dimmer already.
+        let rect = self.sticker(what, at, Shown::default());
         let width = at.width * depth(at.y);
         if !away {
-            self.door(at);
-            self.glow(at.moved(width * 0.09, 8.0), width * 0.62, ink::WARM, 0.75, FLAT);
-            self.glow(at.moved(width * 0.09, -width * 0.12), width * 0.2, ink::WARM, 0.75, 1.0);
-            self.smoke(at.moved(-width * 0.12, -width * 0.62), depth(at.y));
+            self.glow(at.moved(-width * 0.23, 8.0), width * 0.62, ink::WARM, 0.75, FLAT);
+            self.glow(at.moved(-width * 0.23, -width * 0.14), width * 0.2, ink::WARM, 0.75, 1.0);
+            self.smoke(at.moved(0.0, -width * 0.66), depth(at.y));
         }
         rect
     }
@@ -329,7 +330,8 @@ impl<'a> Stage<'a> {
             }
             Project::GreatSpruce => {
                 self.glow(at.moved(0.0, 58.0), 560.0, ink::GOLD, 0.75, FLAT);
-                self.glow(at.moved(0.0, -352.0), 150.0, ink::WARM, 0.9, 1.0);
+                // The star.
+                self.glow(at.moved(0.0, -rect.height() / self.layout.scale * 0.92), 150.0, ink::WARM, 0.9, 1.0);
             }
             Project::Bell => {
                 let high = rect.height() / self.layout.scale;

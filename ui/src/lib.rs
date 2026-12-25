@@ -9,12 +9,15 @@
 pub mod aura;
 pub mod backdrop;
 pub mod badge;
+pub mod blocks;
 pub mod brick_art;
+pub mod burner;
 pub mod buddy;
 pub mod buddy3d;
 pub mod chess_art;
 pub mod chip_sets;
 pub mod crate_art;
+pub mod cursor;
 pub mod dance;
 pub mod decks;
 pub mod emote;
@@ -31,6 +34,7 @@ pub mod gpu;
 pub mod guide;
 pub mod igloo_art;
 pub mod island;
+pub mod keycap;
 mod item;
 pub mod ice;
 pub mod lit;
@@ -46,18 +50,20 @@ pub mod pieces;
 pub mod notch;
 pub mod portrait;
 pub mod quiz_art;
+pub mod real;
 pub mod roll;
 pub mod scene;
 pub mod sealed;
 pub mod signature;
 pub mod smooth;
+pub mod sound_desk;
 pub mod sprite;
 pub mod sticker;
+pub mod tag_frame;
 pub mod tip;
 pub mod tokens;
-pub mod village_art;
+pub mod wares;
 pub mod whiteout_art;
-pub mod wheel;
 pub mod walrus;
 pub mod widgets;
 pub mod window;
@@ -77,6 +83,7 @@ use eframe::egui::{self, style::ScrollStyle, Color32, Shadow, Stroke, Vec2};
 /// Install the fonts and the style. Call once at startup.
 pub fn setup(ctx: &egui::Context) {
     fonts::install(ctx);
+    cursor::install(ctx);
     // Ctrl +, - and 0 are `zoom`'s: its sizes are kept and fit the window.
     ctx.options_mut(|o| o.zoom_with_keyboard = false);
     ctx.all_styles_mut(|style| {

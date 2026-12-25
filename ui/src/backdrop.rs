@@ -18,7 +18,24 @@ pub enum Place {
     Dusk,
     /// High up, over the clouds.
     Sky,
+    /// The Snow Market's village: a wide one, its snow from `MARKET_GROUND` down.
+    Market,
 }
+
+/// Where the snow is stood on in `Place::Market`, as a share of its height.
+pub const MARKET_GROUND: f32 = 0.80;
+/// The sky's colour along the top of `Place::Market`.
+pub const MARKET_SKY: Color32 = rgb(0x0d1a4d);
+/// Words on these places, and the lit title's colour and its glow: the night
+/// is the same in every theme, so what is written on it is too.
+pub const INK: Color32 = rgb(0xdfe8ff);
+/// A sign's board and its two woods, as on the signpost at night.
+pub const BOARD: Color32 = rgb(0x182150);
+/// Its edge: it hangs in the night, whatever the theme.
+pub const BOARD_EDGE: Color32 = rgb(0x5ef2c2);
+pub const WOOD: (Color32, Color32) = (rgb(0xc08a62), rgb(0x8f6248));
+pub const WOOD_EDGE: Color32 = rgb(0x101941);
+pub const TITLE: (Color32, Color32) = (rgb(0xfff3e0), rgb(0xff6a5c));
 
 const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
@@ -28,10 +45,14 @@ const fn rgb(hex: u32) -> Color32 {
 /// (`frame`).
 pub fn paint(painter: &Painter, rect: Rect, place: Place) {
     let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
+    if place == Place::Market {
+        return market(&painter, rect);
+    }
     let (top, foot) = match place {
         Place::Room | Place::Snow => (rgb(0x0c1a4a), rgb(0x2b4c94)),
         Place::Dusk => (rgb(0x2a1846), rgb(0xa4623c)),
         Place::Sky => (rgb(0x0a1440), rgb(0x3c5fae)),
+        Place::Market => return,
     };
     sky(&painter, rect, top, foot);
     match place {
@@ -52,7 +73,50 @@ pub fn paint(painter: &Painter, rect: Rect, place: Place) {
                 cloud(&painter, rect, x, y, size);
             }
         }
+        Place::Market => {}
     }
+}
+
+fn market(painter: &Painter, rect: Rect) {
+    let horizon = rect.top() + rect.height() * 0.78;
+    sky(painter, Rect::from_min_max(rect.min, pos2(rect.right(), horizon)), MARKET_SKY, rgb(0x223f86));
+    painter.rect_filled(Rect::from_min_max(pos2(rect.left(), horizon), rect.max), 0.0, rgb(0x223f86));
+    let unit = (rect.height() / 600.0).clamp(0.6, 1.4);
+    for i in 0..46_u32 {
+        let at = rect.lerp_inside(vec2((i as f32 * 0.618) % 1.0, (i as f32 * 0.377) % 0.66));
+        let faint = 0.35 + (i * 7 % 6) as f32 / 10.0;
+        painter.circle_filled(at, if i % 5 == 0 { 1.5 } else { 1.0 } * unit, rgb(0xdfe8ff).gamma_multiply(faint));
+    }
+    // Two long hills, each edge two bends: a start, and for each bend the
+    // point it leans to and its end.
+    bends(painter, rect, (0.0, 0.76), [((0.28, 0.60), (0.60, 0.76)), ((0.92, 0.92), (1.0, 0.80))], rgb(0x6b8fdc));
+    bends(painter, rect, (0.0, 0.82), [((0.38, 0.88), (0.64, 0.84)), ((0.90, 0.80), (1.0, 0.81))], rgb(0xdbe8ff));
+}
+
+type Share = (f32, f32);
+
+/// Everything under an edge of two bends.
+fn bends(painter: &Painter, rect: Rect, start: Share, bends: [(Share, Share); 2], color: Color32) {
+    const STEPS: u32 = 24;
+    let mut mesh = Mesh::default();
+    let mut from = start;
+    let mut n = 0;
+    for (lean, to) in bends {
+        for i in 0..=STEPS {
+            let t = i as f32 / STEPS as f32;
+            let along = |a: f32, b: f32, c: f32| (1.0 - t) * (1.0 - t) * a + 2.0 * t * (1.0 - t) * b + t * t * c;
+            let x = along(from.0, lean.0, to.0);
+            mesh.colored_vertex(rect.lerp_inside(vec2(x, along(from.1, lean.1, to.1))), color);
+            mesh.colored_vertex(rect.lerp_inside(vec2(x, 1.0)), color);
+            if n > 0 {
+                mesh.add_triangle(n - 2, n - 1, n);
+                mesh.add_triangle(n - 1, n, n + 1);
+            }
+            n += 2;
+        }
+        from = to;
+    }
+    painter.add(Shape::mesh(mesh));
 }
 
 fn sky(painter: &Painter, rect: Rect, top: Color32, foot: Color32) {

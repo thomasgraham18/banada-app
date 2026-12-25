@@ -31,13 +31,14 @@ pub const MITTEN_PERCENT: u64 = 50;
 /// What each level of the ice pick adds to a flurry, in ms.
 pub const PICK_MS: u64 = 20_000;
 /// The crew works on for this long while Banada is away, in seconds.
-pub const AWAY_CAP: u64 = 12 * HOUR;
+pub const AWAY_CAP: u64 = 24 * HOUR;
 const HOUR: u64 = 3_600;
 /// What each Long nights memory adds, and how many count.
 pub const LONG_NIGHT: u64 = 2 * HOUR;
 pub const LONG_NIGHTS: u32 = 2;
-/// Away time paid in one Banada day, in seconds. A real day holds no more, so
-/// only a clock being moved about reaches it: nobody loses work by looking often.
+/// Away time paid in one Banada day, in seconds, while the clock is under
+/// suspicion (`BrickSave::forgot`). Any other day may also hold the night it
+/// began with (`away_left`).
 pub const AWAY_A_DAY: u64 = 24 * HOUR;
 /// A shorter gap than this is just work: no card, and no haul used up.
 pub const SHORT_GAP: u64 = 60;
@@ -258,6 +259,10 @@ impl Memory {
     }
 }
 
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 /// A friend's igloo in the village.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -324,6 +329,10 @@ pub struct BrickSave {
     pub read_ms: u64,
     /// When the crew was last seen at work, in seconds since 1970.
     pub last: u64,
+    /// The latest `last` that was forgotten because the clock went far back:
+    /// until the clock is well past it, the same hours could be paid again.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub forgot: u64,
     /// Mr. Walrus's head start was given. Once, ever.
     pub head_start: bool,
     /// The number names the purse has reached, the newest last.
@@ -580,8 +589,10 @@ pub fn tap_power(save: &IglooSave, stage: u32) -> Shells {
     let warm = if b.warm_mittens { 2 } else { 1 };
     let hands = Shells::from((1 + u64::from(stage.min(3))) * warm);
     let plain = hands.max(base_rate(save).div_rem(TAP_PART).0.times(warm));
-    let percent = 100 + MITTEN_PERCENT * u64::from(b.level(Tool::Mittens));
-    (plain.times(percent) + Shells::from(99u32)).div_rem(100).0
+    let level = b.level(Tool::Mittens);
+    let percent = 100 + MITTEN_PERCENT * u64::from(level);
+    // Every pair does something, also while a tap is a single shell.
+    (plain.times(percent) + Shells::from(99u32)).div_rem(100).0.max(plain + Shells::from(level))
 }
 
 /// Shells a minute with no flurry and nobody visiting: what the crew does
@@ -728,9 +739,10 @@ pub(super) fn from_bricks(save: &mut IglooSave) {
 /// Banada is open and the crew was seen at work. A clock set back doesn't move
 /// this back, so setting it forward again earns nothing twice.
 pub fn seen(save: &mut BrickSave, now: u64) {
-    if now > save.last || save.last - now > AHEAD {
-        save.last = now;
+    if now < save.last && save.last - now > AHEAD {
+        (save.forgot, save.last) = (save.forgot.max(save.last), now);
     }
+    save.last = save.last.max(now);
 }
 
 /// A tap that counted.
@@ -925,12 +937,51 @@ pub fn away_cap(save: &BrickSave) -> u64 {
     AWAY_CAP + LONG_NIGHT * u64::from(save.long_nights.min(LONG_NIGHTS))
 }
 
+/// Seconds of away work this Banada day still pays, the crew having just been
+/// `seen`. An honest day hardly ever reaches the end of it: a gap that began the
+/// day before, and then less than a day.
+fn away_left(save: &IglooSave) -> u64 {
+    let b = &save.bricks;
+    let again = b.forgot > 0 && b.last < b.forgot.saturating_add(AHEAD);
+    let night = if again { 0 } else { away_cap(b) };
+    (AWAY_A_DAY + night).saturating_sub(save.today.away)
+}
+
 /// "While you were away".
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Away {
     /// How long the crew cut, in seconds.
     pub seconds: u64,
     pub gain: Gain,
+}
+
+/// What a haul brought, job by job, for Home to count up.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Haul {
+    /// Everything that was paid: the rows add up to it.
+    pub total: Shells,
+    pub rows: Vec<(&'static str, Shells)>,
+}
+
+/// `gain` by who brought it: the crew's share of what they made, in the
+/// crew's order, and the daily bonus. Only for showing: all of it has been
+/// paid already.
+pub fn haul_of(save: &BrickSave, gain: Gain) -> Haul {
+    let rates: Vec<(Crew, Shells)> = Crew::ALL.into_iter().map(|c| (c, crew_rate(save, c))).filter(|(_, r)| !r.is_zero()).collect();
+    let sum: Shells = rates.iter().map(|r| r.1).sum();
+    let mut rows: Vec<(&'static str, Shells)> = rates.iter().map(|(c, r)| (c.label(), gain.made.part((f64::from(r.ratio(sum)) * 1e6) as u64, 1_000_000))).collect();
+    // What rounding left goes to the biggest earner, so that the rows add up.
+    if let Some(most) = (0..rows.len()).max_by_key(|i| rows[*i].1) {
+        let others: Shells = rows.iter().enumerate().filter(|(i, _)| *i != most).map(|(_, r)| r.1).sum();
+        rows[most].1 = gain.made.saturating_sub(others);
+    } else if !gain.made.is_zero() {
+        rows.push(("Your crew", gain.made));
+    }
+    rows.retain(|r| !r.1.is_zero());
+    if !gain.bonus.is_zero() {
+        rows.push(("Daily bonus", gain.bonus));
+    }
+    Haul { total: gain.made + gain.bonus, rows }
 }
 
 /// Banada is back, at `now` (seconds since 1970), after being closed or in the
@@ -949,7 +1000,7 @@ pub fn back(save: &mut IglooSave, now: u64) -> Option<Away> {
         work(save, gap * 1_000, 0, 0);
         return None;
     }
-    let seconds = gap.min(away_cap(&save.bricks)).min(AWAY_A_DAY.saturating_sub(save.today.away));
+    let seconds = gap.min(away_cap(&save.bricks)).min(away_left(save));
     if seconds == 0 {
         return None;
     }

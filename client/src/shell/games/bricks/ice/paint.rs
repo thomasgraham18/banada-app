@@ -9,7 +9,7 @@ use super::{
     backdrop,
     boxes::{self, Block},
     camera::{Camera, CZ, DIST, PITCH},
-    cube::upright_yaw,
+    cube::{upright_yaw, Shown},
     ink,
     world::{B, BH},
     Ice,
@@ -94,7 +94,8 @@ impl Ice {
         }
     }
 
-    /// The walls you play in, shown while you play.
+    /// The walls you play in, shown while you play. Their corners fade away
+    /// upwards: the income is written up there.
     fn paint_room(&self, painter: &Painter, cam: &Camera) {
         let a = self.show_box;
         if a <= 0.02 {
@@ -104,11 +105,16 @@ impl Ice {
         let low: Vec<Pos2> = corners.iter().map(|&(x, z)| cam.see(x, 0.0, z).at).collect();
         let high: Vec<Pos2> = corners.iter().map(|&(x, z)| cam.see(x, cam.roof, z).at).collect();
         for (width, alpha) in [(7.0, 0.06), (1.4, 0.34)] {
-            let stroke = Stroke::new(width * cam.k, ink::faded(banada_ui::accent(), alpha * a));
-            painter.add(Shape::closed_line(low.clone(), stroke));
-            painter.add(Shape::closed_line(high.clone(), stroke));
+            let stroke = |much: f32| Stroke::new(width * cam.k, ink::faded(banada_ui::accent(), alpha * a * much));
+            painter.add(Shape::closed_line(low.clone(), stroke(1.0)));
+            const STEPS: usize = 16;
+            /// How much of the way up they are gone.
+            const GONE: f32 = 0.3;
             for (&l, &h) in low.iter().zip(&high) {
-                painter.line_segment([l, h], stroke);
+                let at = |i: usize| l.lerp(h, GONE * i as f32 / STEPS as f32);
+                for i in 0..STEPS {
+                    painter.line_segment([at(i), at(i + 1)], stroke(1.0 - (i as f32 + 0.5) / STEPS as f32));
+                }
             }
         }
     }
@@ -128,11 +134,14 @@ impl Ice {
 
     fn paint_things(&mut self, ui: &egui::Ui, painter: &Painter, cam: &Camera) {
         let turn = self.cube.pose();
-        let lift = self.cube.fall + self.cube.y;
-        let middle = |at: [i32; 3]| {
-            let w = turn * (Vector::from_array(at.map(|v| v as f32)) + Vector::new(0.0, 1.5, 0.0));
-            w + Vector::new(0.0, lift, CZ)
-        };
+        let size = std::array::from_fn(|i| match &self.cube.cells[i] {
+            c if !c.on => 0.0,
+            c if c.grow >= 1.0 => 1.0,
+            c => 0.3 + 0.7 * c.grow,
+        });
+        let shown = Shown { cam: *cam, turn, lift: self.cube.fall + self.cube.y, size };
+        self.shown = shown;
+        let middle = |at: [i32; 3]| shown.middle(at);
         let eye = Camera::eye();
         let back = upright_yaw().inverse();
         // A thing in front of a face of the cube you can see is drawn after the
@@ -167,7 +176,7 @@ impl Ice {
                     let block = Block {
                         turn,
                         at: middle(c.at),
-                        size: Vector::splat(if whole { 1.0 } else { 0.3 + 0.7 * c.grow }),
+                        size: Vector::splat(shown.size[i]),
                         color: c.color,
                         flash: (self.cube.flash * 0.7).max(if whole { 0.0 } else { 0.7 * (1.0 - c.grow) }),
                         cell: whole.then_some((&self.cube, c.at)),

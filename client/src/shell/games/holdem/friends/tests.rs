@@ -15,6 +15,8 @@ struct Rig {
     friends: Friends,
     time: f64,
     dir: PathBuf,
+    /// Every accessible name of the last frame.
+    names: Vec<String>,
 }
 
 impl Drop for Rig {
@@ -30,10 +32,11 @@ impl Rig {
         let _ = std::fs::remove_dir_all(&dir);
         let ctx = egui::Context::default();
         kit::setup(&ctx);
+        ctx.enable_accesskit();
         let (mut settings, mut friends, mut table) = (super::super::super::tests::settings(), Friends::default(), FriendsSide::default());
         let mut igloo = Igloo::open(Some(dir.clone()), "x");
         table.preview(state, &mut igloo, &mut settings, &mut friends);
-        Rig { ctx, table, igloo, settings, notes: Notifications::default(), friends, time: 5.0, dir }
+        Rig { ctx, table, igloo, settings, notes: Notifications::default(), friends, time: 5.0, dir, names: Vec::new() }
     }
 
     fn frame(&mut self) -> String {
@@ -43,9 +46,11 @@ impl Rig {
         let (table, friends, time) = (&mut self.table, self.friends.others(), self.time);
         let mut out = self.ctx.run_ui(input, |ui| {
             table.poll(ui.ctx(), desk.igloo, desk.notes);
-            table.show(ui, &mut desk, friends, &mut false, time);
+            table.show(ui, &mut desk, friends, false, time);
         });
         out.textures_delta.clear();
+        let nodes = out.platform_output.accesskit_update.iter().flat_map(|u| &u.nodes);
+        self.names = nodes.filter_map(|(_, n)| n.label().or_else(|| n.value()).map(str::to_owned)).collect();
         let mut said = String::new();
         out.shapes.iter().for_each(|s| read(&s.shape, &mut said));
         said
@@ -90,25 +95,29 @@ fn read(shape: &egui::Shape, words: &mut String) {
 #[test]
 fn every_state_says_what_it_should() {
     for (state, wants) in [
-        ("empty", &["Take a seat", "The first to sit picks", "Chips game: free, the Walrus pays", "This month's wins"][..]),
+        ("empty", &["Take a seat", "The first to sit picks", "Chips game: free, the Walrus pays", "This month\u{2019}s wins"][..]),
         ("seated", &["Deal", "Deals in 2", "Leave seat", "Chips game: free, the Walrus pays"]),
         ("shells", &["Shell game: you bet 50 shells, an evening", "Deals in 2"]),
-        ("turn", &["Call", "Fold", "Raise", "React", "stand-in"]),
-        ("raise", &["Call", "Half pot"]),
-        ("waiting", &["Waiting for "]),
-        ("runout", &["Nothing left to bet", "No more betting"]),
+        ("turn", &["Call", "Fold", "Raise", "React", "Plays for its owner", "The Walrus pays"]),
+        ("raise", &["Call", "Half", "Pot"]),
+        ("waiting", &["React"]),
+        ("runout", &["No more bets. Cards up."]),
         ("choosing", &["Show both", "Keep them"]),
-        ("showdown", &[" on its way", " win"]),
+        ("showdown", &[" win"]),
         ("over", &["You win!", "The Lucky Tusk comes to you", "Next game"]),
-        ("late", &["Take a seat", "Next game", "It's early enough to join"]),
+        ("late", &["Take a seat", "Next game", "It\u{2019}s early enough to join"]),
         ("full", &["All six seats are taken. You can watch.", "Next game"]),
-        ("away", &["I'm back", "Away"]),
+        ("away", &["I\u{2019}m back", "Away"]),
         ("off", &["The server is off right now.", "Solo works as always."]),
     ] {
         let mut rig = Rig::new(state, state);
         let said = rig.settle().to_lowercase();
         for want in wants {
             assert!(said.contains(&want.to_lowercase()), "{state}: {want}: {said}");
+        }
+        // Who is to play is said by name, not only shown by the clock.
+        if state == "waiting" {
+            assert!(rig.names.iter().any(|n| n.ends_with(", to play")), "{:?}", rig.names);
         }
     }
 }

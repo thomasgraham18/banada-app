@@ -172,6 +172,17 @@ impl GameRoom {
         GameRoom { solo, solo_dir: data_dir, closed, arrivals, ..Default::default() }
     }
 
+    /// Has the owner opened Plinko to this player? The site's last word.
+    pub fn plinko_open(&self) -> bool {
+        self.closed.plinko
+    }
+
+    /// The screen tests open it whatever the site says, until it says again.
+    #[cfg(feature = "ui-testing")]
+    pub fn open_plinko(&mut self) {
+        self.closed.plinko = true;
+    }
+
     /// Home's line about newly opened games, until the room has been seen.
     pub fn new_at_the_table(&self) -> Option<String> {
         let names: Vec<&str> = kinds().filter(|k| self.arrivals.fresh.contains(&k.game)).map(|k| k.name).collect();
@@ -190,6 +201,10 @@ impl GameRoom {
         self.closed = closed.clone();
         if self.lobby.chosen.and_then(lobby::games::Choice::table).is_some_and(|g| self.closed.held.contains(&g)) {
             self.lobby.chosen = None;
+        }
+        if !closed.plinko {
+            // No tabs are left to leave the Solo one by.
+            (self.lobby.filter, self.lobby.chosen) = (Default::default(), self.lobby.chosen.filter(|c| *c != lobby::games::Choice::Page(Page::Plinko)));
         }
         let Some(dir) = &self.solo_dir else { return };
         if let Ok(bytes) = serde_json::to_vec(&self.closed) {
@@ -439,6 +454,11 @@ impl GameRoom {
             self.at = Some((id, None));
             self.save_solo();
         }
+    }
+
+    /// What the site last said of the hands of the day.
+    pub(super) fn today(&mut self, line: Option<String>) {
+        self.lobby.today = line;
     }
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) -> Option<Nav> {

@@ -220,6 +220,9 @@ pub struct BuddySave {
     /// He has paid for the tour: once for each buddy.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub toured: bool,
+    /// Mr. Walrus's rigged practice hand has been laid out: never twice.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub practised: bool,
     /// The tour's free treat was handed over.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub tour_treat: bool,
@@ -518,12 +521,16 @@ pub struct Settings {
     pub card_volume: Option<u8>,
     /// No tap on the buttons. Its volume is `card_volume`.
     pub skip_clicks: bool,
+    /// Windows' own mouse pointer, not the mitten.
+    pub skip_mitten: bool,
     /// No music at the card tables.
     pub skip_table_music: bool,
     /// Its volume's notch, as for the cards.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub music_volume: Option<u8>,
-    /// No wind and fire in the room at Igloo 21. Its volume is `place_volume`.
+    /// The music around Banada is paused (the key in the title bar).
+    pub pause_music: bool,
+    /// No wind and fire in the igloo, at every game played there. Its volume is `place_volume`.
     pub skip_room_sound: bool,
     /// Home stays quiet: no wind, fire or steps.
     pub skip_place_sounds: bool,
@@ -685,8 +692,10 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         skip_card_sounds: take(&mut fields, "skip_card_sounds"),
         card_volume: take(&mut fields, "card_volume"),
         skip_clicks: take(&mut fields, "skip_clicks"),
+        skip_mitten: take(&mut fields, "skip_mitten"),
         skip_table_music: take(&mut fields, "skip_table_music"),
         music_volume: take(&mut fields, "music_volume"),
+        pause_music: take(&mut fields, "pause_music"),
         skip_room_sound: take(&mut fields, "skip_room_sound"),
         skip_place_sounds: take(&mut fields, "skip_place_sounds"),
         place_volume: take(&mut fields, "place_volume"),
@@ -769,6 +778,7 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         told_open: read(take("told_open")),
         tour: read(take("tour")),
         toured: read(take("toured")),
+        practised: read(take("practised")),
         tour_treat: read(take("tour_treat")),
     }
 }

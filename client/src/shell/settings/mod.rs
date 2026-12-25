@@ -80,8 +80,8 @@ pub enum Ask {
     Sent,
     /// What goes with a note.
     WithNote,
-    /// A font's licence.
-    Font(usize),
+    /// A font's licence, or all of them.
+    Licence(super::credits::Read),
     /// Not a question: "Go to it" wants the Help section.
     GoHelp,
 }
@@ -243,8 +243,8 @@ fn body(ui: &mut egui::Ui, size: Size, desk: &mut Desk, report: &mut ReportForm,
                     ui.set_max_width(ui.available_width().min(size.px(900.0)));
                     picked = picked.or(results(ui, size, desk, &list, &find.trim().to_lowercase(), &name));
                 } else if shown == Tab::Credits {
-                    if let Some(font) = super::credits::show(ui, size) {
-                        *desk.ask = Some(Ask::Font(font));
+                    if let Some(read) = super::credits::show(ui, size) {
+                        *desk.ask = Some(Ask::Licence(read));
                     }
                 } else {
                     group(ui, size, desk, &list, shown);
@@ -285,14 +285,14 @@ fn section(ui: &mut egui::Ui, size: Size, desk: &Desk, tab: Tab, name: &str, cho
     let square = egui::Rect::from_min_size(pos2(rect.left() + size.px(left), rect.center().y - art.y / 2.0), art);
     let picture = |painter: &egui::Painter, what: Sticker| sticker::paint_in(painter, sticker::fitted(square, what, 0.5), what, Default::default());
     match tab {
-        Tab::Look => picture(painter, Sticker::SnowGlobe),
-        Tab::Open => picture(painter, Sticker::Gate),
+        Tab::Look => picture(painter, Sticker::IconLook),
+        Tab::Open => picture(painter, Sticker::IconOpen),
         Tab::Buddy => kit::buddy3d::paint_head(painter, &buddy::of(desk.cx.settings.get()), egui::Rect::from_center_size(square.center(), vec2(art.y, art.y)), 1.0),
-        Tab::Friends => picture(painter, Sticker::LongTable),
-        Tab::Pc => picture(painter, Sticker::PlaceLighthouse),
-        Tab::Updates => picture(painter, Sticker::PlaceDepot),
-        Tab::Help => picture(painter, Sticker::Mailbox),
-        Tab::Credits => picture(painter, Sticker::CampfireA),
+        Tab::Friends => picture(painter, Sticker::IconFriends),
+        Tab::Pc => picture(painter, Sticker::IconPc),
+        Tab::Updates => picture(painter, Sticker::IconUpdates),
+        Tab::Help => picture(painter, Sticker::IconHelp),
+        Tab::Credits => picture(painter, Sticker::IconCredits),
     }
     let mut right = rect.right() - size.px(14.0);
     if new && !narrow {
@@ -348,7 +348,7 @@ fn results(ui: &mut egui::Ui, size: Size, desk: &mut Desk, list: &[Opt], find: &
     let n = tools.len() + hits.len();
     if n == 0 {
         pieces::middle(ui, size, "nothing", 520.0, |ui| {
-            pieces::nothing(ui, size, Sticker::Spyglass, "Nothing by that name", "Try another word, like \u{201c}sound\u{201d}, \u{201c}friends\u{201d} or \u{201c}size\u{201d}.");
+            pieces::nothing(ui, size, Sticker::IconCheck, "Nothing by that name", "Try another word, like \u{201c}sound\u{201d}, \u{201c}friends\u{201d} or \u{201c}size\u{201d}.");
         });
         return None;
     }
@@ -429,10 +429,12 @@ fn asks(ui: &mut egui::Ui, cx: &mut Cx, state: &mut State, account: &mut Account
             }
             okay(ui, "Okay")
         }),
-        Ask::Font(font) => {
-            let (title, licence) = super::credits::FONT_LICENCES[font];
-            pieces::ask(ui, size, "font", accent, title, |ui| {
-                parts::para(ui, size, licence, mono, 14.5, kit::pal::muted());
+        Ask::Licence(read) => {
+            let (title, licence) = read.words();
+            pieces::ask(ui, size, "licence", accent, title, |ui| {
+                // Long ones: Close stays in sight under them.
+                let most = (ui.ctx().content_rect().height() - size.px(330.0)).max(size.px(150.0));
+                parts::long(ui, size, licence, most);
                 okay(ui, "Close")
             })
         }
@@ -469,11 +471,6 @@ fn sent(accounts: bool) -> [String; 4] {
          place to about 10 km go to Open-Meteo, which also sees your internet address."
             .to_owned(),
     ]
-}
-
-/// A grey line in the middle, for Credits.
-pub(super) fn centred_muted(ui: &mut egui::Ui, size: Size, words: &str) {
-    parts::centred(ui, size, words, text, 17.0, kit::pal::muted());
 }
 
 #[cfg(test)]

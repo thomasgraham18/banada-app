@@ -9,13 +9,13 @@ use std::time::Duration;
 
 mod bets;
 mod book;
+pub(super) mod practice;
 pub(in crate::shell::games) mod rare;
 pub(super) mod solo;
 pub(super) mod tonight;
 
 use banada_core::blackjack::SideKind;
 use super::{
-    full_table::Places,
     tabletop::{self, Stage, Top, TopRow},
     *,
 };
@@ -25,7 +25,7 @@ use crate::{
         economy::{walrus, walrus_would_help, WALRUS_TO},
         stats,
     },
-    shell::buddy::tale,
+    shell::{buddy::tale, presence::Scene},
 };
 
 /// The week's third side bet, by this PC's clock (the friends' table goes by
@@ -44,7 +44,7 @@ pub(super) fn side_words_of(kind: SideKind) -> (&'static str, &'static str, &'st
     match kind {
         SideKind::Pairs => ("Pairs", "Your first two cards are a pair.", "8 or 25 to 1"),
         SideKind::Poker => ("21+3", "Your two cards and the Walrus's open one, as a poker hand.", "up to 100 to 1"),
-        SideKind::Bounty => ("King's Bounty", "Your first two cards make 20.", "up to 500 to 1"),
+        SideKind::Bounty => ("King's Bounty", "Your first two cards are both worth 10.", "up to 500 to 1"),
         SideKind::Bust => ("Bust", "The Walrus goes over 21: the more cards it takes him, the more it pays. Decided when the round ends.", "up to 250 to 1"),
         SideKind::Lucky => ("Lucky Three", "Your two cards and the Walrus's open one make 19, 20 or 21.", "up to 500 to 1"),
         SideKind::Match => ("Match the Walrus", "Your cards of the same rank as his open one. Two matches add up.", "up to 28 to 1"),
@@ -91,6 +91,22 @@ pub struct Cards {
     tonight: tonight::Tonight,
     /// What they came to, once you are up.
     pub(super) slip: Option<tonight::Slip>,
+    /// The tour's rigged practice hand, while it is out.
+    practice: Option<Box<practice::Hand>>,
+}
+
+impl Cards {
+    /// Which Igloo 21 is on screen, for Discord.
+    pub(super) fn scene(&self) -> Scene {
+        match self.mode {
+            Mode::Solo => Scene::Igloo,
+            Mode::Today => Scene::Daily,
+            Mode::Friends => {
+                let (friends, taken) = self.table.company();
+                Scene::IglooFriends { friends, taken, seats: banada_core::table::SEATS }
+            }
+        }
+    }
 }
 
 /// His lines for one visit (none most of the time), and which is showing.
@@ -102,7 +118,7 @@ struct Story {
 
 impl Default for Cards {
     fn default() -> Self {
-        Cards { solo: Default::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, story: None, rules: false, book: false, tonight: Default::default(), slip: None }
+        Cards { solo: Default::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, story: None, rules: false, book: false, tonight: Default::default(), slip: None, practice: None }
     }
 }
 
@@ -127,6 +143,26 @@ impl Money {
         if self.play { thousands(n) } else { self.of(n).short() }
     }
 
+    /// `short` with every digit kept, "277.5M": what is about to be bet is
+    /// said to the shell it adds up to.
+    pub(super) fn whole(self, n: u32) -> String {
+        let short = self.short(n);
+        let name = short.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ',');
+        if self.play || name.is_empty() {
+            return short;
+        }
+        let digits = self.of(n).to_string();
+        let lead = digits.len() - (digits.len() - 1) / 3 * 3;
+        let rest = digits[lead..].trim_end_matches('0');
+        let point = if rest.is_empty() { "" } else { "." };
+        format!("{}{point}{rest}{name}", &digits[..lead])
+    }
+
+    /// How much a round came to, up or down, half chips and all.
+    pub(super) fn change(self, gain: Gain) -> String {
+        if self.play { thousands(gain.shells.unsigned_abs() as u32) } else { gain.at(self.unit).1.short() }
+    }
+
     fn noun(self, n: u32) -> &'static str {
         match (self.play, self.of(n) == 1) {
             (true, true) => "chip",
@@ -146,7 +182,7 @@ impl Money {
 /// What one hand of `stake` brings or costs if it ends so: the rules' own sum.
 fn if_it_ends(stake: Stake, outcome: Outcome) -> Gain {
     let hand = rules::Hand { cards: vec![], doubled: false, done: true, outcome: Some(outcome) };
-    Round { stake, dealer: vec![], hands: vec![hand], asks: false, insured: 0, sides: Vec::new() }.gain()
+    Round { stake, dealer: vec![], hands: vec![hand], asks: false, insured: 0, sides: Vec::new(), half: false }.gain()
 }
 
 /// The same without the sign, with its noun: "1.8B shells", "1 sardine".
@@ -206,12 +242,12 @@ pub(super) struct Question {
 }
 
 pub(super) fn question_words(round: &Round, money: Money) -> Question {
-    let cost = round.insurance().unwrap_or(0);
+    let cost = Gain { shells: round.insurance().unwrap_or(0).into(), halves: round.insurance_halves().into(), ..Gain::default() };
     if round.even_money() {
         let now = amount_of(if_it_ends(round.stake, Outcome::EvenMoney), money);
         Question { yes: format!("take {now} now"), shows: "Even money" }
     } else {
-        Question { yes: format!("{} more", money.short(cost)), shows: "Insurance" }
+        Question { yes: format!("{} more", money.change(cost)), shows: "Insurance" }
     }
 }
 
@@ -224,7 +260,8 @@ impl Cards {
         self.hear_the_friends(&mut table);
         table.left();
         let slip = self.tonight.get_up();
-        *self = Cards { solo: self.solo.kept(), daily, table, mode: self.mode, slip, ..Cards::default() };
+        let practice = self.practice.take();
+        *self = Cards { solo: self.solo.kept(), daily, table, mode: self.mode, slip, practice, ..Cards::default() };
     }
 
     /// What the friends' table saw of your evening since it was last asked.
@@ -238,7 +275,8 @@ impl Cards {
     }
 
     /// Debug builds: `hand`, `lost`, `pushed`, `bust`, `blackjack`, `split` or
-    /// `both` (split, and over), `four` (hands), `insurance`, `even` or
+    /// `both` (split, and over), `four` (hands), `six` and `crowd`
+    /// (every place, split), `insurance`, `even` or
     /// `surrendered` on the table; with several places `places` (mid hand),
     /// `places-over`, `bets` (not dealt yet).
     #[cfg(debug_assertions)]
@@ -291,6 +329,20 @@ impl Cards {
                     rules::stand(s);
                 }
                 "four" => rules::set_up(s, Stake::Shells(25), &[5, 24], &[&[7, 28, 14, 16], &[20, 2, 40], &[33, 0], &[7, 17]]),
+                // Three places with every side bet on: two hands each, or four
+                // in the middle and one on either side.
+                "six" | "crowd" => {
+                    let hands: &[&[u8]] = if *word == "six" { &[&[7, 28, 14, 16], &[20, 2, 40]] } else { &[&[7, 28, 14, 16], &[20, 2, 40, 14], &[33, 0, 16], &[7, 17, 1]] };
+                    let mut place = |hands: &[&[u8]]| {
+                        rules::set_up(s, Stake::Shells(25), &[5, 24], hands);
+                        rules::set_sides(s, [5, 10, 25], third_now());
+                        s.table.round.clone()
+                    };
+                    let side = place(if *word == "six" { hands } else { &[&[9, 29, 15]] });
+                    let _ = place(hands);
+                    s.table.beside = side.iter().chain(&side).cloned().collect();
+                    s.table.spots = vec![1, 2, 0];
+                }
                 "insurance" | "even" => {
                     let mine: &[u8] = if *word == "even" { &[13, 11] } else { &[9, 33] };
                     rules::set_up(s, Stake::Shells(25), &[0, 24], &[mine]);
@@ -381,6 +433,39 @@ impl Cards {
         self.daily.home_line(ctx, settings, friends)
     }
 
+    /// Mr. Walrus lays out his practice hand.
+    pub(super) fn practise(&mut self) {
+        self.practice = Some(Box::new(practice::Hand::new()));
+    }
+
+    /// And clears it away: the next hand is real.
+    pub(super) fn practised(&mut self) {
+        self.practice = None;
+    }
+
+    pub(super) fn practising(&self) -> Option<practice::Practice> {
+        self.practice.as_ref().map(|p| p.phase())
+    }
+
+    /// Solo's page with the practice hand's table and save in place of the
+    /// player's own.
+    fn practice_page(&mut self, ui: &mut egui::Ui, stage: &Stage, desk: &mut Desk, offered: bool, time: f64) -> Option<Nav> {
+        let mut hand = self.practice.take()?;
+        hand.update(time, desk.moves);
+        std::mem::swap(&mut self.solo, &mut hand.solo);
+        let mut his = Desk { igloo: &mut hand.igloo, settings: &mut *desk.settings, notes: &mut *desk.notes, moves: desk.moves, village: &mut *desk.village };
+        let dealt = his.igloo.get().table.round.is_some();
+        let nav = self.solo_page(ui, stage, &mut his, offered, time);
+        std::mem::swap(&mut self.solo, &mut hand.solo);
+        // Deal was pressed: the rigged cards go down.
+        if !dealt && std::mem::take(&mut hand.solo.deal_pressed) {
+            hand.deal();
+        }
+        ui.ctx().request_repaint_after(Duration::from_millis(100));
+        self.practice = Some(hand);
+        nav
+    }
+
     pub(super) fn solo(&mut self) {
         if self.mode != Mode::Solo {
             self.mode = Mode::Solo;
@@ -417,6 +502,7 @@ impl Cards {
             ui.allocate_rect(page, Sense::hover());
             let stage = Stage::new(ui.ctx(), page);
             match mode {
+                Mode::Solo if self.practice.is_some() => nav = self.practice_page(ui, &stage, desk, offered, time),
                 Mode::Solo => nav = self.solo_page(ui, &stage, desk, offered, time),
                 // The full table of the hands of the day, the top row over it.
                 Mode::Today if self.daily.on_ice(desk.settings.get()) => {
@@ -424,10 +510,8 @@ impl Cards {
                     nav = self.top(ui, &stage, desk, mode, offered, desk.igloo.get().clone()).or(go);
                 }
                 Mode::Friends | Mode::Today => {
-                    let mut shown = desk.igloo.get().clone();
-                    if let Some(shells) = self.table.purse().filter(|_| mode == Mode::Friends) {
-                        shown.shells = shells;
-                    }
+                    let save = desk.igloo.get();
+                    let shown = if mode == Mode::Friends { self.table.shown(save) } else { save.clone() };
                     if mode == Mode::Friends {
                         // The full table, the top row over it.
                         let mut whole = ui.new_child(egui::UiBuilder::new().id_salt("friends").max_rect(page));
@@ -447,7 +531,11 @@ impl Cards {
         });
         if self.book {
             // The same held-back counts as the key that opened it.
-            let save = if mode == Mode::Solo { self.solo.purse(desk.igloo.get()) } else { desk.igloo.get().clone() };
+            let save = match mode {
+                Mode::Solo => self.solo.purse(desk.igloo.get()),
+                Mode::Friends => self.table.shown(desk.igloo.get()),
+                Mode::Today => desk.igloo.get().clone(),
+            };
             if book::show(ui.ctx(), &save) {
                 self.book = false;
                 ui.ctx().request_repaint();
@@ -460,6 +548,7 @@ impl Cards {
     /// be seen.
     fn top(&mut self, ui: &mut egui::Ui, stage: &Stage, desk: &mut Desk, mode: Mode, offered: bool, shown: IglooSave) -> Option<Nav> {
         let note: Option<(String, Color32)> = match mode {
+            Mode::Solo if self.solo.practice => Some((super::purse::PRACTICE.to_owned(), kit::pal::muted())),
             Mode::Solo => None,
             Mode::Friends => None,
             Mode::Today => self.daily.at_table().then(|| ("play chips here".to_owned(), kit::pal::muted())),
@@ -472,16 +561,21 @@ impl Cards {
             chosen: modes.iter().position(|m| *m == mode).unwrap_or(0),
             right: Some("Rules"),
             // The room's sound, where the build has it.
-            also: crate::services::place_sounds::has_room().then(|| if desk.settings.get().skip_room_sound { "Room sound off" } else { "Room sound on" }),
+            also: tabletop::room_sound(desk.settings),
+            extra: None,
             save: &shown,
             note: note.as_ref().map(|(words, color)| (words.as_str(), *color)),
             // The daily hands keep no book.
+            short: false,
             book: (mode != Mode::Today).then(|| rare::have(&shown)),
         };
-        // Solo's table draws its own room.
+        // The full tables draw their own room, and the row goes over them: a
+        // wall drawn now would lie across their felt.
+        let line = stage.raised(ui.max_rect().top()).at(0.0, stage.pick(44.0, 23.0)).y;
+        let door = crate::shell::games::full_table::ice::door_sides(&crate::shell::games::full_table::Places::long(ui.max_rect()), line, tabletop::row_foot(stage, ui.max_rect().top()));
         let pressed = match mode {
-            Mode::Solo => tabletop::top_row_bare(ui, stage, &row, desk.moves),
-            Mode::Today if self.daily.on_ice(desk.settings.get()) => tabletop::top_row_bare(ui, stage, &row, desk.moves),
+            Mode::Solo | Mode::Friends => tabletop::top_row_beside(ui, stage, &row, desk.moves, door),
+            Mode::Today if self.daily.on_ice(desk.settings.get()) => tabletop::top_row_beside(ui, stage, &row, desk.moves, door),
             _ => tabletop::top_row(ui, stage, &row, desk.moves),
         };
         match pressed {
@@ -494,10 +588,11 @@ impl Cards {
                 self.solo.leave();
                 ui.ctx().request_repaint();
             }
-            Some(Top::Also) => {
-                desk.settings.update(|s| s.skip_room_sound = !s.skip_room_sound);
+            Some(Top::Also(_)) => {
+                tabletop::turn_room_sound(desk.settings);
                 ui.ctx().request_repaint();
             }
+            Some(Top::Extra) => {}
             Some(Top::Book) => {
                 (self.book, self.rules) = (true, false);
                 ui.ctx().request_repaint();
@@ -530,7 +625,8 @@ impl Cards {
         let asked = desk.igloo.get().table.asking();
         let line = story.lines.get(story.at)?;
         if story.lines.len() == 1 {
-            let greeting = !self.solo.played && !self.solo.helped && !busy && !desk.igloo.get().table.playing();
+            // Cleaned out, what he says about that comes first.
+            let greeting = !self.solo.played && !self.solo.helped && self.solo.cleaned.is_none() && !busy && !desk.igloo.get().table.playing();
             return greeting.then(|| line.clone());
         }
         // His name: it goes on by itself, also over a hand being played.
@@ -552,15 +648,8 @@ impl Cards {
     /// Igloo 21's rules in a pop-up under "Rules", until "Rules" again,
     /// Escape or a click beside it. True when the odds were asked for.
     fn rules_panel(&mut self, ui: &mut egui::Ui, page: Rect, mode: Mode, desk: &mut Desk) -> bool {
-        let places = Places::long(page);
-        let beside = ui.interact(page, ui.scope_id().with("rules-behind"), Sense::click());
-        ui.painter().rect_filled(page, 0, Color32::from_rgba_unmultiplied(7, 11, 31, 128));
         let unit = economy::bet_unit(desk.igloo.get());
         let money = Money { unit, play: mode == Mode::Today };
-        let small = places.small;
-        let pick = |big: f32, little: f32| places.len(if small { little } else { big }).max(if small { little * 0.85 } else { big * 0.7 });
-        let (size, name_wide, gap) = (pick(15.0, 12.5), pick(118.0, 96.0), pick(20.0, 12.0));
-        let pad = vec2(pick(30.0, 20.0), pick(24.0, 16.0));
         let mut lines: Vec<(String, String)> = vec![
             ("The game".into(), "Get closer to 21 than the Walrus without going over. He stands on 17.".into()),
             ("Blackjack".into(), "An ace and a ten as your first two cards. Pays 3 to 2.".into()),
@@ -581,48 +670,7 @@ impl Cards {
         if mode != Mode::Today {
             lines.extend(key_lines(mode, third_now().name()));
         }
-        let right = page.right() - places.len(if small { 190.0 } else { 292.0 });
-        let top = page.top() + places.len(if small { 72.0 } else { 78.0 }).max(64.0);
-        let wide = (places.len(640.0).max(460.0)).min(page.width() - 24.0);
-        let left = (right - wide).max(page.left() + 12.0);
-        let room = Rect::from_min_max(pos2(left, top), pos2(left + wide, page.bottom() - 12.0));
-        let mut over = ui.new_child(egui::UiBuilder::new().id_salt("rules").max_rect(room));
-        let mut odds = false;
-        let cyan = kit::pal::cyan();
-        let ground = Color32::from_rgb(7, 11, 31);
-        let glow = over.painter().add(egui::Shape::Noop);
-        let shown = egui::Frame::new().fill(ground).stroke(Stroke::new(2.0, cyan)).corner_radius(14).inner_margin(egui::Margin::symmetric(pad.x as i8, pad.y as i8)).show(&mut over, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = pick(8.0, 5.0);
-            ui.label(RichText::new("Igloo 21").font(kit::script(pick(32.0, 24.0))).color(kit::pal::warm_white()));
-            egui::ScrollArea::vertical().max_height(room.height() - pad.y * 2.0 - pick(80.0, 60.0)).show(ui, |ui| {
-                for (name, what) in &lines {
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = gap;
-                        let (rect, _) = ui.allocate_exact_size(vec2(name_wide, size * 1.3), Sense::hover());
-                        ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, name, text_strong(size), cyan);
-                        ui.add(egui::Label::new(RichText::new(what).font(text(size)).color(kit::pal::text())).wrap());
-                    });
-                }
-                odds = super::odds_link(ui, desk.settings.get());
-            });
-        });
-        let card = shown.response.rect;
-        let shadow = egui::epaint::Shadow { offset: [0, 0], blur: 18, spread: 1, color: cyan.gamma_multiply(0.38) };
-        over.painter().set(glow, shadow.as_shape(card, 14));
-        // Its thicker lip, and the tail up to "Rules".
-        over.painter().hline(card.left() + 10.0..=card.right() - 10.0, card.bottom() - 2.5, Stroke::new(3.0, cyan));
-        let x = (page.right() - places.len(if small { 56.0 } else { 72.0 }) - 8.0).clamp(card.left() + 18.0, card.right() - 18.0);
-        let tail = vec![pos2(x - 8.0, card.top() + 1.0), pos2(x, card.top() - 7.0), pos2(x + 8.0, card.top() + 1.0)];
-        over.painter().add(egui::Shape::convex_polygon(tail.clone(), ground, Stroke::NONE));
-        over.painter().add(egui::Shape::line(tail, Stroke::new(2.0, cyan)));
-        // A click beside it closes it (not one that opened it).
-        let on_card = ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| card.contains(p));
-        if beside.clicked() && !on_card {
-            self.rules = false;
-            ui.ctx().request_repaint();
-        }
-        odds
+        super::rules_sheet::show(ui, page, "Igloo 21", &lines, desk.settings.get(), &mut self.rules)
     }
 }
 

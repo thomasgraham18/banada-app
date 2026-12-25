@@ -10,6 +10,7 @@ use super::{
     draw::{self, ink, rgb, rgba, Xf},
     keys,
     labels::{mono, sans},
+    lock,
     motion,
     places::{Move, Places},
     Scene,
@@ -114,7 +115,11 @@ pub(in crate::shell::games) fn watch_space(ui: &egui::Ui) {
 /// Space as Stand's second key. `ready`: the cards have landed and Stand can
 /// be pressed.
 fn space_stands(ui: &egui::Ui, ready: bool) -> bool {
-    let id = Id::unique("full-table-stand");
+    space_settled(ui, Id::unique("full-table-stand"), ready)
+}
+
+/// Space, once what it presses (`id`) has been ready for a moment.
+fn space_settled(ui: &egui::Ui, id: Id, ready: bool) -> bool {
     let (now, frame) = (ui.input(|i| i.time), ui.ctx().cumulative_frame_nr());
     // (since, the last frame it was ready)
     let seen = ui.data(|d| d.get_temp::<(f64, u64)>(id)).filter(|s| frame <= s.1 + 1);
@@ -126,6 +131,13 @@ fn space_stands(ui: &egui::Ui, ready: bool) -> bool {
     ui.data_mut(|d| d.insert_temp(id, (since, frame)));
     let fresh = ui.data(|d| d.get_temp::<Spaced>(Id::unique("full-table-space"))).is_some_and(|s| s.fresh);
     fresh && now - since >= STAND_SETTLES && typed(ui, Letter::Space)
+}
+
+/// Space as No thanks' second key, with Stand's guard: a burst of presses
+/// that dealt the hand never answers the question.
+pub(in crate::shell::games) fn space_declines(ui: &egui::Ui, ready: bool) -> bool {
+    // Its own clock: the resting Stand under the question keeps Stand's.
+    space_settled(ui, Id::unique("full-table-declines"), ready)
 }
 
 /// Was Space just typed, for the table? Taken if so.
@@ -157,6 +169,13 @@ pub(in crate::shell::games) struct RackChip<'a> {
     pub label: &'a str,
     /// "60M chip"; ", picked" is added to the picked one's.
     pub name: &'a str,
+    /// How much of its price is left to bet: under 1 it can't be afforded.
+    pub near: f32,
+}
+
+/// How much of a chip worth `price` the `left` chips are.
+pub(in crate::shell::games) fn near(left: u64, price: u32) -> f32 {
+    (left as f64 / f64::from(price.max(1))) as f32
 }
 
 /// What was done with the rack.
@@ -182,8 +201,20 @@ fn kbd_size(painter: &egui::Painter, places: &Places, words: &str) -> Vec2 {
     vec2(side.max(said.x + places.len(6.0)), side)
 }
 
+/// Where `rect`'s key and the letters on its corners are, for an outline that
+/// runs round them all, as wide on both sides. `spaced`: Space is on its right
+/// corner.
+pub(in crate::shell::games) fn with_letters(ui: &egui::Ui, places: &Places, rect: Rect, spaced: bool) -> Rect {
+    let area = places.area(rect);
+    let one = kbd_size(ui.painter(), places, "S") / 2.0;
+    let side = if spaced { kbd_size(ui.painter(), places, "Space").x / 2.0 } else { one.x };
+    // The key's own foot; more would lie on the felt's edge.
+    let foot = places.len(4.0);
+    Rect::from_min_max(area.min - vec2(side, one.y), area.max + vec2(side, foot))
+}
+
 /// A key's letter in its little box, its middle at `c`.
-fn kbd(painter: &egui::Painter, places: &Places, c: Pos2, words: &str, color: Color32, fill: Color32) {
+pub(super) fn kbd(painter: &egui::Painter, places: &Places, c: Pos2, words: &str, color: Color32, fill: Color32) {
     let size = places.label(places.pick(10.0, 8.5));
     let galley = painter.layout_no_wrap(words.to_uppercase(), kit::mono_bold(size), color);
     let area = Rect::from_center_size(c, kbd_size(painter, places, words));
@@ -193,22 +224,31 @@ fn kbd(painter: &egui::Painter, places: &Places, c: Pos2, words: &str, color: Co
 
 /// The chips of the rack, and what was done with one by the pointer or by its
 /// number. `picked`: the one lifted (none: any number past the last).
+/// One that can't be afforded only shakes.
 pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &mut Scene, chips_shown: &[RackChip], picked: usize, enabled: bool) -> Option<Racked> {
     let mut clicked = None;
     scene.faces = chips_shown.iter().map(|c| c.label.to_owned()).collect();
     for (i, chip) in chips_shown.iter().enumerate() {
         let d = places.len(places.rack_d);
         let centre = places.at(places.rack_chip(i));
-        let on = i == picked;
-        let name = if on { format!("{}, picked", chip.name) } else { chip.name.to_owned() };
+        let shut = chip.near < 1.0;
+        let free = scene.locks.step(i, chip.near, scene.now, scene.moves);
+        let on = i == picked && !shut;
+        let name = if shut { format!("{}, not enough left", chip.name) } else if on { format!("{}, picked", chip.name) } else { chip.name.to_owned() };
         let round = Rect::from_center_size(centre, Vec2::splat(d));
         let response = press(ui, id(("chip", i)), round, &name, enabled);
         // Only the chip itself is it, not its square's corners.
         let near = |p: Option<Pos2>| p.is_none_or(|p| p.distance(centre) <= d / 2.0 + 1.0);
         let over = enabled && response.hovered() && near(response.hover_pos());
+        if over {
+            ui.ctx().set_cursor_icon(if shut { CursorIcon::NotAllowed } else { CursorIcon::Grab });
+        }
+        let shows = over || response.has_focus();
+        let peek = scene.motion.glide(motion::key("peek", i), pos2(if shows { 1.0 } else { 0.0 }, 0.0), 0.18, draw::EASE).x;
         let down = over && response.is_pointer_button_down_on();
         // The picked chip stands out of the rack; the small table's less.
         let (lift, scale) = match () {
+            _ if free < 1.0 => (0.0, 1.0),
             _ if on => places.pick((-12.0, 1.18), (-6.0, 1.14)),
             _ if down => (-2.0, 0.95),
             _ if over => (-6.0, 1.0),
@@ -216,7 +256,7 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
         };
         let at = scene.motion.glide(motion::key("rack", i), pos2(lift, scale), 0.16, LIFT);
         let mut shapes = Vec::new();
-        if on {
+        if on && free >= 1.0 {
             // A dark drop under it, then a glow of its own colour.
             let drop = centre + vec2(0.0, places.len(10.0));
             shapes.push(Shape::from(Shadow { offset: [0, 0], blur: places.len(8.0).min(255.0) as u8, spread: 0, color: Color32::from_black_alpha(160) }.as_shape(Rect::from_center_size(drop, Vec2::splat(d * 0.86)), d)));
@@ -225,17 +265,30 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
                 shapes.push(Shape::from(glow.as_shape(Rect::from_center_size(centre, Vec2::splat(d * 0.94)), d)));
             }
         }
-        shapes.extend(chips::face(ui.painter(), scene.look.chips, centre, d, i, chip.label));
+        let shaken = scene.motion.shake(motion::key("locked", i));
+        let alpha = if enabled { 1.0 } else { 0.3 };
+        if free < 1.0 {
+            scene.motion.busy_until(if free > 0.0 || !shut { scene.now + 0.1 } else { 0.0 });
+            let mut painter = ui.painter().clone();
+            painter.multiply_opacity(alpha);
+            let c = centre + vec2(places.len(shaken), 0.0);
+            lock::Shut { set: scene.look.chips, chip: i, words: chip.label, c, d, near: chip.near, free, peek, timed: scene.timed }.paint(&painter);
+        } else {
+            shapes.extend(chips::face(ui.painter(), scene.look.chips, centre, d, i, chip.label));
+        }
         if response.has_focus() {
             shapes.push(draw::closed(draw::ellipse(centre, d / 2.0 + places.len(4.0), d / 2.0 + places.len(4.0)), places.len(2.0), FOCUS));
         }
-        let alpha = if enabled { 1.0 } else { 0.3 };
         draw::paint(ui.painter(), shapes, Xf { scale: Vec2::splat(at.y), shift: vec2(0.0, places.len(at.x)), alpha, ..Xf::about(centre) });
         if enabled {
-            kbd(ui.painter(), places, centre + vec2(0.0, d / 2.0 + places.len(places.pick(5.5, 3.0))), &(i + 1).to_string(), ink::BODY, ink::GROUND);
+            kbd(ui.painter(), places, centre + vec2(0.0, d / 2.0 + places.len(places.pick(5.5, 3.0))), &(i + 1).to_string(), if shut { ink::BODY.gamma_multiply(0.4) } else { ink::BODY }, ink::GROUND);
         }
         let key = NUMBERS.get(i).and_then(|&n| enabled.then(|| number_typed(ui, n)).flatten());
         if key.is_some() || response.clicked() && enabled && near(response.interact_pointer_pos()) {
+            if shut {
+                scene.motion.nudge(motion::key("locked", i));
+                continue;
+            }
             clicked = Some(match key {
                 Some(Some(side)) => Racked::Side(i, side),
                 Some(None) if on => Racked::Again(i),
@@ -251,14 +304,17 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
     clicked
 }
 
+/// How far a quiet key's edge hangs under its place (units).
+pub(in crate::shell::games) const KEY_EDGE: f32 = 5.0;
+
 /// A quiet key in `rect` (units): a key like the moves' with no light round it
 /// and, when greyed, why under its name.
 fn quiet_key(ui: &mut egui::Ui, places: &Places, rect: Rect, face: &str, why: &str, name: &str, enabled: bool) -> bool {
     let area = places.area(rect);
-    let response = press(ui, id(("out", name)), area, name, enabled);
+    let response = kit::cursor::over_key(press(ui, id(("out", name)), area, name, enabled), enabled);
     let round = places.len(places.pick(13.0, 11.0));
     let dead = Some(rgb(0x333b63));
-    let key = keys::Key { rect: area, round, depth: places.len(5.0), edge: places.len(2.0).max(1.0), color: rgb(0x8b97c6), lit: keys::Lit::None, enabled, dead, fill: cap() };
+    let key = keys::Key { rect: area, round, depth: places.len(KEY_EDGE), edge: places.len(2.0).max(1.0), color: rgb(0x8b97c6), lit: keys::Lit::None, enabled, dead, fill: cap() };
     let shown = key.paint(ui, places.s, &response, id(("out-lit", name)));
     let painter = ui.painter();
     let color = if enabled { rgb(0x8b97c6) } else { rgb(0x69739e) };
@@ -273,6 +329,29 @@ fn quiet_key(ui: &mut egui::Ui, places: &Places, rect: Rect, face: &str, why: &s
         painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
     }
     response.clicked() && enabled
+}
+
+/// A thin key beside the table with its letter in it: "Hands", "Skip ahead".
+/// `on`: what it opens is open. Its letter presses it.
+pub(in crate::shell::games) fn quiet_box(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str, (key, letter): (Letter, &str), name: &str, on: bool) -> bool {
+    let area = places.area(rect);
+    let response = press(ui, id(("box", name)), area, name, true);
+    let typed = typed(ui, key);
+    let painter = ui.painter();
+    let round = places.len(places.pick(12.0, 10.0));
+    let edge = if on || response.hovered() { ink::CYAN } else { ink::LINE };
+    let color = if on || response.hovered() { ink::CYAN } else { ink::TEXT };
+    painter.rect(area, round, rgb(0x0a1130), Stroke::new(places.len(1.0).max(1.0), edge), StrokeKind::Inside);
+    let style = mono(places, places.pick(13.0, 11.5), 0.08, true);
+    let cap = kbd_size(painter, places, letter);
+    let gap = places.len(places.pick(9.0, 6.0));
+    let room = area.width() - cap.x - gap - places.len(8.0);
+    let said = top::words(painter, pos2(area.center().x - (cap.x + gap) / 2.0, area.center().y), Align2::CENTER_CENTER, room, words, &style, color);
+    kbd(painter, places, pos2(said.right() + gap + cap.x / 2.0, area.center().y), letter, color, ink::GROUND);
+    if response.has_focus() {
+        painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
+    }
+    response.clicked() || typed
 }
 
 /// A plain quiet key: Rules-like things beside the table's own.
@@ -303,7 +382,7 @@ pub(in crate::shell::games) fn rack_buttons(ui: &mut egui::Ui, places: &Places, 
         }
         // No room beside the word: the letter sits on the corner, greyed
         // with its key.
-        let inset = places.len(places.pick(1.0, 0.0));
+        let inset = corner_inset(places);
         let color = if look.enabled[i] { rgb(0x8b97c6) } else { rgb(0x69739e) };
         kbd(ui.painter(), places, places.area(rect).min + vec2(inset, inset), cap, color, ink::GROUND);
     }
@@ -351,13 +430,23 @@ pub(in crate::shell::games) fn coral_at(ui: &mut egui::Ui, places: &Places, rect
 /// doesn't glow.
 pub(in crate::shell::games) fn go(ui: &mut egui::Ui, places: &Places, words: &str, under: &str, quiet: bool, enabled: bool) -> bool {
     let pressed = enabled && (typed(ui, Letter::Space) || words == "Repeat" && typed(ui, letter::REPEAT));
-    filled(ui, places, places.coral(), words, under, "Space", quiet, enabled) || pressed
+    // Repeat shows its own letter (Space presses it too).
+    let letter = if words == "Repeat" { "R" } else { "Space" };
+    filled(ui, places, places.coral(), words, under, letter, quiet, enabled) || pressed
+}
+
+/// The lesson's "Next": the coral button in a place of its own, with no letter.
+/// Space and Enter press it too, but where the keyboard is on something else.
+pub(in crate::shell::games) fn next(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str) -> bool {
+    let on_it = ui.memory(|m| m.focused().is_none());
+    let typed = on_it && [Letter::Space, Letter::Enter].map(|k| typed(ui, k)).contains(&true);
+    filled(ui, places, rect, words, "", "", false, true) || typed
 }
 
 #[allow(clippy::too_many_arguments)]
 fn filled(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str, under: &str, letter: &str, quiet: bool, enabled: bool) -> bool {
     let area = places.area(rect);
-    let response = press(ui, id("coral"), area, words, enabled);
+    let response = kit::cursor::over_key(press(ui, id("coral"), area, words, enabled), enabled);
     let p = if enabled { kit::feel::press(ui, &response).clamp(-0.3, 1.0) } else { 0.0 };
     let depth = places.len(6.0);
     let shown = area.translate(vec2(0.0, depth * p));
@@ -395,7 +484,7 @@ fn filled(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str, under: &s
 /// Every key of the card tables, in one place (besides 1 to 5 for the chips
 /// and Space for Deal, and for Stand after a rest): the key and what is
 /// written on it.
-mod letter {
+pub(in crate::shell::games) mod letter {
     use eframe::egui::Key;
     pub const HIT: (Key, &str) = (Key::W, "W");
     pub const STAND: (Key, &str) = (Key::S, "S");
@@ -409,6 +498,117 @@ mod letter {
     /// Undo, Clear, ×2 and Max, in the order they are drawn.
     pub const RACK: [(Key, &str); 4] = [(Key::Z, "Z"), (Key::C, "C"), (Key::X, "X"), (Key::F, "F")];
     pub const REPEAT: Key = Key::R;
+    /// Poker's.
+    pub const FOLD: (Key, &str) = (Key::S, "S");
+    pub const CALL: (Key, &str) = (Key::W, "W");
+    pub const RAISE: (Key, &str) = (Key::D, "D");
+    pub const HANDS: (Key, &str) = (Key::H, "H");
+    pub const SHOW: (Key, &str) = (Key::V, "V");
+    pub const SKIP: (Key, &str) = (Key::Space, "Space");
+    /// Undo, Clear, ×2, Half, Pot, Max.
+    pub const SMALL: [(Key, &str); 6] = [(Key::Z, "Z"), (Key::C, "C"), (Key::X, "X"), (Key::A, "A"), (Key::Q, "Q"), (Key::F, "F")];
+}
+
+/// One key of poker's table.
+#[derive(Clone, Copy)]
+pub(in crate::shell::games) struct PokerKey<'a> {
+    /// Units. A low one is a small key, with its letter on its outer side.
+    pub rect: Rect,
+    /// The key that presses it and what is written for it (`letter`).
+    pub letter: Option<(Letter, &'a str)>,
+    /// Its face and its accessible name.
+    pub words: &'a str,
+    pub color: Color32,
+    /// Flickers on and glows: Raise while chips are laid.
+    pub lit: bool,
+    /// Stays lit in violet: what sized the raise, or the choice made.
+    pub picked: bool,
+    pub enabled: bool,
+}
+
+/// The grey of the keys that are no move.
+pub(in crate::shell::games) const GREY: Color32 = Color32::from_rgb(0x8b, 0x97, 0xc6);
+
+/// Draw it. True: pressed, by the pointer or by its letter.
+pub(in crate::shell::games) fn poker_key(ui: &mut egui::Ui, places: &Places, look: &PokerKey) -> bool {
+    let PokerKey { rect, letter, words, lit, picked, enabled, .. } = *look;
+    let area = places.area(rect);
+    let big = rect.height() >= places.pick(38.0, 28.0);
+    let grey = look.color == GREY;
+    let own = id(("poker", letter.map_or(words, |l| l.1)));
+    let response = press(ui, own, area, words, enabled);
+    let typed = enabled && letter.is_some_and(|l| typed(ui, l.0));
+    let round = places.len(places.pick(13.0, 11.0));
+    let color = if picked && enabled { ink::VIOLET } else { look.color };
+    if picked && enabled {
+        ui.painter().add(light(places, area, round, 14.0, ink::VIOLET.gamma_multiply(0.4)));
+    }
+    let key = keys::Key {
+        rect: area,
+        round,
+        depth: places.len(5.0),
+        edge: places.len(2.0).max(1.0),
+        color,
+        lit: if lit { keys::Lit::Comes } else { keys::Lit::None },
+        enabled,
+        dead: (grey && !big).then(|| rgb(0x333b63)),
+        fill: if picked && enabled { [rgb(0x1a1a47), rgb(0x142150)] } else { cap() },
+    };
+    let shown = key.paint(ui, places.s, &response, own.with("lit"));
+    let painter = ui.painter();
+    let ink_of = match () {
+        _ if enabled => color,
+        _ if grey && !big => rgb(0x69739e),
+        _ => color.gamma_multiply(0.34),
+    };
+    let size = match () {
+        _ if !big => places.pick(13.0, 12.5),
+        _ if words.chars().count() > 10 => places.pick(16.5, 13.5),
+        _ => places.pick(19.0, 16.0),
+    };
+    let style = mono(places, size, if big { 0.07 } else { 0.03 }, true);
+    top::words(painter, shown.center(), Align2::CENTER_CENTER, shown.width() - places.len(20.0), words, &style, ink_of);
+    if let Some((_, written)) = letter {
+        // On the key's edge, clear of the words.
+        let half = kbd_size(painter, places, written) / 2.0;
+        let at = match () {
+            _ if big => shown.min + vec2(places.len(1.5), places.len(0.5)),
+            _ if rect.center().x > places.cx => pos2(shown.right() + places.len(9.0) - half.x, shown.center().y),
+            _ => pos2(shown.left() - places.len(9.0) + half.x, shown.center().y),
+        };
+        kbd(painter, places, at, written, if enabled { color } else { rgb(0x59638c) }, ink::GROUND);
+    }
+    if response.has_focus() {
+        painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
+    }
+    enabled && (response.clicked() || typed)
+}
+
+/// The small keys beside poker's rack, in the order of `Places::small_keys`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::shell::games) enum SmallKey {
+    Undo,
+    Clear,
+    Double,
+    Half,
+    Pot,
+    Max,
+}
+
+/// Undo, Clear, ×2 and Half, Pot, Max. `picked`: what sized the raise, which
+/// stays lit. Returns the one pressed.
+pub(in crate::shell::games) fn small_keys(ui: &mut egui::Ui, places: &Places, enabled: [bool; 6], picked: Option<SmallKey>) -> Option<SmallKey> {
+    use SmallKey::*;
+    let keys = [(Undo, "Undo"), (Clear, "Clear"), (Double, "×2"), (Half, "Half"), (Pot, "Pot"), (Max, "Max")];
+    let mut pressed = None;
+    for (i, rect) in places.small_keys().into_iter().enumerate() {
+        let (which, words) = keys[i];
+        let look = PokerKey { rect, letter: Some(letter::SMALL[i]), words, color: GREY, lit: false, picked: picked == Some(which), enabled: enabled[i] };
+        if poker_key(ui, places, &look) {
+            pressed = Some(which);
+        }
+    }
+    pressed
 }
 
 /// A move's key letter.
@@ -438,15 +638,20 @@ pub(in crate::shell::games) fn move_button(ui: &mut egui::Ui, places: &Places, r
     pressed || typed || spaced
 }
 
-/// A key's other letter, in its top right corner.
+/// How far in from a button's corner the middle of its key letter sits: on the
+/// corner itself, a touch in on the big table, as a chip's number sits on it.
+fn corner_inset(places: &Places) -> f32 {
+    places.len(places.pick(1.0, 0.0))
+}
+
+/// A key's other letter, on its top right corner.
 fn second_key(ui: &egui::Ui, places: &Places, rect: Rect, words: &str, color: Color32, enabled: bool) {
     let area = places.area(rect);
     let painter = ui.painter();
-    let size = kbd_size(painter, places, words);
-    let inset = places.len(places.pick(8.0, 5.0));
-    let at = pos2(area.right() - inset - size.x / 2.0, area.top() + inset + size.y / 2.0);
+    let inset = corner_inset(places);
+    let at = pos2(area.right() - inset, area.top() + inset);
     let color = color.gamma_multiply(if enabled { 1.0 } else { 0.34 });
-    kbd(painter, places, at, words, color, Color32::TRANSPARENT);
+    kbd(painter, places, at, words, color, ink::GROUND);
 }
 
 /// An answer to the insurance or even money question. `offer`: it is the thing
@@ -500,10 +705,9 @@ fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, color: Color32, big: b
         two_lines(painter, places, shown, 6.0, (name, size, 0.02), (under, places.pick(12.0, 10.5)), places.pick(5.0, 3.0), ink_of, Color32::WHITE.gamma_multiply(alpha));
     }
     if !letter.is_empty() {
-        let inset = places.len(places.pick(15.5, 11.0));
-        // A long one ("Space") moves in, so it never hangs over the next button.
-        let across = inset.max(kbd_size(painter, places, letter).x / 2.0 + places.len(3.0));
-        kbd(painter, places, shown.min + vec2(across, inset), letter, ink_of, Color32::TRANSPARENT);
+        // On the corner, like Undo's and Max's.
+        let inset = corner_inset(places);
+        kbd(painter, places, shown.min + vec2(inset, inset), letter, ink_of, ink::GROUND);
     }
     if response.has_focus() {
         painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
@@ -551,4 +755,109 @@ pub(in crate::shell::games) fn tip_button(ui: &mut egui::Ui, places: &Places, am
         painter.rect_stroke(area.expand(3.0), places.len(11.0), Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
     }
     response
+}
+
+#[cfg(test)]
+mod corner_tests {
+    use super::*;
+
+    /// Is a key letter's little box drawn centred on `at`?
+    fn box_at(shape: &Shape, at: Pos2, side: f32) -> bool {
+        match shape {
+            Shape::Rect(r) => r.rect.center().distance(at) < 2.0 && r.rect.height() <= side,
+            Shape::Vec(all) => all.iter().any(|s| box_at(s, at, side)),
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn every_move_and_answer_wears_its_letter_on_the_corner() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        for (w, h) in [(960.0, 660.0), (1280.0, 720.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+            let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
+            let all = [Move::Hit, Move::Stand, Move::Double, Move::Split, Move::Surrender];
+            let moves = places.moves(&all);
+            let answers = places.answers();
+            let input = egui::RawInput { screen_rect: Some(places.rect), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                for ((&which, &rect), name) in all.iter().zip(&moves).zip(["Hit", "Stand", "Double", "Split", "Surrender"]) {
+                    move_button(ui, &places, rect, which, name, false, true);
+                }
+                answer_button(ui, &places, answers[0], "No thanks", "", true, false);
+                answer_button(ui, &places, answers[1], "Insurance", "12 more", true, true);
+            });
+            out.textures_delta.clear();
+            let side = places.len(20.0);
+            for rect in moves.iter().chain(&answers) {
+                let corner = places.area(*rect).min + vec2(corner_inset(&places), corner_inset(&places));
+                assert!(out.shapes.iter().any(|s| box_at(&s.shape, corner, side)), "{w}x{h}: no letter on the corner of {rect:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_key_letter_lies_under_another_key() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let sizes = [(960.0, 660.0), (1280.0, 720.0), (1302.0, 696.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0), (960.0, 1200.0)];
+        for (w, h) in sizes {
+            let room = Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0));
+            for places in [Places::long(room), Places::friends(room)] {
+                let moves = places.moves(&[Move::Hit, Move::Stand, Move::Double, Move::Split, Move::Surrender]);
+                let mut out = ctx.run_ui(Default::default(), |ui| {
+                    let inset = corner_inset(&places);
+                    // What each key covers, with its lower edge.
+                    let keys: Vec<Rect> = moves.iter().map(|r| {
+                        let a = places.area(*r);
+                        Rect::from_min_max(a.min, a.max + vec2(0.0, places.len(5.0)))
+                    }).collect();
+                    for (i, (rect, letter)) in moves.iter().zip(["W", "S", "D", "A", "X"]).enumerate() {
+                        let a = places.area(*rect);
+                        let mut letters = vec![Rect::from_center_size(a.min + vec2(inset, inset), kbd_size(ui.painter(), &places, letter))];
+                        if i == 1 {
+                            letters.push(Rect::from_center_size(a.right_top() + vec2(-inset, inset), kbd_size(ui.painter(), &places, "Space")));
+                        }
+                        for (j, key) in keys.iter().enumerate().filter(|(j, _)| *j != i) {
+                            for l in &letters {
+                                assert!(!l.intersects(*key), "{w}x{h}: a letter of key {i} {l:?} under key {j} {key:?}");
+                            }
+                        }
+                    }
+                });
+                out.textures_delta.clear();
+            }
+        }
+    }
+
+    /// Why ×2 and Max are greyed stands inside their keys, at every size.
+    #[test]
+    fn what_a_greyed_key_says_stays_on_it() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        for (w, h) in [(960.0, 660.0), (1280.0, 720.0), (1280.0, 800.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+            let room = Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0));
+            for places in [Places::long(room), Places::friends(room)] {
+                let look = RackButtons { enabled: [false; 4], double_name: "Double your bet", max_name: "The most", whys: ["at the top", "too few"] };
+                let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(w, h))), ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| {
+                    rack_buttons(ui, &places, &look);
+                });
+                out.textures_delta.clear();
+                let mut said = 0;
+                for shape in &out.shapes {
+                    let Shape::Text(text) = &shape.shape else { continue };
+                    if !["at the top", "too few"].contains(&text.galley.text()) {
+                        continue;
+                    }
+                    said += 1;
+                    let words = text.galley.rect.translate(text.pos.to_vec2());
+                    let keys = places.rack_buttons();
+                    let on = keys.iter().any(|k| places.area(*k).expand(1.0).contains_rect(words));
+                    assert!(on, "{w}x{h}: {:?} {words:?} off its key", text.galley.text());
+                }
+                assert_eq!(said, 2, "{w}x{h}");
+            }
+        }
+    }
 }

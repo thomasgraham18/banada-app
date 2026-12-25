@@ -22,7 +22,6 @@ const GROUND_HEX: &str = "#070b1f";
 const CY: &str = "#7ff0ff";
 const CO: &str = "#ff8a7a";
 const MI: &str = "#5ef2c2";
-const AM: &str = "#ffb36b";
 const VI: &str = "#b49cff";
 const WW: &str = "#fff3e0";
 
@@ -205,7 +204,8 @@ impl Dressed {
 
     /// What people read for its age: "Grown fox", "Elder fox", "Starborn fox".
     pub fn age_name(&self) -> String {
-        if self.night {
+        // A special skin is a secret: it never names itself.
+        if self.night && self.look == 0 {
             self.stage_name(Stage::Elder).replacen("Elder", "Starborn", 1)
         } else {
             self.stage_name(self.stage).to_owned()
@@ -296,7 +296,8 @@ pub fn paint_buddy(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: 
     paint_body(painter, d, foot, size, pose, None);
 }
 
-fn square(foot: Pos2, size: f32) -> Rect {
+/// Where one of `size` is drawn, its drawing's lower edge at `foot`.
+pub fn square(foot: Pos2, size: f32) -> Rect {
     Rect::from_min_size(pos2(foot.x - size / 2.0, foot.y - size), Vec2::splat(size))
 }
 
@@ -543,35 +544,10 @@ fn bear(ground: &str) -> String {
     )
 }
 
-/// The parcel it carries while an update waits (40 x 40): solid, like the
-/// stickers it stands among, so it reads as a box and not as a missing picture.
-pub fn paint_parcel(painter: &Painter, rect: Rect) {
-    const BOX: &str = "M4 14 H36 V20 H34 V36 H6 V20 H4 Z";
-    const BOW: &str = "M20 14 C14 3 6 4 8 9 C9 13 15 14 20 14 C25 14 31 13 32 9 C34 4 26 3 20 14 Z";
-    sprite::paint(painter, "parcel", [0.0, 0.0, 40.0, 40.0], 16.0, rect, Pose::default(), |f| {
-        let edge = f.glow(4.0, crate::pal::amber(), &format!(r##"<g stroke="{AM}" stroke-width="6" stroke-linejoin="round" fill="{AM}"><path d="{BOX}"/><path d="{BOW}"/></g>"##));
-        format!(r##"{edge}<g stroke="{GROUND_HEX}" stroke-width="1.6" stroke-linejoin="round"><rect x="6" y="19" width="28" height="17" fill="#c98a54"/><rect x="4" y="14" width="32" height="6" fill="#e3ab74"/><path d="M17 14 H23 V36 H17 Z" fill="{CO}"/><path d="{BOW}" fill="{CO}"/></g>"##)
-    });
-}
-
 /// The wrapped parcel by the door on Home, for Banada Wrapped.
 pub fn paint_gift(painter: &Painter, rect: Rect) {
     sprite::paint(painter, "gift", [0.0, 0.0, 60.0, 60.0], 20.0, rect, Pose::default(), |f| {
         f.glow(5.0, crate::pal::coral(), &format!(r##"<g fill="{GROUND_HEX}" stroke="{CO}" stroke-width="2.2" stroke-linejoin="round"><rect x="7" y="20" width="46" height="36"/><path d="M30 20 V56 M7 36 H53"/><path d="M30 20 Q17 2 11 14 Q15 22 30 20 Q45 22 49 14 Q43 2 30 20"/></g>"##))
-    });
-}
-
-/// The round "Founding friend, winter 2026" stamp, the same for everyone.
-pub fn paint_stamp(painter: &Painter, rect: Rect) {
-    sprite::paint(painter, "founding", [0.0, 0.0, 170.0, 170.0], 14.0, rect, Pose::default(), |f| {
-        f.glow(4.0, crate::pal::amber(), &format!(r##"<g fill="none" stroke="{AM}" stroke-width="2"><circle cx="85" cy="85" r="78"/><circle cx="85" cy="85" r="49" stroke-dasharray="3 5"/><path d="M61 101 Q61 62 85 62 Q109 62 109 101 Z M78 101 V91 Q78 84 85 84 Q92 84 92 91 V101 M55 101 H115"/></g><path id="top" d="M22 85 A63 63 0 0 1 148 85" fill="none"/><path id="bottom" d="M13 85 A72 72 0 0 0 157 85" fill="none"/><g font-family="DM Mono" font-size="12" letter-spacing="2.5" fill="{AM}" text-anchor="middle"><text><textPath href="#top" startOffset="50%">FOUNDING FRIEND</textPath></text><text><textPath href="#bottom" startOffset="50%">WINTER 2026</textPath></text></g>"##))
-    });
-}
-
-/// The lantern it holds while the server sleeps (34 x 48).
-pub fn paint_lantern(painter: &Painter, rect: Rect) {
-    sprite::paint(painter, "lantern", [0.0, 0.0, 34.0, 48.0], 24.0, rect, Pose::default(), |f| {
-        f.glow(8.0, crate::pal::amber(), &format!(r##"<g fill="none" stroke="{AM}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 Q17 0 25 14"/><rect x="7" y="14" width="20" height="26"/><path d="M17 22 Q12 30 17 34 Q22 30 17 22"/><path d="M5 40 H29"/></g>"##))
     });
 }
 
@@ -598,33 +574,40 @@ pub fn paint_hat(painter: &Painter, rect: Rect, hat: Hat, earned: bool) {
     crate::sticker::paint_in(painter, crate::sticker::fitted(rect, what, 0.5), what, pose);
 }
 
+/// Only its shape: a hat still to be won.
+pub fn paint_hat_shape(painter: &Painter, rect: Rect, hat: Hat, color: Color32) {
+    let what = hat.sticker();
+    let rect = rect.shrink2(rect.size() * 0.06);
+    crate::sticker::paint_shape(painter, crate::sticker::fitted(rect, what, 0.5), what, color);
+}
+
 /// Each achievement's picture, as the Collection's drawing has them.
 fn feat_sticker(feat: Feat) -> Sticker {
     match feat {
-        Feat::Unpacked => Sticker::Hut,
-        Feat::IceLegs => Sticker::SnowRun,
-        Feat::Marathon => Sticker::Bell,
-        Feat::GoneFishing => Sticker::Salmon,
-        Feat::Regular => Sticker::FlagAmber,
-        Feat::ParcelService => Sticker::PlaceDepot,
-        Feat::OpenDoor => Sticker::HatChef,
-        Feat::FullIgloo => Sticker::IglooAwake,
-        Feat::Wardrobe => Sticker::HatToque,
-        Feat::Furniture => Sticker::DeckChair,
-        Feat::Avalanche => Sticker::GreatSpruce,
-        Feat::OutVisiting => Sticker::Mailbox,
-        Feat::Handy => Sticker::Spyglass,
-        Feat::NightWatch => Sticker::SnowLantern,
-        Feat::WeatherReport => Sticker::VanePost,
-        Feat::ClearSkies => Sticker::Balloon,
-        Feat::DugOut => Sticker::Snowballs,
-        Feat::Lookout => Sticker::Lighthouse,
-        Feat::MendedNet => Sticker::FishRack,
-        Feat::CalmWinter => Sticker::Snowman,
-        Feat::DealtIn => Sticker::Igloo21,
-        Feat::CardShark => Sticker::Holdem,
-        Feat::StoneFace => Sticker::StoneStack,
-        Feat::NorthernLights => Sticker::AuroraScarf,
+        Feat::Unpacked => Sticker::FeatUnpacked,
+        Feat::IceLegs => Sticker::FeatIceLegs,
+        Feat::Marathon => Sticker::FeatMarathon,
+        Feat::GoneFishing => Sticker::FeatGoneFishing,
+        Feat::Regular => Sticker::FeatRegular,
+        Feat::ParcelService => Sticker::FeatParcelService,
+        Feat::OpenDoor => Sticker::FeatOpenDoor,
+        Feat::FullIgloo => Sticker::FeatFullIgloo,
+        Feat::Wardrobe => Sticker::FeatWardrobe,
+        Feat::Furniture => Sticker::FeatFurniture,
+        Feat::Avalanche => Sticker::FeatAvalanche,
+        Feat::OutVisiting => Sticker::FeatOutVisiting,
+        Feat::Handy => Sticker::FeatHandy,
+        Feat::NightWatch => Sticker::FeatNightWatch,
+        Feat::WeatherReport => Sticker::FeatWeatherReport,
+        Feat::ClearSkies => Sticker::FeatClearSkies,
+        Feat::DugOut => Sticker::FeatDugOut,
+        Feat::Lookout => Sticker::FeatLookout,
+        Feat::MendedNet => Sticker::FeatMendedNet,
+        Feat::CalmWinter => Sticker::FeatCalmWinter,
+        Feat::DealtIn => Sticker::FeatDealtIn,
+        Feat::CardShark => Sticker::FeatCardShark,
+        Feat::StoneFace => Sticker::FeatStoneFace,
+        Feat::NorthernLights => Sticker::FeatNorthernLights,
     }
 }
 
@@ -640,10 +623,47 @@ pub fn paint_feat(painter: &Painter, rect: Rect, feat: Feat, near: f32) {
     crate::sticker::paint_in(painter, crate::sticker::fitted(rect, what, 0.5), what, Pose { alpha, ..Pose::default() });
 }
 
-/// The tray icon: the buddy's head, with an amber dot when it holds
+/// The buddy's head looking out of an open ice cube, `size` pixels square,
+/// premultiplied. The lines are never thinner than a pixel and a bit, and lie
+/// on a dark edge, so it shows on a light taskbar too.
+fn in_a_cube(d: &Dressed, size: u32) -> Option<Vec<u8>> {
+    const VIEW: [f32; 4] = [0.0, 0.0, 64.0, 64.0];
+    const CUBE: &str = "32,3 57.1,17.5 57.1,46.5 32,61 6.9,46.5 6.9,17.5";
+    let line = (80.0 / size as f32).max(3.2);
+    let draw = |body: &str| sprite::render(VIEW, body, [size; 2]);
+    let mut out = draw(&format!(
+        r##"<g stroke-linejoin="round"><polygon points="{CUBE}" fill="#070b1f" stroke="#070b1f" stroke-width="{}"/>
+        <polygon points="32,3 57.1,17.5 32,32 6.9,17.5" fill="#14283e"/><polygon points="6.9,17.5 32,32 32,61 6.9,46.5" fill="#1b394f"/>
+        <polygon points="32,32 57.1,17.5 57.1,46.5 32,61" fill="#224a62"/></g>"##,
+        line + 2.4
+    ))?;
+    let inside = draw(&format!(r##"<polygon points="{CUBE}" fill="#fff"/>"##))?;
+    // The front of the cube comes up to its chin.
+    let front = draw(&format!(
+        r##"<polygon points="6.9,37.5 32,52 32,61 6.9,46.5" fill="#397e9a"/><polygon points="32,52 57.1,37.5 57.1,46.5 32,61" fill="#28566f"/>
+        <g fill="none" stroke="#62dcff" stroke-linejoin="round" stroke-linecap="round"><path d="M6.9,37.5 32,52 57.1,37.5M32,52V61" stroke-width="{}"/>
+        <polygon points="{CUBE}" stroke-width="{line}"/></g>"##,
+        line * 0.8
+    ))?;
+    let head = buddy3d::head_in(d, size, 64.0 / 45.0)?;
+    let up = (size as f32 * 3.0 / 64.0).round() as usize * size as usize * 4;
+    let over = |to: &mut u8, c: u8, a: u8, share: u8| {
+        let share = f32::from(share) / 255.0;
+        *to = (f32::from(c) * share + f32::from(*to) * (1.0 - f32::from(a) / 255.0 * share)).round().min(255.0) as u8;
+    };
+    for i in (0..out.len()).step_by(4) {
+        if let Some(h) = head.get(i + up..i + up + 4) {
+            (0..4).for_each(|c| over(&mut out[i + c], h[c], h[3], inside[i + 3]));
+        }
+        (0..4).for_each(|c| over(&mut out[i + c], front[i + c], front[i + 3], 255));
+    }
+    Some(out)
+}
+
+/// The tray icon: the buddy in its ice cube, with an amber dot when it holds
 /// something for you. Plain (not premultiplied) RGBA, `size` pixels square.
 pub fn tray_icon(d: &Dressed, holding: bool, size: u32) -> Option<Vec<u8>> {
-    let mut rgba = buddy3d::head(d, size)?;
+    let mut rgba = in_a_cube(d, size)?;
     if holding {
         // Bottom to top of the corner, over whatever is there.
         let (s, r) = (size as f32, size as f32 * 0.15);
@@ -658,13 +678,18 @@ pub fn tray_icon(d: &Dressed, holding: bool, size: u32) -> Option<Vec<u8>> {
             }
         }
     }
+    plain(&mut rgba);
+    Some(rgba)
+}
+
+/// From premultiplied to plain RGBA.
+fn plain(rgba: &mut [u8]) {
     for p in rgba.as_chunks_mut::<4>().0 {
         let a = u32::from(p[3]);
         for c in &mut p[..3] {
             *c = (u32::from(*c) * 255).checked_div(a).unwrap_or(0).min(255) as u8;
         }
     }
-    Some(rgba)
 }
 
 // --------------------------------------------------------------- Snow Run ---
@@ -881,6 +906,32 @@ mod tests {
         assert_ne!(empty, holding);
     }
 
+    /// At every size Windows asks for, the cube is whole and the same around
+    /// every buddy. With `BANADA_TRAY_SHEET` set to a file it writes them all
+    /// there, raw, a row for each size: 32 px cells.
+    #[test]
+    fn every_buddy_sits_in_the_same_cube() {
+        let all: Vec<_> = Species::ALL.iter().map(|&species| Dressed { stage: Stage::Grown, ..Dressed::plain(Buddy { species, ..Buddy::of("x") }) }).collect();
+        let mut sheet = vec![0; all.len() * 32 * 32 * 4 * 4];
+        for (row, size) in [16_usize, 20, 24, 32].into_iter().enumerate() {
+            let shape = |p: &[u8]| p.chunks(4).map(|p| p[3] > 127).collect::<Vec<_>>();
+            let first = shape(&tray_icon(&all[0], false, size as u32).unwrap());
+            for (i, d) in all.iter().enumerate() {
+                let rgba = tray_icon(d, i % 2 == 1, size as u32).unwrap();
+                if i % 2 == 0 {
+                    assert_eq!(shape(&rgba), first, "{:?} at {size}", d.buddy.species);
+                }
+                for (y, line) in rgba.chunks(size * 4).enumerate() {
+                    let at = ((row * 32 + y) * all.len() + i) * 32 * 4;
+                    sheet[at..at + line.len()].copy_from_slice(line);
+                }
+            }
+        }
+        if let Some(file) = std::env::var_os("BANADA_TRAY_SHEET") {
+            std::fs::write(file, sheet).unwrap();
+        }
+    }
+
     /// The buddies' heads as Discord shows them, on the app's ground, into
     /// `assets/buddies/3d/` (the folder above is what 0.32.0 and older show): `cargo test -p banada-ui write_buddy_pictures -- --ignored`.
     /// Discord fetches them from the public repository's main branch.
@@ -896,7 +947,8 @@ mod tests {
             for &glow in Glow::ALL {
                 for &accent in Glow::ALL {
                     let buddy = Buddy { species, glow, accent, ..Buddy::of("x") };
-                    let head = tray_icon(&Dressed { stage: Stage::Fledgling, ..Dressed::plain(buddy) }, false, HEAD as u32).unwrap();
+                    let mut head = buddy3d::head(&Dressed { stage: Stage::Fledgling, ..Dressed::plain(buddy) }, HEAD as u32).unwrap();
+                    plain(&mut head);
                     let ground = [crate::GROUND.r(), crate::GROUND.g(), crate::GROUND.b()];
                     let mut picture = ground.repeat(SIZE * SIZE);
                     for (i, p) in head.as_chunks::<4>().0.iter().enumerate() {

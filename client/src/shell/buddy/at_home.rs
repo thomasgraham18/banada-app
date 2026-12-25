@@ -69,7 +69,51 @@ impl Moment {
     /// Where its feet are now, and how large it is drawn.
     pub fn now(&self) -> (Pos2, f32) {
         let Stand { foot, k } = self.stand;
-        (pos2(foot.x + self.act.x * k, foot.y - self.act.lift * k), SIZE_AT_HOME * self.dressed.relative_size() * k)
+        let drawn = SIZE_AT_HOME * self.dressed.relative_size() * k;
+        (pos2(foot.x + self.act.x * k, foot.y - self.act.lift * k) + self.laid(drawn), drawn)
+    }
+
+    /// How far its feet are from where it stood while it lies in the snow, or is
+    /// on its way there.
+    fn laid(&self, drawn: f32) -> Vec2 {
+        if self.act.lies == 0.0 {
+            return Vec2::ZERO;
+        }
+        (self.snow() - self.lying().center().to_vec2()) * drawn * self.act.down()
+    }
+
+    fn lying(&self) -> Rect {
+        let (angle, back) = potter::LAID;
+        banada_ui::buddy3d::lying(&self.dressed, angle, back)
+    }
+
+    /// Where the middle of it and of its angel is when it lies in the snow, from
+    /// where it stands, of its size: all of it behind the edge of the path.
+    fn snow(&self) -> Vec2 {
+        vec2(0.42, 0.05 - self.lying().height().max(potter::ANGEL.y) / 2.0)
+    }
+
+    /// It lies in the snow, or is on its way down or up.
+    pub fn lies(&self) -> bool {
+        self.act.lies > 0.0
+    }
+
+    /// The drawings of those who stand with it, and what is written under a visitor.
+    fn drawings(&self) -> Vec<Rect> {
+        let Stand { foot, k } = self.stand;
+        let mut all = Vec::new();
+        if let Some((x, own)) = self.company.arrival {
+            let pal = arrived(self.visitor.as_ref());
+            all.push(drawing(&pal, pos2(self.stand.left() + x * k, foot.y), own * k));
+        }
+        if let Some(guest) = &self.guest {
+            let dressed = Dressed::from_card(&guest.card);
+            let at = pos2(self.stand.left() + self.company.guest * k, foot.y);
+            all.push(drawing(&dressed, at, visit::SIZE * dressed.relative_size() * k));
+            // Its words and the button to wave, under it.
+            all.push(Rect::from_min_max(pos2(at.x - 110.0, foot.y + 8.0), pos2(at.x + 50.0, foot.y + visit::WAVE_DOWN + 16.0)));
+        }
+        all
     }
 
     /// It is doing more than standing there.
@@ -104,18 +148,23 @@ impl Moment {
             flip: act.away == act.turned,
             alpha: if self.asleep { 0.85 } else { 1.0 },
             angle: act.angle,
+            lies: act.lies,
             scale: act.scale,
             play: act.play,
             lifted: act.lifted,
             up: act.lift * k,
             dance: act.dance,
             emote: None,
+            calm: false,
+            room: None,
+            busy: act.habit.is_some() || act.angle != 0.0,
         };
-        let foot = standing(&self.dressed, pos2(x, ground - act.lift * k), drawn);
+        let foot = standing(&self.dressed, pos2(x, ground - act.lift * k) + self.laid(drawn), drawn);
         // The angel it made lies under it; the rest is in front.
         let extra = |under: bool| {
             if let Some(extra) = act.extra.filter(|e| matches!(e, potter::Extra::Angel(_)) == under) {
-                potter::paint(painter, extra, home, pos2(x, ground), drawn, act.turned);
+                let home = if under { home + self.snow() * drawn } else { home };
+                potter::paint(painter, extra, home, pos2(x, ground), drawn, act.turned, banada_ui::buddy3d::eyes(&self.dressed));
             }
         };
         extra(true);
@@ -266,7 +315,7 @@ impl BuddyUi {
     /// visitor's button, Ellie Mae, its menu and its speech tag. Nothing is
     /// written outside `bounds`, nor over `sign`.
     #[allow(clippy::too_many_arguments)]
-    pub fn after_home(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, door: &AtDoor, moment: Moment, keeper_at: Stand, bounds: Rect, sign: Rect, igloo: Rect) -> Option<Nav> {
+    pub fn after_home(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, door: &AtDoor, moment: Moment, keeper_at: Stand, bounds: Rect, signs: &[Rect], igloo: Rect) -> Option<Nav> {
         let moves = self.moves();
         let mut nav = None;
         let Stand { foot: home, k } = moment.stand;
@@ -311,6 +360,11 @@ impl BuddyUi {
         if std::mem::take(&mut self.preview_menu) {
             lineup::ask_card(ui.ctx(), "");
         }
+        #[cfg(debug_assertions)]
+        if let Some(side) = self.preview_side.take() {
+            lineup::ask_card(ui.ctx(), "");
+            super::face::turn(ui.ctx(), "", side, &settings.get().buddy.name);
+        }
         if response.clicked() {
             lineup::ask_card(ui.ctx(), "");
         }
@@ -319,26 +373,31 @@ impl BuddyUi {
 
         // What it says. Asleep, it says nothing.
         let mut tagged = false;
-        // Its pointer ends just over the speaker's head, wherever it is and
-        // however small.
-        let head = ground - drawn * HEAD;
-        let tag = |x: f32, head: f32| {
-            let area = tag_area(bounds, sign, pos2(x, head - POINTER));
-            (area, pos2(x.clamp(area.left() + 12.0, area.right() - 12.0), head))
-        };
-        let (area, tip) = tag(foot.x, head);
+        // Its pointer ends at the speaker's face, and its box stands clear of
+        // every sign and face, whoever's: `placed_tag`.
+        let mut off = signs.to_vec();
+        let own = drawing(&dressed, pos2(foot.x, feet), drawn);
+        off.push(own);
+        off.push(igloo);
+        off.extend(moment.drawings());
+        off.extend(self.keeper.seen());
+        let bounds = bounds.intersect(ui.clip_rect());
         let mood = moment.mood;
         let (time, species) = (ui.input(|i| i.time), dressed.buddy.species);
         let voice = voices::of(species);
         let guest_penguin = moment.guest.as_ref().is_some_and(|g| Dressed::from_card(&g.card).buddy.species == Species::Penguin);
-        voices::home(species == Species::Penguin || guest_penguin, time);
+        voices::home(species == Species::Penguin || guest_penguin, crate::services::local_hour(), time);
+        let small_talk = moment.small_talk.clone();
+        #[cfg(any(test, feature = "ui-testing"))]
+        let small_talk = self.test_words.clone().or(small_talk);
         if let Some(said) = keeper {
             // She keeps the place: while she speaks, the buddy waits.
             tagged = true;
             voices::tag(voices::ELLIE, said.line, Line::Chatter, time);
-            let (area, tip) = tag(said.head.x, said.head.y);
+            let her = self.keeper.seen().unwrap_or(Rect::from_center_size(said.head, Vec2::splat(16.0)));
+            let (area, tip) = placed_tag(ui, bounds, &off, her, said.line, None);
             speech_tag(ui, area, tip, said.line, None, false);
-        } else if let Some(words) = &moment.small_talk {
+        } else if let Some(words) = &small_talk {
             tagged = true;
             let line = match (std::mem::take(&mut self.greeting), mood) {
                 (true, _) => Line::Hello,
@@ -346,11 +405,13 @@ impl BuddyUi {
                 _ => Line::Chatter,
             };
             voices::tag(voice, words, line, time);
+            let (area, tip) = placed_tag(ui, bounds, &off, own, words, None);
             speech_tag(ui, area, tip, words, None, false);
         } else if moment.reveal.is_some() {
             tagged = true;
         } else if self.up == Some(Up::Missing) && !matches!(mood, Mood::Installing(_) | Mood::Broke) {
             tagged = true;
+            let (area, tip) = placed_tag(ui, bounds, &off, own, lines::MISSING, Some("Help it look"));
             if speech_tag(ui, area, tip, lines::MISSING, Some("Help it look"), true) {
                 self.quiz = Some(Default::default());
             }
@@ -379,6 +440,7 @@ impl BuddyUi {
                 // Its words change as it works: the kind of news is what is new.
                 voices::tag(voice, &format!("{line:?}"), line, time);
             }
+            let (area, tip) = placed_tag(ui, bounds, &off, own, &words, link.as_deref());
             if speech_tag(ui, area, tip, &words, link.as_deref(), matches!(mood, Mood::Update(_))) {
                 nav = match mood {
                     Mood::Broke => Some(Nav::Go(Page::CheckPc)),
@@ -395,17 +457,75 @@ impl BuddyUi {
     }
 }
 
-/// The room a speech tag has: its bottom at `point`, centred on it where it
-/// can be, inside `bounds` and clear of `sign`.
-fn tag_area(bounds: Rect, sign: Rect, point: Pos2) -> Rect {
-    let half = TAG_WIDE / 2.0;
-    let mut right = bounds.right() - 8.0;
-    // The box grows upwards: under the sign's side it keeps left of it.
-    if point.y - TAG_HIGH < sign.bottom() {
-        right = right.min(sign.left() - 8.0);
+/// Everything a buddy's drawing covers, wings and hat too, standing at `foot`
+/// in a picture `drawn` points square.
+fn drawing(dressed: &Dressed, foot: Pos2, drawn: f32) -> Rect {
+    let [half, tall] = kit::buddy3d::reach(dressed);
+    Rect::from_min_max(pos2(foot.x - half * drawn, foot.y - tall * drawn), pos2(foot.x + half * drawn, foot.y))
+}
+
+/// The room a speech tag takes, and where its pointer ends: beside `speaker`,
+/// inside `bounds` and clear of everything in `off`.
+fn placed_tag(ui: &egui::Ui, bounds: Rect, off: &[Rect], speaker: Rect, words: &str, link: Option<&str>) -> (Rect, Pos2) {
+    let size = vec2(TAG_WIDE, tag_height(ui.painter(), TAG_WIDE, words, link));
+    // Where it last stood beside its speaker: it stays unless that is taken.
+    let id = egui::Id::unique("home speech tag");
+    let last = ui.data(|d| d.get_temp::<Vec2>(id));
+    let area = tag_area(bounds, off, speaker, size, last);
+    ui.data_mut(|d| d.insert_temp(id, area.min - speaker.min));
+    #[cfg(test)]
+    ui.data_mut(|d| d.insert_temp(egui::Id::unique("speech tag shown"), Some((area, off.to_vec()))));
+    (area, tag_tip(area, speaker))
+}
+
+/// Where the pointer of a tag at `area` meets `speaker`: the top of its head,
+/// or its side.
+fn tag_tip(area: Rect, speaker: Rect) -> Pos2 {
+    let along = |v: f32, low: f32, high: f32| v.max(low).min(high);
+    if area.bottom() <= speaker.top() {
+        pos2(along(speaker.center().x, area.left() + 12.0, area.right() - 12.0), speaker.top())
+    } else {
+        let x = if area.center().x < speaker.center().x { speaker.left() } else { speaker.right() };
+        pos2(x, along(speaker.center().y, area.top() + 14.0, area.bottom() - 14.0))
     }
-    let middle = point.x.min(right - half).max(bounds.left() + 8.0 + half);
-    Rect::from_min_max(pos2(middle - half, bounds.top()), pos2(middle + half, point.y))
+}
+
+/// The nearest place to `speaker`'s head for a tag of `size` that covers none
+/// of `off`; where there is none at all, the one that covers least.
+fn tag_area(bounds: Rect, off: &[Rect], speaker: Rect, size: Vec2, last: Option<Vec2>) -> Rect {
+    let bounds = bounds.shrink(6.0);
+    let cost = |area: Rect| {
+        let covered: f32 = off.iter().map(|o| o.expand(3.0).intersect(area)).filter(Rect::is_positive).map(|r| r.area()).sum();
+        let tip = tag_tip(area, speaker);
+        let beside = area.bottom() > speaker.top();
+        // A short pointer, over the head before beside it.
+        let far = (area.distance_to_pos(tip) - POINTER).abs() + 0.3 * (area.center().x - speaker.center().x).abs();
+        // The pointer must come down on it, not beside it.
+        let astray = if beside { 0.0 } else { ((tip.x - speaker.center().x).abs() - speaker.width() * 0.15).max(0.0) };
+        covered * 10.0 + far + 4.0 * astray + if beside { 40.0 } else { 0.0 }
+    };
+    let held = |area: Rect| {
+        let x = area.left().min(bounds.right() - size.x).max(bounds.left());
+        let y = area.top().min(bounds.bottom() - size.y).max(bounds.top());
+        Rect::from_min_size(pos2(x, y), size)
+    };
+    let over = speaker.top() - POINTER - size.y;
+    let mut best = held(Rect::from_min_size(pos2(speaker.center().x - size.x / 2.0, over), size));
+    let mut least = cost(best);
+    for down in -40..=16 {
+        for across in -45..=45 {
+            let at = pos2(speaker.center().x - size.x / 2.0 + across as f32 * 10.0, over + down as f32 * 8.0);
+            let area = held(Rect::from_min_size(at, size));
+            let here = cost(area);
+            if here < least {
+                (best, least) = (area, here);
+            }
+        }
+    }
+    match last.map(|by| held(Rect::from_min_size(speaker.min + by, size))) {
+        Some(kept) if cost(kept) <= least + 20.0 => kept,
+        _ => best,
+    }
 }
 
 /// Where the buddy stands on its own stage.
@@ -414,13 +534,9 @@ const HOME_X: f32 = 524.0;
 const BESIDE: f32 = 4.0;
 /// How large it is on its stage.
 const SIZE_AT_HOME: f32 = 92.0;
-/// How high its head is, and so where the speech tag points, for each point
-/// of its size; how long that pointer is; the tag's width, and the most
-/// height one takes.
-const HEAD: f32 = 0.82;
+/// How long the speech tag's pointer is, and the tag's width.
 const POINTER: f32 = 22.0;
 const TAG_WIDE: f32 = 192.0;
-const TAG_HIGH: f32 = 130.0;
 
 /// Where those around the buddy stand on its stage.
 #[derive(Clone, Copy, Debug)]
@@ -494,14 +610,20 @@ mod tests {
     }
 
     #[test]
-    fn a_speech_tag_stays_on_the_page_and_off_the_sign() {
+    fn a_speech_tag_covers_no_sign_and_no_face() {
         let bounds = Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0));
-        let sign = Rect::from_min_size(pos2(540.0, 10.0), vec2(240.0, 100.0));
-        for x in [0.0, 400.0, 620.0, 900.0] {
-            let area = tag_area(bounds, sign, pos2(x, 200.0));
-            assert!(area.left() >= 0.0 && area.right() <= sign.left(), "{x}: {area:?}");
+        let size = vec2(TAG_WIDE, 100.0);
+        for x in [20.0, 200.0, 400.0, 620.0, 780.0] {
+            let speaker = Rect::from_center_size(pos2(x, 320.0), vec2(50.0, 44.0));
+            // A sign over its head, and one to a side.
+            let off = [speaker, Rect::from_center_size(pos2(x, 220.0), vec2(120.0, 30.0)), Rect::from_min_size(pos2(540.0, 10.0), vec2(240.0, 100.0))];
+            let area = tag_area(bounds, &off, speaker, size, None);
+            assert!(bounds.contains_rect(area), "{x}: {area:?}");
+            for o in off {
+                assert!(!o.intersect(area).is_positive(), "{x}: {area:?} on {o:?}");
+            }
+            // And it stays where it is while nothing comes under it.
+            assert_eq!(tag_area(bounds, &off, speaker, size, Some(area.min - speaker.min)), area);
         }
-        // Well under the sign it has the whole width.
-        assert!(tag_area(bounds, sign, pos2(900.0, 500.0)).right() > sign.left());
     }
 }

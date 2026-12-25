@@ -26,6 +26,9 @@ pub struct Pose {
     pub flip: bool,
     /// Turned clockwise, in radians, around the middle of its bottom edge.
     pub angle: f32,
+    /// For a buddy turned over by `angle`: how far it is laid down on the ground,
+    /// its top away from you, in radians. 0: it is as upright as its picture.
+    pub lies: f32,
     /// Stretched around the middle of its bottom edge (squash and stretch).
     pub scale: Vec2,
     /// 0 = invisible, 1 = as drawn.
@@ -44,6 +47,24 @@ pub struct Pose {
     /// instead of `play` and `dance`, once it is worked out for this buddy
     /// (`buddy3d::emote_ready`).
     pub emote: Option<(crate::emote::Emote, f64)>,
+    /// For a buddy: it only breathes, blinks and looks about; none of the
+    /// small things it does by itself now and then (`living`).
+    pub calm: bool,
+    /// For a buddy in a room: it keeps in it with all that swings on it, its
+    /// tail too, however it moves.
+    pub room: Option<Room>,
+    /// For a buddy: it is in the middle of something, with no time to stretch
+    /// or look about.
+    pub busy: bool,
+}
+
+/// The room a buddy has, on the screen.
+#[derive(Clone, Copy, Debug)]
+pub struct Room {
+    pub walls: egui::Rangef,
+    /// The buttons in its two lower corners: between which sides it is clear of
+    /// them, and how high they begin.
+    pub keys: Option<(egui::Rangef, f32)>,
 }
 
 /// A buddy's moves, as its model has them.
@@ -80,7 +101,7 @@ impl Play {
 
 impl Default for Pose {
     fn default() -> Self {
-        Pose { flip: false, angle: 0.0, scale: Vec2::splat(1.0), alpha: 1.0, play: None, lifted: false, up: 0.0, dance: None, emote: None }
+        Pose { flip: false, angle: 0.0, lies: 0.0, scale: Vec2::splat(1.0), alpha: 1.0, play: None, lifted: false, up: 0.0, dance: None, emote: None, calm: false, room: None, busy: false }
     }
 }
 
@@ -273,6 +294,26 @@ pub fn draw_no_pictures(ctx: &Context) {
 
 pub(crate) fn blank(ctx: &Context) -> bool {
     ctx.data(|d| d.get_temp::<bool>(blank_id())).unwrap_or(false)
+}
+
+/// A picture's texture alone, in the chosen finish, for a shape of the
+/// caller's own. `None` while pictures are off.
+pub(crate) fn pixels_texture(ctx: &Context, key: &str, size: [u32; 2], make: impl FnOnce([u32; 2]) -> Option<Vec<u8>>) -> Option<TextureHandle> {
+    if blank(ctx) {
+        return None;
+    }
+    let coat = crate::finish::current(ctx);
+    let key = match coat {
+        Some(coat) => format!("{key}~{}", coat.n),
+        None => key.to_owned(),
+    };
+    texture(ctx, &key, size, || {
+        let mut rgba = make(size)?;
+        if let Some(coat) = coat {
+            crate::finish::recolor_pixels(&mut rgba, size[0], coat.n);
+        }
+        Some(rgba)
+    })
 }
 
 /// The same for a picture that isn't SVG: `make` gets the size in pixels of

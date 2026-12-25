@@ -51,7 +51,7 @@ fn nearly_yours_is_the_nearest_first_and_never_the_won() {
     let near = nearly::all(&save, &igloo, save_species(), false);
     let names: Vec<_> = near.iter().map(|n| n.name.as_str()).collect();
     assert_eq!(names[0], Feat::ParcelService.label());
-    assert_eq!(near[0].under, "One more update to go");
+    assert_eq!(near[0].under, "One more to go");
     assert_eq!(near[0].right, "9 of 10");
     assert!(!names.contains(&Feat::Regular.label()));
     assert!(near.windows(2).all(|w| w[0].near >= w[1].near && w[0].near < 1.0));
@@ -70,7 +70,14 @@ fn the_stages_behind_and_ahead_follow_the_card() {
     assert_eq!(walk::behind_it(Stage::Grown), [Stage::Hatchling, Stage::Fledgling]);
     assert_eq!(walk::behind_it(Stage::Elder).len(), 3);
     assert_eq!(walk::walk_words(&dressed(Stage::Grown)), "The walk to elder");
+    assert_eq!(walk::walk_words(&dressed(Stage::Fledgling)), format!("The walk to a grown {}", dressed(Stage::Grown).stage_name(Stage::Grown).split_once(' ').unwrap().1));
     assert_eq!(walk::walk_words(&dressed(Stage::Elder)), "All grown up");
+    // The same word as under the stage itself, which not every kind shares.
+    for &species in Species::ALL {
+        let d = Dressed { buddy: Buddy { species, ..dressed(Stage::Hatchling).buddy }, ..dressed(Stage::Hatchling) };
+        let said = walk::walk_words(&d).to_lowercase();
+        assert!(said.ends_with(&d.stage_name(Stage::Fledgling).to_lowercase()), "{species:?}: {said}");
+    }
     // Elder only takes time; the ones before it count points.
     assert_eq!(walk::away(Stage::Elder, 41, 500), "In 139 days");
     assert_eq!(walk::away(Stage::Fledgling, 2, 25), "35 points to go");
@@ -96,12 +103,13 @@ fn a_new_stage_breaks_out_of_the_ice_and_the_next_one_stays_in_it() {
 
 #[test]
 fn a_visit_is_told_in_a_line() {
-    let mut entry = Entry::default();
-    assert_eq!(doors::what_they_left(&entry), "Footprints in the snow");
+    let mut entry = Entry { who: "Kim".into(), ..Entry::default() };
+    let said = |entry: &Entry| doors::what_they_left(entry, "penguin");
+    assert_eq!(said(&entry), "Kim's penguin left footprints");
     entry.shells = banada_core::shells::Shells::from(5u32);
-    assert_eq!(doors::what_they_left(&entry), "Left 5 shells");
+    assert_eq!(said(&entry), "Kim's penguin brought 5 shells");
     entry.treat = Some(banada_core::visit::Treat::Sardine);
-    assert_eq!(doors::what_they_left(&entry), "A sardine and 5 shells");
+    assert_eq!(said(&entry), "Kim's penguin brought a sardine and 5 shells");
     assert_eq!(doors::when(100, 100 + 3 * 86_400), "3 days ago");
     // Only as many lines as there is room for, and never fewer than three.
     assert_eq!(doors::rows(100.0), 3);
@@ -113,8 +121,77 @@ fn shelves_take_what_does_not_fit_onto_the_next() {
     assert_eq!(shelves::split(1010.0, 4), (4, 1));
     assert_eq!(shelves::split(1010.0, 14), (9, 2));
     assert_eq!(shelves::split(1010.0, 0), (1, 1));
-    assert!(shelves::height(1010.0, 14, false) > shelves::height(1010.0, 4, false));
-    assert!(shelves::height(1010.0, 0, true) < shelves::height(1010.0, 0, false));
+    assert!(shelves::height(1010.0, 14, 140.0, 80.0) > shelves::height(1010.0, 4, 140.0, 80.0));
+    assert!(shelves::height(1010.0, 0, 140.0, 80.0) < shelves::height(1010.0, 4, 140.0, 80.0));
+}
+
+#[test]
+fn no_word_on_a_shelf_is_broken() {
+    let thing = |name: &str| shelves::Thing { art: shelves::Art::Ledger, name: name.into(), under: String::new(), words: String::new(), goes: None };
+    let things = [thing("Isla's lighthouse"), thing("Mr. Walrus's ledger")];
+    crate::shell::sizes::named(egui::vec2(1720.0, 1300.0), |ui| {
+        let fit = Fit { origin: egui::Pos2::ZERO, k: 0.9 };
+        // The narrowest a thing on a full shelf gets.
+        let (per, _) = shelves::split(690.0, 7);
+        let each = 690.0 / per as f32;
+        let size = shelves::name_size(ui, fit, each, &things);
+        let word = ui.painter().layout_no_wrap("lighthouse".into(), fit.font(kit::text_strong, size), egui::Color32::WHITE);
+        assert!(word.size().x <= fit.len(each - 8.0), "{} in {}", word.size().x, fit.len(each));
+    });
+}
+
+/// A full shelf stays easy to read: one short line under each trophy.
+#[test]
+fn a_full_trophy_shelf_isnt_cramped() {
+    let all = ["night_crown", "tusk", "fourinarow", "fourinarow_gold", "board", "chess_bronze", "dice_silver", "every_friend", "every_game", "three_nights"];
+    let things = collection::trophy_things(&all.map(str::to_owned));
+    assert_eq!(things.len(), all.len());
+    crate::shell::sizes::named(egui::vec2(1720.0, 1300.0), |ui| {
+        let fit = Fit { origin: egui::Pos2::ZERO, k: 0.9 };
+        // The least room one gets.
+        let each = shelves::LEAST;
+        let size = shelves::name_size(ui, fit, each, &things);
+        for one in &things {
+            assert_eq!(fit.second_line(ui.painter(), kit::text, 19.0, each - 8.0, &one.under), 0.0, "{}", one.under);
+            assert!(fit.second_line(ui.painter(), kit::text_strong, size, each - 8.0, &one.name) < size * 1.9, "{}", one.name);
+        }
+    });
+}
+
+#[test]
+fn the_won_shelf_is_filled_with_the_latest_achievements() {
+    use won::Won;
+    let holds = ["night_crown", "tusk", "wizard", "chess_bronze"].map(str::to_owned);
+    let feats = [Feat::Unpacked, Feat::Regular, Feat::Marathon, Feat::IceLegs];
+    let trophy = |word: &str| Won::Trophy(word.to_owned());
+    // The newest two trophies, then the achievements won last.
+    let shown = won::shelved(&holds, &feats, 5);
+    assert_eq!(shown, [trophy("night_crown"), trophy("tusk"), Won::Feat(Feat::IceLegs), Won::Feat(Feat::Marathon), Won::Feat(Feat::Regular)]);
+    // More trophies where there are few achievements.
+    let shown = won::shelved(&holds, &feats[..1], 5);
+    assert_eq!(shown, [trophy("night_crown"), trophy("tusk"), trophy("chess_bronze"), Won::Feat(Feat::Unpacked)]);
+    assert_eq!(won::shelved(&[], &feats, 3).len(), 3);
+    assert!(won::shelved(&[], &[], 5).is_empty());
+}
+
+#[test]
+fn the_tiles_stand_in_one_row_on_a_wide_screen() {
+    // The column of today at 1920 by 1080 and 1720 by 1300, in units.
+    assert_eq!(tiles::per_row(1050.0, 7), 7);
+    assert_eq!(tiles::per_row(710.0, 7), 4);
+    let (mut settings, _) = SettingsStore::open(None);
+    let (mut friends, mut igloo) = (Friends::default(), IglooSave::default());
+    everything(&mut settings, &mut friends, &mut igloo, "Waffles", 41);
+    let mut buddy = BuddyUi { tab: Tab::Today, ..BuddyUi::default() };
+    let rects = crate::shell::sizes::named(egui::vec2(1920.0, 1080.0), |ui| {
+        let you = lineup::you(settings.get(), &igloo, &[], || None, None, 2_000_000_000);
+        buddy.page(ui, &mut settings, &friends, &igloo, WINTER, you, "Tom");
+    });
+    let tops: Vec<f32> = ["Bring in an update", "Play a pack", "Play for an hour", "Play a buddy game", "Win a hand", "Go visiting"]
+        .iter()
+        .map(|name| rects.iter().find(|(said, _)| said.starts_with(&format!("{name}:"))).unwrap_or_else(|| panic!("no tile {name}")).1.top())
+        .collect();
+    assert!(tops.windows(2).all(|w| (w[0] - w[1]).abs() < 0.5), "{tops:?}");
 }
 
 const SHEETS: [Tab; 2] = [Tab::Today, Tab::Collection];
@@ -134,7 +211,7 @@ fn fits_everywhere(what: &str, tabs: &[Tab], setup: impl Fn(&mut SettingsStore, 
         };
         crate::shell::sizes::fits(&format!("{what}, {}", tab.label()), |ui| {
             let you = lineup::you(settings.get(), &igloo, &[], || None, None, 2_000_000_000);
-            buddy.page(ui, &mut settings, &friends, &igloo, shelf, you);
+            buddy.page(ui, &mut settings, &friends, &igloo, shelf, you, "Tom");
         });
     }
 }
@@ -254,9 +331,86 @@ fn the_other_states_of_the_about_tab_fit() {
     });
 }
 
-/// The card your own buddy opens on Home, with its row of buttons.
 #[test]
-fn your_own_card_and_its_buttons_fit() {
+fn a_skin_is_a_secret_until_it_is_open() {
+    use banada_core::skins::NAMES;
+    assert!(about::skin_cards(0).is_empty());
+    for open in 1..=3 {
+        let cards = about::skin_cards(open);
+        for (n, name) in (1..).zip(NAMES) {
+            assert_eq!(cards.iter().any(|(_, said)| *said == name), n <= open, "{name}, {open} open");
+        }
+    }
+    let elder = |look, night| Dressed { look, night, ..dressed(Stage::Elder) }.age_name();
+    assert_eq!(elder(1, true), elder(0, false), "a skin never names itself");
+}
+
+/// Every animal at every age, and what stands beside it, inside its card.
+#[test]
+fn a_mood_never_cuts_its_buddy_off() {
+    let pal = (0.6, 0.4);
+    for &species in Species::ALL {
+        for stage in Stage::ALL {
+            let d = Dressed { buddy: Buddy { species, ..dressed(stage).buddy }, ..dressed(stage) };
+            let own = about::drawn_wide(&d);
+            for mood in about::MOODS {
+                for (wide, high) in [(180.0, 230.0), (250.0, 250.0), (300.0, 324.0)] {
+                    let at = about::Placed::new(mood, wide, high, own, pal, d.relative_size().clamp(0.68, 1.0));
+                    let said = format!("{species:?} {stage:?} {mood:?} {wide}: {at:?}");
+                    assert!(at.foot - at.size * own.0 >= 0.0, "{said}");
+                    assert!(at.foot + at.size * own.1 <= wide, "{said}");
+                    if at.prop > 0.0 {
+                        assert!(at.beside > at.foot && at.beside + at.prop * 0.3 <= wide, "{said}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// No tail or wing on the line reaches the one beside it, for any animal.
+#[test]
+fn the_ages_behind_it_keep_apart() {
+    for &species in Species::ALL {
+        let all: Vec<_> = [Stage::Hatchling, Stage::Fledgling, Stage::Grown]
+            .map(|stage| (about::drawn_wide(&Dressed { buddy: Buddy { species, ..dressed(stage).buddy }, ..dressed(stage) }), 120.0))
+            .to_vec();
+        for each in [90.0, 110.0, 170.0] {
+            let k = walk::apart(&all, each);
+            for two in all.windows(2) {
+                let ((_, right), (left, _)) = (two[0].0, two[1].0);
+                assert!(k <= 1.0 && k * 120.0 * (right + left) <= each - 15.9, "{species:?} at {each}");
+            }
+        }
+    }
+}
+
+/// One open and the next for sale, two, and all three.
+#[test]
+fn the_open_skins_fit() {
+    for (bought, guests) in [(false, 0), (true, 0), (true, 9)] {
+        fits_everywhere(&format!("Skins {bought} {guests}"), &[Tab::About], |settings, _, _| {
+            settings.update(|s| {
+                let b = &mut s.buddy;
+                (b.name, b.days, b.elder_since, b.skin_bought, b.skin_guests) = ("Snickerdoodle Bumble".into(), 400, Some(1), bought, guests);
+            });
+            Shelf::default()
+        });
+    }
+}
+
+#[test]
+fn the_collection_fits_with_everything_won() {
+    fits_everywhere("All won", &SHEETS, |settings, friends, igloo| {
+        everything(settings, friends, igloo, "Snickerdoodle Bumble", 400);
+        settings.update(|s| (s.buddy.feats, s.buddy.hats) = (Feat::ALL.to_vec(), Hat::ALL.to_vec()));
+        WINTER
+    });
+}
+
+/// The card your own buddy opens on Home.
+#[test]
+fn your_own_card_fits_over_home() {
     let (mut settings, _) = SettingsStore::open(None);
     let (mut friends, mut igloo) = (Friends::default(), IglooSave::default());
     everything(&mut settings, &mut friends, &mut igloo, "Snickerdoodle Bumble", 400);

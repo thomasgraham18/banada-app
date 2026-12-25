@@ -16,7 +16,7 @@ use std::{
 use banada_admin::holdem::{Friends as Pals, Pal, Room};
 use banada_core::{
     buddy::Temper,
-    holdem::{Move, Rng},
+    holdem::{Move, Phase, Rng},
 };
 
 use super::*;

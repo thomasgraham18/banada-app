@@ -7,8 +7,140 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+<!-- release: big -->
+
+### Added
+- **Buddy names**: more unkind words are turned down.
+- **This PC**: a chosen app shows a real tick.
+- In very tall, narrow windows your chip stack stands up the left, not along the bottom.
+- Your chip stack no longer stands under the left hand's bets.
+- A bought deck shows on the card box, and its covered cards keep a whole suit.
+- The standard chips' big one is matte black with red.
+- At Igloo 21's friends' table your chip stack is a proper stack up the left again.
+- At Igloo 21: hands waiting their turn are darker instead of see-through, Left reaches the empty left place, and the table says what is left for another hand.
+- At Igloo 21, Mr. Walrus's slow card turn is saved for rounds that could go either way, and he only sometimes peeks under his hidden card.
+- **While you were out:** come home and what your crew cut counts up, each job says what it brought, and Collect (or Space) sends the shells flying into your purse.
+- **Cleaned out at Igloo 21:** when you can't cover the smallest chip, Mr. Walrus says so kindly, each chip shows how long until your village brings it, and B opens Brick by Brick.
+- At Igloo 21: Repeat shows its R, Space answers No thanks, Ask Mr. Walrus answers during insurance, and a push reads "last 0".
+- At Igloo 21, holding a chip lights the Tip box instead of laying a box over Mr. Walrus.
+- At Igloo 21 your spare chips stand up the whole left side while nothing lies on the left place.
+- At Igloo 21, Double, Split and Surrender each keep their own place and only show when you can use them.
+- At Igloo 21, split hands beside other places share one row, so none lies over another, off the table or in your chips.
+- At Igloo 21's friends' table you get your full time to bet, even when a friend bets the moment a round ends.
+- **A mitten for a mouse:** it points, opens over anything you can pick up and closes when you hold it. Settings > Look turns it off.
+- At Igloo 21's friends' table, Place your bet waits until the last round's cards are swept away.
+- Playing Igloo 21 by the book now says what it paid, quietly under your shells.
+- Your chip stack no longer turns all one colour at some purse sizes.
+- At Igloo 21 the Tip button keeps clear of Mr. Walrus's doorway, and your chips keep off the used cards' spot.
+- At Igloo 21's friends' table the React key keeps clear of the other keys, friends' names sit under their buddies' paws, and a split of yours no longer hides a friend's total.
+- Igloo 21 in a tall window keeps a big stack on your left: smaller chips and many more piles, among friends too.
+- **Twelve new name tag frames** in the Snow Market, such as Tactical, Night Ops and Night Drive. Point at one and your buddy's sign wears it.
+- Igloo 21 has things to play with while you think: bend a card's corner, poke Mr. Walrus or your buddy, knock on the felt (each part of the table has its own note), and a flipped chip from your stack now tumbles.
+- **Chips you can't afford yet** at Igloo 21 are empty spots with a ring that fills as you get closer, and the chip drops in once it's yours. The Tactical set keeps them classified, with a black bar over the number.
+- **Your Discord profile tells on you:** it says which Banada game you're at, with a picture for each and a line from
+  Mr. Walrus about your streaks, your blackjacks and who's at the table. A Get Banada button sits under it. The
+  switch in Settings still turns it all off.
+- **Big wins at the friends' table:** your own wins count up and burn there too, Mr. Walrus turns his card slowly when a lot of yours is riding, and rare hands you win with friends go in your book.
+- **A practice hand on the tour:** Mr. Walrus's first hand of Igloo 21 with you is on his own shells, and nothing of yours is on it.
+- **Background music:** the quiet Kevin MacLeod tracks now play around the whole of Banada, with a neon **Music** key at the top to pause them (remembered) and a switch under Settings > Sound. Igloo 21's own song and Polar Pulse take over on their pages, and it stops while anything else plays or the window isn't in front.
+- **The igloo's fire crackles** softly under Hold'em and Brick by Brick too, and in the game room, and goes on as you walk from one to the next. The **Room sound** key is on their pages as well.
+- **A blackjack's cards glow** gold at Igloo 21 while the chips burst.
+- **Plinko** in Mr. Walrus's game room: drop a chip down the ice and it pays by the slot it lands in, up to 100 times the chip. Every drop helps fill his arch, which pours free chips. Fair games shows the odds of every slot.
+- Downloads shows a picture or the first lines of a text file before you fetch it, and marks what was put up in the last week. Banada Admin makes these when it publishes.
+
 ### Changed
+- **Mr. Walrus is a real 3D figure now**, everywhere he shows up: soft skin, a woven vest, ivory tusks, gold buttons, and eyes with lids that blink, wink and look around. No dark outline and no sticker edge. He moves just as he did.
+- **Igloo Hold'em has a new table**, solo and with friends: Mr. Walrus deals, the chips fly, you size a raise
+  by laying chips in your ring, and the friends' table has the Rules and the room's sound too.
+- **The Snow Market looks new:** six tabs over a night scene, where whatever you pick stands beside your igloo before you buy it. Card decks and chips are together under Games, and everything the village does together is under Together.
+- **Everything for your igloo and the village is built out of blocks now**, on Home too: the sled, the lights, the moon, the kite and all the rest. What you made gold is still gold.
+- The old neon name tag, the card backs and the ice chips left the shop. If you have them, you keep them and can still use them.
+- **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
+- **Your buddy's Today page is calmer:** the things that earn points are pictures with a few words, without boxes. Nearly yours is three in a row, Won so far shows your latest achievements beside your trophies, and Came to the door is a plain list.
+- **The Collection is tidied:** trophies and keepsakes stand on two shelves in new block pictures, hats stand on one shelf, and the achievements fit a normal screen without scrolling.
 - Igloo 21: the Rules list the keys at the solo and friends' tables.
+- **Your buddy reacts at Igloo 21 by itself,** alone and at the friends' table: a fist pump or happy hops when you win, a spin and a bow for a blackjack, a smile for a small win, sometimes a shrug when you lose. Its temper decides how often, and between hands it looks about, stretches and scratches.
+- **Files looks new:** everything to download stands on neon shelves as a block for its kind, newest first, and what you click comes up large beside them. A folder lists its files, each with its own Get. Send files loads your files as blocks on a ledge.
+- **Movies & shows looks new:** a title you press gets the whole page, with its poster on the ice, four cubes for how far it has got, a block for each season and a row of others under it.
+- **No more sticker icons:** the signs, the games, the shops, Settings, the PC tools, the treats and every trophy are neon blocks now. Brick by Brick is the Banada cube.
+- **Your buddy by the Windows clock** looks out of an ice cube, so Banada is easier to spot there.
+- The small buttons at the foot of the sidebar are square outlines, like the start screen's, and light up in their own colour.
+- Thaw & Order is put away for now: its card in the game room, its line on Home and its switch in Settings. Nothing you have is lost.
+- **A new player card for your buddy and every friend:** the buddy stands in a tall neon room, with level, shells, hats and
+  how you met in little rooms under it. A sleeping friend's buddy really sleeps, and Prestige got a button worth pressing.
+  The card's old back with best games and PC details is gone.
+- **Name your buddy anything:** type the name yourself, or take one of three ideas. Mr. Walrus turns down the rude ones.
+- **The simple first screen looks new:** a little neon block world stands beside the button and builds itself while Minecraft downloads. Drag it to turn it, click a block to make it hop. Somebody is still stuck in the ice.
+- **The tour points in neon cubes:** two hopping chevrons of little blocks and a thin mint outline in place of the big green arrow. They settle down after a few seconds.
+- Your buddy's About page is shorter: the picture of its icon by the clock is gone.
+- **Brick by Brick:** the brick you click is always the one that goes, also from the middle of the cube and when you click fast.
+- Brick by Brick sounds new: a deep thock for every tap with a note that climbs toward the burst, softer when you click fast, and a matching sound for everything else on the page.
+- **Mods looks new:** every game is on one wall, each with its own shelf of crates, and the mod you pick has a card with its buttons beside them. Drag a crate onto the card to install it.
+- The game room's list of games is now a board: each game says who is there or waiting when someone is, and its block moves when you point at it.
+- **Build on the Minecraft island** while the pack downloads: left click breaks a block, right click places it, middle click picks one. The igloo made room, and the trees, flag and fire are blocks too.
+- **Banada's own click:** buttons now make a key click of our own, made in code.
+- **Sound is balanced everywhere:** voices come through clearly over the music, sleepy buddies really whisper, and the wind and fire on Home stay behind the music.
+- The bar across the top writes every place's name in every window, the smallest one too.
+
+### Removed
+- Downloads: the "Downloaded before" list and the "Use Downloads folder" button. What you have now says "Downloaded" where it stands.
+
+### Fixed
+- King's Bounty at Igloo 21 says what wins: two cards worth 10 each.
+- At the friends' Igloo 21 table, the reactions stand on a panel of their own, and Escape or a click beside it puts them away. In a tall window they no longer cover a friend.
+- Watching a full Igloo 21 table, the clock shows its seconds.
+- At Igloo 21 and Hold'em, a very large shell count stays on one line in the smallest window, in figures and in words.
+- Hold'em's fire goes quiet when you leave a big win, and its Fair games link opens Hold'em's page.
+- A buddy can be called Cummings or Peniston.
+- The first-start questions and every block of ice are drawn in neon blocks, no more old sticker art.
+- The first-start questions and the three blocks of ice stand in the middle and grow with a big window.
+- At the smallest size, the lantern note, the bell's count and the shell total in the game room keep clear of their neighbours.
+- Clicking your shells no longer pushes what stands beside the number.
+- Help keeps its lifebuoy beside it in small windows.
+- No leftover lines under the games in the game room.
+- On your buddy's card, the buy key stays, dimmed, when your shells don't reach far.
+- Mr. Walrus's lantern note and the emote tip glow like every other tip.
+- On the Minecraft page, the button under a failed download is no longer cut off in the smallest window.
+- Brick by Brick writes every large price the same short way, such as 13M, and says it right when one friend lives in the Guest igloo.
+- Each pair of Mittens in Brick by Brick adds at least one shell a tap, for a young buddy too.
+- Mr. Walrus's tour points more clearly: the Pantry keeps its tabs and your shells on screen, and no pointer lies over a key's letter or the bricks.
+- The questions before your egg hatches: the sun and moon no longer cover an hour's name, and the tilted cards keep apart.
+- Plinko's Auto key says Stop while it drops and Waiting at your floor.
+- The Minecraft sign that lights up after your buddy hatches always says something: how long the download takes, that it looks for the list, or Try again.
+- On its sign a buddy shows its whole head: a hare's hanging ear, wide horns, and both of a crab's claws.
+- **Igloo Hold'em:** a win counts up on the felt before it flies to your chips, as at Igloo 21, and friends meet at the same table between games.
+- **Igloo Hold'em alone against buddies** is open from the first day. Levels still thaw on day four.
+- **Brick by Brick:** the crew works the whole day while Banada is closed, up from 12 hours. Long nights still adds two more each.
+- Holding or pointing at a chip, a crate, a treat or anything else you can pick up shows the hand, not Windows' four arrows.
+- At the two loudest volume settings a huge win could crackle. It stays clean now.
+- A buddy could go missing after the window was resized; it stays now.
+- A buddy's ribbon aura no longer ends in a straight edge beside its face.
+- On Home, what your buddy says no longer lies over a name, a sign or a face.
+- On Home, names no longer cover the weather vane, the chimney or the star on a roof.
+- **Voices that had nowhere to play now do:** Ellie Mae pipes up at treat time and over a spring she has found, and Mr. Walrus has a few more things to say at his tables and when your buddy levels up.
+- **Mr. Walrus talks about your fold:** at Hold'em his words about folding now come when you fold, not when a buddy does.
+- **Mr. Walrus keeps his accent:** some of his table and tour lines are new takes. Two short tour moments are words only for now.
+- **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
+- The sharp crack in Igloo 21's room sound and in the campfire on Home is gone. The rest of the fire sounds as it did.
+- The chips that burst out on a blackjack at Igloo 21 fly every way now, not in two clumps.
+- Igloo 21: your chip stack keeps off the left hand's cards, split or not, and closes up round the side bet's name.
+- Igloo 21 with friends: in a tall window, the cards of the friends beside you no longer lie over the next one's bet.
+- Igloo 21 with friends: the sign saying how it ended stands beside Mr. Walrus, no longer over your cards.
+- Igloo 21: on an odd bet, a blackjack, giving up and insurance pay the half chip too, instead of rounding it away. The friends' table does too, with friends on an older app paid as before.
+- Igloo 21: in your chip stack a tall pile no longer stands in front of a short one and hides it, and among friends no pile is left on its own far from the rest.
+- Igloo 21: a two-number total no longer covers the card it sits on, and a long name at the friends' table stays off the rim.
+- Igloo 21: in a tall window the tabs at the top use their short names rather than run into Mr. Walrus's window.
+- Igloo 21: your own chip stack stays on the felt round the table's curved corners.
+- Igloo 21: the colours in your chip stack are mixed instead of lying in rows.
+- Igloo 21: the key letters on Hit, Stand, Double, Split, Surrender and insurance sit on the button's corner.
+- Igloo 21: with a pair dealt, Double, Split and Surrender no longer cover the key letters on Hit and Stand.
+- Igloo 21: your chip stack and its fire no longer cover the side bet names.
+- Igloo 21: each new round the number keys start on the middle hand again, and the Deal key says the whole amount (277.5M, not 277M).
+- Igloo 21: "at the top" stays on its key in small windows, and Restack is written over the fire.
+- Igloo 21: you can bet the left or right hand first, or alone.
+- Igloo 21 friends' table: your buddy, its words and the React button keep clear of the rim and of the friend beside you.
+- Igloo 21: in some window sizes the discard pile, the card box, the rules and the friends' totals no longer lie over each other, and Bounty stays inside its arc.
+- Igloo 21: your buddy and the friends' words stay off the table's rim, and the room's lines no longer cross the friends' felt.
 
 ## [0.130.0] - 2026-12-24
 

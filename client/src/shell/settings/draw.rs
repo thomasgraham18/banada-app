@@ -114,11 +114,13 @@ fn one(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
         Id::CardVolume => card_volume(ui, size, desk, o),
         Id::RoomSound => flag(ui, size, desk, o, !s.skip_room_sound, |s, on| s.skip_room_sound = !on),
         Id::TableMusic => flag(ui, size, desk, o, !s.skip_table_music, |s, on| s.skip_table_music = !on),
+        Id::Music => flag(ui, size, desk, o, !s.pause_music, |s, on| s.pause_music = !on),
         Id::MusicVolume => {
-            if let Some(at) = volume(ui, size, o, s.skip_table_music, s.music_volume) {
+            if let Some(at) = volume(ui, size, o, s.skip_table_music && (s.pause_music || !crate::services::table_music::HAVE), s.music_volume) {
                 desk.cx.settings.update(|s| s.music_volume = Some(at));
             }
         }
+        Id::Mitten => flag(ui, size, desk, o, !s.skip_mitten, |s, on| s.skip_mitten = !on),
         Id::Clicks => flag(ui, size, desk, o, !s.skip_clicks, |s, on| s.skip_clicks = !on),
         Id::Voices => flag(ui, size, desk, o, !s.skip_voices, |s, on| s.skip_voices = !on),
         Id::VoiceVolume => {

@@ -14,8 +14,11 @@ use super::{
     games::{self, Choice, Shelf},
     night_part, options, picker, scene, tickets, waiting, Did, Picker, Seen, CLICK, GLOW,
 };
-use crate::shell::{games::Desk, Nav};
+use crate::{services::cuts::{cut, Cut}, shell::{games::Desk, Nav}};
 use super::super::{kind_of, GameRoom};
+
+/// How far past the page the scroll bar stands, clear of the shell count.
+const BAR_OUT: f32 = 12.0;
 
 /// The small page: everything in one column that scrolls, over the dock.
 #[allow(clippy::too_many_arguments)]
@@ -24,7 +27,7 @@ pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &
     let (width, height) = (sheet.size.x, sheet.size.y);
     let dock = room.lobby.dock.max(HEAD).min(height * 0.7);
     let mut hovered = None;
-    let above = Rect::from_min_size(fit.pos(-GLOW, -10.0), fit.vec(width + 2.0 * GLOW, height - dock + 10.0));
+    let above = Rect::from_min_size(fit.pos(-GLOW, -10.0), fit.vec(width + 2.0 * GLOW + BAR_OUT, height - dock + 10.0));
     let mut content = ui.new_child(UiBuilder::new().max_rect(above));
     content.set_clip_rect(above.expand2(vec2(0.0, 0.0)));
     egui::ScrollArea::vertical().id_salt("room-small").auto_shrink([false, false]).show(&mut content, |ui| {
@@ -46,17 +49,17 @@ pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &
             title: (y + 26.0, 52.0),
             tabs: [width - 300.0, y + 4.0, 300.0, 44.0],
             top: y + 66.0,
-            how: Shelf { cols: ((width / 200.0) as usize).clamp(2, 6), row: 196.0, picture: 128.0, font: 18.0, told: false },
+            how: Shelf::small(),
             width,
         };
         hovered = picker(room, ui, at, &shelf, desk, seen, did);
-        let mut y = shelf.top + seen.tiles.len().div_ceil(shelf.how.cols) as f32 * shelf.how.row + 16.0;
+        let mut y = shelf.top + seen.tiles.len() as f32 * shelf.how.row + 16.0;
         if seen.tickets.len() > 1 {
             y += waiting::heading(ui, at, y, width, friends);
             y = tickets(ui, at, y, width, true, &seen.tickets, 1, did) + 16.0;
         }
         y = night_part(room, ui, at, y, width, desk, friends, seen, did);
-        let tall = 2.0 * cards::LEAST_ROW + 20.0;
+        let tall = if cut(Cut::Thaw) { cards::LEAST_ROW } else { 2.0 * cards::LEAST_ROW + cards::GAP };
         card_row(room, ui, at, cards::Place { y, width, height: tall }, seen);
         y += tall;
         ui.allocate_rect(at.rect(0.0, -10.0, width, y + 36.0), Sense::hover());

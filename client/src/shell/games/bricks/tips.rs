@@ -87,6 +87,16 @@ pub(super) fn book(response: Response, save: &IglooSave) {
     show(response, "Mr. Walrus\u{2019}s book".to_owned(), words, Vec::new());
 }
 
+/// Who lives in the Guest igloo, and what that brings.
+fn guests(n: usize) -> String {
+    let percent = rules::VISITOR_PERCENT;
+    if n == 1 {
+        format!(" One friend lives here, {percent}% more while they\u{2019}re in Banada.")
+    } else {
+        format!(" {n} friends live here, {percent}% more while each one is in Banada.")
+    }
+}
+
 pub(super) fn block(response: Response, save: &IglooSave, landmark: Landmark) {
     let built = save.bricks.has(landmark);
     let mut words = format!("{} {}% more.", if built { "Earns" } else { "Will earn" }, rules::STAR_PERCENT);
@@ -94,7 +104,7 @@ pub(super) fn block(response: Response, save: &IglooSave, landmark: Landmark) {
         Landmark::Hut => words.push_str(" And up to 3 sardines a week."),
         Landmark::Tower => words.push_str(" It opens a new Winter."),
         Landmark::Guests if built => {
-            words.push_str(&format!(" {} friends live here, {}% more while each one is in Banada.", save.bricks.guests.len(), rules::VISITOR_PERCENT))
+            words.push_str(&guests(save.bricks.guests.len()));
         }
         _ => {}
     }

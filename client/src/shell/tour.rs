@@ -11,7 +11,7 @@ use banada_ui::{self as kit, mono, space, text_strong};
 use eframe::egui::{self, pos2, vec2, Align, Layout, Margin, RichText, Sense, Stroke};
 use serde::{Deserialize, Serialize};
 
-use super::Page;
+use super::{games::Practice, Page};
 use crate::games::save::IglooSave;
 use crate::services::settings::BuddySave;
 
@@ -135,6 +135,15 @@ pub fn targets(step: Step, done: bool) -> &'static [&'static str] {
     }
 }
 
+/// The same while his practice hand is out: nothing on the table once he has
+/// taken it.
+pub fn practice_targets(practice: Option<Practice>) -> Option<&'static [&'static str]> {
+    Some(match practice? {
+        Practice::Bet | Practice::Twenty => &[BAR, CARDS],
+        Practice::Taken | Practice::Rigged => &[BAR],
+    })
+}
+
 pub const BAR: &str = "tour-bar";
 pub const FEED: &str = "tour-feed";
 pub const CUBE: &str = "tour-cube";
@@ -177,6 +186,17 @@ fn words(step: Step, done: bool, name: &str, owner: &str, paid_before: bool, lai
     }
 }
 
+/// What he says over his practice hand.
+fn practice_words(at: Practice) -> Words {
+    let (said, task) = match at {
+        Practice::Bet => ("This is my game room. When your friends are on, they sit here. Tonight you get me.", Some("First a practice hand, on my shells: press Deal")),
+        Practice::Twenty => ("Twenty. Lovely hand.", Some("Press Stand")),
+        Practice::Taken => ("Blackjack. And I'll have my shells back, thank you.", None),
+        Practice::Rigged => ("All right, I rigged that one. Real hands never are. The shuffle doesn't know your bet or your luck.", None),
+    };
+    Words { said: said.to_owned(), task: task.map(str::to_owned).into_iter().collect() }
+}
+
 /// What was pressed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Press {
@@ -187,6 +207,8 @@ pub enum Press {
     Skip,
     /// The last line was read.
     Close,
+    /// Done with the practice hand, or skipping it.
+    RealHand,
 }
 
 /// What the bar is drawn from.
@@ -196,6 +218,8 @@ pub struct Scene<'a> {
     pub page: Page,
     pub name: &'a str,
     pub owner: &'a str,
+    /// The practice hand, while it is on the table.
+    pub practice: Option<Practice>,
     /// The shells were already had, on an earlier tour.
     pub paid_before: bool,
     /// Bricks of the second step's ten.
@@ -249,6 +273,9 @@ impl TourUi {
             }
         };
         let line: &'static [&'static str] = match (step, scene.done) {
+            (Step::Cards, false) if scene.practice == Some(Practice::Twenty) => &["17"],
+            (Step::Cards, false) if scene.practice == Some(Practice::Taken) => &["18"],
+            (Step::Cards, false) if scene.practice == Some(Practice::Rigged) => &["19"],
             (Step::Welcome, _) => &["01"],
             (Step::Treat, false) => &["02"],
             (Step::Treat, true) => &["03"],
@@ -272,6 +299,21 @@ impl TourUi {
         };
         let window = ui.ctx().content_rect().size();
         let short = window.y < 760.0;
+        // The strip grows with a large window, as the pages over it do.
+        let k = (window.x / 1366.0).min(window.y / 800.0).clamp(1.0, 1.8);
+        // What the buttons need beside the words, with the arrow before the one
+        // to press.
+        let practising = scene.practice.filter(|_| step == Step::Cards && !scene.done);
+        let elsewhere = step.page().is_some_and(|page| page != scene.page);
+        let beside = k * match practising {
+            Some(Practice::Rigged) => 480.0,
+            Some(_) => 300.0,
+            // "Go to the Pantry" is a long one.
+            None if !scene.done && elsewhere => 405.0,
+            // Only the link while there is something to do on the page.
+            None if !scene.done && step.page().is_some() => 150.0,
+            None => 330.0,
+        };
         let mut press = None;
         egui::Panel::bottom("shell-tour")
             .frame(egui::Frame::new().fill(kit::look().ground).inner_margin(Margin::symmetric(space::L as i8, space::S as i8)))
@@ -281,9 +323,9 @@ impl TourUi {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
-                            let side = if short { vec2(84.0, 76.0) } else { vec2(112.0, 100.0) };
+                            let side = if short { vec2(84.0, 76.0) } else { vec2(112.0, 100.0) * k };
                             let (walrus, _) = ui.allocate_exact_size(side, Sense::hover());
-                            let foot = pos2(walrus.center().x, walrus.bottom() - 6.0);
+                            let foot = pos2(walrus.center().x, walrus.bottom() - 6.0 * k);
                             kit::igloo_art::paint_host(ui.painter(), clip, time - since, scene.moves, foot, side.y * 0.042);
                             if scene.moves && kit::smooth::watched(ui.ctx()) {
                                 kit::smooth::next(ui.ctx());
@@ -291,21 +333,20 @@ impl TourUi {
                             ui.add_space(space::M);
                             // Buttons beside the words, or under them where
                             // there is no room for both.
-                            if ui.available_width() > 640.0 {
-                                let words_room = ui.available_width() - 250.0;
+                            if ui.available_width() > beside + 250.0 * k {
+                                let words_room = ui.available_width() - beside;
                                 ui.allocate_ui_with_layout(vec2(words_room, side.y), Layout::top_down(Align::Min), |ui| {
                                     ui.set_width(words_room);
-                                    say(ui, scene, short);
+                                    say(ui, scene, short, k);
                                 });
                                 ui.allocate_ui_with_layout(vec2(ui.available_width(), side.y), Layout::right_to_left(Align::Center), |ui| {
-                                    buttons(ui, scene, Side::Above, &mut press);
+                                    buttons(ui, scene, true, k, &mut press);
                                 });
                             } else {
                                 ui.vertical(|ui| {
-                                    say(ui, scene, short);
+                                    say(ui, scene, short, k);
                                     ui.add_space(space::XS);
-                                    // Under the words an arrow from above would hide them.
-                                    ui.horizontal_wrapped(|ui| buttons(ui, scene, Side::Left, &mut press));
+                                    ui.horizontal_wrapped(|ui| buttons(ui, scene, false, k, &mut press));
                                 });
                             }
                         });
@@ -316,30 +357,34 @@ impl TourUi {
     }
 }
 
-fn say(ui: &mut egui::Ui, scene: &Scene, short: bool) {
-    ui.spacing_mut().item_spacing.y = if short { 2.0 } else { 5.0 };
+fn say(ui: &mut egui::Ui, scene: &Scene, short: bool, k: f32) {
+    ui.spacing_mut().item_spacing.y = if short { 2.0 } else { 5.0 * k };
     let step = scene.tour.step;
     let who = match step.number() {
         Some(n) => format!("Mr. Walrus · step {n} of 4"),
         None => "Mr. Walrus".to_owned(),
     };
-    kit::mono_label(ui, &who, 11.0, kit::pal::violet(), 0.22);
-    let words = words(step, scene.done, scene.name, scene.owner, scene.paid_before, scene.laid);
+    kit::mono_label(ui, &who, 11.0 * k, kit::pal::violet(), 0.22);
+    let words = match scene.practice.filter(|_| step == Step::Cards && !scene.done) {
+        Some(at) => practice_words(at),
+        None => words(step, scene.done, scene.name, scene.owner, scene.paid_before, scene.laid),
+    };
     // While somebody else is speaking his words wait with him.
     if voices::held(ui.input(|i| i.time)) {
         ui.set_opacity(0.0);
     }
-    let size = kit::walrus::units(&words.said, if short { 13.5 } else { 15.0 });
+    let size = kit::walrus::units(&words.said, if short { 13.5 } else { 15.0 * k });
     ui.add(egui::Label::new(kit::walrus::job(&words.said, size, f32::INFINITY)).wrap());
     for task in words.task {
-        ui.add(egui::Label::new(RichText::new(task).font(text_strong(14.0)).color(kit::pal::cyan())).wrap());
+        ui.add(egui::Label::new(RichText::new(task).font(text_strong(14.0 * k)).color(kit::pal::cyan())).wrap());
     }
 }
 
 /// Laid out right to left where they sit beside the words, so the thing to
 /// press is added first and stands at the far end.
-fn buttons(ui: &mut egui::Ui, scene: &Scene, arrow: Side, press: &mut Option<Press>) {
-    ui.spacing_mut().item_spacing.x = space::M;
+fn buttons(ui: &mut egui::Ui, scene: &Scene, from_right: bool, k: f32, press: &mut Option<Press>) {
+    // Wide enough apart that a link never touches the glow round the button.
+    ui.spacing_mut().item_spacing.x = 24.0 * k;
     let step = scene.tour.step;
     let main = match (step, scene.done) {
         (Step::Welcome, _) => Some(("Show me", Press::Next)),
@@ -347,6 +392,7 @@ fn buttons(ui: &mut egui::Ui, scene: &Scene, arrow: Side, press: &mut Option<Pre
         (Step::End, _) => Some(("Done", Press::Close)),
         (Step::Skipped, _) => Some(("OK", Press::Close)),
         (_, true) => Some(("Next", Press::Next)),
+        (Step::Cards, false) if scene.practice == Some(Practice::Rigged) && scene.page == Page::Igloo21 => Some(("Deal me a real one", Press::RealHand)),
         (_, false) => step.page().filter(|page| *page != scene.page).map(|page| {
             let label = match page {
                 Page::Pantry => "Go to the Pantry",
@@ -357,23 +403,37 @@ fn buttons(ui: &mut egui::Ui, scene: &Scene, arrow: Side, press: &mut Option<Pre
         }),
     };
     if let Some((label, what)) = main {
-        if kit::guide::button(ui, BAR, arrow, |ui| kit::secondary_button(ui, label, true)) {
+        // The arrow stands inside the strip: from above it would cross its edge.
+        let room = kit::guide::room(ui.ctx()) - space::M;
+        if !from_right {
+            ui.add_space(room);
+        }
+        if kit::guide::button(ui, BAR, Side::Left, |ui| kit::secondary_button_scaled(ui, label, true, k)) {
             *press = Some(what);
         }
-    }
-    if !matches!(step, Step::End | Step::Skipped) {
-        let skip = ui.add(
-            egui::Label::new(RichText::new("Skip the tour").font(mono(12.0)).color(kit::pal::muted()))
-                .selectable(false)
-                .sense(Sense::click()),
-        );
-        if skip.hovered() {
-            ui.painter().hline(skip.rect.x_range(), skip.rect.bottom(), Stroke::new(1.0, kit::pal::muted()));
-        }
-        if skip.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            *press = Some(Press::Skip);
+        if from_right {
+            ui.add_space(room);
         }
     }
+    let practising = step == Step::Cards && !scene.done && scene.practice.is_some_and(|p| p != Practice::Rigged);
+    if practising && quiet_link(ui, "Skip practice", k) {
+        *press = Some(Press::RealHand);
+    }
+    if !matches!(step, Step::End | Step::Skipped) && quiet_link(ui, "Skip the tour", k) {
+        *press = Some(Press::Skip);
+    }
+}
+
+fn quiet_link(ui: &mut egui::Ui, words: &str, k: f32) -> bool {
+    let link = ui.add(
+        egui::Label::new(RichText::new(words).font(mono(12.0 * k)).color(kit::pal::muted()))
+            .selectable(false)
+            .sense(Sense::click()),
+    );
+    if link.hovered() {
+        ui.painter().hline(link.rect.x_range(), link.rect.bottom(), Stroke::new(1.0, kit::pal::muted()));
+    }
+    link.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 #[cfg(test)]

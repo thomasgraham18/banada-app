@@ -34,7 +34,8 @@ fn built(painter: &Painter, places: &Places) -> Arc<Built> {
     let id = Id::unique("full-table-ice");
     let pixels = painter.ctx().pixels_per_point();
     // The doorway too: Kings of the Ice stands a smaller one in the same room.
-    let same = |b: &Built| (b.places.rect, b.places.yb, b.places.arch, b.places.long) == (places.rect, places.yb, places.arch, places.long) && b.pixels == pixels;
+    let shape = |p: &Places| (p.rect, p.yb, p.arch, p.long, p.poker.is_some());
+    let same = |b: &Built| shape(&b.places) == shape(places) && b.pixels == pixels;
     if let Some(built) = painter.ctx().data(|d| d.get_temp::<Arc<Built>>(id)).filter(|b| same(b)) {
         return built;
     }
@@ -137,20 +138,26 @@ fn surface(painter: &Painter, places: &Places) {
 /// sits over the far right seat. `alpha`: it folds away when a hand needs the
 /// room.
 pub(in crate::shell::games) fn board(ui: &egui::Ui, places: &Places, friends: bool, alpha: f32) {
+    board_in(ui, places, places.board_rect(friends), alpha);
+}
+
+/// The same, standing at `stands` (units).
+pub(in crate::shell::games) fn board_in(ui: &egui::Ui, places: &Places, stands: Rect, alpha: f32) {
     if alpha <= 0.0 {
         return;
     }
     let painter = ui.painter();
-    let (x, top, wide) = places.board(friends);
-    let head = kit::mono_bold(places.label(places.pick(16.0, 11.5)));
-    let small = kit::mono_bold(places.label(places.pick(13.0, 9.5)));
+    let wide = stands.width();
+    let (head, small) = places.board_type();
+    let (head, small) = (kit::mono_bold(head), kit::mono_bold(small));
     let spacing = places.pick(0.1, 0.06);
     let lines = [
         ("Blackjack pays 3 to 2", &head, ink::BODY),
         ("The Walrus stands on 17", &small, rgb(0x8294c8)),
         ("Insurance pays 2 to 1", &small, rgb(0x8294c8)),
     ];
-    let room = places.len(wide - 8.0);
+    // A margin at each side, however narrow the sign has to stand.
+    let room = places.len(wide - places.pick(28.0, 18.0));
     let galleys: Vec<_> = lines
         .iter()
         .map(|&(words, font, color)| {
@@ -166,10 +173,10 @@ pub(in crate::shell::games) fn board(ui: &egui::Ui, places: &Places, friends: bo
         .collect();
     let (pad, gap) = (places.len(places.pick(11.0, 7.0)), places.len(places.pick(7.0, 4.0)));
     let tall = galleys.iter().map(|g| g.size().y).sum::<f32>() + 2.0 * gap + 2.0 * pad;
-    let area = egui::Rect::from_min_size(places.at(pos2(x - wide / 2.0, top)), vec2(places.len(wide), tall));
+    let area = places.area(stands);
     let round = places.len(12.0);
     painter.rect(area, round, rgba(0x0b17_3899).gamma_multiply(alpha), Stroke::new(places.len(1.0), rgb(0x4b567f).gamma_multiply(alpha)), egui::StrokeKind::Inside);
-    let mut y = area.top() + pad;
+    let mut y = area.center().y - (tall - 2.0 * pad) / 2.0;
     for galley in galleys {
         let size = galley.size();
         painter.galley(pos2(area.center().x - size.x / 2.0, y), galley, ink::BODY);
@@ -265,6 +272,20 @@ fn door(places: &Places, r: f32) -> Vec<Pos2> {
     }
     points.push(pos2(cx + r, places.yb + 20.0));
     points
+}
+
+/// The doorway's frame for a row of words whose middle is `y` and of keys
+/// that reach down to `foot` (on the screen): where it first stands beside the
+/// words, from the left, and where it last stands beside the keys. None of it
+/// is there below the row.
+pub(in crate::shell::games) fn door_sides(places: &Places, y: f32, foot: f32) -> [f32; 2] {
+    let frame = door(places, places.arch + places.pick(24.0, 15.0));
+    // Its two feet are left out: they are under the table's edge.
+    let over = |low: f32| frame[1..frame.len() - 1].iter().map(|p| places.at(*p)).filter(move |p| p.y <= low);
+    [
+        over(y + 8.0).map(|p| p.x - 6.0).fold(f32::INFINITY, f32::min),
+        over(foot + 2.0).map(|p| p.x + 6.0).fold(f32::NEG_INFINITY, f32::max),
+    ]
 }
 
 /// How high up the doorway reaches `dx` from its middle.
@@ -477,7 +498,7 @@ fn front(places: &Places, edged: Option<Color32>) -> Vec<Shape> {
 
 /// The long table's outline: straight sides and round corners (`drawTable`),
 /// `o` units wider all round and `dy` further down.
-fn long_outline(places: &Places, o: f32, dy: f32) -> Vec<Pos2> {
+pub(super) fn long_outline(places: &Places, o: f32, dy: f32) -> Vec<Pos2> {
     let cx = places.cx;
     let w = places.rx + o;
     let top = places.yb - o * 0.35 + dy;

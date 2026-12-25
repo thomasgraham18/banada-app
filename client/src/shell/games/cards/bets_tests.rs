@@ -26,11 +26,38 @@ fn a_click_on_a_chip_picks_it_and_a_click_on_a_ring_puts_it_down() {
 }
 
 #[test]
-fn the_first_hand_is_the_middle_one() {
+fn any_hand_may_be_bet_first_and_every_mix_of_hands_holds() {
+    for filled in 1..8u32 {
+        let spots: Vec<usize> = (0..3).filter(|i| filled & 1 << i != 0).collect();
+        let mut b = Bets::default();
+        pressed(&mut b, &[Press::Chip(2)]);
+        for &spot in spots.iter().rev() {
+            pressed(&mut b, &[Press::Ring(spot), Press::Tab(spot, 0)]);
+        }
+        let n = spots.len() as u32;
+        assert_eq!((b.mains(), b.total()), (25 * n, 50 * n), "{spots:?}");
+        let dealt: Vec<usize> = b.places().unwrap().iter().map(|p| p.0).collect();
+        assert_eq!(dealt, [2, MIDDLE, 0].into_iter().filter(|i| spots.contains(i)).collect::<Vec<_>>());
+        // Max goes on a hand that has a bet, and never past the purse.
+        for _ in 0..8 {
+            b.press(Press::Max, 500);
+            assert!(b.total() <= 500, "{spots:?}");
+        }
+        // Repeat brings back exactly what lay there.
+        let last = b.places().unwrap();
+        let mut next = Bets::default();
+        next.at(1u32.into(), 100_000);
+        let again = next.again(&last, 1u32.into()).unwrap();
+        assert_eq!(again, b.on, "{spots:?}");
+        // A purse that shrank takes back only what is over.
+        b.keep_within(30);
+        assert!(b.total() <= 30, "{spots:?}");
+        assert!(b.on.iter().all(|p| p.main > 0 || p.sides == [0; 3]), "{spots:?}");
+    }
+    // A side bet on a bare outer hand brings its chip too.
     let mut b = Bets::default();
-    assert_eq!(b.press(Press::Ring(0), RICH), Some(Full::Ring(MIDDLE)));
-    assert_eq!(b.press(Press::Tab(MIDDLE, 0), RICH), Some(Full::Ring(MIDDLE)));
-    assert_eq!((b.total(), b.can_undo()), (0, false));
+    pressed(&mut b, &[Press::Chip(2), Press::Tab(0, 1)]);
+    assert_eq!((b.on[0].main, b.on[0].sides, b.on[MIDDLE].total()), (5, [0, 25, 0], 0));
 }
 
 #[test]
@@ -159,15 +186,17 @@ fn each_hand_has_its_own_top_bet_and_a_full_one_says_so() {
 fn a_right_click_takes_the_top_chip_and_a_bet_dragged_off_goes_whole() {
     let mut b = Bets::default();
     pressed(&mut b, &[Press::Chip(2), Press::Ring(MIDDLE), Press::Ring(2), Press::Tab(2, 0), Press::Chip(0), Press::Ring(2)]);
-    assert!(b.peel(2, None, 5));
+    b.peel(2, None, 5);
     assert_eq!((b.on[2].main, b.on[2].sides), (25, [25, 0, 0]));
-    // The middle hand stays while another has a bet.
-    assert!(!b.peel(MIDDLE, None, 25) && !b.take_off(MIDDLE, None));
+    // The middle hand comes off like any other, and Undo puts it back.
+    b.take_off(MIDDLE, None);
+    assert_eq!(mains(&b), [0, 0, 25]);
+    pressed(&mut b, &[Press::Undo]);
     assert_eq!(mains(&b), [0, 25, 25]);
     // The last chip of a hand takes its side bets with it.
-    assert!(b.peel(2, None, 25));
+    b.peel(2, None, 25);
     assert_eq!((b.on[2].total(), mains(&b)), (0, [0, 25, 0]));
-    assert!(b.take_off(MIDDLE, None));
+    b.take_off(MIDDLE, None);
     assert_eq!(b.total(), 0);
     pressed(&mut b, &[Press::Undo]);
     assert_eq!(mains(&b), [0, 25, 0]);
@@ -180,20 +209,29 @@ fn a_side_bet_brings_the_smallest_chip_to_its_hand() {
     assert_eq!((b.on[MIDDLE].main, b.on[MIDDLE].sides), (5, [25, 0, 0]));
     pressed(&mut b, &[Press::Undo]);
     assert_eq!(b.total(), 0);
-    // Not with too little for both, and not on an outer place before the middle.
+    // Not with too little for both.
     assert_eq!(b.press(Press::Tab(MIDDLE, 0), 29), Some(Full::Side(MIDDLE, 0)));
-    assert_eq!(b.press(Press::Tab(2, 0), RICH), Some(Full::Ring(MIDDLE)));
     assert_eq!(b.total(), 0);
 }
 
 #[test]
 fn the_arrows_walk_the_hands_and_open_one_past_the_last() {
     let mut bets = Bets::default();
-    // No hand yet: there is only the middle one.
+    // No hand yet: all three are there to walk.
+    bets.step(true);
+    assert_eq!(bets.cursor, 2);
+    bets.step(false);
+    bets.step(false);
+    assert_eq!(bets.cursor, 0);
     bets.step(true);
     assert_eq!(bets.cursor, MIDDLE);
     bets.press(Press::Chip(0), 1000);
     bets.press(Press::Ring(MIDDLE), 1000);
+    // Left reaches the empty left place too (#57), and Right comes back.
+    bets.step(false);
+    assert_eq!(bets.cursor, 0);
+    bets.step(true);
+    assert_eq!(bets.cursor, MIDDLE);
     bets.step(true);
     assert_eq!(bets.cursor, 2);
     bets.press(Press::Ring(bets.cursor), 1000);
@@ -206,3 +244,22 @@ fn the_arrows_walk_the_hands_and_open_one_past_the_last() {
     assert_eq!(bets.press(Press::Quick(MIDDLE, 0, 2), 1000), None);
     assert_eq!((bets.on[MIDDLE].sides[0], bets.picked), (CHIPS[2], 0));
 }
+
+#[test]
+fn what_is_about_to_be_bet_is_said_in_full() {
+    let money = |unit: u32| crate::shell::games::cards::Money { unit: unit.into(), play: false };
+    assert_eq!(money(1_500_000).whole(185), "277.5M");
+    assert_eq!(money(1_500_000).whole(30), "45M");
+    assert_eq!(money(1_000_000).whole(1_275), "1.275B");
+    assert_eq!(money(1).whole(125), "125");
+}
+
+#[test]
+fn the_number_keys_are_back_on_the_middle_hand_next_round() {
+    let mut b = Bets::default();
+    pressed(&mut b, &[Press::Chip(2), Press::Ring(MIDDLE), Press::Ring(2)]);
+    assert_eq!(b.cursor, 2);
+    b.clear_for_next(1u32.into());
+    assert_eq!(b.cursor, MIDDLE);
+}
+

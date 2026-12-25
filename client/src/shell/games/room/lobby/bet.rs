@@ -11,7 +11,6 @@ use banada_ui::{
 use eframe::egui::{self, vec2, Align, CursorIcon, Galley, Rect, Sense, Shape, Stroke};
 use serde_json::Value;
 
-
 use super::{super::{pot, GameRoom}, games::Choice};
 use crate::games::{
     economy::{pot as money, stake_time},

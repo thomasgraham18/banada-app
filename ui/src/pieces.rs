@@ -10,7 +10,7 @@ use crate::tip::Tip as _;
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, emath::GuiRounding as _, pos2, text::LayoutJob, vec2, Align, Align2, Color32, CursorIcon, FontId, Galley, Id, Layout, Margin, Painter, Pos2, Rect, Response,
+    self, emath::GuiRounding as _, pos2, text::LayoutJob, vec2, Align, Align2, Color32, FontId, Galley, Id, Layout, Margin, Painter, Pos2, Rect, Response,
     Role, ScrollArea, Sense, Shape as Paint, Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 
@@ -456,11 +456,7 @@ pub fn shine(painter: &Painter, size: Size, rect: Rect, radius: f32, color: Colo
 }
 
 fn pointer(response: Response, enabled: bool) -> Response {
-    if enabled {
-        response.on_hover_cursor(CursorIcon::PointingHand)
-    } else {
-        response
-    }
+    crate::cursor::over_key(response, enabled)
 }
 
 /// An outline button.
@@ -470,17 +466,31 @@ pub struct Press<'a> {
     small: bool,
     icon: Option<Glyph>,
     enabled: bool,
+    tint: Option<Color32>,
+    tip: &'a str,
 }
 
 impl<'a> Press<'a> {
     /// `words` are written in capitals and are its accessible name.
     pub fn new(words: &'a str) -> Self {
-        Press { words, quiet: false, small: false, icon: None, enabled: true }
+        Press { words, quiet: false, small: false, icon: None, enabled: true, tint: None, tip: "" }
     }
 
     /// Grey, for what matters least.
     pub fn quiet(mut self) -> Self {
         self.quiet = true;
+        self
+    }
+
+    /// Another colour than the accent.
+    pub fn tint(mut self, color: Color32) -> Self {
+        self.tint = Some(color);
+        self
+    }
+
+    /// Shown on hover.
+    pub fn tip(mut self, tip: &'a str) -> Self {
+        self.tip = tip;
         self
     }
 
@@ -516,7 +526,10 @@ impl<'a> Press<'a> {
         let lift = if hot { -size.px(1.0) } else { 0.0 };
         let rect = rect.translate(vec2(0.0, if enabled { bounce(ui, &response) + lift } else { 0.0 }));
         let (mut color, mut line) = match self.quiet {
-            false => (accent(), accent()),
+            false => {
+                let color = self.tint.unwrap_or_else(accent);
+                (color, color)
+            }
             true if hot => (pal::text(), look().line),
             true => (pal::muted(), look().line),
         };
@@ -525,7 +538,7 @@ impl<'a> Press<'a> {
         }
         let painter = ui.painter();
         if hot {
-            let glow = if self.quiet { pal::muted() } else { accent() };
+            let glow = if self.quiet { pal::muted() } else { color };
             shine(painter, size, rect, 12.0, glow, (0.5, 16.0), (0.0, 0.0));
         }
         painter.rect_stroke(rect, size.px(12.0), Stroke::new(size.px(1.5).max(1.0), line), StrokeKind::Inside);
@@ -537,6 +550,7 @@ impl<'a> Press<'a> {
         }
         painter.galley_with_override_text_color(pos2(x, rect.center().y - galley.size().y / 2.0), galley, color);
         focus_ring(painter, size, rect, &response);
+        let response = if self.tip.is_empty() { response } else { response.tip(self.tip) };
         pointer(response, enabled).clicked()
     }
 }
@@ -577,6 +591,79 @@ fn coral(ui: &mut Ui, size: Size, words: &str, enabled: bool, stretch: bool) -> 
     painter.galley(rect.center() - galley.size() / 2.0, galley, ink);
     focus_ring(painter, size, rect, &response);
     pointer(response, enabled).clicked()
+}
+
+/// The page's one main button where its place is fixed: coral on a thick edge
+/// it sinks onto, with an amount of shells if pressing it spends them.
+pub struct Go<'a> {
+    pub words: &'a str,
+    pub shells: Option<&'a str>,
+    /// Its name for screen readers.
+    pub name: &'a str,
+    pub enabled: bool,
+}
+
+impl Go<'_> {
+    /// How high it is with its edge, in units.
+    pub fn height(size: Size) -> f32 {
+        if size.narrow() { 60.0 } else { 66.0 }
+    }
+
+    /// With its top middle at `at`, at least `least` units wide and at most
+    /// `most`.
+    pub fn show(self, ui: &mut Ui, size: Size, at: Pos2, least: f32, most: f32) -> bool {
+        const EDGE: f32 = 6.0;
+        let (pad, units, gap) = if size.narrow() { (26.0, 19.0, 10.0) } else { (34.0, 22.0, 14.0) };
+        let enabled = self.enabled && ui.is_enabled();
+        let ground = look().ground;
+        let (cap_color, edge) = match enabled {
+            true => (pal::coral(), pal::coral().lerp_to_gamma(ground, 0.36)),
+            false => (pal::coral().lerp_to_gamma(ground, 0.38), pal::coral().lerp_to_gamma(ground, 0.6)),
+        };
+        let ink = pal::on_fill();
+        let shell = if self.shells.is_some() { size.fit(Pos2::ZERO).vec(32.0, 24.0) } else { Vec2::ZERO };
+        let between = if self.shells.is_some() { size.px(gap) * 2.0 } else { 0.0 };
+        let room = size.px(most - 2.0 * pad) - shell.x - between;
+        let lay = |units: f32| {
+            let font = size.font(mono_bold, units);
+            let words = ui.painter().layout_job(spaced_job(&self.words.to_uppercase(), font.clone(), ink, 0.08));
+            let amount = self.shells.map(|a| ui.painter().layout_job(spaced_job(a, font, ink, 0.08)));
+            let wide = words.size().x + amount.as_ref().map_or(0.0, |a| a.size().x);
+            (words, amount, wide)
+        };
+        let mut laid = lay(units);
+        if laid.2 > room {
+            laid = lay(units * room.max(1.0) / laid.2 * 0.97);
+        }
+        let (words, amount, text_wide) = laid;
+        let inside = text_wide + shell.x + between;
+        let wide = (inside + 2.0 * size.px(pad)).clamp(size.px(least), size.px(most).max(size.px(least)));
+        let cap = Rect::from_min_size(at - vec2(wide / 2.0, 0.0), vec2(wide, size.px(Go::height(size) - EDGE)));
+        let whole = Rect::from_min_max(cap.min, cap.max + vec2(0.0, size.px(EDGE)));
+        let response = ui.interact(whole, ui.scope_id().with(("go", self.words)), if enabled { Sense::click() } else { Sense::hover() });
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, self.name));
+        let sunk = if enabled { size.px(EDGE) * crate::feel::press(ui, &response).clamp(-0.2, 1.0) } else { 0.0 };
+        let hot = enabled && response.hovered();
+        let cap = cap.translate(vec2(0.0, sunk));
+        let round = size.px(15.0);
+        let painter = ui.painter();
+        if enabled {
+            shine(painter, size, whole, 15.0, pal::coral_glow(), if hot { (0.7, 32.0) } else { (0.5, 26.0) }, (0.0, 0.0));
+        }
+        painter.rect_filled(Rect::from_min_max(cap.min, whole.max), round, edge);
+        painter.rect_filled(cap, round, if hot { cap_color.lerp_to_gamma(Color32::WHITE, 0.08) } else { cap_color });
+        let mut x = cap.center().x - inside / 2.0;
+        let middle = cap.center().y;
+        painter.galley(pos2(x, middle - words.size().y / 2.0), words.clone(), ink);
+        if let Some(amount) = amount {
+            x += words.size().x + between / 2.0;
+            sticker::paint(painter, Rect::from_min_size(pos2(x, middle - shell.y / 2.0), shell), Sticker::Shell);
+            x += shell.x + between / 2.0;
+            painter.galley(pos2(x, middle - amount.size().y / 2.0), amount, ink);
+        }
+        focus_ring(painter, size, whole, &response);
+        pointer(response, enabled).clicked()
+    }
 }
 
 /// Words that are pressed, with no outline (`link`).
@@ -778,21 +865,40 @@ pub fn places_width(ui: &Ui, size: Size, names: &[(&str, Sticker)]) -> f32 {
 
 /// One of a few, side by side in an outline. The one newly pressed.
 pub fn choice(ui: &mut Ui, size: Size, names: &[&str], chosen: usize) -> Option<usize> {
-    let (pad, spacing) = if size.narrow() { (12.0, 0.02) } else { (18.0, 0.07) };
-    let strip = Strip { height: 42.0, radius: 13.0, pad: (pad, pad), gap: 0.0, picture: Vec2::ZERO, units: 15.0, spacing };
     let items: Vec<Item> = names.iter().map(|&name| Item { name, picture: None }).collect();
-    strip.show(ui, size, &items, chosen)
+    choice_strip(size).show(ui, size, &items, chosen)
+}
+
+fn choice_strip(size: Size) -> Strip {
+    let (pad, spacing) = if size.narrow() { (12.0, 0.02) } else { (18.0, 0.07) };
+    Strip { height: 42.0, radius: 13.0, pad: (pad, pad), gap: 0.0, picture: Vec2::ZERO, units: 15.0, spacing }
+}
+
+/// How wide `choice` is in one row.
+pub fn choice_width(ui: &Ui, size: Size, names: &[&str]) -> f32 {
+    let strip = choice_strip(size);
+    let words = |name: &&str| ui.painter().layout_job(spaced_job(&name.to_uppercase(), size.font(mono_bold, strip.units), Color32::PLACEHOLDER, strip.spacing)).size().x;
+    names.iter().map(|name| words(name) + 2.0 * size.px(strip.pad.0)).sum()
 }
 
 /// A search field as wide as there is room, with a cross to empty it. `hint`
 /// is also its accessible name.
 pub fn search(ui: &mut Ui, size: Size, value: &mut String, hint: &str) -> Response {
+    search_cornered(ui, size, value, hint, 13.0)
+}
+
+/// `search` with the square corners of the block pages.
+pub fn search_square(ui: &mut Ui, size: Size, value: &mut String, hint: &str) -> Response {
+    search_cornered(ui, size, value, hint, crate::blocks::CORNER)
+}
+
+fn search_cornered(ui: &mut Ui, size: Size, value: &mut String, hint: &str, corner: f32) -> Response {
     let id = ui.make_persistent_id(("pieces-search", hint));
     let focused = ui.memory(|m| m.has_focus(id));
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size.px(48.0)), Sense::hover());
-    let radius = size.px(13.0);
+    let radius = size.px(corner);
     if focused {
-        shine(ui.painter(), size, rect, 13.0, accent(), (0.35, 16.0), (0.0, 0.0));
+        shine(ui.painter(), size, rect, corner, accent(), (0.35, 16.0), (0.0, 0.0));
     }
     let line = if focused { accent() } else { look().line };
     ui.painter().rect_stroke(rect, radius, Stroke::new(size.px(1.5).max(1.0), line), StrokeKind::Inside);
@@ -1062,12 +1168,21 @@ pub fn text_area(ui: &mut Ui, size: Size, value: &mut String, hint: &str, most: 
 
 /// A small outlined word.
 pub fn tag(ui: &mut Ui, size: Size, words: &str, color: Color32) -> Response {
+    tag_cornered(ui, size, words, color, 8.0)
+}
+
+/// `tag` with the square corners of the block pages.
+pub fn tag_square(ui: &mut Ui, size: Size, words: &str, color: Color32) -> Response {
+    tag_cornered(ui, size, &words.to_uppercase(), color, 3.0)
+}
+
+fn tag_cornered(ui: &mut Ui, size: Size, words: &str, color: Color32, corner: f32) -> Response {
     let pad = size.fit(Pos2::ZERO).vec(9.0, 2.0);
     let room = (ui.max_rect().width() - 2.0 * pad.x).max(1.0);
     let galley = fit::line(ui.painter(), room, fit::LEAST_TEXT, size.font(mono_bold, 14.5), 0.0, color, words);
     let (rect, response) = ui.allocate_exact_size(galley.size() + 2.0 * pad, Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, words));
-    ui.painter().rect_stroke(rect, size.px(8.0), Stroke::new(size.px(1.5).max(1.0), color), StrokeKind::Inside);
+    ui.painter().rect_stroke(rect, size.px(corner), Stroke::new(size.px(1.5).max(1.0), color), StrokeKind::Inside);
     ui.painter().galley(rect.min + pad, galley, color);
     response
 }

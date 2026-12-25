@@ -12,7 +12,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
 use crate::{
-    blackjack::{Card, Hand, Round, Side, SideKind, Stake, Table, MAX_HANDS},
+    blackjack::{half_chip, in_shells, Card, Gain, Hand, Round, Side, SideKind, Stake, Table, MAX_HANDS},
     fair::{Proof, Seal},
     hands::{self, Play, Word},
     shells::Shells,
@@ -31,6 +31,9 @@ pub const PICK_SECS: u64 = 20;
 pub const CARD_MS: u64 = 450;
 /// ...and this long for each of the Walrus's at the end.
 pub const WALRUS_MS: u64 = 700;
+/// ...and the next betting clock for the apps to show how the last round came
+/// out and sweep its cards away, so a quick friend takes nobody's time.
+pub const RESULT_MS: u64 = 9500;
 /// Rounds in a row without a bet, and the seat is free.
 pub const SIT_OUT: u8 = 3;
 /// Nothing heard from someone for this long: they are away.
@@ -95,6 +98,11 @@ pub enum Ask {
         /// one this week, the whole bet is not taken.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         third: Option<SideKind>,
+        /// This app can be paid half chips (none: an app from before, whose
+        /// round rounds as it did).
+        // Short on the wire: the longest ask has little room left.
+        #[serde(rename = "h", default, skip_serializing_if = "std::ops::Not::not")]
+        halves: bool,
     },
     /// `round` and `beat` as last heard. Never `Play::Deal`.
     Pick { round: u64, beat: u32, play: Play },
@@ -109,6 +117,14 @@ fn no_sides(sides: &[u32; 3]) -> bool {
 
 fn no_shells(n: &Shells) -> bool {
     n.is_zero()
+}
+
+fn is_no_halves(n: &i32) -> bool {
+    *n == 0
+}
+
+fn is_none_of(n: &u32) -> bool {
+    *n == 0
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -199,6 +215,16 @@ pub struct Chair {
     /// Won or lost, once the round is over.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gain: Option<i64>,
+    /// Where half chips are paid: the whole chips and the half chips of it,
+    /// apart. Each half is rounded on its own for an odd chip, so `gain`
+    /// (kept for apps from before) can't say it to the shell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gain_chips: Option<i64>,
+    #[serde(skip_serializing_if = "is_no_halves")]
+    pub gain_halves: i32,
+    /// The round on the felt is paid to the half chip.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub half: bool,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "maybe")]
     pub reaction: Option<Reaction>,
 }
@@ -207,6 +233,20 @@ impl Chair {
     /// The hand being played, if any still is.
     pub fn active(&self) -> Option<usize> {
         self.hands.iter().position(|h| !h.done)
+    }
+
+    /// `gain` with its half chips.
+    pub fn came(&self) -> Option<Gain> {
+        Some(Gain { shells: self.gain_chips.or(self.gain)?, halves: self.gain_halves.into(), ..Gain::default() })
+    }
+
+    /// Up (1), down (-1) or even (0), as the purse moves with chips of `unit`.
+    pub fn way(&self, unit: Shells) -> Option<i64> {
+        Some(match self.came()?.at(unit) {
+            (_, by) if by.is_zero() => 0,
+            (true, _) => 1,
+            (false, _) => -1,
+        })
     }
 
     /// `gain` without the side bets: how the hands themselves went.
@@ -223,11 +263,28 @@ pub struct Settled {
     pub staked: u32,
     /// What comes back in all.
     pub back: u32,
+    /// Half chips on top of `staked` and `back`.
+    #[serde(default, skip_serializing_if = "is_none_of")]
+    pub staked_halves: u32,
+    #[serde(default, skip_serializing_if = "is_none_of")]
+    pub back_halves: u32,
     #[serde(default)]
     pub bonus: bool,
     /// Seconds since 1970.
     #[serde(default)]
     pub at: u64,
+}
+
+impl Settled {
+    /// Everything put down, in shells of chips worth `unit`.
+    pub fn staked_in(&self, unit: Shells) -> Shells {
+        in_shells(self.staked.into(), unit) + half_chip(unit).times(self.staked_halves.into())
+    }
+
+    /// Everything that comes back.
+    pub fn back_in(&self, unit: Shells) -> Shells {
+        in_shells(self.back.into(), unit) + half_chip(unit).times(self.back_halves.into())
+    }
 }
 
 /// The site's answer: the table as this friend may see it.
@@ -298,7 +355,7 @@ impl Answer {
         if self.word != Word::Ok || !matches!(self.phase, Phase::Asking | Phase::Picking) || chair.ready || chair.bet == 0 || chair.active().is_none() {
             return false;
         }
-        let round = Round { stake: Stake::Shells(chair.bet), dealer: self.walrus.clone(), hands: chair.hands.clone(), asks: chair.asks, insured: chair.insured, sides: Vec::new() };
+        let round = Round { stake: Stake::Shells(chair.bet), dealer: self.walrus.clone(), hands: chair.hands.clone(), asks: chair.asks, insured: chair.insured, sides: Vec::new(), half: chair.half };
         let mut table = Table::default();
         table.round = Some(round);
         let seat = hands::Seat { table, chips: if chair.fun { u32::MAX } else { shells }, walrus: Table::default() };
@@ -350,9 +407,10 @@ mod tests {
             (Ask::Sit { seat: None }, r#"{"sit":{}}"#),
             (Ask::Sit { seat: Some(4) }, r#"{"sit":{"seat":4}}"#),
             (Ask::Leave, r#""leave""#),
-            (Ask::Bet { round: 7, amount: 25, fun: true, salt: 0, unit: Shells::ZERO, sides: [0; 3], third: None }, r#"{"bet":{"round":7,"amount":25,"fun":true}}"#),
-            (Ask::Bet { round: 7, amount: 25, fun: false, salt: u64::MAX, unit: Shells::ZERO, sides: [0; 3], third: None }, r#"{"bet":{"round":7,"amount":25,"fun":false,"salt":18446744073709551615}}"#),
+            (Ask::Bet { round: 7, amount: 25, fun: true, salt: 0, unit: Shells::ZERO, sides: [0; 3], third: None, halves: false }, r#"{"bet":{"round":7,"amount":25,"fun":true}}"#),
+            (Ask::Bet { round: 7, amount: 25, fun: false, salt: u64::MAX, unit: Shells::ZERO, sides: [0; 3], third: None, halves: false }, r#"{"bet":{"round":7,"amount":25,"fun":false,"salt":18446744073709551615}}"#),
             (Ask::Pick { round: 7, beat: 2, play: Play::EvenMoney }, r#"{"pick":{"round":7,"beat":2,"play":"even_money"}}"#),
+            (Ask::Bet { round: 7, amount: 25, fun: false, salt: 0, unit: Shells::ZERO, sides: [0; 3], third: None, halves: true }, r#"{"bet":{"round":7,"amount":25,"fun":false,"h":true}}"#),
             (Ask::React { what: Emote::Facepalm }, r#"{"react":{"what":"facepalm"}}"#),
             (Ask::Got { round: 7 }, r#"{"got":{"round":7}}"#),
         ] {
@@ -362,7 +420,7 @@ mod tests {
         assert_eq!(parse_ask(b"{}"), Some(Ask::Look));
         assert_eq!(parse_ask(br#"{"peek":{}}"#), None);
         assert_eq!(parse_ask(b"nonsense"), None);
-        for longest in [Ask::Pick { round: u64::MAX, beat: u32::MAX, play: Play::EvenMoney }, Ask::Bet { round: u64::MAX, amount: u32::MAX, fun: false, salt: u64::MAX, unit: Shells::PURSE, sides: [u32::MAX; 3], third: Some(SideKind::Suited) }] {
+        for longest in [Ask::Pick { round: u64::MAX, beat: u32::MAX, play: Play::EvenMoney }, Ask::Bet { round: u64::MAX, amount: u32::MAX, fun: false, salt: u64::MAX, unit: Shells::PURSE, sides: [u32::MAX; 3], third: Some(SideKind::Suited), halves: true }] {
             assert!(serde_json::to_string(&longest).unwrap().len() <= MAX_ASK_BYTES);
         }
     }

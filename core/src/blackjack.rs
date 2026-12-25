@@ -40,6 +40,12 @@ pub fn in_shells(chips: u64, unit: Shells) -> Shells {
     unit.max(Shells::from(1u32)).times(chips)
 }
 
+/// The shells in half a chip, rounded down: half of an odd chip is not there
+/// to give.
+pub fn half_chip(unit: Shells) -> Shells {
+    unit.max(Shells::from(1u32)).div_rem(2).0
+}
+
 /// How many such chips a purse holds.
 pub fn chips_in(purse: Shells, unit: Shells) -> u32 {
     let (mut fits, mut over) = (0u64, u64::from(u32::MAX) + 1);
@@ -117,6 +123,21 @@ pub trait Bank {
 
     fn add_shells(&mut self, n: u32) {
         self.give(Stake::Shells(n), 1);
+    }
+
+    /// Can this purse be paid half chips? One that counts whole chips can't,
+    /// and its rounds round as before.
+    fn pays_halves(&self) -> bool {
+        false
+    }
+
+    /// `n` half chips in, or out. Only where `pays_halves`.
+    fn give_halves(&mut self, _n: u32) {}
+    fn take_halves(&mut self, _n: u32) {}
+
+    /// Are `chips` and `halves` half chips there for insurance?
+    fn affords_insurance(&self, chips: u32, _halves: u32) -> bool {
+        self.affords(Stake::Shells(chips))
     }
 
     /// The smallest and largest bet in shells.
@@ -236,10 +257,10 @@ impl SideKind {
                 ("Two star kings and his blackjack", 500),
                 ("Two star kings", 100),
                 ("Two kings of one suit", 50),
-                ("A suited pair worth 20", 30),
-                ("A suited 20", 12),
+                ("A suited pair of them", 30),
+                ("Two of one suit", 12),
                 ("Two kings", 10),
-                ("Any other 20", 6),
+                ("Any other two", 6),
             ],
             SideKind::Bust => &[("Bust with 8 or more cards", 250), ("Bust with 7 cards", 100), ("Bust with 6 cards", 50), ("Bust with 5 cards", 10), ("Bust with 4 cards", 2), ("Bust with 3 cards", 1)],
             SideKind::Lucky => &[("Three 7s of one suit", 500), ("Three 7s", 100), ("21 of one suit", 20), ("21", 4), ("20", 2), ("19", 1)],
@@ -397,6 +418,11 @@ pub struct Round {
     /// The side bets of this deal, paid when the round is over.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sides: Vec<Side>,
+    /// Paid to the half chip: exact 3 to 2, and exact halves for surrender and
+    /// insurance. Rounds dealt before this, and at a table whose purse counts
+    /// whole chips, round as they always did.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub half: bool,
 }
 
 impl Round {
@@ -409,7 +435,20 @@ impl Round {
         self.active().is_none()
     }
 
-    /// What insurance costs: half the bet, in whole shells. Not for treats.
+    /// 1 where halving this bet leaves half a chip to settle.
+    fn odd_half(&self) -> u32 {
+        match self.stake {
+            Stake::Shells(n) if self.half => n % 2,
+            _ => 0,
+        }
+    }
+
+    /// The half chips that go on top of `insurance`'s whole ones.
+    pub fn insurance_halves(&self) -> u32 {
+        self.odd_half()
+    }
+
+    /// What insurance costs: half the bet, in whole chips. Not for treats.
     pub fn insurance(&self) -> Option<u32> {
         match self.stake {
             Stake::Shells(n) => Some((n / 2).max(1)),
@@ -439,6 +478,10 @@ impl Round {
         let mut gain = Gain::default();
         let insured = i64::from(self.insured);
         gain.shells += if natural(&self.dealer) { 2 * insured } else { -insured };
+        let odd = i64::from(self.odd_half());
+        if self.insured > 0 {
+            gain.halves += if natural(&self.dealer) { 2 * odd } else { -odd };
+        }
         for hand in &self.hands {
             let Some(outcome) = hand.outcome else { continue };
             let stakes = 1 + i64::from(hand.doubled);
@@ -450,12 +493,16 @@ impl Round {
                 Outcome::Surrender => {
                     if let Stake::Shells(n) = self.stake {
                         gain.shells -= i64::from(n / 2);
+                        gain.halves -= odd;
                     }
                     continue;
                 }
                 Outcome::Blackjack => {
                     match self.stake {
-                        Stake::Shells(n) => gain.shells += i64::from(n * 3 / 2),
+                        Stake::Shells(n) => {
+                            gain.shells += i64::from(n * 3 / 2);
+                            gain.halves += odd;
+                        }
                         Stake::Sardine => (gain.sardines, gain.salmon) = (gain.sardines - 1, gain.salmon + 1),
                         Stake::Salmon => gain.salmon += 1,
                     }
@@ -475,14 +522,28 @@ impl Round {
 /// How much more (or less) there is in the purse after a round.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Gain {
+    /// Whole chips.
     pub shells: i64,
+    /// Half chips on top of them (see `Round::half`).
+    pub halves: i64,
     pub sardines: i64,
     pub salmon: i64,
 }
 
+impl Gain {
+    /// What it comes to in shells at chips of `unit`: up or down, and by how
+    /// much.
+    pub fn at(self, unit: Shells) -> (bool, Shells) {
+        let half = half_chip(unit);
+        let side = |chips: i64, halves: i64| in_shells(chips.max(0).unsigned_abs(), unit) + half.times(halves.max(0).unsigned_abs());
+        let (won, lost) = (side(self.shells, self.halves), side(-self.shells, -self.halves));
+        if won >= lost { (true, won.saturating_sub(lost)) } else { (false, lost.saturating_sub(won)) }
+    }
+}
+
 impl std::iter::Sum for Gain {
     fn sum<I: Iterator<Item = Gain>>(all: I) -> Gain {
-        all.fold(Gain::default(), |a, b| Gain { shells: a.shells + b.shells, sardines: a.sardines + b.sardines, salmon: a.salmon + b.salmon })
+        all.fold(Gain::default(), |a, b| Gain { shells: a.shells + b.shells, halves: a.halves + b.halves, sardines: a.sardines + b.sardines, salmon: a.salmon + b.salmon })
     }
 }
 
@@ -739,6 +800,7 @@ fn lay<B: Bank + ?Sized>(bank: &mut B, places: &[(Stake, [u32; 3])], spots: &[u8
     let seconds: Vec<Card> = places.iter().map(|_| bank.table_mut().draw()).collect();
     let hole = bank.dealer_card();
     let dealer = vec![up, hole];
+    let half = bank.pays_halves();
     let mut rounds = places.iter().zip(firsts.into_iter().zip(seconds)).map(|(&(stake, sides), (a, b))| {
         let mut hand = Hand::new(vec![a, b]);
         // An ace: insurance first. Otherwise the dealer looks at once: nobody
@@ -751,7 +813,7 @@ fn lay<B: Bank + ?Sized>(bank: &mut B, places: &[(Stake, [u32; 3])], spots: &[u8
             .filter(|(_, chips)| *chips > 0)
             .map(|(kind, chips)| Side { kind, chips, pays: kind.pays([a, b], &[up, hole]) })
             .collect();
-        Round { stake, dealer: dealer.clone(), hands: vec![hand], asks, insured: 0, sides }
+        Round { stake, dealer: dealer.clone(), hands: vec![hand], asks, insured: 0, sides, half }
     });
     let first = rounds.next();
     let rest = rounds.collect();
@@ -787,15 +849,18 @@ pub fn decline<B: Bank + ?Sized>(bank: &mut B) {
 
 pub fn can_insure<B: Bank + ?Sized>(bank: &B) -> bool {
     let round = bank.table().current().filter(|r| r.asks && !r.even_money());
-    round.and_then(Round::insurance).is_some_and(|cost| bank.affords(Stake::Shells(cost)))
+    round.is_some_and(|r| r.insurance().is_some_and(|cost| bank.affords_insurance(cost, r.insurance_halves())))
 }
 
 pub fn insure<B: Bank + ?Sized>(bank: &mut B) {
     if !can_insure(bank) {
         return;
     }
-    let Some(cost) = bank.table().current().and_then(Round::insurance) else { return };
+    let Some((cost, odd)) = bank.table().current().and_then(|r| Some((r.insurance()?, r.insurance_halves()))) else { return };
     bank.take(Stake::Shells(cost));
+    if odd > 0 {
+        bank.take_halves(odd);
+    }
     if let Some(round) = bank.table_mut().current_mut() {
         (round.asks, round.insured) = (false, cost);
     }
@@ -958,6 +1023,9 @@ fn settle<B: Bank + ?Sized>(bank: &mut B, round: &mut Round) {
     if natural(&round.dealer) {
         // Insurance pays 2 to 1.
         bank.add_shells(3 * round.insured);
+        if round.insured > 0 && round.odd_half() > 0 {
+            bank.give_halves(3);
+        }
     }
     for side in round.sides.iter_mut().filter(|s| s.kind == SideKind::Bust) {
         // Only now is his hand there. (It never looks at the player's cards.)
@@ -968,6 +1036,7 @@ fn settle<B: Bank + ?Sized>(bank: &mut B, round: &mut Round) {
         bank.add_shells(side.chips * (side.pays + 1));
     }
     let dealer = total(&round.dealer).0;
+    let odd = round.odd_half();
     for hand in &mut round.hands {
         let mine = hand.total();
         let outcome = match () {
@@ -990,11 +1059,19 @@ fn settle<B: Bank + ?Sized>(bank: &mut B, round: &mut Round) {
                 if let Stake::Shells(n) = round.stake {
                     // The odd shell goes back to the player.
                     bank.add_shells(n - n / 2);
+                    if odd > 0 {
+                        bank.take_halves(odd);
+                    }
                 }
             }
             Outcome::Blackjack => match round.stake {
-                // 3 to 2, rounded down to whole shells.
-                Stake::Shells(n) => bank.add_shells(n + n * 3 / 2),
+                // 3 to 2: the half chip too, where the purse takes one.
+                Stake::Shells(n) => {
+                    bank.add_shells(n + n * 3 / 2);
+                    if odd > 0 {
+                        bank.give_halves(odd);
+                    }
+                }
                 // The sardine comes back as a salmon.
                 Stake::Sardine => bank.give(Stake::Salmon, 1),
                 Stake::Salmon => bank.give(Stake::Salmon, 2),
@@ -1006,14 +1083,15 @@ fn settle<B: Bank + ?Sized>(bank: &mut B, round: &mut Round) {
 
 /// Put a hand on the table as it would look in the middle of a game (tests
 /// and debug pictures).
-#[cfg(any(test, debug_assertions))]
+/// In a release only Mr. Walrus's tour uses it, for his rigged practice hand
+/// on a throwaway table (`client/.../cards/practice.rs`): never a real hand.
 pub fn set_up<B: Bank + ?Sized>(bank: &mut B, stake: Stake, dealer: &[u8], hands: &[&[u8]]) {
     let cards = |c: &[u8]| c.iter().map(|c| Card(*c)).collect::<Vec<_>>();
     let table = bank.table_mut();
     if table.seed == 0 {
         table.seed = 1;
     }
-    table.round = Some(Round { stake, dealer: cards(dealer), hands: hands.iter().map(|h| Hand::new(cards(h))).collect(), asks: false, insured: 0, sides: Vec::new() });
+    table.round = Some(Round { stake, dealer: cards(dealer), hands: hands.iter().map(|h| Hand::new(cards(h))).collect(), asks: false, insured: 0, sides: Vec::new(), half: false });
     table.beside.clear();
     table.spots.clear();
 }

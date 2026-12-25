@@ -57,9 +57,10 @@ impl Cue {
 pub const NOTCHES: usize = 5;
 pub const USUAL_NOTCH: u8 = 2;
 
-/// How loud notch `n` is, as a share of the recording.
+/// How loud notch `n` is, as a share of the recording. The last one stays under
+/// full scale: a table's sounds, the music and a voice add up (`balance`).
 pub(super) fn level(notch: u8) -> f32 {
-    [0.12, 0.25, 0.45, 0.7, 1.0][usize::from(notch).min(NOTCHES - 1)]
+    [0.12, 0.25, 0.45, 0.62, 0.8][usize::from(notch).min(NOTCHES - 1)]
 }
 
 /// Igloo 21 is mixed to the page it was approved on: how loud each sound is
@@ -71,7 +72,10 @@ fn igloo_gain(cue: Cue, notch: u8) -> f32 {
         Cue::Bet | Cue::Win | Cue::Sweep => 0.35,
         Cue::Burst | Cue::Land | Cue::Shuffle => 0.45,
     };
-    (usual * LIFT * level(notch) / level(USUAL_NOTCH)).min(1.0)
+    // Chips fall on the song and a win's last hit: turned up all the way they
+    // leave those room, or the sum would clip.
+    let most = if matches!(cue, Cue::Deal | Cue::Turn) { 1.0 } else { 0.6 };
+    (usual * LIFT * level(notch) / level(USUAL_NOTCH)).min(most)
 }
 
 /// 1.6 dB.
@@ -115,11 +119,23 @@ struct Voices {
     players: Vec<Player>,
     next: usize,
     take: [usize; Cue::ALL.len()],
+    chips: super::chip_sounds::Maker,
     /// The decoded takes at the volume they were last asked for.
     made: Vec<(Take, Arc<Song>)>,
 }
 
 impl Voices {
+    /// Play a made sound on the next player in turn.
+    fn send(&mut self, song: &Arc<Song>) {
+        if self.players.len() < VOICES {
+            self.players.extend(Player::open());
+        }
+        if !self.players.is_empty() {
+            self.next = (self.next + 1) % self.players.len();
+            self.players[self.next].play(song, 0.0);
+        }
+    }
+
     fn play(&mut self, cue: Cue, notch: u8, igloo: bool) {
         if self.players.len() < VOICES {
             self.players.extend(Player::open());
@@ -163,6 +179,36 @@ thread_local! {
     // The UI thread's alone: tables are drawn and ticked there.
     static QUEUE: RefCell<Queue> = RefCell::default();
     static PLAYING: RefCell<Voices> = RefCell::default();
+    /// Knocks on the felt, not yet played: hertz and how loud.
+    static KNOCKS: RefCell<Vec<(f32, f32)>> = RefCell::default();
+}
+
+/// A knock on the felt: a note falling to `pitch` hertz. Made here and not
+/// recorded, as the page the owner approved made it.
+pub fn knock(pitch: f32, loud: f32) {
+    KNOCKS.with_borrow_mut(|k| {
+        if k.len() < 4 {
+            k.push((pitch, loud));
+        }
+    });
+}
+
+/// The knock's sound: from 1.8 times the note down to it in 50 ms, dying away
+/// over 240.
+fn thud(pitch: f32, loud: f32) -> Song {
+    const RATE: u32 = 44_100;
+    let mut phase = 0.0f32;
+    let pcm = (0..RATE / 4)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let hertz = pitch * 1.8f32.powf(1.0 - (t / 0.05).min(1.0));
+            phase += std::f32::consts::TAU * hertz / RATE as f32;
+            // Two milliseconds in, so that it starts without a click.
+            let fade = (t / 0.002).min(1.0) * (0.001f32 / loud).powf((t / 0.24).min(1.0));
+            (phase.sin() * loud * fade * f32::from(i16::MAX)) as i16
+        })
+        .collect();
+    Song { pcm, rate: RATE, channels: 1 }
 }
 
 /// Something happens on a table at egui's time `at`.
@@ -175,6 +221,20 @@ pub fn play(cue: Cue, at: f64) {
 pub fn tick(ctx: &egui::Context, notch: Option<u8>, igloo: bool) {
     let now = ctx.input(|i| i.time);
     let (ready, next) = QUEUE.with_borrow_mut(|q| q.take(now));
+    let knocks = KNOCKS.take();
+    let handled = super::chip_sounds::take();
+    if let Some(notch) = notch {
+        PLAYING.with_borrow_mut(|v| {
+            for (pitch, loud) in knocks {
+                let loud = (loud * LIFT * level(notch) / level(USUAL_NOTCH)).min(0.9);
+                v.send(&Arc::new(thud(pitch, loud)));
+            }
+            for (what, count, force) in handled {
+                let song = v.chips.make(what, count, force, igloo_gain(Cue::Bet, notch));
+                v.send(&Arc::new(song));
+            }
+        });
+    }
     if let Some(notch) = notch {
         PLAYING.with_borrow_mut(|v| ready.into_iter().for_each(|cue| v.play(cue, notch, igloo)));
     }
@@ -212,7 +272,7 @@ mod tests {
     fn at_the_igloo_the_usual_notch_is_the_pages_mix() {
         assert_eq!(igloo_gain(Cue::Deal, USUAL_NOTCH), 0.3 * LIFT);
         assert_eq!(igloo_gain(Cue::Burst, USUAL_NOTCH), 0.45 * LIFT);
-        assert!((igloo_gain(Cue::Bet, 4) - 0.35 * LIFT / level(USUAL_NOTCH)).abs() < 1e-6);
+        assert!((igloo_gain(Cue::Deal, 4) - 0.3 * LIFT * level(4) / level(USUAL_NOTCH)).abs() < 1e-6);
         assert!(Cue::ALL.iter().all(|&cue| igloo_gain(cue, 4) <= 1.0), "the samples would clip");
     }
 
@@ -226,5 +286,14 @@ mod tests {
         assert_eq!(queue.take(1.0), (vec![Cue::Bet], Some(2.0)));
         // Long past: dropped, not played late.
         assert_eq!(queue.take(9.0), (vec![], None));
+    }
+
+    #[test]
+    fn a_knock_is_short_and_never_clips() {
+        let song = thud(110.0, 0.9);
+        assert!((song.seconds() - 0.25).abs() < 0.001);
+        assert_eq!(song.pcm[0], 0);
+        assert!(song.pcm.iter().all(|&s| s.unsigned_abs() < 30_000));
+        assert!(song.pcm[song.pcm.len() - 200..].iter().all(|&s| s.unsigned_abs() < 100), "it dies away");
     }
 }

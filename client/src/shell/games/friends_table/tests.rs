@@ -1,6 +1,7 @@
 //! The friends' page against the fake site, frame by frame, without a window.
 
 use super::*;
+use crate::games::save::Held;
 use crate::shell::games::full_table::HandAt;
 use crate::services::friends::Friends;
 use eframe::egui;
@@ -14,6 +15,8 @@ struct Rig {
     notes: Notifications,
     friends: Friends,
     time: f64,
+    /// Seconds from one frame to the next.
+    step: f64,
     pending: Vec<egui::Event>,
 }
 
@@ -25,7 +28,7 @@ impl Rig {
         let mut igloo = Igloo::open(None, "x");
         table.preview(state, &mut igloo, &mut settings, &mut friends);
         igloo.update(|s| s.shells = 100u32.into());
-        Rig { ctx, table, igloo, settings, notes: Notifications::default(), friends, time: 5.0, pending: Vec::new() }
+        Rig { ctx, table, igloo, settings, notes: Notifications::default(), friends, time: 5.0, step: 0.1, pending: Vec::new() }
     }
 
     /// Frames until the site has answered and the cards lie there; what
@@ -43,7 +46,7 @@ impl Rig {
     fn frames(&mut self, n: usize) -> String {
         let mut said = String::new();
         for _ in 0..n {
-            self.time += 0.1;
+            self.time += self.step;
             let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 900.0))), time: Some(self.time), events: std::mem::take(&mut self.pending), ..Default::default() };
             let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
             let (table, friends, time) = (&mut self.table, self.friends.others(), self.time);
@@ -69,6 +72,21 @@ fn read(shape: &egui::Shape, words: &mut String) {
         }
         egui::Shape::Vec(all) => all.iter().for_each(|s| read(s, words)),
         _ => {}
+    }
+}
+
+#[test]
+fn escape_or_a_click_beside_it_puts_the_reactions_away() {
+    let mut rig = Rig::new("picking");
+    rig.settle();
+    let key = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let press = egui::Event::PointerButton { pos: pos2(500.0, 300.0), button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() };
+    for shut in [key, press] {
+        rig.table.reacting = true;
+        assert!(rig.frames(2).to_uppercase().contains("OH NO"));
+        rig.send(vec![egui::Event::PointerMoved(pos2(500.0, 300.0)), shut]);
+        assert!(!rig.table.reacting);
+        assert!(!rig.frames(2).to_uppercase().contains("OH NO"));
     }
 }
 
@@ -103,6 +121,22 @@ fn every_state_says_what_it_should() {
         let said = Rig::new(state).frames(if matches!(state, "over" | "bonus") { 70 } else { 200 });
         assert!(said.contains(want), "{state}: {want}: {said}");
     }
+}
+
+#[test]
+fn place_your_bet_waits_for_the_old_cards_to_be_swept_away() {
+    let mut rig = Rig::new("over");
+    rig.frames(30);
+    let mut swept = 0;
+    for _ in 0..200 {
+        let said = rig.frames(1);
+        if rig.table.anim.scene.sweeping() {
+            swept += 1;
+            assert!(!said.contains("PLACE YOUR BET"), "over the cards: {said}");
+        }
+    }
+    assert!(swept > 0, "no sweep was seen");
+    assert!(rig.frames(1).contains("PLACE YOUR BET"));
 }
 
 #[test]
@@ -208,6 +242,39 @@ fn friends_cards_keep_clear_of_your_split_hands() {
     }
 }
 
+/// Of all four friends, their names with a badge and at their longest.
+#[test]
+fn no_buddy_or_name_lies_on_a_bet_ring() {
+    let mut wrong = Vec::new();
+    for w in (960..=3440).step_by(40) {
+        for h in (660..=1920).step_by(40) {
+            let p = Places::friends(Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32 - 36.0)));
+            let rings = [0, 1, 2, 3].map(|i| Rect::from_center_size(p.seat(i).chip, p.friend_ring() * 2.0));
+            for slot in 0..4 {
+                let (foot, size) = p.seat_buddy(slot);
+                // With the coloured line round them, and a gap.
+                let wide = size * crate::shell::games::full_table::places::BUDDY_WIDE + 4.0;
+                let buddy = Rect::from_min_max(foot - vec2(wide, size), foot + vec2(wide, 0.0));
+                let foot = p.seat(slot).buddy;
+                let (top, high) = (foot.y + p.pick(8.0, 4.0), p.pick(18.2, 15.6));
+                let (left, right) = p.name_reach(Some(slot), top + high / 2.0, high);
+                let half = (right - left).min(110.0) / 2.0;
+                if half < 32.0 {
+                    wrong.push(format!("{w}x{h}: name {slot} has only {}", half * 2.0));
+                }
+                let x = foot.x.clamp(left + half, right - half);
+                let name = Rect::from_min_max(pos2(x - half, top), pos2(x + half, top + high));
+                for (what, area) in [("buddy", buddy), ("name", name)] {
+                    if rings.iter().any(|r| r.intersects(area)) {
+                        wrong.push(format!("{w}x{h}: {what} {slot} {area:?} on {rings:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} sizes:\n{}", wrong.len(), wrong.iter().step_by(wrong.len().div_ceil(14)).cloned().collect::<Vec<_>>().join("\n"));
+}
+
 #[test]
 fn long_names_are_cut_short_inside_their_seat() {
     let long = "Bartholomew Snowdrift the Very Long";
@@ -260,7 +327,7 @@ fn a_bet_is_held_before_it_goes_and_comes_back_paid() {
     rig.settle();
     let desk_round = rig.table.service.answer().map(|a| a.round).unwrap_or(0);
     assert!(rig.igloo.update(|i| economy::table_bet(i, desk_round, 30, false)));
-    rig.table.pending = Some(Pending { ask: Ask::Bet { round: desk_round, amount: 30, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None }, more: 30 });
+    rig.table.pending = Some(Pending { ask: Ask::Bet { round: desk_round, amount: 30, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None, halves: false }, more: 30, halves: 0 });
     let said = rig.settle();
     assert!(said.contains("BET 30\n") && said.contains("you're in") && said.contains("WAITING FOR THE OTHERS"), "{said}");
     // The bet stays lying in your ring.
@@ -300,7 +367,7 @@ fn honest_site(rigged: bool) -> crate::services::table::fake::Site {
                 chair.hands[0].cards[0].0 = (chair.hands[0].cards[0].0 + 1) % 52;
             }
             now.walrus = dealt.dealer;
-            now.owed = vec![Settled { round, staked: spot.staked, back: spot.back, bonus: false, at: 0 }];
+            now.owed = vec![Settled { round, staked: spot.staked, back: spot.back, bonus: false, at: 0, staked_halves: 0, back_halves: 0 }];
             now.proof = Some(Proof { round, seal: secret(round).seal(round), secret: banada_core::update::to_hex(&secret(round).open()), seats: seated, plays });
             (now.over, now.round, now.seal) = (true, round + 1, Some(secret(round + 1).seal(round + 1)));
             now.rev += 1;
@@ -389,7 +456,7 @@ fn another_pc_that_bet_first_accuses_nobody() {
     // The site took the other PC's bet: another salt, the same shells.
     rig.table.service = Service::fake(std::sync::Arc::new(move |question| {
         site(match question {
-            Err(Ask::Bet { round, amount, fun, salt, unit, sides, third }) => Err(Ask::Bet { round, amount, fun, salt: salt ^ 1, unit, sides, third }),
+            Err(Ask::Bet { round, amount, fun, salt, unit, sides, third, halves }) => Err(Ask::Bet { round, amount, fun, salt: salt ^ 1, unit, sides, third, halves }),
             other => other,
         })
     }));
@@ -414,7 +481,7 @@ fn a_finished_round_is_paid_once_and_told() {
 #[test]
 fn ten_minutes_without_the_site_gives_the_bet_back() {
     let mut rig = Rig::new("off");
-    rig.igloo.update(|s| s.held = Some(crate::games::save::Held { round: 7, shells: 40, unit: Default::default() }));
+    rig.igloo.update(|s| s.held = Some(crate::games::save::Held { round: 7, shells: 40, unit: Default::default(), halves: 0 }));
     rig.table.heard = Instant::now().checked_sub(GIVE_UP).expect("a PC that has been on a while");
     // A PC just woken tries a few times before it gives up.
     rig.settle();
@@ -531,4 +598,299 @@ fn a_chip_is_dragged_onto_your_bet_and_the_bet_off_again() {
     assert!(rig.table.bet.main < before + 10);
     drag(&mut rig, ring, nowhere);
     assert_eq!(rig.table.bet.main, 0);
+}
+
+/// A table the test holds in its own hands.
+fn held_site(now: std::sync::Arc<std::sync::Mutex<Answer>>) -> crate::services::table::fake::Site {
+    std::sync::Arc::new(move |question| {
+        if let Err(Ask::Got { round }) = question {
+            now.lock().unwrap_or_else(|e| e.into_inner()).owed.retain(|s| s.round != round);
+        }
+        std::thread::sleep(Duration::from_millis(2));
+        Ok(now.lock().unwrap_or_else(|e| e.into_inner()).clone())
+    })
+}
+
+/// What the player sees of the site's answers: a round being played, and the
+/// same round over.
+struct Dealt {
+    played: Answer,
+    over: Answer,
+    gain: i64,
+    staked: u32,
+    rare: Vec<banada_core::rare::Rare>,
+}
+
+fn deal(roll: &mut impl FnMut(u32) -> u32) -> Dealt {
+    use banada_core::table::Settled;
+    let card = |roll: &mut dyn FnMut(u32) -> u32| Card(roll(52) as u8);
+    let bet = [5, 25, 100, 200, 200][roll(5) as usize];
+    let count = if bet == 200 { 1 + roll(3) as usize } else { 1 };
+    let hands: Vec<Hand> = (0..count)
+        .map(|_| {
+            // Now and then three sevens, so that rare hands come up.
+            let cards = if roll(5) == 0 { vec![Card(6), Card(19), Card(45)] } else { (0..2 + roll(2)).map(|_| card(roll)).collect() };
+            let outcome = [Outcome::Win, Outcome::Win, Outcome::Lose, Outcome::Push][roll(4) as usize];
+            Hand { cards, doubled: roll(2) == 0, done: true, outcome: Some(outcome) }
+        })
+        .collect();
+    let mut sides = Vec::new();
+    for kind in SideKind::slots(SideKind::Bounty) {
+        if roll(2) == 0 {
+            sides.push(Side { kind, chips: 5 + 5 * roll(5), pays: [0, 0, 6, 10, 30][roll(5) as usize] });
+        }
+    }
+    let stake = |h: &Hand| bet * if h.doubled { 2 } else { 1 };
+    let staked = hands.iter().map(stake).sum::<u32>() + sides.iter().map(|s| s.chips).sum::<u32>();
+    let gain = hands.iter().map(|h| words::gain_if(bet, h.doubled, h.outcome.unwrap())).sum::<i64>() + sides.iter().map(|s| s.gain()).sum::<i64>();
+    let walrus: Vec<Card> = (0..2 + roll(3)).map(|_| card(roll)).collect();
+    let rare = if gain > 0 { banada_core::rare::found(&[&hands], &walrus) } else { Vec::new() };
+    let mut seats = vec![Chair::default(); SEATS];
+    let playing: Vec<Hand> = hands.iter().map(|h| Hand { done: false, outcome: None, ..h.clone() }).collect();
+    seats[2] = Chair { key: "me".into(), you: true, bet, hands: playing, sides: sides.clone(), ready: true, ..Chair::default() };
+    let played = Answer { word: Word::Ok, rev: 2, round: 99, me: Some(2), phase: Phase::Picking, side_bets: true, walrus: walrus[..1].to_vec(), seats, ..Answer::default() };
+    let mut over = Answer { rev: 3, round: 100, phase: Phase::Betting, over: true, walrus, ..played.clone() };
+    over.seats[2] = Chair { bet: 0, past_bet: bet, hands, gain: Some(gain), ready: false, ..over.seats[2].clone() };
+    let back = u32::try_from(i64::from(staked) + gain).unwrap();
+    over.owed = vec![Settled { round: 99, staked, back, bonus: false, at: 0, staked_halves: 0, back_halves: 0 }];
+    Dealt { played, over, gain, staked, rare }
+}
+
+fn book(save: &crate::games::save::IglooSave) -> u32 {
+    save.rare_hands.values().sum()
+}
+
+#[test]
+fn a_win_counts_to_the_sites_gain_whatever_comes_between() {
+    use std::sync::{Arc, Mutex};
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    let mut roll = move |n: u32| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        ((seed >> 33) % u64::from(n)) as u32
+    };
+    let (mut counted, mut slowed, mut cut) = (0, 0, 0);
+    for trial in 0..16 {
+        let dealt = deal(&mut roll);
+        let site = Arc::new(Mutex::new(dealt.played.clone()));
+        let mut rig = Rig::new("seated");
+        // (Every round turned slowly, so that all of these are tried on one.)
+        rig.table.big.reveal.sure = true;
+        rig.table.service = Service::fake(held_site(site.clone()));
+        rig.igloo.update(|s| {
+            (s.shells, s.held, s.counted.table) = (1000u32.into(), Some(Held { round: 99, shells: dealt.staked, unit: 1u32.into(), halves: 0 }), 0);
+        });
+        let want = Shells::from(u32::try_from(1000 + i64::from(dealt.staked) + dealt.gain).unwrap());
+        // All the way it is what there was, or that and all that came back.
+        let purse_is = |rig: &Rig, want: Shells| [Shells::from(1000u32), want].contains(&rig.table.shown(rig.igloo.get()).shells);
+        rig.step = 0.05 + 0.05 * f64::from(roll(3));
+        rig.frames(60);
+        *site.lock().unwrap() = dealt.over.clone();
+        // Skip it, deal the next round over it, leave, or only watch.
+        let way = trial % 4;
+        let at = 1 + roll(120) as usize;
+        let (mut said_early, mut landed, mut done, mut was_slow) = (false, false, false, false);
+        for frame in 0..700 {
+            if way == 1 && frame >= at && frame % 7 == 0 && !done {
+                let key = egui::Event::Key { key: egui::Key::Space, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+                rig.pending = vec![key];
+            }
+            if way == 2 && frame == at {
+                let mut next = dealt.played.clone();
+                (next.rev, next.round) = (4, 100);
+                let mut now = site.lock().unwrap();
+                // What isn't collected yet is still owed.
+                next.owed = now.owed.clone();
+                *now = next;
+                cut += 1;
+                done = true;
+            }
+            if way == 3 && frame == at {
+                rig.table.left();
+                done = true;
+            }
+            let said = rig.frames(1);
+            let now = rig.table.anim.now();
+            was_slow |= rig.table.cloth.hushed();
+            let counting = rig.table.anim.scene.counting();
+            // (A new round may count its own side bets.)
+            if counting && !(way == 2 && done) {
+                said_early |= said.contains("Well played") || said.to_uppercase().contains("ALL AHEAD");
+                assert!(!rig.table.anim.told(100), "{trial}: told while counting");
+            }
+            if !landed && rig.table.anim.told(100) && rig.table.anim.counted(100).is_some() {
+                landed = true;
+                assert_eq!(rig.table.anim.scene.count_reads().map(|c| c.0), Some(dealt.gain as u64), "{trial}");
+                for h in 0..4 {
+                    assert_eq!(rig.table.anim.scene.flights.in_air(crate::shell::games::full_table::Pile::Hand(h), now), 0, "{trial}: hand {h}");
+                }
+            }
+            assert!(purse_is(&rig, want), "{trial} {way}: the purse in frame {frame}");
+            // The book's count waits for the result.
+            let shown = rig.table.shown(rig.igloo.get());
+            if way == 0 && !dealt.rare.is_empty() && counting {
+                assert_eq!(book(&shown), 0, "{trial}: the book told it");
+            }
+            done |= way < 2 && said.contains("PLACE YOUR BET");
+            if done && (way < 2 || frame > at + 20) {
+                break;
+            }
+        }
+        assert!(!said_early, "{trial}");
+        // Long enough for anything still on its way.
+        rig.frames(if way >= 2 { 80 } else { 40 });
+        // (A page left before the end had arrived watches it all on return:
+        // the winnings too, which the purse shows once they are home.)
+        for _ in 0..600 {
+            let (table, anim) = (&rig.table, &rig.table.anim);
+            let flying = table.service.answer().is_some_and(|a| table.cloth.busy(a) || table.winnings_fly(a, rig.time));
+            if !(anim.scene.counting() || anim.scene.number_up() || flying) {
+                break;
+            }
+            rig.frames(1);
+            assert!(purse_is(&rig, want), "{trial} {way}: the purse");
+        }
+        assert!(done, "{trial} {way}: stuck");
+        assert!(!rig.table.anim.scene.counting() && !rig.table.cloth.hushed() && !rig.table.anim.scene.number_up(), "{trial} {way}");
+        assert!(way == 3 || rig.table.big.unsaid.is_empty(), "{trial} {way}");
+        let save = rig.igloo.get();
+        if save.held.is_none() {
+            assert_eq!(save.shells, want, "{trial}");
+            assert_eq!(rig.table.shown(save).shells, want, "{trial}: the purse");
+            assert_eq!(book(save), dealt.rare.len() as u32, "{trial}: {way}");
+        }
+        counted += u32::from(landed);
+        slowed += u32::from(was_slow);
+        // A restart on the same save, with the site still showing that round.
+        *site.lock().unwrap() = dealt.over.clone();
+        let before = book(rig.igloo.get());
+        rig.table = FriendsTable { service: Service::fake(held_site(site.clone())), ..FriendsTable::default() };
+        rig.frames(60);
+        assert_eq!(book(rig.igloo.get()), before, "{trial}: noted twice");
+    }
+    assert!(counted > 5 && slowed > 1 && cut > 3, "{counted} {slowed} {cut}");
+}
+
+#[test]
+fn no_friends_cards_lie_on_a_betting_ring_or_each_other() {
+    use crate::shell::games::full_table::Spot;
+    // The table's room in the nine windows the checker looks at.
+    for (w, h) in [(960.0, 560.0), (1000.0, 900.0), (1280.0, 620.0), (1280.0, 860.0), (1366.0, 668.0), (1600.0, 900.0), (1720.0, 1200.0), (1920.0, 980.0), (2560.0, 1340.0)] {
+        let p = Places::friends(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
+        let (rx, ry) = p.pick((29.4, 25.4), (25.5, 18.6));
+        let rings: Vec<Rect> = (0..4).map(|i| Rect::from_center_size(p.spot_at(Spot::Seat(i)), vec2(rx, ry) * 2.0)).collect();
+        for counts in [vec![2], vec![3], vec![5], vec![7], vec![3, 2], vec![2, 2, 2, 2]] {
+            let seats: Vec<Vec<Rect>> = (0..4).map(|i| felt::friend_cards(&p, Some(i), &counts).into_iter().flatten().collect()).collect();
+            for (i, cards) in seats.iter().enumerate() {
+                for card in cards {
+                    for (j, ring) in rings.iter().enumerate() {
+                        assert!(!card.intersects(*ring), "{w}x{h} {counts:?}: seat {i}'s card {card:?} on seat {j}'s ring {ring:?}, rx {}", p.rx);
+                    }
+                    assert!(seats.iter().enumerate().all(|(j, o)| i == j || o.iter().all(|o| !o.intersects(*card))), "{w}x{h} {counts:?}: seats' cards meet");
+                }
+            }
+        }
+    }
+}
+
+/// After a split the first hand's total lies between the hands, not on the
+/// second one's cards.
+#[test]
+fn a_split_friends_totals_cover_no_other_hand() {
+    use super::felt::friend_cards;
+    use crate::shell::games::full_table::{labels::badge_x, Fan, Places};
+    for (w, h) in [(960.0, 660.0), (1280.0, 800.0), (1720.0, 1300.0), (2560.0, 1440.0)] {
+        let places = Places::friends(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h - 36.0)));
+        // A two-number total, the widest.
+        let wide = places.pick(46.0, 36.0);
+        for slot in 0..4 {
+            for counts in [[2, 2], [3, 2], [4, 3]] {
+                let hands = friend_cards(&places, Some(slot), &counts);
+                let last = hands[0][counts[0] - 1];
+                let of = Fan { x0: last.left(), top: last.top(), w: last.width(), step: 0.0, n: 1 };
+                let badge_right = badge_x(&places, &of, wide) + wide / 2.0;
+                assert!(badge_right <= hands[1][0].left(), "{w}x{h} seat {slot} {counts:?}: {badge_right} over {}", hands[1][0].left());
+            }
+        }
+    }
+}
+
+/// A friend who split beside you who split: both of their totals stay clear
+/// of your cards.
+#[test]
+fn your_split_covers_no_friends_total() {
+    use super::felt::friend_cards;
+    use super::show::my_hand;
+    use crate::shell::games::full_table::{labels::badge_x, Fan, Places};
+    let mut found = Vec::new();
+    for (w, h) in [(960.0, 660.0), (1280.0, 800.0), (1280.0, 960.0), (1366.0, 768.0), (1600.0, 900.0), (1720.0, 1300.0), (1920.0, 1080.0), (2560.0, 1440.0), (3440.0, 1440.0)] {
+        let p = Places::friends(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h - 36.0)));
+        let (wide, high) = p.pick((46.0, 28.0), (36.0, 22.0));
+        let mine: Vec<egui::Rect> = (2..=4).flat_map(|of| (0..of).flat_map(move |hand| (0..5).map(move |i| (of, hand, i)))).map(|(of, hand, i)| p.card(my_hand(hand, of), 5, i)).collect();
+        for slot in 0..4 {
+            for counts in [vec![2, 2], vec![3, 2], vec![3, 3], vec![2, 2, 2, 2]] {
+                for hand in friend_cards(&p, Some(slot), &counts) {
+                    let last = hand[hand.len() - 1];
+                    let of = Fan { x0: last.left(), top: last.top(), w: last.width(), step: 0.0, n: 1 };
+                    let badge = egui::Rect::from_center_size(egui::pos2(badge_x(&p, &of, wide), last.top() + p.pick(2.0, 1.0)), egui::vec2(wide, high));
+                    if let Some(card) = mine.iter().find(|c| c.intersects(badge)) {
+                        found.push(format!("{w}x{h} seat {slot} {counts:?}: {badge:?} under {card:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{} {}", found.len(), found[..found.len().min(14)].join("\n"));
+}
+
+#[test]
+fn your_buddy_answers_the_result_at_the_friends_table_as_at_solos() {
+    use crate::shell::games::full_table::emotes::{reaction, Ended};
+    use std::sync::{Arc, Mutex};
+    let mut seed = 0x51ed_270b_27b4_f3a5u64;
+    let mut roll = move |n: u32| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        ((seed >> 33) % u64::from(n)) as u32
+    };
+    let (mut wins, mut losses, mut answered) = (0, 0, 0);
+    for _ in 0..10 {
+        let dealt = deal(&mut roll);
+        let site = Arc::new(Mutex::new(dealt.played.clone()));
+        let mut rig = Rig::new("seated");
+        rig.table.service = Service::fake(held_site(site.clone()));
+        rig.igloo.update(|s| {
+            (s.shells, s.held, s.counted.table) = (1000u32.into(), Some(Held { round: 99, shells: dealt.staked, unit: 1u32.into(), halves: 0 }), 0);
+        });
+        let d = crate::shell::buddy::of(rig.settings.get());
+        let four = kit::buddy3d::four_legged(&d);
+        // While the cards are out it does nothing by itself.
+        for _ in 0..60 {
+            rig.frames(1);
+            assert_eq!(rig.table.emotes.reacting().or(rig.table.emotes.picked()), None);
+        }
+        *site.lock().unwrap() = dealt.over.clone();
+        let gain = dealt.gain;
+        let may: Vec<_> = match gain {
+            0 => vec![],
+            g if g > 0 => vec![reaction(d.buddy.temper, four, Ended::Won, dealt.over.round), reaction(d.buddy.temper, four, Ended::Big, dealt.over.round)],
+            _ => vec![reaction(d.buddy.temper, four, Ended::Lost, dealt.over.round)],
+        };
+        let mut seen = None;
+        for _ in 0..400 {
+            rig.frames(1);
+            if let Some(does) = rig.table.emotes.reacting().or(rig.table.emotes.picked()) {
+                assert!(may.contains(&Some(does)), "{does:?} after {gain}");
+                seen = Some(does);
+            }
+        }
+        match gain {
+            g if g > 0 => {
+                wins += 1;
+                assert!(seen.is_some(), "a win of {g} shows");
+            }
+            g if g < 0 => losses += 1,
+            _ => assert_eq!(seen, None),
+        }
+        answered += usize::from(seen.is_some());
+    }
+    assert!(wins > 0 && losses > 0 && answered >= wins, "{wins} wins, {losses} losses, {answered} answered");
 }

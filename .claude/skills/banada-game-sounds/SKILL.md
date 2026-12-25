@@ -31,7 +31,8 @@ When Thomas decides something new about sound, change this file the same day. Th
 - **Button clicks are our own**, written in code, the same click and thock everywhere, Brick by Brick too. The recorded keyboard clicks leave the app. The recipe is in the project's files, `banada/plinko/source/sound.js`: `tap()`, `press1()` and `BUTTON`.
 - For Plinko they picked the "big thock": a low, bassy key with weight that doesn't tire you, also on good headphones. Every chip plays its own little tune.
 - What is heard often must not tire: lower, softer, shorter than feels right the first time.
-- No beeping, bleeping voices.
+- No beeping, bleeping voices. Buddies speak real English in a voice the player picks; Driftish goes once the new voices are approved.
+- **No sound stands out far above the rest.** The click on the felt was "way too loud compared to everything else". It becomes a knock close to today's sound: about 3 dB under one chip landing, fast knocking never above one chip landing, and at least 6 dB under Mr. Walrus's voice, both loudness and peak, at the usual volume.
 - Music is "perfect background noise": it sits well under the cards. When in doubt, 2 dB lower.
 - The gold standard for feel is Balatro. Never open, copy or ask for its files. Look, names and sounds are our own.
 
@@ -67,8 +68,11 @@ The page Thomas approved and the app they play are two different things. Check t
 - Volumes are those of the approved page at the usual volume notch. Change one there only when Thomas asks.
 - Clicks: `client/src/services/clicks.rs`. Brick by Brick: `brick_sounds.rs`. Sounds written in our own code may be in the repo.
 - **Recorded or bought files never go into the public repo**, unless their licence is free like the cards'. They lie in the release PC's sounds folder under `igloo21`, are listed in `client/sounds.txt`, and `client/build.rs` packs them in. Copies for building in the cloud: `/mnt/project-files/banada/sounds/app` (`BANADA_SOUNDS`).
+- **One volume for the whole app** (decided December 25, not built yet): a slider and a mute, in Settings and from the table's "Sound" button. Every sound obeys it. It starts full, which leaves today's mix as it is, and nobody starts muted.
 - The song follows Table music in Settings, the effects Card and chip sounds, the room Igloo room sound. New sounds go under one of these.
 - Listen to the whole mix without a sound card: `BANADA_SOUNDS=... cargo test -p client app_mix -- --ignored` writes a sound file.
+- A recording of the running app without a sound card: `BANADA_UI_TEST_TAPE` and `scripts/ui_tape.py` (`agent.md`, "The app's own sound").
+- **The balance is a test** (`client/src/services/balance.rs`): every page's worst moment through the real services, for clipping at every volume and for the order wind, music, clicks, voices, wins. A new sound gets into a scene there (`balance/scenes.rs`). Every page's numbers: `BANADA_SOUNDS=... cargo test -p client balance -- --ignored --nocapture`; `BANADA_BALANCE=<folder>` writes the sound too.
 
 ## Saying how far it is
 

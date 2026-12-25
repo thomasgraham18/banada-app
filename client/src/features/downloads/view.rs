@@ -1,54 +1,36 @@
-//! The Downloads page: the packs at the left, the picked one's card with its
-//! files, where they are saved and what was downloaded before.
+//! The Downloads page: every file and folder the owner put up, standing on
+//! neon shelves, and the picked one large on the stand beside them.
 
 use banada_ui::{
     self as kit, fit, human_size, mono, plural,
-    pieces::{self, Glyph, Plan, Press, Shape, Size, Tick},
+    pieces::{self, Glyph, Plan, Press, Shape, Size},
     sticker::{self, Sticker},
     text, text_strong,
 };
-use eframe::egui::{self, pos2, vec2, Align, Layout, Rect, RichText, Sense};
+use eframe::egui::{self, pos2, vec2, Align, Color32, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 
-use super::{tree::Node, Action, Downloads, List, Pack};
+use super::{now_secs, thing::Thing, Action, Downloads, List, Pack};
 use crate::{
-    features::{files, is_newer, Cx},
+    features::{files, Cx},
     services,
 };
 
-/// A pack keeps the sticker its id picks.
-const STICKERS: [Sticker; 8] = [
-    Sticker::SnowGlobe,
-    Sticker::SnowFort,
-    Sticker::PaperStar,
-    Sticker::SnowLantern,
-    Sticker::Balloon,
-    Sticker::Kite,
-    Sticker::Spruce,
-    Sticker::Cocoa,
-];
+/// Rows a folder lists on the stand before "and more".
+const INSIDE_SHOWN: usize = 200;
 
-fn sticker_of(id: &str) -> Sticker {
-    let hash = id.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
-    STICKERS[hash as usize % STICKERS.len()]
-}
-
-/// "1 file", "4 files".
-fn files_words(n: usize) -> String {
-    plural(n, "file")
-}
-
-fn words(ui: &mut egui::Ui, size: Size, say: &str, units: f32, color: egui::Color32) -> egui::Response {
+fn words(ui: &mut egui::Ui, size: Size, say: &str, units: f32, color: Color32) -> egui::Response {
     ui.add(egui::Label::new(RichText::new(say).font(size.font(text, units)).color(color)).wrap())
 }
 
-impl Downloads {
-    /// The picked pack's place in the list.
-    fn picked_in(&self, packs: &[Pack]) -> usize {
-        self.picked.as_ref().and_then(|id| packs.iter().position(|p| p.entry.id == *id)).unwrap_or(0)
-    }
+/// How far along a thing's download is, 0 to 1.
+fn done_of(cx: &Cx, downloads: &Downloads, key: &str) -> Option<f32> {
+    let task = downloads.busy(key)?;
+    Some(cx.tasks.get(task).and_then(|t| t.fraction).unwrap_or(0.0))
+}
 
+impl Downloads {
     pub(super) fn draw(&self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
-        pieces::page(ui, "downloads", |ui, size| {
+        pieces::page_roomy(ui, "downloads", |ui, size| {
             let refresh = pieces::top(
                 ui,
                 size,
@@ -61,495 +43,481 @@ impl Downloads {
             if let Some(message) = &self.message {
                 words(ui, size, message, 17.0, kit::pal::amber());
             }
-            match &self.list {
-                List::Loaded(packs) if !packs.is_empty() => self.with_packs(ui, size, cx, packs, action),
-                _ => self.without_packs(ui, size, cx, action),
+            let things = self.things();
+            let broken: Vec<(&str, &str)> = self
+                .packs()
+                .iter()
+                .filter_map(|p| Some((p.entry.name.as_str(), p.tree.as_ref().err()?.as_str())))
+                .collect();
+            for (name, message) in &broken {
+                words(ui, size, &format!("{name}: {message}"), 17.0, kit::pal::amber());
             }
+            if things.is_empty() {
+                self.without_things(ui, size, action);
+                return;
+            }
+            let picked = self
+                .picked
+                .as_ref()
+                .and_then(|key| things.iter().position(|(_, t)| t.key == *key))
+                .unwrap_or(0);
+            let plan = Plan { usual: &[1.9, 1.0], vast: &[1.9, 1.0], narrow: &[&[(0, 1.3), (1, 1.0)]] };
+            pieces::columns(ui, size, "downloads", &plan, |ui, column| {
+                if column == 0 {
+                    self.shelves(ui, size, cx, &things, picked, action);
+                } else {
+                    let (pack, thing) = things[picked];
+                    self.stand(ui, size, cx, pack, thing, action);
+                }
+            });
         });
     }
 
     /// Loading, nothing to get, or the list didn't load.
-    fn without_packs(&self, ui: &mut egui::Ui, size: Size, cx: &Cx, action: &mut Option<Action>) {
-        let plan = Plan { usual: &[1.3, 1.0], vast: &[1.3, 1.0], narrow: &[&[(0, 1.0), (1, 1.0)]] };
-        pieces::columns(ui, size, "downloads-none", &plan, |ui, column| {
-            if column == 1 {
-                self.saved_to(ui, size, cx, action);
-                pieces::gap(ui, size);
-                self.before(ui, size, action);
-                return;
+    fn without_things(&self, ui: &mut egui::Ui, size: Size, action: &mut Option<Action>) {
+        pieces::middle(ui, size, "downloads-nothing", 620.0, |ui| match &self.list {
+            List::Loading => {
+                ui.vertical_centered(|ui| {
+                    ui.spinner();
+                    words(ui, size, "Loading…", 17.0, kit::pal::muted());
+                });
             }
-            pieces::middle(ui, size, "nothing", 620.0, |ui| match &self.list {
-                List::Loading => {
-                    ui.vertical_centered(|ui| {
-                        ui.spinner();
-                        words(ui, size, "Loading…", 17.0, kit::pal::muted());
-                    });
-                }
-                List::Loaded(_) => {
-                    let owner = self.owner.as_deref().unwrap_or("the owner");
-                    let say = format!("When {owner} puts files up, they show here.");
-                    pieces::nothing(ui, size, Sticker::PlaceDepot, "Nothing to download yet", &say);
-                }
-                List::Failed(failed) => {
-                    let title = if failed.asleep { "Banada's site is asleep" } else { "Couldn't load the downloads list" };
-                    let say = format!("{}\nWhat you downloaded is still in your folder.", failed.message);
-                    pieces::nothing(ui, size, Sticker::IglooAsleep, title, &say);
-                    ui.vertical_centered(|ui| {
-                        if Press::new("Try again").show(ui, size) {
-                            *action = Some(Action::Refresh);
+            List::Loaded(_) => {
+                let owner = self.owner.as_deref().unwrap_or("the owner");
+                let say = format!("When {owner} puts files up, they show here.");
+                pieces::nothing(ui, size, Sticker::FileFolder, "Nothing here yet", &say);
+            }
+            List::Failed(failed) => {
+                let (title, say) = if failed.asleep {
+                    ("Banada's site is asleep", "What you downloaded is still in your folder.".to_owned())
+                } else {
+                    ("Couldn't load the downloads list", format!("{}\nWhat you downloaded is still in your folder.", failed.message))
+                };
+                pieces::nothing(ui, size, Sticker::IglooAsleep, title, &say);
+                ui.vertical_centered(|ui| {
+                    if Press::new("Try again").show(ui, size) {
+                        *action = Some(Action::Refresh);
+                    }
+                });
+            }
+        });
+    }
+
+    /// Where files go: pressing it picks another folder.
+    fn saved_to(&self, ui: &mut egui::Ui, size: Size, action: &mut Option<Action>) {
+        let say = self.saved_in.as_deref().map_or_else(|| "Choose where to save".to_owned(), |dir| format!("Saved to {}", shown_folder(dir)));
+        let full = self.saved_in.as_deref().map_or_else(String::new, |dir| format!("{}\n", dir.display()));
+        let tip = format!("{full}Change the folder downloads are saved in");
+        if pieces::link(&say).icon(Glyph::Folder).quiet().tip(&tip).show(ui, size) {
+            *action = Some(Action::ChooseFolder);
+        }
+    }
+
+    fn shelves(&self, ui: &mut egui::Ui, size: Size, cx: &Cx, things: &[(&Pack, &Thing)], picked: usize, action: &mut Option<Action>) {
+        let each = size.px(if size.narrow() { 112.0 } else { 190.0 });
+        let room = ui.available_width();
+        let across = ((room / each) as usize).max(1);
+        let wide = room / across as f32;
+        let now = now_secs();
+        ui.scope(|ui| {
+            // Side by side the ledges join into shelves.
+            ui.spacing_mut().item_spacing = vec2(0.0, size.px(34.0));
+            for (row, shelf) in things.chunks(across).enumerate() {
+                // The names of a shelf may take one line or two: all as high as the highest.
+                let names: Vec<_> = shelf.iter().map(|(_, t)| files::name_galley(ui, size, &t.name, wide - size.px(12.0))).collect();
+                let high = names.iter().map(|g| g.size().y).fold(0.0, f32::max);
+                ui.horizontal_top(|ui| {
+                    for (i, ((_, thing), name)) in shelf.iter().zip(names).enumerate() {
+                        let look = Tile {
+                            on: row * across + i == picked,
+                            new: self.is_new(thing, now),
+                            have: self.have.contains_key(&thing.key),
+                            done: done_of(cx, self, &thing.key),
+                            high,
+                        };
+                        if self.tile(ui, size, thing, name, wide, &look) {
+                            *action = Some(Action::Select(thing.key.clone()));
                         }
-                    });
+                    }
+                });
+            }
+        });
+        ui.add_space(size.px(30.0));
+        let new = things.iter().filter(|(_, t)| self.is_new(t, now) && self.busy(&t.key).is_none()).count();
+        // Side by side in the middle; under one another where they don't fit.
+        let id = ui.scope_id().with("downloads-foot");
+        let last: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+        let room = ui.available_width();
+        let row = ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(size.px(28.0), size.px(8.0));
+            ui.set_row_height(size.px(40.0));
+            ui.add_space(((room - last) / 2.0).max(0.0));
+            let from = ui.cursor().left();
+            if new > 1 && Press::new(&format!("Get all {new} new")).show(ui, size) {
+                *action = Some(Action::GetNew);
+            }
+            self.saved_to(ui, size, action);
+            ui.min_rect().right() - from
+        });
+        let used = row.inner.min(room);
+        if (used - last).abs() > 0.5 {
+            ui.data_mut(|d| d.insert_temp(id, used));
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// One thing on its ledge. True when pressed.
+    fn tile(&self, ui: &mut egui::Ui, size: Size, thing: &Thing, name: std::sync::Arc<egui::Galley>, wide: f32, look: &Tile) -> bool {
+        let object = size.px(if size.narrow() { 74.0 } else { 118.0 });
+        let lift = size.px(14.0);
+        let top = size.px(8.0) + object + lift;
+        let height = top + size.px(6.0) + look.high + size.px(28.0) + size.px(18.0);
+        let (rect, response) = ui.allocate_exact_size(vec2(wide, height), Sense::click());
+        let state = match (look.done, look.have, look.new) {
+            (Some(f), _, _) => format!("downloading, {:.0}%", f * 100.0),
+            (None, true, _) => "downloaded".to_owned(),
+            (None, false, true) => format!("new, {}", human_size(thing.size)),
+            (None, false, false) => human_size(thing.size),
+        };
+        let said = format!("{}, {state}", thing.name);
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, look.on, &said));
+        if response.gained_focus() {
+            response.scroll_to_me(None);
+        }
+        let painter = ui.painter();
+        let hover = response.hovered() && !look.on;
+        let up = if look.on { size.px(12.0) } else if hover { size.px(8.0) } else { 0.0 };
+        let foot = rect.top() + size.px(8.0) + lift + object - up;
+        let middle = rect.center().x;
+        if look.on {
+            let glow = Rect::from_center_size(pos2(middle, rect.top() + top - size.px(6.0)), vec2(wide * 0.55, size.px(10.0)));
+            fit::soft(painter, glow, size.px(5.0), kit::pal::cyan().gamma_multiply(0.45 * kit::look().glow), size.px(34.0), false);
+        }
+        let art = Rect::from_min_max(pos2(middle - wide / 2.0 + size.px(8.0), foot - object), pos2(middle + wide / 2.0 - size.px(8.0), foot));
+        match self.texture(ui.ctx(), thing) {
+            Some(texture) => {
+                let mut high = object * 0.82;
+                if look.new {
+                    // Picked, it rises: never up into its "NEW".
+                    let badge = painter.layout_no_wrap("NEW".to_owned(), size.font(kit::mono_bold, 14.5), kit::pal::amber()).size().y;
+                    high = high.min(foot - rect.top() - badge - size.px(4.0) - size.px(8.0).max(4.0));
                 }
+                let frame = vec2((object * 1.12).min(art.width()), high);
+                let at = Rect::from_min_size(pos2(middle - frame.x / 2.0, foot - high), frame);
+                framed(painter, size, at, &texture);
+            }
+            None => {
+                let what = files::block_of(&thing.name, thing.is_folder);
+                sticker::paint_in(painter, sticker::fitted(art, what, 1.0), what, Default::default());
+            }
+        }
+        let mut y = rect.top() + top + size.px(6.0);
+        let color = if look.on || hover { kit::pal::cyan() } else { kit::pal::text() };
+        painter.galley_with_override_text_color(pos2(middle, y), name, color);
+        y += look.high + size.px(14.0);
+        match look.done {
+            Some(fraction) => {
+                let at = Rect::from_center_size(pos2(middle, y), vec2(wide * 0.7, size.px(8.0)));
+                painter.rect_filled(at, at.height() / 2.0, kit::look().line);
+                let full = Rect::from_min_size(at.min, vec2((at.width() * fraction.clamp(0.0, 1.0)).max(at.height()), at.height()));
+                painter.rect_filled(full, full.height() / 2.0, kit::pal::mint());
+            }
+            None => {
+                let (say, color) = if look.have {
+                    ("Downloaded".to_owned(), kit::pal::muted())
+                } else {
+                    (human_size(thing.size), kit::pal::muted())
+                };
+                pieces::line(painter, size, pos2(middle, y), egui::Align2::CENTER_CENTER, text, 15.5, color, wide, &say);
+            }
+        }
+        files::ledge(painter, size, rect, look.on);
+        if look.new {
+            let tag = painter.layout_no_wrap("NEW".to_owned(), size.font(kit::mono_bold, 14.5), kit::pal::amber());
+            let pad = vec2(size.px(9.0), size.px(2.0));
+            let at = Rect::from_min_size(pos2(rect.right() - size.px(8.0) - tag.size().x - 2.0 * pad.x, rect.top()), tag.size() + 2.0 * pad);
+            painter.rect_filled(at, size.px(8.0), Color32::from_rgb(7, 11, 31));
+            painter.rect_stroke(at, size.px(8.0), Stroke::new(size.px(1.5).max(1.0), kit::pal::amber()), StrokeKind::Inside);
+            painter.galley(at.min + pad, tag, kit::pal::amber());
+        }
+        pieces::focus_ring(painter, size, rect.shrink(size.px(4.0)), &response);
+        response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    }
+
+    /// The thing's picture on the graphics card, if it came with one.
+    fn texture(&self, ctx: &egui::Context, thing: &Thing) -> Option<egui::TextureHandle> {
+        let image = thing.picture.as_ref()?;
+        let name = format!("download {}@{}", thing.key, thing.stamp);
+        let texture = self
+            .textures
+            .borrow_mut()
+            .entry(name.clone())
+            .or_insert_with(|| ctx.load_texture(name, image.clone(), egui::TextureOptions::LINEAR))
+            .clone();
+        Some(texture)
+    }
+
+    /// The picked thing, large, with whatever can be seen of it.
+    fn stand(&self, ui: &mut egui::Ui, size: Size, cx: &Cx, pack: &Pack, thing: &Thing, action: &mut Option<Action>) {
+        ui.push_id(&thing.key, |ui| {
+            pieces::glow_card(ui, size, kit::pal::cyan(), |ui| {
+                ui.vertical_centered(|ui| {
+                    self.stand_art(ui, size, thing);
+                    let units = if size.narrow() { 21.0 } else { 28.0 };
+                    ui.add(egui::Label::new(RichText::new(&thing.name).font(size.font(text_strong, units)).color(kit::pal::text())).wrap());
+                    let mut about = Vec::new();
+                    if thing.is_folder {
+                        about.push(plural(thing.inside.len(), "file"));
+                    }
+                    about.push(human_size(thing.size));
+                    if let Some(added) = thing.added {
+                        about.push(files::day_words(added, now_secs(), &services::local_timestamp()));
+                    }
+                    ui.add(egui::Label::new(RichText::new(about.join(" · ")).font(size.font(mono, 15.5)).color(kit::pal::muted())).wrap());
+                });
+                if let Some(note) = &thing.note {
+                    note_block(ui, size, note);
+                }
+                if thing.is_folder {
+                    self.inside(ui, size, cx, pack, thing, action);
+                }
+                ui.vertical_centered(|ui| self.stand_keys(ui, size, cx, thing, action));
             });
         });
     }
 
-    fn with_packs(&self, ui: &mut egui::Ui, size: Size, cx: &Cx, packs: &[Pack], action: &mut Option<Action>) {
-        // The packs' column has its width; the other two share what is left.
-        let room = ui.available_width() / size.u;
-        let (usual, vast) = {
-            let share = |list: f32, gap: f32, a: f32, b: f32| {
-                let free = (room - list - 2.0 * gap).max(2.0);
-                [list, free * a / (a + b), free * b / (a + b)]
-            };
-            (share(340.0, 48.0, 1.25, 1.0), share(460.0, 72.0, 1.1, 0.9))
-        };
-        let narrow_list = [(0, 270.0), (1, (room - 302.0).max(270.0))];
-        let narrow: [&[(usize, f32)]; 2] = [&narrow_list, &[(2, 1.0)]];
-        let plan = Plan { usual: &usual, vast: &vast, narrow: &narrow };
-        let picked = self.picked_in(packs);
-        pieces::columns(ui, size, "downloads", &plan, |ui, column| match column {
-            0 => {
-                self.list_of(ui, size, cx, packs, picked, action);
-                if !size.narrow() {
-                    pieces::gap(ui, size);
-                    self.saved_to(ui, size, cx, action);
-                }
-            }
-            1 => self.card_of(ui, size, cx, picked, &packs[picked], action),
-            _ => {
-                if size.narrow() {
-                    self.saved_to(ui, size, cx, action);
-                    pieces::gap(ui, size);
-                }
-                self.before(ui, size, action);
-            }
-        });
-    }
-
-    fn list_of(&self, ui: &mut egui::Ui, size: Size, cx: &Cx, packs: &[Pack], picked: usize, action: &mut Option<Action>) {
-        let owner = self.owner.as_deref().unwrap_or("the owner");
-        pieces::label(ui, size, &format!("From {owner}"));
-        ui.add_space(size.px(2.0));
-        for (i, pack) in packs.iter().enumerate() {
-            let running = self.running.iter().find(|r| r.pack == pack.entry.id).and_then(|r| cx.tasks.get(r.task));
-            let newer = self.history.newest_version(&pack.entry.id, &pack.entry.name).is_some_and(|have| is_newer(&pack.version, have));
-            let about = match &pack.tree {
-                Ok(tree) => format!("{} · {}", files_words(tree.files.len()), human_size(tree.root.size)),
-                Err(_) => "Its file list didn't load".to_owned(),
-            };
-            let note = if let Some(task) = running {
-                Some((format!("Downloading {:.0}%", task.fraction.unwrap_or(0.0) * 100.0), kit::accent()))
-            } else if self.failed.contains_key(&pack.entry.id) {
-                Some(("Didn't work".to_owned(), kit::pal::error()))
-            } else {
-                newer.then(|| ("New version".to_owned(), kit::pal::amber()))
-            };
-            if pack_button(ui, size, &pack.entry.id, &pack.entry.name, &about, note, i == picked) {
-                *action = Some(Action::Show(pack.entry.id.clone()));
-            }
-        }
-    }
-
-    /// Where files go.
-    fn saved_to(&self, ui: &mut egui::Ui, size: Size, cx: &Cx, action: &mut Option<Action>) {
-        pieces::label(ui, size, "Saved to");
-        let dir = Self::destination(cx);
-        let change = if dir.is_some() { "Change folder" } else { "Choose folder" };
-        let shown = dir.map_or_else(|| "No folder yet".to_owned(), |d| d.display().to_string());
-        ui.horizontal(|ui| {
-            let (art, _) = ui.allocate_exact_size(size.fit(egui::Pos2::ZERO).vec(50.0, 62.0), Sense::hover());
-            let square = Rect::from_center_size(art.center(), size.fit(egui::Pos2::ZERO).vec(50.0, 46.0));
-            sticker::paint_in(ui.painter(), sticker::fitted(square, Sticker::TreatJar, 0.5), Sticker::TreatJar, Default::default());
-            ui.add(egui::Label::new(RichText::new(shown).font(size.font(mono, 17.0))).wrap());
-        });
-        pieces::rule(ui);
-        ui.add_space(size.px(8.0));
-        ui.horizontal_wrapped(|ui| {
-            if Press::new(change).small().show(ui, size) {
-                *action = Some(Action::ChooseFolder);
-            }
-            if cx.settings.get().downloads_folder.is_some() && Press::new("Use Downloads folder").small().quiet().show(ui, size) {
-                *action = Some(Action::UseDefaultFolder);
-            }
-        });
-    }
-
-    fn before(&self, ui: &mut egui::Ui, size: Size, action: &mut Option<Action>) {
-        let any = !self.history.entries().is_empty();
-        let clear = pieces::head(ui, size, "Downloaded before", |ui| any && pieces::link("Clear history").quiet().show(ui, size));
-        if clear {
-            *action = Some(Action::ClearHistory);
-        }
-        if !any {
-            words(ui, size, "Nothing downloaded yet.", 17.0, kit::pal::muted());
+    fn stand_art(&self, ui: &mut egui::Ui, size: Size, thing: &Thing) {
+        let room = ui.available_width();
+        if let Some(texture) = self.texture(ui.ctx(), thing) {
+            let shape = texture.size_vec2();
+            let wide = room.min(size.px(560.0));
+            let high = (wide * shape.y / shape.x.max(1.0)).min(size.px(390.0));
+            let (rect, _) = ui.allocate_exact_size(vec2(wide, high), Sense::hover());
+            framed(ui.painter(), size, rect, &texture);
             return;
         }
-        let today = services::local_date();
+        let small = thing.note.is_some() || thing.is_folder;
+        let high = size.px(match (size.narrow(), small) {
+            (true, _) => 90.0,
+            (false, true) => 130.0,
+            (false, false) => 250.0,
+        });
+        let what = files::block_of(&thing.name, thing.is_folder);
+        let (rect, _) = ui.allocate_exact_size(vec2(room, high), Sense::hover());
+        sticker::paint_in(ui.painter(), sticker::fitted(rect, what, 0.5), what, Default::default());
+    }
+
+    /// A folder's files, each to be had on its own.
+    fn inside(&self, ui: &mut egui::Ui, size: Size, cx: &Cx, pack: &Pack, thing: &Thing, action: &mut Option<Action>) {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            for (i, entry) in self.history.entries().iter().enumerate() {
-                let said = format!("{} · {} · {}", entry.what, human_size(entry.bytes), files::when_words(&entry.when, &today));
-                let place = entry.paths.first().map(|p| p.display().to_string()).unwrap_or_default();
-                ui.push_id(i, |ui| {
-                    pieces::row(ui, size, None, &entry.pack, &said, |ui| {
-                        if pieces::link("Show in folder").icon(Glyph::Folder).tip(&place).show(ui, size) {
-                            *action = Some(Action::ShowInFolder(i));
+            for file in thing.inside.iter().take(INSIDE_SHOWN) {
+                let key = super::thing::key_of(&pack.entry.id, &file.path);
+                ui.push_id(&file.path, |ui| {
+                    let row = vec2(ui.available_width(), size.px(52.0));
+                    ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
+                        ui.set_min_height(row.y);
+                        if let Some(fraction) = done_of(cx, self, &key) {
+                            let say = RichText::new(format!("{:.0}%", fraction * 100.0)).font(size.font(mono, 15.5));
+                            ui.add(egui::Label::new(say.color(kit::pal::mint())).extend());
+                        } else if self.have.contains_key(&key) {
+                            ui.add(egui::Label::new(RichText::new("Got").font(size.font(mono, 15.5)).color(kit::pal::mint())).extend());
+                        } else if pieces::link("Get").tip(&format!("Get {}", file.name)).show(ui, size) {
+                            *action = Some(Action::Get(key.clone()));
                         }
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            let what = files::block_of(&file.name, false);
+                            let (art, _) = ui.allocate_exact_size(Vec2::splat(size.px(38.0)), Sense::hover());
+                            sticker::paint_in(ui.painter(), sticker::fitted(art, what, 0.5), what, Default::default());
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                let name = RichText::new(&file.name).font(size.font(text, 17.0)).color(kit::pal::text());
+                                ui.add(egui::Label::new(name).truncate());
+                                let amount = RichText::new(human_size(file.size)).font(size.font(mono, 14.5));
+                                ui.add(egui::Label::new(amount.color(kit::pal::muted())).extend());
+                            });
+                        });
                     });
                 });
+                pieces::rule(ui);
             }
         });
-    }
-
-    /// The picked pack: what it is, what's in it, and getting it.
-    fn card_of(&self, ui: &mut egui::Ui, size: Size, cx: &Cx, i: usize, pack: &Pack, action: &mut Option<Action>) {
-        let have = self.history.newest_version(&pack.entry.id, &pack.entry.name);
-        let newer = have.filter(|have| is_newer(&pack.version, have));
-        ui.push_id(&pack.entry.id, |ui| {
-            pieces::glow_card(ui, size, kit::accent(), |ui| {
-                pack_head(ui, size, pack);
-                if let Some(have) = newer {
-                    let say = format!("You have {have}. The new one is saved next to it, and yours stays.");
-                    words(ui, size, &say, 17.0, kit::pal::amber());
-                }
-                let tree = match &pack.tree {
-                    Ok(tree) => tree,
-                    Err(message) => {
-                        words(ui, size, message, 17.0, kit::pal::error());
-                        return;
-                    }
-                };
-                ui.scope(|ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let pressed = pieces::head(ui, size, "What's in it", |ui| {
-                        let all = pieces::link("All").show(ui, size);
-                        let mut none = pieces::link("None");
-                        if pack.selected.is_empty() {
-                            none = none.quiet();
-                        }
-                        let none = none.show(ui, size);
-                        (all || none).then_some(all)
-                    });
-                    if let Some(on) = pressed {
-                        *action = Some(Action::Tick(i, tree.root.file_paths(), on));
-                    }
-                    // The two links stand a little under their label.
-                    ui.add_space(size.px(8.0));
-                    for child in tree.root.children.values() {
-                        draw_node(ui, size, i, pack, child, 0, action);
-                    }
-                });
-                if let Some(problem) = self.failed.get(&pack.entry.id) {
-                    words(ui, size, problem, 17.0, kit::pal::error());
-                }
-                let mut running = self.running.iter().filter(|r| r.pack == pack.entry.id).filter_map(|r| cx.tasks.get(r.task)).peekable();
-                if running.peek().is_some() {
-                    for task in running {
-                        progress(ui, size, cx, task, action);
-                    }
-                    return;
-                }
-                let picked = tree.files.iter().filter(|f| pack.selected.contains(f.path.as_str()));
-                let (count, bytes) = picked.fold((0, 0u64), |(n, b), f| (n + 1, b.saturating_add(f.size)));
-                ui.horizontal_wrapped(|ui| {
-                    let some = count > 0 && count < tree.files.len();
-                    if some {
-                        if pieces::call(ui, size, &format!("Download {}", files_words(count)), true) {
-                            *action = Some(Action::Download(i, Some(pack.selected.clone())));
-                        }
-                        pieces::muted(ui, size, &human_size(bytes));
-                        if pieces::link(&format!("or everything, {}", human_size(tree.root.size))).show(ui, size) {
-                            *action = Some(Action::Download(i, None));
-                        }
-                    } else {
-                        let label = if newer.is_some() { "Download new version" } else { "Download all" };
-                        if pieces::call(ui, size, label, true) {
-                            *action = Some(Action::Download(i, None));
-                        }
-                        pieces::muted(ui, size, &human_size(tree.root.size));
-                    }
-                });
-            });
-        });
-    }
-}
-
-/// The sticker, name, version and what it is.
-fn pack_head(ui: &mut egui::Ui, size: Size, pack: &Pack) {
-    let what = sticker_of(&pack.entry.id);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = size.px(20.0);
-        if size.shape != Shape::Tiny {
-            let side = size.px(if size.narrow() { 84.0 } else { 116.0 });
-            let high = side.min(ui.available_width() / 4.0);
-            let (rect, _) = ui.allocate_exact_size(vec2(high * what.size().x / what.size().y, high), Sense::hover());
-            sticker::paint_in(ui.painter(), rect, what, Default::default());
+        if thing.inside.len() > INSIDE_SHOWN {
+            let more = format!("and {} more", thing.inside.len() - INSIDE_SHOWN);
+            words(ui, size, &more, 15.5, kit::pal::muted());
         }
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = size.px(6.0);
-            let gap = size.px(10.0);
-            let name = RichText::new(&pack.entry.name).font(size.font(text_strong, 28.0));
-            let wide = |say: &str, font| ui.painter().layout_no_wrap(say.to_owned(), font, egui::Color32::PLACEHOLDER).size().x;
-            let tag = wide(&pack.version, size.font(kit::mono_bold, 14.5)) + size.px(18.0);
-            // Beside the name where both fit, else under it.
-            let beside = wide(&pack.entry.name, size.font(text_strong, 28.0)) + gap + tag <= ui.available_width();
-            let version = |ui: &mut egui::Ui| {
-                if !pack.version.is_empty() {
-                    pieces::tag(ui, size, &pack.version, kit::accent());
-                }
-            };
-            if beside {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap;
-                    ui.add(egui::Label::new(name).extend());
-                    version(ui);
-                });
-            } else {
-                ui.add(egui::Label::new(name).wrap());
-                version(ui);
-            }
-            if !pack.entry.description.is_empty() {
-                words(ui, size, &pack.entry.description, 17.0, kit::pal::muted());
-            }
-        });
-    });
-}
+    }
 
-fn progress(ui: &mut egui::Ui, size: Size, cx: &Cx, task: &services::tasks::TaskInfo, action: &mut Option<Action>) {
-    let fraction = task.fraction.unwrap_or(0.0);
-    pieces::walk(ui, size, fraction, None, None, files::walker(ui, cx.settings.get()));
-    ui.horizontal(|ui| {
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if task.cancellable && Press::new("Cancel").small().quiet().show(ui, size) {
-                *action = Some(Action::Cancel(task.id));
-            }
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                let say = match task.fraction {
-                    Some(f) => format!("{}, {:.0}%", task.status, f * 100.0),
-                    None => task.status.clone(),
-                };
-                words(ui, size, &say, 17.0, kit::pal::text());
+    /// Download, stop, or find the copy.
+    fn stand_keys(&self, ui: &mut egui::Ui, size: Size, cx: &Cx, thing: &Thing, action: &mut Option<Action>) {
+        if let Some(problem) = self.failed.get(&thing.key) {
+            words(ui, size, problem, 17.0, kit::pal::error());
+        }
+        if let Some(task) = self.busy(&thing.key) {
+            let fraction = done_of(cx, self, &thing.key).unwrap_or(0.0);
+            ui.scope(|ui| {
+                ui.set_max_width(size.px(if size.shape == Shape::Tiny { 160.0 } else { 260.0 }));
+                pieces::bar(ui, size, fraction, kit::pal::mint());
             });
-        });
-    });
+            if cx.tasks.get(task).is_some_and(|t| t.cancellable) && Press::new("Cancel").small().quiet().show(ui, size) {
+                *action = Some(Action::Cancel(task));
+            }
+        } else if self.have.contains_key(&thing.key) {
+            let tip = "Shows it in its folder. Nothing is run.";
+            if Press::new("Open").tint(kit::pal::mint()).tip(tip).show(ui, size) {
+                *action = Some(Action::Open(thing.key.clone()));
+            }
+        } else if pieces::call(ui, size, "Download", true) {
+            *action = Some(Action::Get(thing.key.clone()));
+        }
+    }
 }
 
-/// One pack in the list: its sticker, name, size and what's new about it.
-fn pack_button(
-    ui: &mut egui::Ui,
-    size: Size,
-    id: &str,
-    name: &str,
-    about: &str,
-    note: Option<(String, egui::Color32)>,
+/// The folder as it is said: Windows' own Downloads by name, a long path by
+/// its end.
+fn shown_folder(dir: &std::path::Path) -> String {
+    const MOST: usize = 40;
+    if dirs::download_dir().is_some_and(|d| d == dir) {
+        return "Downloads".to_owned();
+    }
+    let full = dir.display().to_string();
+    let over = full.chars().count().saturating_sub(MOST);
+    if over == 0 {
+        return full;
+    }
+    format!("…{}", full.chars().skip(over + 1).collect::<String>())
+}
+
+/// What a tile shows besides the thing.
+struct Tile {
     on: bool,
-) -> bool {
-    let width = ui.available_width();
-    let (pad_x, pad_y, gap) = (size.px(14.0), size.px(10.0), size.px(16.0));
-    let art = size.fit(egui::Pos2::ZERO).vec(68.0, 64.0);
-    let room = (width - 2.0 * pad_x - gap - art.x).max(1.0);
-    let lay = |say: &str, of: fn(f32) -> egui::FontId, units: f32| ui.painter().layout(say.to_owned(), size.font(of, units), egui::Color32::PLACEHOLDER, room);
-    let head = lay(name, text_strong, 18.5);
-    let under = lay(about, text, 15.5);
-    let note = note.map(|(say, color)| (lay(&say, text, 15.5), color));
-    let texts = head.size().y + under.size().y + note.as_ref().map_or(0.0, |(g, _)| g.size().y);
-    let height = (texts + 2.0 * pad_y).max(size.px(86.0));
-    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
-    let said = match &note {
-        Some((g, _)) => format!("{name}, {about}, {}", g.text()),
-        None => format!("{name}, {about}"),
-    };
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &said));
-    if response.gained_focus() {
-        response.scroll_to_me(None);
-    }
-    let painter = ui.painter();
-    let radius = size.px(18.0);
-    if on {
-        let glow = kit::look().glow;
-        if glow > 0.0 {
-            fit::soft(painter, rect, radius, kit::accent().gamma_multiply(0.42 * glow), size.px(16.0), false);
-        }
-        painter.rect_stroke(rect, radius, egui::Stroke::new(size.px(2.0).max(1.5), kit::accent()), egui::StrokeKind::Inside);
-    }
-    let what = sticker_of(id);
-    let square = Rect::from_min_size(pos2(rect.left() + pad_x, rect.center().y - art.y / 2.0), art);
-    sticker::paint_in(painter, sticker::fitted(square, what, 0.5), what, Default::default());
-    let x = square.right() + gap;
-    let mut y = rect.center().y - texts / 2.0;
-    let color = if response.hovered() && !on { kit::accent() } else { kit::pal::text() };
-    let high = head.size().y;
-    painter.galley(pos2(x, y), head, color);
-    y += high;
-    let high = under.size().y;
-    painter.galley(pos2(x, y), under, kit::pal::muted());
-    y += high;
-    if let Some((galley, color)) = note {
-        painter.galley(pos2(x, y), galley, color);
-    }
-    if response.has_focus() {
-        painter.rect_stroke(rect.expand(size.px(3.0)), radius, egui::Stroke::new(size.px(3.0).max(1.5), kit::pal::text()), egui::StrokeKind::Outside);
-    }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    new: bool,
+    have: bool,
+    done: Option<f32>,
+    /// The height of the shelf's names.
+    high: f32,
 }
 
-/// The fold button of a folder: a chevron, pointing right while folded.
-fn fold(ui: &mut egui::Ui, size: Size, folded: bool, folder: &str) -> bool {
-    let (rect, response) = ui.allocate_exact_size(size.fit(egui::Pos2::ZERO).vec(28.0, 34.0), Sense::click());
-    let name = format!("{} {folder}", if folded { "Open" } else { "Fold" });
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
-    let color = if response.hovered() { kit::pal::text() } else { kit::pal::muted() };
-    let c = rect.center();
-    let p = |x: f32, y: f32| c + size.fit(egui::Pos2::ZERO).vec(x, y);
-    let points = if folded { vec![p(-2.5, -5.5), p(3.0, 0.0), p(-2.5, 5.5)] } else { vec![p(-5.5, -2.5), p(0.0, 3.0), p(5.5, -2.5)] };
-    ui.painter().add(egui::Shape::line(points, egui::Stroke::new(size.px(1.7).max(1.0), color)));
-    if response.has_focus() {
-        ui.painter().rect_stroke(rect, size.px(8.0), egui::Stroke::new(size.px(2.0).max(1.5), kit::pal::text()), egui::StrokeKind::Inside);
-    }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+/// A picture in its amber frame, filling `rect` (what doesn't fit is cut off).
+fn framed(painter: &egui::Painter, size: Size, rect: Rect, texture: &egui::TextureHandle) {
+    let shape = texture.size_vec2();
+    let (have, want) = (shape.x / shape.y.max(1.0), rect.width() / rect.height().max(1.0));
+    let (u, v) = if have > want { (want / have, 1.0) } else { (1.0, have / want) };
+    let uv = Rect::from_center_size(pos2(0.5, 0.5), vec2(u, v));
+    let radius = size.px(8.0);
+    fit::soft(painter, rect, radius, kit::pal::amber().gamma_multiply(0.4 * kit::look().glow), size.px(12.0), false);
+    painter.add(egui::epaint::RectShape::filled(rect, radius, Color32::WHITE).with_texture(texture.id(), uv));
+    painter.rect_stroke(rect, radius, Stroke::new(size.px(2.0).max(1.0), kit::pal::amber()), StrokeKind::Inside);
 }
 
-/// One line of the pack's files, then its children if it's an open folder.
-fn draw_node(ui: &mut egui::Ui, size: Size, i: usize, pack: &Pack, node: &Node, depth: usize, action: &mut Option<Action>) {
-    let (on, total) = node.ticked(&pack.selected);
-    let state = match on {
-        0 => Tick::Off,
-        n if n == total => Tick::On,
-        _ => Tick::Partly,
-    };
-    let folded = pack.collapsed.contains(&node.path);
-    ui.add_space(size.px(3.0));
-    ui.push_id(&node.path, |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = size.px(10.0);
-            ui.spacing_mut().interact_size.y = size.px(36.0);
-            ui.add_space(size.px(32.0) * (depth as f32).min(8.0));
-            if node.is_folder() {
-                if fold(ui, size, folded, &node.path) {
-                    *action = Some(Action::Fold(i, node.path.clone()));
-                }
-            } else {
-                ui.add_space(size.px(28.0) + ui.spacing().item_spacing.x);
-            }
-            // As high as a tick from the start, so the parts sit level.
-            let rest = vec2(ui.available_width(), size.px(36.0));
-            ui.allocate_ui_with_layout(rest, Layout::right_to_left(Align::Center), |ui| {
-                ui.set_min_height(rest.y);
-                let amount = RichText::new(human_size(node.size)).font(size.font(mono, 15.5)).color(kit::pal::muted());
-                ui.add(egui::Label::new(amount).extend());
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    // A half-ticked folder becomes fully ticked.
-                    if pieces::tick(ui, size, state, &node.name, node.is_folder(), true) {
-                        *action = Some(Action::Tick(i, node.file_paths(), on < total));
-                    }
-                });
-            });
-        });
-    });
-    ui.add_space(size.px(3.0));
-    pieces::rule(ui);
-    if node.is_folder() && !folded {
-        for child in node.children.values() {
-            draw_node(ui, size, i, pack, child, depth + 1, action);
-        }
-    }
+/// A text file's first lines, as they are.
+fn note_block(ui: &mut egui::Ui, size: Size, note: &str) {
+    let inset = size.px(14.0);
+    let room = ui.available_width();
+    let galley = pieces::lay(ui, size, note, mono, 15.0, kit::pal::muted(), room - inset);
+    let (rect, response) = ui.allocate_exact_size(vec2(room, galley.size().y), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, note));
+    let bar = Rect::from_min_size(rect.min, vec2(size.px(3.0).max(1.5), rect.height()));
+    ui.painter().rect_filled(bar, 0.0, kit::pal::cyan());
+    ui.painter().galley(pos2(rect.left() + inset, rect.top()), galley, kit::pal::muted());
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::BTreeSet, sync::mpsc};
+    use std::{cell::RefCell, collections::HashMap, sync::mpsc};
 
     use banada_core::{catalog::CatalogEntry, manifest::Manifest};
 
-    use super::super::{history, Failed, Running, Tree};
+    use super::super::{history, thing, Failed, Running, Tree};
     use super::*;
     use crate::services::{notify::Notifications, settings::SettingsStore, tasks::Tasks};
 
-    fn pack(id: &str, name: &str) -> Pack {
-        let files: Vec<String> = ["shaderpacks/Northern Lights v3.zip", "shaderpacks/Northern Lights v3 lite with a long name.zip", "settings/potato.txt", "Read me first.txt"]
-            .iter()
-            .map(|p| format!(r#"{{"location":"D","path":"{p}","sha256":"{}","size":84000000}}"#, "ab".repeat(32)))
-            .collect();
+    /// A pack with a picture, a note, a torrent and a folder, as Banada Admin
+    /// writes it.
+    fn pack(id: &str) -> Pack {
+        use base64::Engine as _;
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(360, 240, image::Rgba([40, 90, 160, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let picture = base64::engine::general_purpose::STANDARD.encode(png);
+        let files: Vec<String> = [
+            "village at night.png",
+            "The Long Night.torrent",
+            "server ip and codes, with a much longer name than most.txt",
+            "LAN night stuff/map.zip",
+            "LAN night stuff/setup.exe",
+            "LAN night stuff/read me.txt",
+        ]
+        .iter()
+        .map(|p| format!(r#"{{"location":"D","path":"{p}","sha256":"{}","size":84000000}}"#, "ab".repeat(32)))
+        .collect();
         let json = format!(
-            r#"{{"schema_version":3,"id":"{id}","game_id":"g","name":"{name}","version":"1.4.0","locations":{{"D":{{"kind":"downloads"}}}},"files":[{}]}}"#,
-            files.join(",")
+            r#"{{"schema_version":3,"id":"{id}","game_id":"g","name":"Shared","version":"1.4.0","locations":{{"D":{{"kind":"downloads"}}}},"files":[{}],
+                "previews":{{"village at night.png":{{"picture":"{picture}"}},"server ip and codes, with a much longer name than most.txt":{{"note":"play.example.net\nDoor code 4471\nBring a headset."}}}},
+                "added":{{"village at night.png":{now},"The Long Night.torrent":{now}}}}}"#,
+            files.join(","),
+            now = now_secs(),
         );
         let entry: CatalogEntry = serde_json::from_value(serde_json::json!({
-            "id": id, "name": name, "version": "1.4.0", "experience": "files", "manifest_url": "manifests/x.json",
-            "description": "The shaders and light settings for the server, with a look for slow PCs too.",
+            "id": id, "name": "Shared", "version": "1.4.0", "experience": "files", "manifest_url": "manifests/x.json",
         }))
         .unwrap();
-        Pack {
-            entry,
-            tree: Tree::new(&Manifest::parse(json.as_bytes()).unwrap()),
-            version: "1.4.0".into(),
-            selected: BTreeSet::from(["Read me first.txt".to_owned()]),
-            collapsed: BTreeSet::new(),
-        }
+        let manifest = Manifest::parse(json.as_bytes()).unwrap();
+        let tree = Tree::new(&manifest).unwrap();
+        let things = thing::things(id, &tree, &manifest);
+        Pack { entry, tree: Ok(tree), version: "1.4.0".into(), things }
     }
 
-    fn page(list: List) -> Downloads {
+    fn page(list: List, picked: Option<&str>) -> Downloads {
         let (finished_tx, finished_rx) = mpsc::channel();
-        let mut history = history::History::open(None);
-        history.add(history::Entry {
-            pack_id: "shaders".into(),
-            pack: "Banada shader pack".into(),
-            version: "1.3.0".into(),
-            what: "Whole pack".into(),
-            paths: vec!["/home/someone/Downloads/Banada shader pack".into()],
-            bytes: 109_000_000,
-            when: "2026-12-20 19:32:00".into(),
-        });
-        Downloads {
+        let mut page = Downloads {
             list,
             loader: None,
-            picked: None,
+            picked: picked.map(str::to_owned),
             owner: Some("Thomas".into()),
             quiet_load: false,
-            failed: Default::default(),
-            history,
+            failed: HashMap::new(),
+            history: history::History::open(None),
+            have: HashMap::new(),
+            looked: None,
             running: Vec::new(),
+            saved_in: Some("/home/someone/A rather long folder of Banada downloads".into()),
             finished_tx,
             finished_rx,
             message: None,
-        }
+            textures: RefCell::default(),
+        };
+        page.look();
+        page
     }
 
     #[test]
     fn downloads_fits() {
         let mut settings = SettingsStore::open(None).0;
-        settings.update(|s| {
-            s.buddy.name = "Biscuit".into();
-            s.downloads_folder = Some("/home/someone/Banada downloads".into());
-        });
         let mut tasks = Tasks::new(std::sync::Arc::new(|| {}));
         let mut notes = Notifications::default();
         let (stop, wait) = mpsc::channel::<()>();
         let task = tasks.spawn("Downloading".to_owned(), move |r| {
-            r.progress(Some(0.4), "Downloading Northern Lights v3.zip");
+            r.progress(Some(0.4), "Downloading map.zip");
             let _ = wait.recv();
             services::tasks::Ended::Finished(String::new())
         });
-        let packs = || List::Loaded(vec![pack("shaders", "Banada shader pack"), pack("worlds", "Our old worlds, every one from before the big move")]);
-        let mut busy = page(packs());
-        busy.running.push(Running { task, pack: "shaders".into() });
+        let packs = || List::Loaded(vec![pack("shared")]);
+        let mut busy = page(packs(), Some("shared/LAN night stuff"));
+        busy.running.push(Running { task, key: "shared/LAN night stuff".into() });
+        let mut got = page(packs(), Some("shared/village at night.png"));
+        got.have.insert("shared/village at night.png".into(), "/tmp/x".into());
+        got.failed.insert("shared/village at night.png".into(), "The download stopped.".into());
         let failed = List::Failed(Failed { message: "Banada couldn't reach the server.".into(), asleep: true });
+        let note = "shared/server ip and codes, with a much longer name than most.txt";
         for (name, page) in [
-            ("Downloads", page(packs())),
-            ("Downloads, running", busy),
-            ("Downloads, nothing", page(List::Loaded(Vec::new()))),
-            ("Downloads, site off", page(failed)),
+            ("Downloads", page(packs(), None)),
+            ("Downloads, a note", page(packs(), Some(note))),
+            ("Downloads, a folder running", busy),
+            ("Downloads, downloaded", got),
+            ("Downloads, nothing", page(List::Loaded(Vec::new()), None)),
+            ("Downloads, site off", page(failed, None)),
         ] {
             crate::shell::sizes::fits(name, |ui| {
                 let ctx = ui.ctx().clone();
@@ -559,5 +527,53 @@ mod tests {
             });
         }
         drop(stop);
+    }
+
+    #[test]
+    fn what_is_new_and_what_changed() {
+        let mut page = page(List::Loaded(vec![pack("shared")]), None);
+        let now = now_secs();
+        let new = |page: &Downloads| page.things().iter().filter(|(_, t)| page.is_new(t, now)).count();
+        assert_eq!(new(&page), 2);
+        // Newest first: the two with a day, then the rest by name.
+        let names: Vec<&str> = page.things().iter().map(|(_, t)| t.name.as_str()).collect();
+        assert_eq!(names[..2], ["The Long Night.torrent", "village at night.png"]);
+
+        // A copy fetched earlier, when the file was different.
+        let saved = std::env::temp_dir().join(format!("banada-thing-{}", std::process::id()));
+        std::fs::write(&saved, b"x").unwrap();
+        page.history.add(history::Entry {
+            pack_id: "shared".into(),
+            pack: "Shared".into(),
+            version: "1.3.0".into(),
+            what: "village at night.png".into(),
+            paths: vec![saved.clone()],
+            bytes: 1,
+            when: "2026-12-20 19:32:00".into(),
+            got: vec!["shared/village at night.png@0000".into()],
+        });
+        page.look();
+        assert!(!page.have.contains_key("shared/village at night.png"));
+        assert_eq!(new(&page), 1);
+        let updates = crate::features::Feature::updates(&page);
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].installed_version, "1.3.0");
+
+        // Fetched again as it is now: it is here, and nothing is left to get.
+        let stamp = page.things().iter().find(|(_, t)| t.name == "village at night.png").unwrap().1.stamp.clone();
+        page.history.add(history::Entry {
+            pack_id: "shared".into(),
+            pack: "Shared".into(),
+            version: "1.4.0".into(),
+            what: "village at night.png".into(),
+            paths: vec![saved.clone()],
+            bytes: 1,
+            when: "2026-12-25 03:00:00".into(),
+            got: vec![format!("shared/village at night.png@{stamp}")],
+        });
+        page.look();
+        assert_eq!(page.have.get("shared/village at night.png"), Some(&saved));
+        assert!(crate::features::Feature::updates(&page).is_empty());
+        std::fs::remove_file(saved).unwrap();
     }
 }

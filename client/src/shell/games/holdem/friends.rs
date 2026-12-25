@@ -1,10 +1,9 @@
-//! The friends' table of Igloo Hold'em: hearing the site, the shells it
-//! settles, and the table while a game is on (the lobby and the end of a game
-//! are `lobby`'s). The rules and the clock are the site's; the shells are
+//! The friends' table of Igloo Hold'em: hearing the site and the shells it
+//! settles. The table while a game is on is `table`'s, between games
+//! `lobby`'s. The rules and the clock are the site's; the shells are
 //! `games::economy::holdem`'s: a seat's are held, and saved, before the site
 //! hears of it. `poll` runs on every page and in the tray.
 
-use banada_ui::decks::Look;
 use banada_core::shells::Shells;
 use std::{
     collections::BTreeSet,
@@ -12,20 +11,15 @@ use std::{
 };
 
 use banada_core::{
-    holdem::{Answer, Ask, Chair, Emote, Gesture, Kind, Mine, Phase, Regular, TableView, REGULARS, SEATS},
-    table::REACT_EVERY_MS,
+    holdem::{Answer, Ask, Chair, Emote, Gesture, Kind, Regular, REGULARS, SEATS},
 };
 
 use super::{
     super::{
         cards::REST,
-        tabletop::{self as tt, Action},
         *,
     },
-    below,
-    controls::{self, Controls},
-    felt::{Felt, Scene, Seat},
-    lobby,
+    table as drawn,
 };
 use crate::{
     games::{
@@ -46,9 +40,6 @@ use crate::{
 /// A site that sleeps on it: what is held comes back only after this many
 /// tries in vain (and a day of silence).
 pub(super) const TRIES: usize = 3;
-/// A turn, and the winner's choice to show, as the clock bar counts them.
-const TURN_MS: f32 = 20_000.0;
-const CHOOSE_MS: f32 = 5_000.0;
 const EMOTES: [(&str, Emote); 6] = [
     ("Cheer", Emote::Cheer),
     ("Gasp", Emote::Gasp),
@@ -110,8 +101,12 @@ pub struct FriendsSide {
     /// Say once that the seat plays itself.
     say: bool,
     said: bool,
-    felt: Felt,
-    controls: Controls,
+    pub(super) table: drawn::Table,
+    /// The game the table is laid for, and whether the lobby came before it.
+    on_table: Option<u64>,
+    in_lobby: bool,
+    /// "Leave game" asks first.
+    leaving: bool,
     /// The reactions are out.
     reacting: bool,
     /// What this player would sit down to.
@@ -123,8 +118,8 @@ pub struct FriendsSide {
     watched: Option<u64>,
     /// The game whose end was put away with "Next game".
     pub(super) seen: u64,
-    /// The end being shown, and since when.
-    pub(super) ending: Option<(u64, f64)>,
+    /// Who sat where in it: the end shows them in those chairs.
+    pub(super) sat: [String; SEATS],
     reacted: f64,
     /// When the buttons last changed, so a click too many does nothing.
     since: f64,
@@ -147,15 +142,17 @@ impl Default for FriendsSide {
             runout: stats::Runout::default(),
             say: false,
             said: false,
-            felt: Felt::default(),
-            controls: Controls::default(),
+            table: Default::default(),
+            on_table: None,
+            in_lobby: false,
+            leaving: false,
             reacting: false,
             choice: Kind::Chips,
             seats: Default::default(),
             step: (0, 0),
             watched: None,
             seen: 0,
-            ending: None,
+            sat: Default::default(),
             reacted: f64::MIN,
             since: -REST,
             met: BTreeSet::new(),
@@ -211,6 +208,15 @@ impl FriendsSide {
     /// Is the table on screen?
     pub fn on_screen(&self) -> bool {
         self.open
+    }
+
+    /// The other friends at the table, and the seats people are in (buddies
+    /// filling up don't count).
+    pub(super) fn company(&self) -> (usize, usize) {
+        let Some(answer) = self.service.answer() else { return (0, 0) };
+        let people = answer.chairs.iter().filter(|c| c.you && !c.reserved || c.real && !c.reserved);
+        let taken = people.clone().count();
+        (people.filter(|c| !c.you).count(), taken)
     }
 
     /// Someone at the table whom the lineup doesn't have yet: said once each.
@@ -333,7 +339,8 @@ impl FriendsSide {
             if self.leave_game() {
                 self.say = !std::mem::replace(&mut self.said, true);
             }
-            (self.felt, self.seats, self.ending) = (Felt::default(), Default::default(), None);
+            (self.table, self.seats) = (Default::default(), Default::default());
+            (self.on_table, self.in_lobby, self.leaving, self.reacting) = (None, false, false, false);
         }
     }
 
@@ -370,27 +377,42 @@ impl FriendsSide {
         })
     }
 
-    /// `ui` is the whole page, under which the top row is drawn already.
-    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], list: &mut bool, time: f64) -> Option<Nav> {
-        let stage = tt::Stage::new(ui.ctx(), ui.max_rect());
+    /// A game is what the page shows.
+    pub fn at_table(&self) -> bool {
+        self.open && self.has_game()
+    }
+
+    pub fn has_game(&self) -> bool {
+        self.service.answer().is_some_and(|a| a.table.is_some())
+    }
+
+    /// Your own seat is being played by you: it can be left.
+    pub fn playing_here(&self) -> bool {
+        self.at_table() && !self.leaving && self.playing_seat()
+    }
+
+    /// What the game on the table, or the coming one, is played for.
+    pub fn kind(&self) -> Kind {
+        self.service.answer().and_then(|a| a.kind).unwrap_or(self.choice)
+    }
+
+    pub fn ask_to_leave(&mut self) {
+        self.leaving = true;
+    }
+
+    /// The table takes all of `ui`, the whole page; the top row is drawn over
+    /// it. `covered`: the rules lie over it.
+    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], covered: bool, time: f64) -> Option<Nav> {
         if desk.settings.get().account.is_none() && sign_in::offered(desk.settings.get()) {
-            return below(ui, &stage, |ui, page| trouble(ui, page, &mut self.service, Problem::SignedOut, desk.moves));
+            return self.no_table(ui, desk, Some(Problem::SignedOut), covered, time);
         }
         if !std::mem::replace(&mut self.open, true) {
             self.service.retry();
             ui.ctx().request_repaint();
         }
         let Some(answer) = self.service.answer().cloned() else {
-            return below(ui, &stage, |ui, page| match self.service.problem() {
-                Some(problem) => trouble(ui, page, &mut self.service, problem, desk.moves),
-                None => {
-                    ui.vertical_centered(|ui| {
-                        ui.spinner();
-                        tt::say(ui, page, "Looking for the table.", 18.0, kit::pal::text_body());
-                    });
-                    None
-                }
-            });
+            let problem = self.service.problem();
+            return self.no_table(ui, desk, problem, covered, time);
         };
         // Back again: the seat is the player's.
         if self.left && self.free() {
@@ -404,32 +426,17 @@ impl FriendsSide {
         if answer.left_ms > 0 {
             ui.ctx().request_repaint_after(Duration::from_millis(200));
         }
-        let problem = self.service.problem();
         if answer.table.is_some() {
             self.watched = Some(answer.game);
-            self.ending = None;
-            return self.table(ui, &stage, desk, friends, &answer, problem, list, time);
+            self.sat = std::array::from_fn(|i| answer.chairs.get(i).map_or_else(String::new, |c| c.key.clone()));
+            return self.table(ui, desk, friends, &answer, covered, time);
         }
-        below(ui, &stage, |ui, page| {
-            let mut nav = None;
-            if let Some(problem) = problem {
-                nav = trouble(ui, page, &mut self.service, problem, desk.moves);
-                tt::gap(ui, page, 8.0);
-            }
-            let ended = answer.last.as_ref().filter(|l| Some(l.game) == self.watched && l.game != self.seen);
-            match ended {
-                Some(end) => {
-                    let since = match self.ending {
-                        Some((game, since)) if game == end.game => since,
-                        _ => time,
-                    };
-                    self.ending = Some((end.game, since));
-                    tt::column(ui, page, 760.0, |ui| lobby::result(self, ui, page, desk, friends, &answer, end, since, time));
-                }
-                None => tt::column(ui, page, 800.0, |ui| lobby::show(self, ui, page, desk, friends, &answer)),
-            }
-            nav
-        })
+        (self.on_table, self.in_lobby, self.leaving) = (None, true, false);
+        let ended = answer.last.as_ref().filter(|l| Some(l.game) == self.watched && l.game != self.seen);
+        match ended {
+            Some(end) => self.result(ui, desk, friends, &answer, end, covered, time),
+            None => self.lobby(ui, desk, friends, &answer, covered, time),
+        }
     }
 
     /// Reactions and tells are told from ones already seen.
@@ -450,245 +457,9 @@ impl FriendsSide {
             }
         }
     }
-
-    #[allow(clippy::too_many_arguments)]
-    fn table(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, friends: &[Friend], answer: &Answer, problem: Option<Problem>, list: &mut bool, time: f64) -> Option<Nav> {
-        let view = answer.table.as_ref()?;
-        let busy = self.felt.lay(ui, view, desk.moves, time);
-        self.felt.blows(view, answer.mine.as_ref().map(|m| m.seat), desk.moves, time);
-        let me = mine_of(answer);
-        let faces: Vec<Option<Face>> = answer.chairs.iter().map(|c| (!c.key.is_empty()).then(|| face(c, desk, friends))).collect();
-        let tusk = answer.tusk.as_deref();
-        let left = self.service.left_ms();
-        let seats: [Option<Seat>; SEATS] = std::array::from_fn(|i| {
-            let face = faces.get(i)?.as_ref()?;
-            let chair = &answer.chairs[i];
-            let since = self.seats[i];
-            let note = match () {
-                _ if chair.away => Some("Away"),
-                _ if face.stands_in => Some("Plays for its owner"),
-                _ => None,
-            };
-            let mut look = face.look;
-            if face.stands_in {
-                if let Some(look) = &mut look {
-                    look.hat = None;
-                }
-            }
-            Some(Seat {
-                key: friends.iter().find(|f| f.key == chair.key && !chair.you).map(|f| f.key.clone()).unwrap_or_default(),
-                name: face.name.clone(),
-                look,
-                gesture: since.tell,
-                reaction: since.said,
-                said: since.said.map(|(what, at)| (said_of(what).to_owned(), at)),
-                note,
-                tusk: tusk == Some(chair.key.as_str()),
-                standing: friends.iter().find(|f| f.key == chair.key && !chair.you).and_then(|f| f.card.shown(f.standing)),
-                named: face.stands_in,
-                // A friend's own deck; the buddies who are nobody's play with
-                // the plain cards.
-                cards: Some(friends.iter().find(|f| f.key == chair.key && !chair.you).map_or_else(|| Look { deck: None, court: None, ..desk.card_look() }, |f| their_look(&f.card, desk.card_look()))),
-            })
-        });
-        let name = |i: usize| faces.get(i).and_then(Option::as_ref).map_or_else(|| "somebody".to_owned(), |f| f.name.clone());
-        let mut walrus = walrus_says(answer, view, me.map(|m| m.0), busy, &name);
-        // Once a visit, while somebody else thinks, something about a friend's buddy.
-        let quiet = !busy && !answer.settling && answer.phase == Phase::Acting && view.turn.is_some() && view.turn != me.map(|m| m.0);
-        let aside = self.aside.line(quiet, time, || {
-            let seated: Vec<_> = answer
-                .chairs
-                .iter()
-                .filter(|c| !c.you)
-                .filter_map(|c| friends.iter().find(|f| f.key == c.key))
-                .map(|f| (f.card.buddy.species, f.card.name.clone()))
-                .collect();
-            let mut memories = desk.settings.get().buddy.memories.clone();
-            let line = tale::about_friends(&mut memories, &seated, desk.igloo.get().rank.is_master() && desk.igloo.get().envelope.is_some())?;
-            desk.settings.update(|s| s.buddy.memories = memories);
-            Some(line)
-        });
-        if let Some((line, left)) = aside {
-            ui.ctx().request_repaint_after(left);
-            line.clone_into(&mut walrus);
-        }
-        // The clock of a turn, or of the winner's choice.
-        let acting = answer.phase == Phase::Acting && view.turn.is_some();
-        let whole = match answer.phase {
-            _ if busy || answer.settling => None,
-            Phase::Choosing => Some(CHOOSE_MS),
-            _ => acting.then_some(TURN_MS),
-        };
-        let own = me.is_some_and(|m| view.turn == Some(m.0)) || answer.phase == Phase::Choosing;
-        let clock = whole.map(|whole| (left as f32 / whole, left.div_ceil(1000), own));
-        let settings = matches!(problem, Some(Problem::SignedOut | Problem::NoCard));
-        let trouble_line = problem.map(|p| (trouble_words(p), if settings { "Open Settings" } else { "Try again" }));
-        let scene = Scene { view, mine: answer.mine.as_ref(), seats: &seats, walrus: &walrus, look: desk.card_look(), moves: desk.moves, time, clock, trouble: trouble_line, light: None };
-        let mut nav = None;
-        if self.felt.draw(ui, stage, &scene, list).trouble {
-            if settings {
-                nav = Some(Nav::Go(Page::Settings));
-            } else {
-                self.service.retry();
-                ui.ctx().request_repaint();
-            }
-        }
-        match me {
-            Some((seat, chair)) => self.playing(ui, stage, desk.moves, answer, view, (seat, chair), busy, &name, time),
-            None => self.watching(ui, stage, desk, answer),
-        }
-        nav
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn playing(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, moves: bool, answer: &Answer, view: &TableView, (seat, chair): (usize, &Chair), busy: bool, name: &dyn Fn(usize) -> String, time: f64) {
-        let spot = view.seats.get(seat);
-        let mine: Option<&Mine> = answer.mine.as_ref();
-        let out = spot.is_some_and(|s| s.stack == 0 && !s.all_in);
-        let my_turn = view.turn == Some(seat) && answer.phase == Phase::Acting;
-        let won_alone = spot.is_some_and(|s| !s.folded && !s.out)
-            && view.seats.iter().filter(|s| !s.out && !s.folded).count() == 1
-            && view.end.as_ref().is_some_and(|e| e.won.get(seat).is_some_and(|&n| n > 0));
-        if chair.away && !self.left {
-            controls::line(ui, stage, (840.0, 566.0), "You're away, so your seat plays by itself.", kit::pal::text());
-            if controls::call_to_action(ui, stage, controls::MIDDLE, "I'm back", "play your own cards again", self.free(), moves) {
-                self.send(ui, Ask::Back);
-            }
-        } else if my_turn && !busy {
-            if let Some(mine) = mine {
-                let ready = mine.legal.is_some() && self.free() && time - self.since >= REST / 2.0;
-                if !ready {
-                    ui.ctx().request_repaint_after(Duration::from_millis(100));
-                }
-                if let Some(mv) = self.controls.moves(ui, stage, view, mine, ready, moves) {
-                    self.send(ui, Ask::Move { game: answer.game, hand: view.hand, step: view.step, play: mv });
-                }
-            }
-        } else if answer.phase == Phase::Choosing && won_alone && !busy {
-            let mut show = controls::shows(ui, stage, 0, self.free(), moves);
-            if controls::call_to_action(ui, stage, controls::MIDDLE, "Keep them", "nobody sees your cards", self.free(), moves) {
-                show = Some(0);
-            }
-            if let Some(cards) = show {
-                self.send(ui, Ask::Show { game: answer.game, hand: view.hand, cards });
-            }
-        } else {
-            let line = match () {
-                _ if answer.settling => "Game over. Saving the result.".to_owned(),
-                _ if out => "You're out. Watch on: the places come at the end.".to_owned(),
-                _ if mine.is_none() => "You're in from the next hand.".to_owned(),
-                _ if busy => String::new(),
-                _ if answer.phase == Phase::Choosing => "Waiting to see whether the winner shows.".to_owned(),
-                _ if view.end.is_some() => "The next hand is on its way.".to_owned(),
-                _ if answer.phase == Phase::Dealing => "No more betting. Here they come.".to_owned(),
-                _ => view.turn.map_or_else(String::new, |i| format!("Waiting for {}.", name(i))),
-            };
-            controls::line(ui, stage, (770.0, 512.0), &line, kit::pal::muted());
-            self.since = time;
-        }
-        let wait = self.reacted + REACT_EVERY_MS as f64 / 1000.0 - time;
-        if wait > 0.0 {
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(wait));
-        }
-        self.reactions(ui, stage, moves, wait <= 0.0, time);
-    }
-
-    /// "React" near the player's buddy, clear of the moves, and the six it opens.
-    fn reactions(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, moves: bool, ready: bool, time: f64) {
-        let x0 = stage.cx() - stage.span() / 2.0;
-        let [x, y, w, h] = if stage.small { [x0 + 176.0, 450.0, 70.0, 24.0] } else { [x0 + 2.0, 765.0, 86.0, 34.0] };
-        let place = stage.area(x, y, w, h);
-        let panel = if stage.small { stage.area(x0, 328.0, 290.0, 62.0) } else { stage.area(x0, 530.0, 346.0, 76.0) };
-        if self.reacting {
-            let away = ui.input(|i| i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(|p| !panel.contains(p) && !place.contains(p)));
-            if away || ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-                self.reacting = false;
-                ui.ctx().request_repaint();
-            }
-        }
-        if controls::press(ui, stage, [x, y, w, h], Action::new("React", "", kit::pal::cyan()), (13.0, 12.0), (11.0, 10.0), moves) {
-            self.reacting = !self.reacting;
-            ui.ctx().request_repaint();
-        }
-        if !self.reacting {
-            return;
-        }
-        ui.painter().rect_filled(panel, kit::radius::CARD, kit::look().ground);
-        ui.interact(panel, ui.scope_id().with("reactions"), Sense::click());
-        for (i, (label, what)) in EMOTES.into_iter().enumerate() {
-            let (col, row) = ((i % 3) as f32, (i / 3) as f32);
-            let rect = if stage.small { [x0 + 2.0 + col * 96.0, 332.0 + row * 29.0, 92.0, 26.0] } else { [x0 + 4.0 + col * 114.0, 534.0 + row * 36.0, 110.0, 32.0] };
-            ui.add_enabled_ui(ready, |ui| {
-                if controls::press(ui, stage, rect, Action::new(label, "", kit::pal::cyan()), (12.0, 12.0), (10.0, 10.0), moves) {
-                    self.send(ui, Ask::React { what });
-                    (self.reacted, self.reacting) = (time, false);
-                }
-            });
-        }
-    }
-
-    fn watching(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, answer: &Answer) {
-        let kind = answer.kind.unwrap_or(Kind::Chips);
-        let can = answer.late && money::can_buy(desk.igloo.get(), kind) && self.free();
-        let (top, tall, each, gap) = stage.pick((746.0, 72.0, 272.0, 16.0), (494.0, 62.0, 212.0, 16.0));
-        let pair = stage.cx() - each - gap / 2.0;
-        if answer.late {
-            let mut action = Action::new("Take a seat", "1,000 chips", kit::pal::coral()).lit();
-            if !can {
-                (action.state, action.color) = (tt::State::Outline, kit::pal::muted());
-            }
-            ui.add_enabled_ui(can, |ui| {
-                if controls::press(ui, stage, [pair, top, each, tall], action, (26.0, 15.0), (20.0, 13.0), desk.moves) {
-                    self.sit(desk, answer.game, kind);
-                    ui.ctx().request_repaint();
-                }
-            });
-        }
-        let label = if answer.queued { "Don't keep me a seat" } else { "Next game" };
-        let line = if answer.queued { "watch the next one instead" } else { "keep me a seat" };
-        let left = if answer.late { stage.cx() + gap / 2.0 } else { stage.cx() - each / 2.0 };
-        ui.add_enabled_ui(self.free(), |ui| {
-            if controls::press(ui, stage, [left, top, each, tall], Action::new(label, line, kit::pal::cyan()), (18.0, 14.0), (15.0, 12.0), desk.moves) {
-                self.send(ui, Ask::Queue { on: !answer.queued });
-            }
-        });
-        let line = match () {
-            _ if answer.queued => "You're watching. A seat is kept for you in the next game.".to_owned(),
-            _ if answer.late && !can && desk.igloo.get().shells < pot::price(desk.igloo.get(), money::stake(kind)) => format!("It's early enough to join, but a seat is {} shells.", pot::price(desk.igloo.get(), money::stake(kind)).words()),
-            _ if answer.late => match money::stake(kind) {
-                0 => "It's early enough to join: a free seat with 1,000 chips.".to_owned(),
-                n => {
-                    let (unit, free) = pot::terms(desk.igloo.get(), n);
-                    if free {
-                        format!("It's early enough to join. {}", pot::TROPHY)
-                    } else {
-                        format!("It's early enough to join: {} for 1,000 chips. {}", pot::bet_words(n, unit, free), pot::win_words(desk.igloo.get(), n, unit, free, answer.chairs.iter().filter(|c| !c.key.is_empty() && c.real).count() + 1, false))
-                    }
-                }
-            },
-            _ if answer.chairs.iter().all(|c| !c.key.is_empty() && c.real) => "All six seats are taken. You can watch.".to_owned(),
-            _ => "A game is on. You can watch.".to_owned(),
-        };
-        controls::line(ui, stage, (top + tall + 8.0, top + tall + 6.0), &line, kit::pal::muted());
-    }
 }
 
-fn walrus_says(answer: &Answer, view: &TableView, me: Option<usize>, busy: bool, name: &dyn Fn(usize) -> String) -> String {
-    match answer.phase {
-        _ if busy && view.board.is_empty() => "Mind the cold ones.".to_owned(),
-        _ if answer.settling => "That's the game. Well played, all.".to_owned(),
-        Phase::Choosing => "All folded. To show, or not to show.".to_owned(),
-        _ if view.end.is_some() => "Chips to the winner.".to_owned(),
-        Phase::Dealing => "Nothing left to bet. Turn them over.".to_owned(),
-        _ => match view.turn {
-            Some(i) if Some(i) == me => "Your turn. No hurry, but the clock's on.".to_owned(),
-            Some(i) => format!("{} is thinking.", name(i)),
-            None => "Here comes the next one.".to_owned(),
-        },
-    }
-}
-
-fn trouble_words(problem: Problem) -> &'static str {
+pub(super) fn trouble_words(problem: Problem) -> &'static str {
     match problem {
         Problem::SignedOut => "Sign in with Discord to sit at the friends' table. You can do that in Settings.",
         Problem::NotLetIn => "You're signed in, but not let in yet. This opens once you are.",
@@ -698,25 +469,6 @@ fn trouble_words(problem: Problem) -> &'static str {
         Problem::TooMany => "Too many tries just now. Give it a minute.",
         Problem::Trouble => "Something went wrong at the server.",
     }
-}
-
-fn trouble(ui: &mut egui::Ui, page: &tt::Stage, service: &mut Service, problem: Problem, moves: bool) -> Option<Nav> {
-    let mut nav = None;
-    tt::column(ui, page, 640.0, |ui| {
-        tt::say(ui, page, trouble_words(problem), 19.0, kit::pal::text());
-        tt::say(ui, page, "Solo works as always.", 17.0, kit::pal::muted());
-        tt::gap(ui, page, 8.0);
-        kit::centred_row(ui, "holdem-trouble", |ui| {
-            if matches!(problem, Problem::SignedOut | Problem::NoCard) && tt::button(ui, page, "Open Settings", "", tt::Weight::Other, true, 200.0, moves) {
-                nav = Some(Nav::Go(Page::Settings));
-            }
-            if problem != Problem::SignedOut && tt::button(ui, page, "Try again", "", tt::Weight::Other, true, 200.0, moves) {
-                service.retry();
-                ui.ctx().request_repaint();
-            }
-        });
-    });
-    nav
 }
 
 impl FriendsSide {
@@ -752,6 +504,9 @@ impl FriendsSide {
         });
     }
 }
+
+mod table;
+pub(super) use table::{prizes, trouble_short};
 
 #[cfg(test)]
 mod random;

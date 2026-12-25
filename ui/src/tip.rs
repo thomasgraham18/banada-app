@@ -38,6 +38,9 @@ pub trait Tip: Sized {
     fn tip_titled(self, color: Color32, title: &str, words: impl ToString) -> Self;
     /// A big amount, what it counts, and what a click does.
     fn tip_amount(self, color: Color32, amount: &str, of: &str, hint: &str) -> Self;
+    /// A named note that opens on a click, in the same card: `title` over
+    /// words lettered in `font` and `ink`.
+    fn note_on_click(self, color: Color32, title: &str, words: &str, font: egui::FontId, ink: Color32) -> Self;
     /// Anything, inside the same card.
     fn tip_ui(self, add: impl FnOnce(&mut Ui)) -> Self;
     /// An Igloo 21 side bet: what wins, shown as hands. `chips`: 0 is not on.
@@ -108,6 +111,21 @@ impl Tip for Response {
             }
             ui.add_space(3.0);
             centred(ui, width, hint);
+        });
+        self
+    }
+
+    fn note_on_click(self, color: Color32, title: &str, words: &str, font: egui::FontId, ink: Color32) -> Self {
+        let anchor = self.ctx.layer_transform_to_global(self.layer_id).map_or(self.rect, |t| t * self.rect);
+        egui::Popup::menu(&self).align(egui::RectAlign::TOP).frame(Frame::NONE).gap(GAP).width(WIDE + 80.0).show(|ui| {
+            card(ui, color, anchor, |ui| {
+                let head = line(ui, title.to_uppercase(), mono(14.0), color, 1.5);
+                let body = balanced(ui, words, font, ink, 260.0);
+                let width = head.size().x.max(body.size().x);
+                centred(ui, width, head);
+                ui.add_space(3.0);
+                centred(ui, width, body);
+            });
         });
         self
     }
@@ -219,14 +237,21 @@ fn line(ui: &Ui, words: String, font: egui::FontId, color: Color32, spacing: f32
 /// Wrapped under `widest`, then narrowed while it takes no more lines, so no
 /// word is left alone on the last one. Centred.
 fn balanced(ui: &Ui, words: &str, font: egui::FontId, color: Color32, widest: f32) -> Arc<Galley> {
+    balanced_lines(ui, words, font, color, widest, None)
+}
+
+/// `balanced` with lines `line` high.
+pub fn balanced_lines(ui: &Ui, words: &str, font: egui::FontId, color: Color32, widest: f32, line: Option<f32>) -> Arc<Galley> {
     let at = |wide: f32| {
         let mut job = LayoutJob::simple(words.to_owned(), font.clone(), color, wide);
         job.halign = Align::Center;
+        job.sections.iter_mut().for_each(|s| s.format.line_height = line);
         ui.painter().layout_job(job)
     };
     let first = at(widest);
     let rows = first.rows.len();
-    let (mut low, mut high) = (first.size().x / 2.0, first.size().x.ceil() + 1.0);
+    // From the room there is: the words' own width can be just too narrow for them.
+    let (mut low, mut high) = (first.size().x / 2.0, widest);
     while high - low > 2.0 {
         let middle = (low + high) / 2.0;
         if at(middle).rows.len() > rows {
@@ -267,7 +292,7 @@ fn side_bet_words(kind: SideKind) -> (Color32, &'static str, &'static str) {
     match kind {
         SideKind::Pairs => (Color32::from_rgb(0xff, 0x7e, 0xb6), "Pairs", "Your first two cards match."),
         SideKind::Poker => (Color32::from_rgb(0xb4, 0x9c, 0xff), "21+3", "Your two cards and the Walrus\u{2019}s open card make a poker hand."),
-        SideKind::Bounty => (Color32::from_rgb(0xff, 0xd2, 0x7a), "King\u{2019}s Bounty", "Your first two cards make 20."),
+        SideKind::Bounty => (Color32::from_rgb(0xff, 0xd2, 0x7a), "King\u{2019}s Bounty", "Your first two cards are both worth 10."),
         SideKind::Bust => (Color32::from_rgb(0xff, 0xd2, 0x7a), "Bust", "The Walrus goes over 21. The more cards it takes him, the more it pays. Paid when the round ends."),
         SideKind::Lucky => (Color32::from_rgb(0xff, 0xd2, 0x7a), "Lucky Three", "Your two cards and the Walrus\u{2019}s open card, added up."),
         SideKind::Match => (Color32::from_rgb(0xff, 0xd2, 0x7a), "Match the Walrus", "Your cards of the same rank as his open card. Two matches add up."),
@@ -291,9 +316,9 @@ pub fn side_bet_rows(kind: SideKind) -> &'static [(&'static str, Hand)] {
             ("Two star kings", &[("K", 3), ("K", 3)]),
             ("Two kings of one suit", &[("K", 2), ("K", 2)]),
             ("Suited pair", &[("Q", 1), ("Q", 1)]),
-            ("Suited 20", &[("J", 0), ("Q", 0)]),
+            ("Two of one suit", &[("J", 0), ("Q", 0)]),
             ("Two kings", &[("K", 0), ("K", 2)]),
-            ("Any other 20", &[("10", 1), ("J", 2)]),
+            ("Any other two", &[("10", 1), ("J", 2)]),
         ],
         SideKind::Bust => &[
             ("8 or more cards", &[("A", 0), ("A", 1), ("A", 2), ("2", 0), ("2", 1), ("2", 2), ("3", 3), ("K", 1)]),

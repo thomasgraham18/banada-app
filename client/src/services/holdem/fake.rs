@@ -16,7 +16,7 @@ use super::{live, Problem};
 
 /// The states there is a picture of.
 #[cfg(any(test, feature = "ui-testing"))]
-pub const STATES: [&str; 14] = ["empty", "seated", "shells", "turn", "raise", "waiting", "runout", "choosing", "showdown", "over", "late", "full", "away", "off"];
+pub const STATES: [&str; 16] = ["packed", "empty", "seated", "shells", "turn", "raise", "waiting", "runout", "choosing", "showdown", "over", "late", "full", "away", "off", "six"];
 
 /// The player's seat where a state has one.
 pub const ME: usize = 2;
@@ -27,7 +27,7 @@ pub const TICKET: u64 = 4242;
 /// What this PC would be holding there: the shells of its seat.
 pub fn holding(state: &str) -> Option<u32> {
     match state {
-        "seated" | "turn" | "raise" | "waiting" | "choosing" | "showdown" | "away" => Some(0),
+        "seated" | "turn" | "raise" | "waiting" | "choosing" | "showdown" | "away" | "six" => Some(0),
         "shells" | "runout" | "over" => Some(50),
         _ => None,
     }
@@ -124,6 +124,14 @@ fn table(state: &str, friends: &[String], my_key: &str) -> Answer {
             answer.ticket = Some(TICKET);
             answer.left_ms = 23_000;
         }
+        "packed" => {
+            chairs = (0..SEATS).map(|i| chair(friends, i, true)).collect();
+            for (i, c) in chairs.iter_mut().enumerate().filter(|(_, c)| c.key.is_empty()) {
+                c.key = format!("regular:{i}");
+            }
+            answer.kind = Some(Kind::Shells(100));
+            answer.left_ms = 23_000;
+        }
         "over" => {
             answer.tusk = Some(my_key.to_owned());
             answer.board = vec![(friends.first().cloned().unwrap_or_default(), 4), (my_key.to_owned(), 3)];
@@ -155,10 +163,17 @@ fn table(state: &str, friends: &[String], my_key: &str) -> Answer {
                         }
                     }
                 }
+                // Every chair taken and one of them yours.
+                "six" => {
+                    for (i, friend) in [(3, 2), (4, 3), (5, 4)] {
+                        chairs[i] = chair(friends, friend, true);
+                    }
+                    answer.ticket = Some(TICKET);
+                }
                 _ => answer.ticket = Some(TICKET),
             }
             let script = match state {
-                "late" | "full" | "away" => "turn",
+                "late" | "full" | "away" | "six" => "turn",
                 s => s,
             };
             if let Some((hand, phase)) = hand(script, &chairs) {
@@ -181,6 +196,13 @@ fn table(state: &str, friends: &[String], my_key: &str) -> Answer {
                 }
                 if let Some(table) = &mut answer.table {
                     table.turn = Some(0);
+                }
+            }
+            if state == "six" {
+                // Everybody says something, for how it all fits.
+                for (i, chair) in chairs.iter_mut().enumerate() {
+                    let what = [Emote::SlowClap, Emote::Cheer, Emote::Laugh][i % 3];
+                    chair.reaction = Some(Reaction { what, n: 1 });
                 }
             }
             if state == "turn" {

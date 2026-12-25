@@ -7,6 +7,8 @@ description: Use when Thomas wants a whole new kind of buddy in Banada, from the
 
 Thomas names an animal or a legend. At the end friends can hatch it: four ages, thirteen moves, a face that acts, hats that fit, a voice, a story. It is the biggest job in Banada, so it goes in stages, and Thomas says yes to each one before the next starts.
 
+When Thomas decides something new about the buddies, change this file the same day. The newest word wins.
+
 The full recipes are in the project's files, `banada/buddies/3d/quality/`: `README.md` (shapes, and what went wrong per body type) and `RIGGING.md` (joints, hats, cloth, checks). This page is the order and what those two don't cover. The kit, the `.blend` files and the old moves are not for the public repo.
 
 ## The stages
@@ -24,6 +26,7 @@ The full recipes are in the project's files, `banada/buddies/3d/quality/`: `READ
 - Read in project memory: `banada-buddies-inked.md` and the note of the nearest body type, `banada-3d-in-app.md`, `banada-buddy-species.md`, `banada-story.md`. They hold names and things that may never appear in the repo.
 - It needs one thing nobody else has: a silhouette you'd know in black. Check it against all kinds there are.
 - Say what it wakes up holding as a baby and keeps for life, what it is like, and how it changes: Hatchling, Fledgling, Grown, Elder. Each age is visibly bigger than the last and more itself.
+- Buddies stay soft and round. The blocky neon look (`banada-neon-art`) is for icons and things, not for characters.
 - Cute, not girly. No hearts. For gamers in their 20s and 30s.
 - Ask who may hatch it: everyone, or only the friends' role ("Out of the Ice"). It decides where it goes in the code.
 - Before 1.0 is out, say kindly that a new buddy is an after-1.0 thing.
@@ -44,11 +47,11 @@ Follow `RIGGING.md` in its order. In short:
 
 1. `kit/r-<kind>.py`, then `python3 rig_kind.py <kind>-<age> <out>.glb`. A body type nobody has done needs a stand-in of its own: look in `w-rig-a` (four legs), `-b` (two legs), `-c` (wings), `-d` (water).
 2. The kind has no old moves to take over, unlike the first 28. Borrow the nearest relative's and give it one `special` of its own.
-3. `fit_worn.py`, and `fits/<kind>.json` where a hat is off. Look at every hat at every age.
+3. `fit_worn.py`, and `fits/<kind>.json` where a hat is off. Look at every hat, pair of glasses and scarf at every age.
 4. `scripts/pack_buddies.py <folder>`, all four ages together, into `ui/models/<kind>.buddy`.
 5. The film: `cargo run --release -p banada-ui --example alive`, 60 a second, with `stroke`, `poke`, `lift`, `walk` and `happy`.
 
-Things that went wrong before: legs hung on `root` slide, closed eyes sink into the cheek without the head's real shape, the friend's own scarf has to give way to a bought one, and the Minecraft mod reads the same files, so a joint is never renamed.
+Things that went wrong before: legs hung on `root` slide, closed eyes sink into the cheek without the head's real shape, the friend's own scarf has to give way to a bought one, and the Minecraft mod reads the same files, so a joint is never renamed. Cloth moves only when the buddy moves.
 
 ## 4. Voice, story and words
 
@@ -72,8 +75,21 @@ Things that went wrong before: legs hung on `root` slide, closed eyes sink into 
 - `cargo test -p banada-core buddy`, `cargo test -p banada-ui`, `cargo test -p client --bin banada -- hatch story voices`.
 - `cargo run --release -p banada-ui --example cast -- <folder>`: everyone together. Does it belong?
 - `--example worn -- <folder> <kind>`: every hat, glasses, scarf, at every age.
-- In the app: `do "buddy <kind> elder"` on Home, its page, the village, a table, the hatch and the Snow Market. Every emote and dance too.
+- In the app: `do "buddy <kind> elder"` on Home, its page, the village, a table, the hatch and the Snow Market. The dance and every aura too.
+- Every emote, at all four ages, plain and dressed: `cargo run --release -p banada-ui --example emotes -- check 2 dressed`. The skill `banada-emote` says how to read it. Arms through a belly is what Thomas sees first.
+- Its head small: by the Windows clock, in the open ice cube, at 16 to 32 pixels.
 - A buddy that was hatched before this version is still the same animal.
+
+## Saying how far it is
+
+Use exactly these words, and never blend them:
+
+- **Written**: the code, drawing or clip exists.
+- **Tested**: the automatic tests pass.
+- **Seen**: someone who didn't build it looked at the real thing running and compared it with what Thomas approved. Here: every age, moving, dressed, in the app, beside the approved film.
+- **Confirmed**: Thomas saw, heard or played it. They saw it in a build of their own.
+
+Whoever built it never does the "seen" part. When Thomas approves something, keep that exact version with the id of the message where they said yes: that is what the app is compared with. If something they already raised comes back, find out how it slipped through, fix that too, and show them. "Done" means seen, at least. Every ask for Thomas's yes starts with what is **not checked**. Their notes, in their own words and with one of these states, are in the project's files, `banada/notes-checklist.md`: add a new one the moment they say it.
 
 ## Never
 

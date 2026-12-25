@@ -70,6 +70,9 @@ impl FriendsTable {
         let style = felt::mono(p, p.pick(13.0, 11.5));
         // Under the top row, which lies over the table.
         let at = p.at(pos2(left, p.pick(152.0, 100.0)));
+        // And under the result's sign, which stands up here too.
+        let high = p.len(p.pick(18.0, 15.0));
+        let at = labels::clear_of_headline(ui, p, egui::Rect::from_min_size(at - vec2(0.0, high / 2.0), vec2(p.len(160.0), high))).left_center();
         let fair = top::words(painter, at, Align2::LEFT_CENTER, p.len(160.0), "Fair deal", &style, kit::pal::cyan());
         painter.hline(fair.x_range(), fair.bottom(), Stroke::new(1.0, kit::pal::cyan().gamma_multiply(0.5)));
         ui.interact(fair.expand(4.0), ui.scope_id().with("fair"), Sense::hover())
@@ -96,7 +99,16 @@ impl FriendsTable {
     pub(super) fn result(&mut self, ui: &egui::Ui, felt: &Felt, desk: &Desk, answer: &Answer) {
         let p = &felt.places;
         let mine = answer.mine().filter(|c| !c.hands.is_empty());
-        let head = mine.map(|chair| head_of(answer, chair));
+        let reads = self.anim.scene.count_reads().filter(|_| self.anim.counted(answer.round).is_some());
+        let mut head = mine.map(|chair| head_of(answer, chair));
+        // A small win counts up in the headline itself.
+        if let (Some(head), Some(chair), Some((n, 0))) = (&mut head, mine, reads) {
+            // Landed, it says the half chip too.
+            let unit = round_unit(answer, chair);
+            let came = chair.came().unwrap_or_default();
+            let exact = came.halves != 0 && n == super::super::cards::solo::show::whole_chips(came);
+            head.title = format!("You win {}", if exact { came.at(unit).1 } else { rules::in_shells(n, unit) }.short());
+        }
         let bonus = answer.bonus.then(|| {
             let had = desk.igloo.get().today.table_bonuses >= BONUS_A_DAY && mine.is_some();
             let extra = if had { " You've had today's three." } else { "" };
@@ -104,11 +116,19 @@ impl FriendsTable {
             let bonus = economy::worth(desk.igloo.get(), economy::TABLE_BONUS_MINUTES, BONUS_SHELLS);
             format!("The whole table beat the Walrus: +{} for you.{extra}", bonus.words())
         });
-        let head = head.or_else(|| bonus.as_ref().map(|_| Head::new("All ahead", "", Tone::Win)));
+        // A bigger one has its number instead, where the keys are: the bonus
+        // is told up here then, once the number has landed.
+        let numbered = self.anim.counted(answer.round) == Some(true);
+        let head = if numbered {
+            bonus.as_ref().filter(|_| !self.anim.scene.counting()).map(|words| Head::new("All ahead", words.clone(), Tone::Win))
+        } else {
+            head.or_else(|| bonus.as_ref().map(|_| Head::new("All ahead", "", Tone::Win)))
+        };
         if let Some(head) = head {
-            labels::headline(ui, p, &mut self.anim.scene, answer.round, p.headline(true), &head, false);
+            labels::headline(ui, p, &mut self.anim.scene, answer.round, p.headline(), &head, false);
         }
-        if let Some(words) = bonus {
+        // (A rare hand's name stands where these words do, without a number.)
+        if let Some(words) = bonus.filter(|_| !numbered && !self.anim.scene.calling() && !self.anim.scene.counting()) {
             felt.waiting(ui, &words);
         }
     }
@@ -119,9 +139,9 @@ impl FriendsTable {
 pub(super) fn head_of(answer: &Answer, chair: &Chair) -> Head {
     let round = words::round_of(chair, answer);
     // Everything: hands, side bets and insurance.
-    let net = chair.gain.unwrap_or(0);
     let unit = round_unit(answer, chair);
-    let amount = rules::in_shells(net.unsigned_abs(), unit).short();
+    let net = chair.way(unit).unwrap_or(0);
+    let amount = chair.came().unwrap_or_default().at(unit).1.short();
     let hands = &round.hands;
     let all = |want: Outcome| !hands.is_empty() && hands.iter().all(|h| h.outcome == Some(want));
     let fun = if chair.fun { ", for fun" } else { "" };
@@ -145,7 +165,9 @@ pub(super) fn head_of(answer: &Answer, chair: &Chair) -> Head {
 
 /// What Mr. Walrus says as the round goes: nothing the table doesn't show, and
 /// nothing when you lose.
-pub(super) fn walrus_says(cloth: &Cloth, answer: &Answer, bare: bool) -> &'static str {
+/// `told`: how your round ended may be said; a counted win waits for its last
+/// hit.
+pub(super) fn walrus_says(cloth: &Cloth, answer: &Answer, bare: bool, told: bool) -> &'static str {
     if bare {
         return "Mind the cold ones.";
     }
@@ -165,8 +187,8 @@ pub(super) fn walrus_says(cloth: &Cloth, answer: &Answer, bare: bool) -> &'stati
             None => "Let me see...",
         };
     }
-    match answer.mine().and_then(|c| c.gain) {
-        Some(1..) => "Well played. That’s yours.",
+    match answer.mine().and_then(|c| c.way(round_unit(answer, c))) {
+        Some(1..) if told => "Well played. That’s yours.",
         _ => "",
     }
 }
@@ -177,8 +199,9 @@ pub(super) fn stakes(answer: &Answer, chair: &Chair, gain: Option<i64>, has: Opt
     let bet = if bare || chair.bet > 0 { chair.bet } else { chair.past_bet };
     let muted = kit::pal::muted();
     let amount = felt::amounts(chair, bare);
-    let line = match gain.filter(|_| !chair.fun && !chair.show && bet > 0) {
-        Some(gain @ 1..) => (format!("won {}", rules::in_shells(gain.unsigned_abs(), round_unit(answer, chair)).short()), kit::pal::mint()),
+    let unit = round_unit(answer, chair);
+    let line = match gain.and_then(|_| chair.way(unit)).filter(|_| !chair.fun && !chair.show && bet > 0) {
+        Some(1..) => (format!("won {}", chair.came().unwrap_or_default().at(unit).1.short()), kit::pal::mint()),
         Some(0) => ("even".to_owned(), kit::pal::cyan()),
         Some(_) => ("lost".to_owned(), muted),
         None => match has {

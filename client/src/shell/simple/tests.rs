@@ -250,13 +250,9 @@ fn the_first_screen_fits_every_window() {
         for window in windows() {
             let page = layout::home(window, &view, &measure);
             let what = format!("{name} {}x{}", window.width(), window.bottom());
-            let mut parts: Parts = vec![("settings", page.settings.rect), ("help", page.help.rect), ("sign", page.board.rect)];
+            let mut parts: Parts = vec![("settings", page.settings.rect), ("help", page.help.rect), ("logo", page.logo.rect), ("word", page.word.rect)];
             let mut lines = vec![&page.settings.label, &page.help.label, &page.friend.link.label];
             let mut presses = vec![page.settings.rect, page.help.rect, page.friend.link.hit];
-            if let Some((at, size)) = page.logo {
-                let logo = measure(egui::text::LayoutJob::simple_singleline("Banada".into(), kit::script(size), egui::Color32::WHITE));
-                parts.push(("logo", Rect::from_center_size(at, logo)));
-            }
             if let Some(button) = &page.button {
                 parts.push(("button", button.rect));
                 lines.push(&button.label);
@@ -279,21 +275,21 @@ fn the_first_screen_fits_every_window() {
                 lines.extend([&working.big, &working.small, &working.label]);
                 presses.push(working.hit);
             }
-            for picture in &page.pictures {
-                parts.push(("picture", picture.area));
-                lines.push(&picture.name);
-                presses.push(picture.area);
-                parts.push(("picture's name", picture.name.rect));
+            for tool in &page.tools {
+                parts.push(("place", tool.button.rect));
+                lines.push(&tool.button.label);
+                presses.push(tool.button.rect);
             }
             let friend = &page.friend;
             if let Some(words) = friend.words() {
                 parts.push(("walrus's words", words));
             }
-            if let Some(ice) = friend.ice {
-                parts.push(("ice", ice.rect));
-            }
-            parts.push(("walrus", friend.walrus.rect));
+            parts.extend(page.ice.map(|ice| ("ice", ice)));
+            parts.push(("walrus", page.walrus));
             parts.push(("his link", friend.link.hit));
+            // The slab, and a word's room on it, as far as anybody presses.
+            let m = world::marks();
+            parts.push(("slab", page.fit.area(Rect::from_min_max(pos2(m.left, 560.0), pos2(m.right, m.bottom - 6.0)))));
             lines.extend([&friend.who, &friend.said, &friend.small].into_iter().flatten());
             if let Some(crack) = &friend.crack {
                 lines.push(&crack.label);
@@ -302,11 +298,11 @@ fn the_first_screen_fits_every_window() {
                     wrong.push(format!("{what}: Crack over Not now"));
                 }
             }
-            // A picture's name is inside it; the ice leans on him; "Not now"
-            // is one of his words.
+            // He and the ice stand on the slab, the ice before him; "Not
+            // now" is one of his words.
             let apart = |a: &str, b: &str| {
                 let pair = |x: &str, y: &str| (a, b) == (x, y) || (a, b) == (y, x);
-                !(pair("picture", "picture's name") || pair("ice", "walrus") || pair("walrus's words", "his link") && friend.crack.is_some())
+                !(pair("ice", "walrus") || pair("ice", "slab") || pair("walrus", "slab") || pair("walrus's words", "his link") && friend.crack.is_some())
             };
             check(&what, window, &parts, apart, &mut wrong);
             readable(&what, &lines, &mut wrong);
@@ -365,7 +361,7 @@ macro_rules! every_page {
 fn every_page_not_about_buddies_can_be_reached() {
     use Page::*;
     let pages = every_page!(
-        Home, Feature(0), Activity, CheckPc, Space, Hours, Settings, Buddy, SnowRun, PolarPulse, Igloo21, Holdem, Bricks, Levels,
+        Home, Feature(0), Activity, CheckPc, Space, Hours, Settings, Buddy, SnowRun, PolarPulse, Igloo21, Holdem, Bricks, Plinko, Levels,
         GameNight, Fair, Pantry, SnowMarket
     );
     let ids = ["mods", "minecraft", "downloads", "send", "winutil", "requests"];
@@ -373,7 +369,7 @@ fn every_page_not_about_buddies_can_be_reached() {
     // The first screen, and the switch behind "Settings".
     reached.extend([Home, Settings, Activity]);
     for page in pages {
-        let buddys = matches!(page, Buddy | SnowRun | PolarPulse | Igloo21 | Holdem | Bricks | Levels | GameNight | Fair | Pantry | SnowMarket);
+        let buddys = matches!(page, Buddy | SnowRun | PolarPulse | Igloo21 | Holdem | Bricks | Plinko | Levels | GameNight | Fair | Pantry | SnowMarket);
         let there = match page {
             Feature(_) => (0..ids.len()).all(|i| reached.contains(&Feature(i))),
             _ => reached.contains(&page),

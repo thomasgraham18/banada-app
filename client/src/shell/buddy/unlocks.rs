@@ -1,5 +1,5 @@
 //! What of the buddy's things is open yet. A new buddy starts with Snow Run,
-//! the Pantry, Igloo 21 and Brick by Brick; Polar Pulse and the levels thaw a
+//! the Pantry, Igloo 21, Igloo Hold'em and Brick by Brick; Polar Pulse and the levels thaw a
 //! few days later, and the Snow Market once it has grown up a stage. A buddy that was
 //! here before this keeps everything (`BuddySave::gradual`), and so does one
 //! that hatched after a reset (`BuddySave::residents`, or `had_one_before`).
@@ -59,7 +59,7 @@ pub fn hats_shown(won: &[Hat]) -> impl Iterator<Item = Hat> + '_ {
 /// Which of the later things are open.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Opened {
-    /// Polar Pulse, the levels and solo Igloo Hold'em.
+    /// Polar Pulse and the levels.
     games: bool,
     market: bool,
 }
@@ -81,14 +81,14 @@ impl News {
 
     pub fn title(self, buddy: &str) -> String {
         match self {
-            News::Games => format!("{buddy} dug up more games"),
+            News::Games => format!("{buddy} dug up the levels"),
             News::Market => format!("{buddy} is big enough for the Snow Market"),
         }
     }
 
     pub fn words(self) -> &'static str {
         match self {
-            News::Games => "Levels and solo Igloo Hold'em have thawed.",
+            News::Games => "Levels have thawed.",
             News::Market => "It is open now: things to spend your shells on.",
         }
     }
@@ -96,7 +96,7 @@ impl News {
     /// What the buddy says about it.
     pub fn said(self) -> &'static str {
         match self {
-            News::Games => "Look what I dug up. More games!",
+            News::Games => "Look what I dug up. Levels!",
             News::Market => "I'm big enough to go shopping now. Snow Market?",
         }
     }
@@ -134,12 +134,6 @@ impl Opened {
         }
         let grown = growth::stage(save) >= MARKET_STAGE;
         Opened { games: grown || save.days >= GAMES_DAY, market: grown }
-    }
-
-    /// Igloo Hold'em's page is open from the start; its solo side thaws with
-    /// the later games.
-    pub fn solo_holdem(self) -> bool {
-        self.games
     }
 
     /// Can this page be gone to?
@@ -207,7 +201,6 @@ mod tests {
         for gradual in [None, Some(false)] {
             let save = BuddySave { gradual, ..new_buddy(1) };
             assert_eq!(open_pages(&save).len(), 5);
-            assert!(Opened::of(&save).solo_holdem());
             assert_eq!(Opened::news(&save), None);
         }
     }
@@ -251,12 +244,6 @@ mod tests {
         assert_eq!(run(now.clone()), Some(true));
         std::fs::remove_dir_all(&data).unwrap();
         assert_eq!(run(now), Some(true));
-    }
-
-    #[test]
-    fn solo_holdem_thaws_on_day_four() {
-        assert!(!Opened::of(&new_buddy(GAMES_DAY - 1)).solo_holdem());
-        assert!(Opened::of(&new_buddy(GAMES_DAY)).solo_holdem());
     }
 
     #[test]
