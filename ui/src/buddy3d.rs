@@ -386,6 +386,8 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
     let Some(f) = figure(d) else { return false };
     let aura = aura.zip(d.buddy.aura.as_ref());
     let pad = rect.width() * if aura.is_some() { room(d).max(AURA_ROOM) } else { room(d) };
+    // The room it has standing still.
+    let rest_pad = pad;
     // It gets up on its hind legs and jumps.
     // The extra room is whole pixels, so that the picture keeps lying on the
     // pixels it lay on at rest: as sharp, and where it stood.
@@ -520,6 +522,13 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
         let point = high as f32 / (rect.height() + 2.0 * pad);
         let foot = [wide as f32 / 2.0, (pad + rect.height() * FEET) * point];
         if let Some((_, _, step)) = &emote {
+            // Drawn exactly as large as at rest and on the same part of a
+            // pixel, only with more room round it: an emote's first picture
+            // is the picture it stood in, pixel for pixel.
+            let high_at_rest = ((rect.height() + 2.0 * rest_pad) * painter.ctx().pixels_per_point()).round().max(1.0);
+            let point = high_at_rest / (rect.height() + 2.0 * rest_pad);
+            let more = (high as f32 - high_at_rest) / 2.0;
+            let foot = [wide as f32 / 2.0, (rest_pad + rect.height() * FEET) * point + more];
             return Some(draw_step(&f, d, &own_paint(d), step, stood, edge, snow, [wide as usize, high as usize], rect.height() * point / SQUARE, foot));
         }
         Some(draw_in(&f, d, &own_paint(d), moment(at), None, clock, edge, snow, [wide as usize, high as usize], rect.height() * point / SQUARE, foot))
