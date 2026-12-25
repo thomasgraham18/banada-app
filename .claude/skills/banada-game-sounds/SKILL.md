@@ -25,7 +25,8 @@ When Thomas decides something new about sound, change this file the same day. Th
 
 - Dreamy, warm, a round low bass, rich sounds. Hypnotizing: a song that never seems to start again.
 - Notes above about 1.8 kHz are harsh to them.
-- **No crack, anywhere.** Thomas hears a whip, and it came back after they had said so: "unacceptable". That goes for a swish with a sharp end and for a fire's crackle too. A fire is a low, warm burn without pops. Take a crack out, don't make it softer.
+- **No sharp, grating spike that stands out of the mix.** Thomas hears it as a whip, a crack or a flap, and it can be seen in the waveform. A swish with a sharp end does it. A soft fire crackle is fine.
+- **Take out the spike and nothing else.** Thomas loves the sound design as it is. A sound they approved is never remade, dulled or swapped to fix one spot in it.
 - A card should sound like a card, so build on the real recordings in `assets/sounds/cards`. The slow card turn they approved is a soft lift and a low, flat tap.
 - **Button clicks are our own**, written in code, the same click and thock everywhere, Brick by Brick too. The recorded keyboard clicks leave the app. The recipe is in the project's files, `banada/plinko/source/sound.js`: `tap()`, `press1()` and `BUTTON`.
 - For Plinko they picked the "big thock": a low, bassy key with weight that doesn't tire you, also on good headphones. Every chip plays its own little tune.
@@ -56,9 +57,9 @@ When Thomas decides something new about sound, change this file the same day. Th
 The page Thomas approved and the app they play are two different things. Check the app.
 
 1. **The right files.** Compare the checksums of the approved clips with the ones packed into the build. A name that exists proves nothing: it can be an older take.
-2. **Every clip the game can play**, chips and cards too, not only the new ones: look for sharp, bright starts.
+2. **Every clip the game can play**, chips and cards too, not only the new ones: look for a spike far above what is around it.
 3. **The app's own sound.** Record a big win, a slow card and a plain round from the app's mixer (last line below), look at that recording, and send it to Thomas. They hear it before the build goes out.
-4. **If Thomas names a sound, find that one.** Play the moment they describe, match it to its clip, and show it is gone with a before and after. Don't change a neighbour and hope.
+4. **If Thomas names a sound, find that one.** Play the moment they describe, match it to its clip, and show it is gone with a before and after. Everything outside that spot stays as it was. Don't change a neighbour and hope.
 
 ## In the app
 
