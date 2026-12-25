@@ -105,7 +105,7 @@ A folder for each check: `/mnt/project-files/banada/checks/<version or commit>/`
 - "Can't be checked here" says what it takes: Thomas's ears, a real PC, a second person.
 - Then bring `notes-checklist.md` up to date with the same words.
 - Before you finish, count: lines in the list, lines in your result. They match.
-- **Every Wrong line gets an owner and a commit** in `checks/<version>/fixes.md` before the version is handed on: who has it, and the commit that fixes it, or "Open" while there is none. Without that step, faults found in 0.130.0 were never passed on as a list to fix.
+- **Every Wrong line gets an owner and a commit** in `checks/<version>/fixes.md` before the version is handed on: who has it, and the commit that fixes it. Without that step, faults found in 0.130.0 were never passed on as a list to fix.
 
 ## 5. Tell Thomas
 
