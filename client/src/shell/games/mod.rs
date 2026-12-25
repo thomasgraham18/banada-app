@@ -347,7 +347,12 @@ impl Games {
             Page::Bricks => self.bricks.show(ui, &mut desk, friends),
             Page::Holdem => self.holdem.show(ui, &mut desk, friends),
             Page::Levels => self.levels.show(ui, &mut desk),
-            Page::GameNight => self.room.show(ui, &mut desk, friends),
+            Page::GameNight => {
+                // Igloo 21's row says the same of the hands of the day as Home does.
+                let today = self.cards.hands_line(ui.ctx(), desk.settings.get(), friends).map(|line| line.0);
+                self.room.today(today);
+                self.room.show(ui, &mut desk, friends)
+            }
             // The counters and the proofs to read, and nothing else of the igloo.
             Page::Fair => self.fair.show(ui, desk.settings.get(), desk.igloo.get(), desk.moves),
             _ => self.pulse.show(ui, &mut desk, friends, rides),

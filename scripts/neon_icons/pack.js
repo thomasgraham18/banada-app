@@ -10,5 +10,10 @@ for(const k in DRAW)if(k.startsWith('trophy-'))NAMES[k]=k;
   await p.setContent(`<style>@font-face{font-family:"DM Mono";src:url(data:font/ttf;base64,${font})}*{margin:0}svg{display:block}</style><p style="font-family:'DM Mono'">21AK</p><div></div>`);await p.evaluate(()=>document.fonts.ready);
   const shot=async(svg,px,file)=>{await p.setViewportSize({width:px,height:px});await p.evaluate(s=>document.body.innerHTML=s,svg);await p.screenshot({path:path.join(out,file),omitBackground:true})};
   for(const [k,n] of Object.entries(NAMES)){await shot(icon(k,256),256,n+'.png');await shot(icon(k,128,44),128,n+'.small.png')}
+  // The game room's blocks in pieces, so that they can play: the block alone, then each piece.
+  const moving={};
+  for(const k of ['igloo21','pot','holdem','plinko']){const kinds=[];await shot(icon(k,256,0,'base',kinds),256,NAMES[k]+'-base.png');moving[NAMES[k]]=kinds;
+    for(let i=0;i<kinds.length;i++)await shot(icon(k,256,0,i),256,NAMES[k]+'-part'+i+'.png')}
+  fs.writeFileSync(path.join(out,'moving.json'),JSON.stringify(moving));
   await shot(cube('banada',256),256,'icon-bricks.png');await shot(cube('banada',128,40),128,'icon-bricks.small.png');
   await b.close()})()

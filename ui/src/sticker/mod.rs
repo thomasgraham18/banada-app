@@ -7,6 +7,7 @@
 //! from the same picture (`finish::recolor_sticker`).
 
 mod files;
+pub mod moving;
 mod small;
 
 use eframe::egui::{
