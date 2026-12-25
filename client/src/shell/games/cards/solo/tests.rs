@@ -737,7 +737,8 @@ fn a_pile_with_a_half_chip_says_it_on_the_way_home_too() {
     let mut solo = super::Solo::default();
     solo.scene.begin(1.0, true, &[1, 2, 5]);
     super::fly::send(&mut solo.scene, super::Step::Home, &before, &after, &save.table, unit);
-    // 25 and three halves of it, 62 and a half chips of 5.
-    assert_eq!(solo.scene.flights.said(), [(62, Some(312u32.into()))]);
+    // 25 and three halves of it, 62 and a half chips of 5: the half shell
+    // rounds up.
+    assert_eq!(solo.scene.flights.said(), [(62, Some(313u32.into()))]);
 }
 
