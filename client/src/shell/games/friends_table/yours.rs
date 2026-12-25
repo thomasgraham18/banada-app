@@ -674,13 +674,16 @@ impl FriendsTable {
         // A narrow, tall table has a friend up there, and room at its right.
         let (gap, across) = (p.pick(4.0, 3.0), p.narrow() && p.tall());
         let choice = |i: usize| {
-            let by = if across { vec2((w + gap) * (i % 2) as f32 + w + gap * 5.0, (h + gap) * ((i / 2) as f32 - 0.7)) } else { vec2(0.0, (i as f32 - 4.0) * (h + gap)) };
+            let by = if across { vec2((w + gap) * (i % 2) as f32 + w + gap * 5.0, (h + gap) * ((i / 2) as f32 - 1.0)) } else { vec2(0.0, (i as f32 - 4.0) * (h + gap)) };
             rect.translate(by)
         };
         if self.reacting {
             // They stand over what lies there, on a panel of their own.
             let all = choice(0).union(choice(3));
-            let panel = p.area((if across { all } else { all.union(rect) }).expand(p.pick(9.0, 7.0)));
+            let mut around = if across { all } else { all.union(rect) }.expand(p.pick(9.0, 7.0));
+            // A key's edge hangs under its place.
+            around.max.y += rack::KEY_EDGE;
+            let panel = p.area(around);
             ui.interact(panel, ui.scope_id().with("reactions"), Sense::click());
             ui.painter().rect(panel, p.len(12.0), egui::Color32::from_rgb(0x07, 0x0b, 0x1f), egui::Stroke::new(p.len(1.5), kit::pal::muted()), egui::StrokeKind::Inside);
             let ours = panel.union(p.area(rect));
