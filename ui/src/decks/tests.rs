@@ -17,11 +17,11 @@ fn every_card_of_every_deck_is_drawn() {
         for rank in RANKS {
             for s in 0..4 {
                 // Small, as on a friend's hand: quick to draw.
-                assert!(face_pixels(&look(deck), rank, s, [42, 59]).is_some_and(|p| p.iter().any(|&b| b > 0)), "{deck:?} {rank} {s}");
+                assert!(face_pixels(&look(deck), rank, s, false, [42, 59]).is_some_and(|p| p.iter().any(|&b| b > 0)), "{deck:?} {rank} {s}");
             }
         }
         let back = back_pixels(deck, size).unwrap();
-        let faces = shown.map(|(rank, s)| face_pixels(&look(deck), rank, s, size).unwrap());
+        let faces = shown.map(|(rank, s)| face_pixels(&look(deck), rank, s, false, size).unwrap());
         for (i, picture) in std::iter::once(back).chain(faces).enumerate() {
             let x = i as u32 * (size[0] + 10);
             let picture = pixmap(picture, size).unwrap();
@@ -39,9 +39,9 @@ fn figures_stand_on_their_cards() {
     let size = [168, 236];
     let court = look(Deck::BuddyCourt);
     for rank in ["A", "J", "Q", "K"] {
-        let (under, over) = face_svg(Deck::BuddyCourt, rank, 0, true);
+        let (under, over) = face_svg(Deck::BuddyCourt, rank, 0, true, false);
         let bare = composed(&under, None, &(over + &edge(ink(Deck::BuddyCourt).edge)), size).unwrap();
-        assert_ne!(face_pixels(&court, rank, 0, size).unwrap(), bare, "nobody on the {rank}");
+        assert_ne!(face_pixels(&court, rank, 0, false, size).unwrap(), bare, "nobody on the {rank}");
     }
     for deck in [Deck::Kraken, Deck::DragonKeep, Deck::BuddyCourt] {
         let (under, who, over) = back_svg(deck);
@@ -56,4 +56,15 @@ fn a_word_reads_back_as_its_deck() {
         assert_eq!(Deck::from_word(deck.word()), Some(deck));
     }
     assert_eq!(Deck::from_word("marbles"), None);
+}
+
+/// #17: a covered card's suit leaves the corner the next card lies over.
+#[test]
+fn a_covered_cards_suit_moves_under_its_rank() {
+    for deck in [Deck::Campfire, Deck::EightBit, Deck::NightDrive, Deck::DragonKeep, Deck::HighRoller, Deck::Tactical] {
+        for s in 0..4 {
+            let (bare, covered) = (face_svg(deck, "K", s, false, false), face_svg(deck, "K", s, false, true));
+            assert_ne!(bare.1, covered.1, "{deck:?} {s}");
+        }
+    }
 }

@@ -407,7 +407,7 @@ impl Scene {
     /// The card box on the table, or the penguin swapping it. Paint it after
     /// the table.
     pub fn shoe(&mut self, painter: &Painter, places: &Places) {
-        shoe::paint(painter, places, self.box_look, self.moves);
+        shoe::paint(painter, places, &self.look, self.box_look, self.moves);
         self.breathes |= self.box_look.swap.is_some();
     }
 
@@ -491,7 +491,7 @@ impl Scene {
             (xf.about, xf.shift, xf.scale) = (places.area(rect).center(), vec2(0.0, -places.len(pose.up)), Vec2::splat(pose.scale));
             (xf.tilt, xf.depth) = (pose.tilt, places.len(motion::PERSPECTIVE));
         }
-        if !cards::themed(painter, places.area(rect), xf, &self.look, face) {
+        if !cards::themed(painter, places.area(rect), xf, &self.look, face, cover) {
             draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face, cover), xf);
         }
         if let (Some(from), Some(grip)) = (before, &self.grip) {
@@ -512,7 +512,7 @@ impl Scene {
         }
         let deal = self.motion.deal_after(motion::key("back-in", id), rest.center(), shoe::mouth(places), after);
         let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, angle: deal.angle + tilt, ..deal };
-        if !cards::themed(painter, places.area(rest), xf, &self.look, None) {
+        if !cards::themed(painter, places.area(rest), xf, &self.look, None, Cover::No) {
             draw::paint(painter, cards::shapes(painter, places.area(rest), places.s, None, Cover::No), xf);
         }
     }

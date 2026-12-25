@@ -557,6 +557,13 @@ impl App {
                 });
                 self.test_state()
             }
+            // A card deck in use; `plain` for the ordinary one.
+            "deck" => {
+                self.need_buddy()?;
+                let deck = first.and_then(banada_ui::decks::Deck::from_word);
+                self.games.igloo.update(|s| s.deck = deck);
+                self.test_state()
+            }
             // What rides (0 to 3 top bets), the run (0 to 3), and `beat`; no
             // numbers: as the table says.
             "aura" => {
