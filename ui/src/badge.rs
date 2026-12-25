@@ -384,8 +384,8 @@ fn shrink(large: &[u8], side: usize, times: usize) -> Vec<u8> {
     let mut sums = vec![0u32; side * side * 4];
     for (y, row) in large.chunks_exact(side * times * 4).enumerate() {
         let to = &mut sums[y / times * side * 4..][..side * 4];
-        for (to, from) in to.chunks_exact_mut(4).zip(row.chunks_exact(times * 4)) {
-            for pixel in from.chunks_exact(4) {
+        for (to, from) in to.as_chunks_mut::<4>().0.iter_mut().zip(row.chunks_exact(times * 4)) {
+            for pixel in from.as_chunks::<4>().0 {
                 to.iter_mut().zip(pixel).for_each(|(to, from)| *to += u32::from(*from));
             }
         }
