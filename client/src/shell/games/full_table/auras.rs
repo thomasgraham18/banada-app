@@ -192,6 +192,10 @@ pub(in crate::shell::games) struct Auras {
     number: Arc<[Rect]>,
     /// The money level the song was last told.
     staked: usize,
+    /// Where your bet lay a frame ago, and where one has just left, for how
+    /// long yet.
+    lay: Option<Body>,
+    left: Option<(Body, f32)>,
     calm: bool,
     own: Vec<Body>,
     bets: Vec<(Kind, Body)>,
@@ -530,13 +534,26 @@ impl Auras {
         }
     }
 
+    /// Your bet has left its ring: black fire would stand there without it, a
+    /// dark lump, so for a moment nothing burns there.
+    fn leave(&mut self, black: bool, dt: f32) {
+        let bet = self.bets.iter().find(|b| b.0 == Kind::Main).map(|b| b.1);
+        match (self.lay, bet) {
+            (Some(lay), None) if black => self.left = Some((lay, 0.6)),
+            (_, Some(_)) => self.left = None,
+            _ => {}
+        }
+        self.lay = bet;
+        self.left = self.left.map(|(b, t)| (b, t - dt)).filter(|l| l.1 > 0.0);
+    }
+
     /// The mask, painted anew when anything on it moved.
-    fn mask(&mut self, places: &Places, hot: bool, air: &[Body]) {
+    fn mask(&mut self, places: &Places, hot: bool, air: &[Body], black: bool) {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let cell = places.pick(2.4_f32, 1.7);
         let size = [places.vw, places.vh].map(|v| (v / cell).round().max(1.0) as usize);
         let mut hash = DefaultHasher::new();
-        (size, hot, self.number.len()).hash(&mut hash);
+        (size, hot, black, self.left.is_some(), self.number.len()).hash(&mut hash);
         let whole = |v: f32| (v * 2.0) as i32;
         for b in self.own.iter().chain(air).chain(self.bets.iter().map(|b| &b.1)) {
             [b.at.x, b.at.y, b.d, b.thick].map(whole).hash(&mut hash);
@@ -583,8 +600,11 @@ impl Auras {
         for b in &self.own {
             oval(b.at, vec2(0.49, 0.35) * b.d, b.thick, [255, burns, 0, 0]);
         }
+        // Black fire has a dark body: the heat a chip on its way left behind
+        // stood there as a black lump. It keeps its outline and its light.
+        let trail = if black { 0 } else { 176 };
         for b in air {
-            oval(b.at, vec2(0.49, 0.35) * b.d, b.thick, [255, 176, 0, 0]);
+            oval(b.at, vec2(0.49, 0.35) * b.d, b.thick, [255, trail, 0, 0]);
         }
         for (kind, b) in &self.bets {
             // Yours keep their amounts clear. Fire rolls over the side bets,
@@ -608,6 +628,10 @@ impl Auras {
             for (wide, keeps) in [(1.4, 60), (1.3, 120), (1.2, 185), (1.1, 235), (1.0, 255)] {
                 oval(*at, *half * wide, 0.0, [0, 0, keeps, 0]);
             }
+        }
+        // Where your bet lay the fire goes with it.
+        if let Some((b, _)) = self.left {
+            oval(b.at - vec2(0.0, b.d * 1.6), vec2(1.1, 0.7) * b.d, b.d * 1.8, [0, 0, 0, 255]);
         }
         // How much quicker the heat cools here, by how near the thing is:
         // so quick close by that nothing gets there, however hot it was.
@@ -934,7 +958,11 @@ impl Scene {
         let mut air: Vec<Body> = self.flights.airborne(places, self.now).into_iter().map(|(at, d)| Body { at, d, thick: d * 0.1 }).collect();
         air.extend(self.in_hand(places).map(|(at, d)| Body { at, d, thick: d * 0.1 }));
         let hot = self.auras.was.money >= 2 || self.auras.was.run >= 2;
-        self.auras.mask(places, hot, &air);
+        // As it looks, not as the round now stands: once a bet is on its way
+        // back the fire stays dark for a moment longer.
+        let black = self.auras.look.black > 0.04 || self.auras.was.money == 3 && self.auras.was.run < 2;
+        self.auras.leave(black, dt);
+        self.auras.mask(places, hot, &air, black);
         let frame = self.auras.frame(places, dt);
         if fire::works() {
             ui.painter().add(fire::shape(places.rect, frame));

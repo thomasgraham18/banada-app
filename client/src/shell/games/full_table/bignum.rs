@@ -17,6 +17,8 @@ use crate::shell::games::tabletop as top;
 
 /// The number shrinks this long on its way to where the chips go.
 const HOME: f64 = 0.48;
+/// The fire round it burns on this much longer.
+const COOLS: f64 = 0.25;
 /// A called hand comes this long after the hit (a small win's: sooner), and
 /// stamps in this long.
 const CALLED: f64 = 0.42;
@@ -41,7 +43,8 @@ pub(in crate::shell::games) struct Tally {
     pub from: u64,
     pub to: u64,
     pub top: u32,
-    /// Over the number: "You win", "Pairs wins · Mixed pair".
+    /// Over the number: "You win", "Pairs wins · Mixed pair". Empty where the
+    /// table says it elsewhere.
     pub name: String,
     pub piles: Vec<Paid>,
 }
@@ -92,7 +95,9 @@ fn roll(seed: u64) -> f32 {
 
 /// Where the number's middle stands, in units.
 fn stands(places: &Places) -> Pos2 {
-    pos2(places.cx, places.yb + places.pick(768.0 - 228.0, 520.0 - 146.0))
+    // At poker the rack makes way for it: your cards and their name are over it.
+    let y = if places.poker.is_some() { places.rack + places.pick(10.0, 7.0) } else { places.yb + places.pick(768.0 - 228.0, 520.0 - 146.0) };
+    pos2(places.cx, y)
 }
 
 impl Quake {
@@ -116,13 +121,19 @@ impl Scene {
     /// Count a win up, from now. Its chips and its sounds are sent ahead, each
     /// to arrive on its note. Returns when the last hit comes.
     pub fn start_count(&mut self, tally: Tally) -> f64 {
+        self.count_from(tally, Spot::Pay, 0.5, f64::INFINITY)
+    }
+
+    /// The same with the chips coming from `out`, where they are `small` of
+    /// their width, and in at most `secs`.
+    pub fn count_from(&mut self, tally: Tally, out: Spot, small: f32, secs: f64) -> f64 {
         let chips: Vec<u64> = tally.piles.iter().map(|p| p.chips).collect();
         let now = self.real;
-        let count = Count::new(tally.from, tally.to, &chips, tally.top, now, self.moves);
+        let count = Count::new(tally.from, tally.to, &chips, tally.top, now, self.moves).within(secs);
         let lands = count.lands;
         let fly = |scene: &mut Scene, paid: &Paid, chips: u64, start: f64, secs: f64, knock: Knock| {
             if chips > 0 {
-                let flight = Flight::new(chips, Spot::Pay, paid.at, start).widths(paid.width.times(0.5), paid.width.times(0.9));
+                let flight = Flight::new(chips, out, paid.at, start).widths(paid.width.times(small), paid.width.times(0.9));
                 scene.flights.fly(flight.onto(paid.pile).knock(knock).quiet().ms(secs as f32 * 1000.0));
             }
         };
@@ -194,6 +205,12 @@ impl Scene {
         self.count.as_ref().map(|c| (c.count.shown(self.real), c.count.tier))
     }
 
+    /// Of the chips a count pays: how many haven't left yet, and how many are
+    /// there.
+    pub fn count_pays(&self) -> (u64, u64) {
+        self.count.as_ref().map_or((0, 0), |c| (c.count.to_leave(self.real), c.count.arrived(self.real)))
+    }
+
     /// End the count: the final number, every chip there, the hit.
     pub fn skip_count(&mut self) {
         let now = self.real;
@@ -210,6 +227,15 @@ impl Scene {
         self.flights.hurry(now);
         if let Some(call) = self.call.as_ref().map(|c| (c.name, c.under.clone())) {
             self.call(call.0, call.1);
+        }
+    }
+
+    /// Seconds until nothing of the big number is left, its fire included, once
+    /// it is sent home now.
+    pub fn number_leaves(&self) -> f64 {
+        match &self.count {
+            Some(c) if self.moves && self.number_up() => HOME + if c.burning { COOLS } else { 0.0 },
+            _ => 0.0,
         }
     }
 
@@ -352,7 +378,8 @@ impl Counting {
         };
         // The name, then the digits: the two together stand in the middle.
         let name_size = places.label(places.pick(17.0, 12.0));
-        let under_name = if called { 0.0 } else { name_size + places.len(places.pick(9.0, 6.0)) };
+        let named = !self.name.is_empty();
+        let under_name = if called || !named { 0.0 } else { name_size + places.len(places.pick(9.0, 6.0)) };
         let home = places.at(stands(places));
         let middle = home + vec2(0.0, under_name / 2.0);
 
@@ -443,7 +470,7 @@ impl Counting {
         }
 
         // What it is, over it. Burning, it needs no name.
-        if !called && !burns && self.home.is_none() {
+        if named && !called && !burns && self.home.is_none() {
             let style = top::Type { font: kit::mono_bold(name_size), spacing: 0.08, floor: top::LEAST_LABEL, glow: false, caps: true };
             let at = pos2(middle.x, middle.y - size / 2.0 - under_name + name_size / 2.0) + shake;
             for off in [vec2(-1.5, 0.0), vec2(1.5, 0.0), vec2(0.0, -1.5), vec2(0.0, 1.5)] {
@@ -453,7 +480,7 @@ impl Counting {
         }
         if self.home.is_none() {
             let area = Rect::from_center_size(middle, vec2(wide, size));
-            top::named(ui, area, &format!("{} {}", self.name, self.text));
+            top::named(ui, area, format!("{} {}", self.name, self.text).trim_start());
         }
         if self.burning {
             self.shapes_for_fire(painter, places, size, middle);

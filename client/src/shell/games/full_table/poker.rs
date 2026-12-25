@@ -139,10 +139,10 @@ impl Places {
         let print = if tall {
             pos2(cx + 50.0, 592.0 + row(0.0, 0.0, 0.45))
         } else {
-            pos2(cx + (rx - p(112.0, 90.0)).min(p(540.0, 330.0)), p(682.0, 440.0) + row(0.42, 0.42, 0.0))
+            pos2(cx + (rx - p(112.0, 90.0)).min(p(540.0, 330.0)), p(675.0, 440.0) + row(0.42, 0.42, 0.0))
         };
         let pot = q(424.0, 273.0, 350.0) + row(0.38, 0.38, 0.22);
-        let me = if tall { pos2(cx + 218.0, 660.0 + row(0.0, 0.0, 0.55)) } else { pos2(print.x, p(856.0, 584.0) + row(0.8, 0.8, 0.0)) };
+        let me = if tall { pos2(cx + 218.0, 660.0 + row(0.0, 0.0, 0.55)) } else { pos2(print.x, p(841.0, 574.0) + row(0.8, 0.8, 0.0)) };
         let left = cx - rx + 8.0;
         let top = q(522.0, 352.0, 516.0) + row(0.3, 0.3, 0.28);
         // A tall table's top row is full once Leave game is in it, so the key
@@ -330,7 +330,7 @@ impl Places {
 
     /// Your own buddy's picture (it looks to the left).
     pub fn my_picture(&self) -> Rect {
-        picture(self.own().me, self.pick(104.0, 68.0))
+        picture(self.own().me, self.pick(96.0, 68.0))
     }
 
     /// Where `paint_buddy` stands the buddy of a picture's box, and its size.
@@ -523,6 +523,18 @@ impl Places {
         Rect::from_min_size(pos2(self.cx - w / 2.0, self.act), vec2(w, self.own().lo_h))
     }
 
+    /// A key that stands alone in the choices' place: "Leave seat".
+    pub fn lone_key(&self) -> Rect {
+        let all = self.choice_key(0, 1);
+        all.expand2(vec2(self.pick(20.0, 17.0), 0.0))
+    }
+
+    /// How wide the words before a game may be: between the bet rings of the
+    /// two nearest seats.
+    pub fn lobby_wide(&self) -> f32 {
+        self.pick(560.0, if self.own().tall { 330.0 } else { 440.0 })
+    }
+
     /// "Skip ahead", once you have folded.
     pub fn skip_key(&self) -> Rect {
         let w = self.pick(200.0, 148.0);
@@ -530,10 +542,20 @@ impl Places {
         Rect::from_min_size(min, vec2(w, self.pick(40.0, 30.0)))
     }
 
-    /// The lobby's "3 buddies" to "5 buddies", 0 to 2.
-    pub fn choice_key(&self, k: usize) -> Rect {
-        let (w, g) = (self.pick(150.0, 112.0), self.pick(12.0, 8.0));
-        let x = self.cx - (3.0 * w + 2.0 * g) / 2.0 + k as f32 * (w + g);
+    /// Where the first chips of an empty stack come to lie: the near left corner
+    /// of your felt.
+    pub(super) fn first_chips(&self) -> Pos2 {
+        let own = self.own();
+        let felt = own.felt.into_iter().flatten().last().unwrap_or(self.print_box());
+        felt.left_bottom() + vec2(own.felt_d, -own.felt_d)
+    }
+
+    /// Before a game: key `k` of the `all` side by side ("3 buddies").
+    pub fn choice_key(&self, k: usize, all: usize) -> Rect {
+        // Four have to pass between your chips and the print.
+        let (w, g) = (self.pick(150.0, if all > 3 { 103.0 } else { 130.0 }), self.pick(12.0, 8.0));
+        let n = all as f32;
+        let x = self.cx - (n * w + (n - 1.0) * g) / 2.0 + k as f32 * (w + g);
         Rect::from_min_size(pos2(x, self.rack - self.pick(24.0, 18.0)), vec2(w, self.pick(48.0, 36.0)))
     }
 }

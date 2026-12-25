@@ -14,7 +14,7 @@ use crate::{
         card_sounds::{self, Cue},
         voices,
     },
-    shell::games::full_table::{places::Places, Clip, Flight, Knock, Nudge, Pile, Place, Spot, Width},
+    shell::games::full_table::{places::Places, Clip, Flight, Knock, Nudge, Paid, Pile, Place, Spot, Tally, Width},
 };
 
 /// The bet ring that is yours, and its chips.
@@ -41,7 +41,7 @@ impl Table {
             let flight = |amount: u32, from: Spot, to: Spot| Flight::new(u64::from(amount), from, to, event.at).ms(ms);
             let home = |table: &Table, seat: usize| match place_of(me, seat) {
                 Some(at) => Spot::Buddy(at as u8),
-                None => table.scene.home(),
+                None => table.scene.poker_home(places),
             };
             let lies = |seat: usize| match place_of(me, seat) {
                 Some(at) => (Pile::Seat(at as u8), Spot::Seat(at as u8), Width::SEAT_BET),
@@ -50,6 +50,8 @@ impl Table {
             match event.what {
                 What::NewHand => {
                     self.scene.flights.clear();
+                    self.scene.skip_count();
+                    self.number_home(places);
                     self.building.clear();
                     self.ghosts.clear();
                     self.scene.play(Clip::Deal);
@@ -96,6 +98,14 @@ impl Table {
                     let knock = if me == Some(seat) { Knock::Mint } else { Knock::None };
                     self.scene.flights.fly(flight(amount, Spot::Pot, to).widths(Width::POT, to_width).knock(knock).plain());
                 }
+                What::Win(win) => {
+                    let to = self.scene.poker_home(places);
+                    // Over the headline's words nothing more is needed.
+                    let piles = vec![Paid { pile: Pile::Mine, at: to, width: Width::new(42.0, 31.0), chips: win.amount.into() }];
+                    let tally = Tally { from: 0, to: win.net.into(), top: win.top, name: String::new(), piles };
+                    let lands = self.scene.count_from(tally, Spot::Pot, 0.9, event.secs);
+                    self.show.win_lands(lands);
+                }
                 What::Fold(seat) => {
                     if let Some(at) = place_of(me, seat) {
                         let [a, b] = places.seat_cards(at, false);
@@ -106,14 +116,14 @@ impl Table {
                     }
                 }
                 What::Knock(_) => card_sounds::play(Cue::Land, now),
-                What::Headline => self.cheer(ui, input, me),
+                What::Headline => self.cheer(ui, places, input, me),
                 What::Card { .. } | What::Turn { .. } | What::Beat => {}
             }
         }
     }
 
     /// The end of a hand is said: once, he and the table answer it.
-    fn cheer(&mut self, ui: &egui::Ui, input: &Input, me: Option<usize>) {
+    fn cheer(&mut self, ui: &egui::Ui, places: &Places, input: &Input, me: Option<usize>) {
         let Some(view) = input.view else { return };
         if std::mem::replace(&mut self.cheered, view.hand) == view.hand {
             return;
@@ -129,19 +139,37 @@ impl Table {
         let net = me.and(self.show.net()).unwrap_or(0);
         if net > 0 {
             self.scene.play(Clip::Pleased);
-            if net >= i64::from(view.blinds.1.max(BLINDS[0].1)) * 30 {
+            // A big count's last hit is its blow.
+            if net >= i64::from(view.blinds.1.max(BLINDS[0].1)) * 30 && !self.scene.number_up() {
                 self.scene.blow(0.0, Blow::BigWin);
             }
             // A full house or better, or half a starting stack in one go.
             let strong = showdown && me.and_then(|m| end.words.get(m)).and_then(|w| crate::shell::games::holdem::words::category(w)).is_some_and(|k| k <= 2);
             if strong || net >= i64::from(START / 2) {
-                let home = self.scene.home();
+                let home = self.scene.poker_home(places);
                 self.scene.celebrate(home);
             }
         } else if showdown {
             self.scene.play(Clip::Nod);
         }
         ui.ctx().request_repaint();
+    }
+
+    /// Your stack as it lies: a win's chips are there one by one.
+    pub(super) fn owns(&self, me: usize) -> u32 {
+        let there = if self.show.winning() { self.scene.count_pays().1 } else { 0 };
+        self.show.stack(me).saturating_add(u32::try_from(there).unwrap_or(0))
+    }
+
+    /// Of a win being counted, what hasn't left the pot.
+    pub(super) fn unpaid(&self) -> u32 {
+        if self.show.winning() { u32::try_from(self.scene.count_pays().0).unwrap_or(0) } else { 0 }
+    }
+
+    /// End the count: the whole win is there.
+    pub(super) fn count_now(&mut self) {
+        self.scene.skip_count();
+        self.show.win_lands(self.scene.now());
     }
 
     /// Your chair, also while watching it is not.
@@ -164,7 +192,7 @@ impl Table {
 
     /// Change what is laid in your ring, and send the chips where it says.
     /// `from`: where the new ones leave; none: your stack.
-    pub(super) fn size(&mut self, input: &Input, legal: &Legal, from: Option<Spot>, change: impl FnOnce(&mut Raise, &Legal) -> Option<Refusal>) {
+    pub(super) fn size(&mut self, places: &Places, input: &Input, legal: &Legal, from: Option<Spot>, change: impl FnOnce(&mut Raise, &Legal) -> Option<Refusal>) {
         let Some(me) = self.seat_of_mine(input) else { return };
         let before = self.laid(input, legal, me);
         let why = change(&mut self.raise, legal);
@@ -181,7 +209,7 @@ impl Table {
             let (from, width) = match from {
                 Some(spot @ Spot::Rack(_)) => (spot, Width::new(60.0, 40.0)),
                 Some(spot) => (spot, Width::new(60.0, 40.0)),
-                None => (self.scene.home(), FROM_STACK),
+                None => (self.scene.poker_home(places), FROM_STACK),
             };
             let mut f = Flight::new(by, from, MINE.1, now).widths(width, Width::BET).onto(MINE.0);
             if matches!(from, Spot::Rack(_)) {
@@ -194,7 +222,7 @@ impl Table {
         } else if after < before {
             self.building.clear();
             self.scene.flights.take_back(MINE.0, now);
-            let home = self.scene.home();
+            let home = self.scene.poker_home(places);
             let back = Flight::new(u64::from(before - after), MINE.1, home, now);
             self.scene.flights.fly(back.widths(Width::BET, FROM_STACK).ms(300.0));
         }

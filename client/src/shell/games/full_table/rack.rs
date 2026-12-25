@@ -428,8 +428,11 @@ pub(in crate::shell::games) fn go(ui: &mut egui::Ui, places: &Places, words: &st
 }
 
 /// The lesson's "Next": the coral button in a place of its own, with no letter.
+/// Space and Enter press it too, but where the keyboard is on something else.
 pub(in crate::shell::games) fn next(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str) -> bool {
-    filled(ui, places, rect, words, "", "", false, true)
+    let on_it = ui.memory(|m| m.focused().is_none());
+    let typed = on_it && [Letter::Space, Letter::Enter].map(|k| typed(ui, k)).contains(&true);
+    filled(ui, places, rect, words, "", "", false, true) || typed
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -556,7 +559,7 @@ pub(in crate::shell::games) fn poker_key(ui: &mut egui::Ui, places: &Places, loo
         _ => places.pick(19.0, 16.0),
     };
     let style = mono(places, size, if big { 0.07 } else { 0.03 }, true);
-    top::words(painter, shown.center(), Align2::CENTER_CENTER, shown.width() - places.len(12.0), words, &style, ink_of);
+    top::words(painter, shown.center(), Align2::CENTER_CENTER, shown.width() - places.len(20.0), words, &style, ink_of);
     if let Some((_, written)) = letter {
         // On the key's edge, clear of the words.
         let half = kbd_size(painter, places, written) / 2.0;

@@ -1386,6 +1386,8 @@ impl eframe::App for App {
         let s = self.settings.get();
         let notch = (!s.skip_card_sounds).then(|| s.card_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         let at_igloo = !self.hidden && self.page == Page::Igloo21;
+        // A win counts up at both.
+        let at_poker = !self.hidden && self.page == Page::Holdem;
         card_sounds::tick(ctx, notch, at_igloo);
         brick_sounds::tick(ctx, notch);
         plinko_sounds::tick(ctx, notch);
@@ -1413,8 +1415,8 @@ impl eframe::App for App {
         let want = (shown && in_the_igloo(self.page)).then(|| igloo_sound::Want {
             song: music.filter(|_| at_igloo),
             room,
-            hits: card_notch.filter(|_| at_igloo),
-            table: at_igloo,
+            hits: card_notch.filter(|_| at_igloo || at_poker),
+            table: at_igloo || at_poker,
         });
         igloo_sound::tick(ctx, want);
         let notch = (looking && !s.skip_voices).then(|| s.voice_volume.unwrap_or(card_sounds::USUAL_NOTCH));

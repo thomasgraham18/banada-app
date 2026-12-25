@@ -82,6 +82,7 @@ Semantic Versioning.
 - Plinko's Auto key says Stop while it drops and Waiting at your floor.
 - The Minecraft sign that lights up after your buddy hatches always says something: how long the download takes, that it looks for the list, or Try again.
 - On its sign a buddy shows its whole head: a hare's hanging ear, wide horns, and both of a crab's claws.
+- **Igloo Hold'em:** a win counts up on the felt before it flies to your chips, as at Igloo 21, and friends meet at the same table between games.
 - **Igloo Hold'em alone against buddies** is open from the first day. Levels still thaw on day four.
 - **Brick by Brick:** the crew works the whole day while Banada is closed, up from 12 hours. Long nights still adds two more each.
 - Holding or pointing at a chip, a crate, a treat or anything else you can pick up shows the hand, not Windows' four arrows.

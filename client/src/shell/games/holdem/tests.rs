@@ -151,6 +151,60 @@ fn the_lesson_goes_step_by_step_and_touches_no_game() {
 }
 
 #[test]
+fn space_and_enter_go_on_in_the_lesson() {
+    let mut rig = Rig::new("lesson");
+    let said = |rig: &mut Rig| rig.frames(3).to_uppercase();
+    let first = rig.frames(30).to_uppercase();
+    assert!(first.contains("NOBODY ELSE SEES THEM."), "{first}");
+    rig.press(egui::Key::Space);
+    assert!(!said(&mut rig).contains("NOBODY ELSE SEES THEM."), "Space");
+    let second = said(&mut rig);
+    rig.press(egui::Key::Enter);
+    assert!(said(&mut rig) != second, "Enter");
+    // Not while the list of hands lies over the table.
+    let third = said(&mut rig);
+    rig.press(egui::Key::H);
+    rig.press(egui::Key::Space);
+    rig.press(egui::Key::Escape);
+    assert_eq!(said(&mut rig), third);
+}
+
+/// The next hand's chips and keys came up under a win's burning number.
+#[test]
+fn the_keys_wait_for_a_wins_number_and_its_fire() {
+    let mut rig = Rig::new("jackpot");
+    let (mut gone, mut read, mut back) = (None, 0, false);
+    for _ in 0..600 {
+        let said = rig.frame().to_uppercase();
+        if let Some(n) = rig.page.solo.number() {
+            (gone, read) = (Some(rig.time), read.max(n));
+        }
+        // Its fire goes out after it.
+        let Some(gone) = gone else { continue };
+        let keys = said.lines().any(|l| l == "RAISE" || l == "UNDO" || l == "NEXT GAME");
+        assert!(!keys || rig.time > gone + 0.15, "{read} at {} and the keys at {}", gone, rig.time);
+        back |= keys;
+    }
+    assert!(read >= 1000 && back, "{read} {back}");
+}
+
+/// "Two pair, you" stood in the list before a shared card lay there.
+#[test]
+fn the_list_of_hands_marks_only_what_the_cards_shown_make() {
+    for (state, name) in [("lesson", "High card"), ("lesson3", "Two pair"), ("lesson5", "Two pair")] {
+        let mut rig = Rig::new(state);
+        rig.frames(30);
+        rig.click("Hands");
+        rig.frames(3);
+        let lines = rig.lines();
+        let row = |words: &str| lines.iter().find(|(w, _)| w.trim().eq_ignore_ascii_case(words)).unwrap_or_else(|| panic!("{state}: no {words}: {lines:?}")).1.center().y;
+        let yours = row("you have this");
+        let nearest = words::HANDS.iter().min_by(|a, b| (row(a) - yours).abs().total_cmp(&(row(b) - yours).abs()));
+        assert_eq!(nearest, Some(&name), "{state}: {lines:?}");
+    }
+}
+
+#[test]
 fn skip_counts_as_read_and_the_list_is_still_there_afterwards() {
     let mut rig = Rig::new("lesson");
     rig.frames(30);
@@ -325,7 +379,7 @@ fn it_all_fits_the_smallest_window_with_long_names() {
 #[test]
 fn holdem_fits_every_window() {
     let solo = [("new", true), ("turn", false), ("showdown", false), ("won", true), ("lesson", false), ("lesson3", false), ("lesson4", false), ("lesson5", false)];
-    let friends = [("empty", true), ("seated", true), ("turn", false), ("runout", false), ("showdown", false), ("over", true), ("off", true), ("full", false), ("away", false), ("late", false), ("choosing", false), ("shells", true)];
+    let friends = [("empty", false), ("seated", false), ("turn", false), ("runout", false), ("showdown", false), ("over", false), ("off", false), ("packed", false), ("full", false), ("away", false), ("late", false), ("choosing", false), ("shells", false)];
     let all = solo.iter().map(|&(s, scrolls)| (false, s, scrolls)).chain(friends.iter().map(|&(s, scrolls)| (true, s, scrolls)));
     for (turn, (with_friends, state, scrolls)) in all.enumerate() {
         let mut rig = Rig::new("new");
@@ -484,13 +538,17 @@ fn a_full_friends_table_with_long_names_fits() {
     const NAME: &str = "Bartholomew Featherstonehaugh II";
     let sizes = [vec2(960.0, 660.0), vec2(1366.0, 768.0), vec2(1920.0, 1080.0), vec2(700.0, 1100.0), vec2(1080.0, 1920.0), vec2(3440.0, 1440.0)];
     for size in sizes {
-        for state in ["six", "full", "late", "choosing", "away", "runout"] {
+        for state in ["six", "full", "late", "choosing", "away", "runout", "empty", "seated", "shells", "packed", "over", "off"] {
             let mut rig = among(state);
             rig.friends.rename_all(NAME);
             rig.size = size;
+            if state == "shells" {
+                // With today's limit in play there is a line more.
+                rig.igloo.update(|s| s.today.pot_won = 0u64.into());
+            }
             hear(&mut rig, 80);
             let lines = rig.lines();
-            assert!(lines.iter().any(|(w, _)| w.ends_with('\u{2026}')), "{state} {size}: no name cut: {lines:?}");
+            assert!(state == "off" || lines.iter().any(|(w, _)| w.ends_with('\u{2026}')), "{state} {size}: no name cut: {lines:?}");
             let screen = Rect::from_min_size(Pos2::ZERO, rig.size);
             for (i, (words, at)) in lines.iter().enumerate() {
                 assert!(screen.expand(1.5).contains_rect(*at), "{state} {size}: off the page: {words} {at:?}");

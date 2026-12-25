@@ -113,7 +113,7 @@ impl Table {
         (self.band, self.bed, self.burn) = (None, 1.0, false);
     }
 
-    /// Igloo 21 is left, and the fire goes on: nothing of a win stays with it.
+    /// The table is left, and the fire goes on: nothing of a win stays with it.
     fn stand_up(&mut self) {
         (self.bed, self.burn) = (1.0, false);
         self.say(Word::Cancel);
@@ -204,7 +204,7 @@ pub struct Want {
     pub room: Option<u8>,
     /// The sounds of a big win, with the card and chip sounds.
     pub hits: Option<u8>,
-    /// Igloo 21 is on screen.
+    /// Igloo 21 or Hold'em is on screen.
     pub table: bool,
 }
 

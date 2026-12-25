@@ -53,6 +53,9 @@ pub(crate) use auras::PREVIEW as AURA;
 pub(super) use drag::{pile_at, Draggable, Dropped};
 pub(super) use draw::{ink, Xf};
 pub(super) use bignum::{Paid, Tally};
+pub(super) use count::Count;
+#[cfg(test)]
+pub(super) use count::tier;
 pub(super) use flights::{Flight, Flights, Knock, Pile};
 pub(super) use why::Why;
 pub(super) use places::{Fan, HandAt, Move, Place, Places, Spot, Width};
@@ -558,6 +561,13 @@ impl Scene {
     /// none.
     pub fn home(&self) -> Spot {
         self.heap.home().map_or(Spot::Purse, |p| Spot::Stack(p.x.round() as i32, p.y.round() as i32))
+    }
+
+    /// The same at poker, where the purse has no part in it: chips won with
+    /// everything in the pot come to where your stack will lie.
+    pub fn poker_home(&self, places: &Places) -> Spot {
+        let at = self.heap.home().unwrap_or_else(|| places.first_chips());
+        Spot::Stack(at.x.round() as i32, at.y.round() as i32)
     }
 
     /// A blackjack at `at`: it bursts into chips.

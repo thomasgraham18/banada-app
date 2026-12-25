@@ -10,7 +10,7 @@ use super::{
     super::{says, show::Stage, Raise},
     flow::MINE,
     seats::card_name,
-    your_turn, Chair, Input, Phase, Table,
+    your_turn, Chair, Input, Lobby, Phase, Table,
 };
 use crate::shell::games::{
     full_table::{self as ft, ink, labels, places::Places, rack, spot, spot::At, Draggable, Dropped, Pile, Place, Spot, Width},
@@ -108,21 +108,23 @@ impl Table {
 
     /// The pot's chips and its number.
     pub(super) fn pot(&mut self, ui: &egui::Ui, places: &Places, input: &Input) {
-        if matches!(input.phase, Phase::Lobby { .. }) {
+        // While a win is counted its words stand where the pot does.
+        if matches!(input.phase, Phase::Lobby(_)) || self.show.winning() {
             return;
         }
-        let number_now = self.show.number();
+        let unpaid = self.unpaid();
+        let number_now = self.show.number() + unpaid;
         if number_now == 0 || self.show.stage() == Stage::Said || matches!(input.phase, Phase::Over { .. }) {
             return;
         }
         let air = self.scene.flights.in_air(Pile::Pot, self.scene.now());
-        let total = u64::from(self.show.pot()) + air;
+        let total = u64::from(self.show.pot() + unpaid) + air;
         let (at, left) = self.pot_spot(places, number_now);
         self.scene.pile(ui.painter(), places, Pile::Pot, total, at, Width::POT, &self::number, true);
         let (label, words) = says::pot(number_now, self.show.side());
         let size = places.pick(30.0, 20.0);
         let top = places.spot_at(at).y - places.pick(31.0, 21.0);
-        let left = if self.show.pot() > 0 { left } else { places.cx - words.chars().count() as f32 * size * 0.3 };
+        let left = if self.show.pot() + unpaid > 0 { left } else { places.cx - words.chars().count() as f32 * size * 0.3 };
         let small = labels::mono(places, places.pick(12.0, 11.5), 0.12, true);
         let big = labels::mono(places, size, 0.0, false);
         let room = places.len((places.vw - left - 8.0).min(pot_room(places)));
@@ -133,8 +135,8 @@ impl Table {
 
     /// Your bet ring, what lies in it, and your chips under it.
     pub(super) fn ring(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input, legal: Option<Legal>) {
-        let Some(me) = self.seat_of_mine(input) else { return };
-        let lobby = matches!(input.phase, Phase::Lobby { .. });
+        let Some(me) = self.seat_of_mine(input).filter(|_| !input.bare()) else { return };
+        let lobby = matches!(input.phase, Phase::Lobby(_));
         if legal.is_some() && self.raise.held().is_some() && rack::typed(ui, Key::Escape) {
             self.raise.put_down();
         }
@@ -151,7 +153,7 @@ impl Table {
             _ if matches!(input.phase, Phase::Over { .. }) => spot::Inside::Nothing,
             _ if total > 0 || sum > 0 => spot::Inside::Nothing,
             _ if gone > 0 => spot::Inside::InPot(&amount),
-            _ if matches!(input.phase, Phase::Lobby { .. }) => spot::Inside::Nothing,
+            _ if matches!(input.phase, Phase::Lobby(_)) => spot::Inside::Nothing,
             _ => spot::Inside::YourBet,
         };
         let name = format!("Your bet: {}", if sum > 0 { number(sum) } else { "nothing yet".to_owned() });
@@ -161,7 +163,7 @@ impl Table {
         if let Some(legal) = legal {
             if pressed {
                 let from = self.raise.held().map(|i| Spot::Rack(i as u8));
-                self.size(input, &legal, from, |r, l| r.ring(l));
+                self.size(places, input, &legal, from, |r, l| r.ring(l));
             }
             self.drag(ui, places, input, &legal, laid);
         }
@@ -192,12 +194,12 @@ impl Table {
         let bets = [(Place::Middle, At::Ring, u64::from(laid))];
         let look = Draggable { open: legal.raise.is_some(), labels: &labels, bets: &bets, takes: &|_| RING.to_vec(), spots: &RING, tips: false };
         match self.scene.drag(ui, places, &look) {
-            Some(Dropped::Put { chip, from, .. }) => self.size(input, legal, Some(from), |r, l| r.add(l, worth[chip.min(4)])),
-            Some(Dropped::Off { .. }) => self.size(input, legal, None, |r, _| {
+            Some(Dropped::Put { chip, from, .. }) => self.size(places, input, legal, Some(from), |r, l| r.add(l, worth[chip.min(4)])),
+            Some(Dropped::Off { .. }) => self.size(places, input, legal, None, |r, _| {
                 r.take_back(true);
                 None
             }),
-            Some(Dropped::Peel { .. }) => self.size(input, legal, None, |r, _| {
+            Some(Dropped::Peel { .. }) => self.size(places, input, legal, None, |r, _| {
                 r.take_back(false);
                 None
             }),
@@ -208,16 +210,18 @@ impl Table {
     /// Your stack of chips beside you, to play with; a chip of it dropped into
     /// your ring is laid there.
     pub(super) fn stack(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input, legal: Option<Legal>) {
-        let Some(me) = self.seat_of_mine(input) else { return };
+        // A chair kept for you before a game has no chips until you sit.
+        let sits = |me: &usize| !input.bare() || input.chairs[*me].who().is_some();
+        let Some(me) = self.seat_of_mine(input).filter(sits) else { return };
         let laid = legal.map_or(0, |l| self.laid(input, &l, me));
         let chips = match input.phase {
-            Phase::Lobby { stacks, .. } => stacks,
-            _ => self.show.stack(me).saturating_sub(if self.show.sent() > 0 { self.show.sent() } else { laid }),
+            Phase::Lobby(Lobby { stacks, .. }) => stacks,
+            _ => self.owns(me).saturating_sub(if self.show.sent() > 0 { self.show.sent() } else { laid }),
         };
         let open = legal.is_some_and(|l| l.raise.is_some());
         if let Some((worth, from)) = ft::poker_stack(ui, places, &mut self.scene, chips.into(), open) {
             if let Some(legal) = legal {
-                self.size(input, &legal, Some(from), |r: &mut Raise, l| r.add(l, u32::try_from(worth).unwrap_or(u32::MAX)));
+                self.size(places, input, &legal, Some(from), |r: &mut Raise, l| r.add(l, u32::try_from(worth).unwrap_or(u32::MAX)));
             }
         }
     }
@@ -225,11 +229,11 @@ impl Table {
     /// "1,000 chips" under your ring, and "Not bet yet" while you build. The
     /// fire over your stack can rise over it: it is written on top of it.
     pub(super) fn mine_chips(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input) {
-        let Some(me) = self.seat_of_mine(input) else { return };
+        let Some(me) = self.seat_of_mine(input).filter(|_| !input.bare()) else { return };
         let extra = self.adding(input, me);
         let chips = match input.phase {
-            Phase::Lobby { stacks, .. } => stacks,
-            _ => self.show.stack(me).saturating_sub(extra),
+            Phase::Lobby(Lobby { stacks, .. }) => stacks,
+            _ => self.owns(me).saturating_sub(extra),
         };
         let top = places.my_chips();
         let words = thousands(chips);
@@ -270,7 +274,7 @@ impl Table {
 
     /// Your two cards.
     pub(super) fn cards(&mut self, ui: &egui::Ui, places: &Places, input: &Input) {
-        if matches!(input.phase, Phase::Lobby { .. }) {
+        if matches!(input.phase, Phase::Lobby(_)) {
             return;
         }
         let Some(me) = self.seat_of_mine(input) else { return };
@@ -379,10 +383,18 @@ impl Table {
         let names = |chair: usize| input.chairs.get(chair % SEATS).and_then(Chair::who).map_or_else(String::new, |w| says::clip(&w.name));
         let (head, id) = match &input.phase {
             Phase::Over { head, .. } => (head.clone(), 0),
-            Phase::Hand if self.show.stage() == Stage::Said => {
+            Phase::Hand if self.show.stage() == Stage::Said || self.show.winning() => {
                 let Some(view) = input.view else { return };
                 let me = self.seat_of_mine(input);
-                let Some(head) = says::headline(view, me, self.show.net(), &names) else { return };
+                // A win counts up: a big one under it where the keys are, any
+                // other in its own words.
+                let win = self.show.win().filter(|_| self.show.winning());
+                let (shown, tier) = self.scene.count_reads().filter(|_| win.is_some()).unwrap_or((0, 0));
+                let net = win.map_or_else(|| self.show.net(), |_| Some(shown.max(1) as i64));
+                let Some(mut head) = says::headline(view, me, net, &names) else { return };
+                if self.scene.number_up() || tier > 0 {
+                    "You win".clone_into(&mut head.title);
+                }
                 (head, u64::from(view.hand))
             }
             _ => return,

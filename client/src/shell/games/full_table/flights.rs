@@ -45,6 +45,8 @@ pub(in crate::shell::games) enum Pile {
     Seat(u8),
     /// Poker's pot.
     Pot,
+    /// Poker's winnings, which go onto your own stack.
+    Mine,
 }
 
 /// What a landing does to its pile, and the colour of the ring.

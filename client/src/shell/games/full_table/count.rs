@@ -100,6 +100,28 @@ impl Count {
         count
     }
 
+    /// The same in at most `secs`, for a table whose clock runs on.
+    pub fn within(mut self, secs: f64) -> Count {
+        let k = (secs / (self.lands - self.start)).min(1.0);
+        if k < 1.0 {
+            for at in self.steps.iter_mut().map(|s| &mut s.at).chain([&mut self.lands]) {
+                *at = self.start + (*at - self.start) * k;
+            }
+        }
+        self
+    }
+
+    /// How much of what is paid hasn't left yet. (A small win leaves at once.)
+    pub fn to_leave(&self, now: f64) -> u64 {
+        let waits = |s: &&Step| self.tier > 0 && now < s.at - FLIGHT;
+        self.steps.iter().filter(waits).filter_map(|s| s.pile).map(|p| p.1).sum()
+    }
+
+    /// How much of what is paid is there, a chip a note.
+    pub fn arrived(&self, now: f64) -> u64 {
+        self.steps.iter().take(self.done(now)).filter_map(|s| s.pile).map(|p| p.1).sum()
+    }
+
     /// How long after the start a small win's flight to pile `k` leaves.
     pub fn leaves(&self, k: usize) -> f64 {
         let piles = self.steps.iter().filter_map(|s| s.pile).map(|p| p.0 + 1).max().unwrap_or(0);
