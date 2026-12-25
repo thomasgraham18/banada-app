@@ -59,6 +59,23 @@ impl Bank for IglooSave {
         }
     }
 
+    // A chip is many shells here, so half of one can be paid.
+    fn pays_halves(&self) -> bool {
+        true
+    }
+
+    fn give_halves(&mut self, n: u32) {
+        self.shells += half_chip(self.table_unit).times(n.into());
+    }
+
+    fn take_halves(&mut self, n: u32) {
+        self.shells = self.shells.saturating_sub(half_chip(self.table_unit).times(n.into()));
+    }
+
+    fn affords_insurance(&self, chips: u32, halves: u32) -> bool {
+        self.shells >= in_shells(chips.into(), self.table_unit) + half_chip(self.table_unit).times(halves.into())
+    }
+
     fn give(&mut self, stake: Stake, times: u32) {
         match stake {
             Stake::Shells(n) => self.shells += in_shells(n.into(), self.table_unit).times(times.into()),
@@ -118,5 +135,82 @@ mod tests {
         let round = format!(r#"{{"stake":{{"shells":25}},"dealer":[8,24],"hands":[{hand}],"asks":false,"insured":0}}"#);
         assert_eq!(text, format!(r#"{{"seed":1,"gone":0,"round":{round}}}"#));
         assert_eq!(serde_json::from_str::<Table>(&text).unwrap(), s.table);
+    }
+
+    /// A table of one hand of `bet` chips at chips of `unit` shells, the stake
+    /// already paid, dealt to the half chip or (an old save) not.
+    fn laid(unit: u32, bet: u32, half: bool, dealer: &[u8], hand: &[u8]) -> IglooSave {
+        let mut s = IglooSave { shells: 1_000_000u32.into(), table_unit: unit.into(), ..Default::default() };
+        set_up(&mut s, Stake::Shells(bet), dealer, &[hand]);
+        s.table.round.as_mut().unwrap().half = half;
+        s
+    }
+
+    fn moved(before: u32, s: &IglooSave) -> i64 {
+        i64::try_from(u64::try_from(s.shells).unwrap()).unwrap() - i64::from(before)
+    }
+
+    #[test]
+    fn three_to_two_surrender_and_insurance_pay_the_half_chip() {
+        const HAD: u32 = 1_000_000;
+        // unit, then what 25 chips bring back on a blackjack and on giving up,
+        // and what insurance takes.
+        for (unit, blackjack, surrender, insurance) in [(1000, 62_500, 12_500, 12_500), (2, 125, 25, 25), (7, 437, 88, 87), (1, 62, 13, 12)] {
+            // Ace and ten against seventeen.
+            let mut s = laid(unit, 25, true, &[8, 7], &[0, 9]);
+            stand(&mut s);
+            assert_eq!(moved(HAD, &s), blackjack, "blackjack at {unit}");
+            let (up, net) = s.table.gain().at(s.table_unit);
+            assert_eq!((up, net + 25 * unit), (true, blackjack_shells(blackjack)), "gain at {unit}");
+
+            let mut s = laid(unit, 25, true, &[8, 7], &[9, 5]);
+            surrender_hand(&mut s);
+            assert_eq!(moved(HAD, &s), surrender, "surrender at {unit}");
+
+            // The Walrus shows an ace: insured, he has it (2 to 1 and the
+            // insurance back) or he hasn't.
+            for (dealer, back) in [([0u8, 9], 3 * insurance), ([0, 5], 0)] {
+                let mut s = laid(unit, 25, true, &dealer, &[9, 8]);
+                s.table.round.as_mut().unwrap().asks = true;
+                insure(&mut s);
+                if dealer[1] != 9 {
+                    assert_eq!(moved(HAD, &s), -insurance, "insurance taken at {unit}");
+                    continue;
+                }
+                assert_eq!(moved(HAD, &s), back - insurance, "insurance paid at {unit}");
+            }
+        }
+    }
+
+    fn blackjack_shells(n: i64) -> banada_core::shells::Shells {
+        u32::try_from(n).unwrap().into()
+    }
+
+    fn surrender_hand(s: &mut IglooSave) {
+        surrender(s);
+    }
+
+    #[test]
+    fn a_round_saved_before_rounds_as_it_was_dealt() {
+        const HAD: u32 = 1_000_000;
+        let mut s = laid(1000, 25, false, &[8, 7], &[0, 9]);
+        let saved = serde_json::to_string(&s.table.round).unwrap();
+        assert!(!saved.contains("half"), "{saved}");
+        stand(&mut s);
+        assert_eq!(moved(HAD, &s), 62_000);
+        // Insured before: no half was taken, and none is paid.
+        let mut s = laid(1000, 25, false, &[0, 9], &[9, 8]);
+        s.table.round.as_mut().unwrap().asks = true;
+        insure(&mut s);
+        assert_eq!(moved(HAD, &s), 3 * 12_000 - 12_000);
+    }
+
+    #[test]
+    fn insurance_one_shell_short_takes_nothing() {
+        let mut s = laid(1000, 25, true, &[0, 5], &[9, 8]);
+        s.table.round.as_mut().unwrap().asks = true;
+        s.shells = 12_499u32.into();
+        insure(&mut s);
+        assert_eq!((s.shells, s.table.asking()), (12_499u32.into(), true));
     }
 }

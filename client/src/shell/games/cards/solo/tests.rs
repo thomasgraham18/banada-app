@@ -625,7 +625,8 @@ fn no_shell_is_made_or_lost_whichever_hands_are_bet() {
             igloo.update(|s| (s.shells, s.table_unit) = (Shells::pow10(9), 1u32.into()));
             let before = igloo.get().shells;
             cards.solo.bets.at(1u32.into(), 1_000_000);
-            cards.solo.bets.press(super::Press::Chip(2), 1_000_000);
+            // Five chips and twenty-five: odd bets, whose halves must come out.
+            cards.solo.bets.press(super::Press::Chip([0, 2][seed as usize % 2]), 1_000_000);
             for &spot in &spots {
                 cards.solo.bets.press(super::Press::Ring(spot), 1_000_000);
                 cards.solo.bets.press(super::Press::Tab(spot, seed as usize % 3), 1_000_000);
@@ -637,9 +638,15 @@ fn no_shell_is_made_or_lost_whichever_hands_are_bet() {
             igloo.update(|s| {
                 while s.table.playing() {
                     if s.table.asking() {
-                        rules::decline(s);
+                        if seed % 4 < 2 && rules::can_insure(s) {
+                            rules::insure(s);
+                        } else {
+                            rules::decline(s);
+                        }
                     } else if seed % 2 == 0 && rules::can_split(s) {
                         rules::split(s);
+                    } else if seed % 7 == 0 && rules::can_surrender(s) {
+                        rules::surrender(s);
                     } else if seed % 3 == 0 && rules::can_double(s) {
                         rules::double(s);
                     } else {
@@ -648,10 +655,9 @@ fn no_shell_is_made_or_lost_whichever_hands_are_bet() {
                 }
             });
             let save = igloo.get();
-            let net = save.table.gain().shells;
-            // The table counts in chips.
-            let moved = rules::in_shells(net.unsigned_abs(), economy::bet_unit(save));
-            let (now, then) = if net < 0 { (save.shells, before.saturating_sub(moved)) } else { (save.shells.saturating_sub(moved), before) };
+            // The table counts in chips and half chips.
+            let (up, moved) = save.table.gain().at(economy::bet_unit(save));
+            let (now, then) = if up { (save.shells.saturating_sub(moved), before) } else { (save.shells, before.saturating_sub(moved)) };
             assert_eq!(now, then, "{spots:?} seed {seed}");
         }
     }

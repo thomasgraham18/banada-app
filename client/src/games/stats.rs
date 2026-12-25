@@ -6,7 +6,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use banada_core::{
-    blackjack::in_shells,
+    blackjack::{half_chip, in_shells},
     shells::Shells,
     stats::Twentyone,
     blackjack::{Round, Stake, Table},
@@ -90,7 +90,7 @@ pub fn solo21(save: &mut IglooSave, before: &Table) {
             continue;
         }
         if ended && matches!(round.stake, Stake::Shells(_)) {
-            tonight(save, round.gain().shells, unit);
+            tonight(save, round.gain().at(unit));
         }
         if ended {
             counting(save).run(&round);
@@ -111,14 +111,18 @@ fn pay(stats: &mut Twentyone, round: &Round, unit: Shells) {
     if let Stake::Shells(n) = round.stake {
         let stakes: u64 = round.hands.iter().map(|h| 1 + u64::from(h.doubled)).sum();
         let put = u64::from(n) * stakes + u64::from(round.insured) + u64::from(round.side_chips());
-        let back = (put as i64 + round.gain().shells).max(0) as u64;
-        stats.pay(in_shells(put, unit), in_shells(back, unit));
+        let mut put = in_shells(put, unit);
+        if round.insured > 0 {
+            put += half_chip(unit).times(round.insurance_halves().into());
+        }
+        let (up, by) = round.gain().at(unit);
+        let back = if up { put + by } else { put.saturating_sub(by) };
+        stats.pay(put, back);
     }
 }
 
-/// Add a round of Igloo 21 (`net` chips of `unit` shells) to the evening's total.
-pub fn tonight(save: &mut IglooSave, net: i64, unit: Shells) {
-    let amount = in_shells(net.unsigned_abs(), unit);
+/// Add a round of Igloo 21 to the evening's total: `up` or down, by `amount`.
+pub fn tonight(save: &mut IglooSave, (up, amount): (bool, Shells)) {
     let today = &mut save.today;
     // An evening begun before the update.
     let old = today.table_net.take();
@@ -126,10 +130,10 @@ pub fn tonight(save: &mut IglooSave, net: i64, unit: Shells) {
         let side = if old < 0 { &mut today.table_lost } else { &mut today.table_won };
         *side += Shells::from(old.unsigned_abs());
     }
-    if net < 0 {
-        today.table_lost += amount;
-    } else {
+    if up {
         today.table_won += amount;
+    } else {
+        today.table_lost += amount;
     }
     today.table_played = true;
 }
@@ -163,7 +167,7 @@ pub fn friends21(save: &mut IglooSave, answer: &Answer, held: Option<Held>) {
     let betting = answer.phase == Phase::Betting;
     let bet = if betting { chair.past_bet } else { chair.bet };
     let settled: Option<&Settled> = answer.owed.iter().find(|s| s.round == held.round);
-    let round = Round { stake: Stake::Shells(bet), dealer: answer.walrus.clone(), hands: chair.hands.clone(), asks: false, insured: chair.insured, sides: chair.sides.clone() };
+    let round = Round { stake: Stake::Shells(bet), dealer: answer.walrus.clone(), hands: chair.hands.clone(), asks: false, insured: chair.insured, sides: chair.sides.clone(), half: false };
     if round.dealer.is_empty() || !round.hands.iter().all(|h| h.outcome.is_some()) {
         return;
     }
@@ -218,7 +222,7 @@ pub fn proven(save: &mut IglooSave, kept: Kept) {
 pub fn pot21(save: &mut IglooSave, room: &RoomView) {
     let Some((view, seat)) = pot_round(save, room) else { return };
     let Some(mine) = view.seats.get(seat) else { return };
-    let round = Round { stake: Stake::Shells(igloo21::BET), dealer: view.walrus.clone(), hands: mine.hands.clone(), asks: mine.asks, insured: mine.insured, sides: Vec::new() };
+    let round = Round { stake: Stake::Shells(igloo21::BET), dealer: view.walrus.clone(), hands: mine.hands.clone(), asks: mine.asks, insured: mine.insured, sides: Vec::new(), half: false };
     mark(&mut save.counted.pot, room.id, view.round);
     counting(save).twentyone.pot.count(&round, false);
 }

@@ -442,12 +442,12 @@ fn last_is_the_purse_after_less_the_purse_before() {
         }
         let save = rig.igloo.get();
         assert!(!save.table.playing(), "seed {seed}");
-        let net = solo::words::net_of(&save.table);
-        let chips = rules::in_shells(net.unsigned_abs(), save.table_unit);
+        let (up, moved) = save.table.gain().at(save.table_unit);
         let after = save.shells;
-        match net {
-            0.. => assert_eq!(after, before + chips, "seed {seed}"),
-            _ => assert_eq!(after + chips, before, "seed {seed}"),
+        if up {
+            assert_eq!(after, before + moved, "seed {seed}");
+        } else {
+            assert_eq!(after + moved, before, "seed {seed}");
         }
     }
     assert!(insured > 0);

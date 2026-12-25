@@ -358,6 +358,17 @@ impl Solo {
         if less > 0 {
             shown.shells = shown.shells.saturating_sub(rules::in_shells(less, unit));
         }
+        // And the half chips of an odd bet, the same way.
+        if let Some(s) = self.show.as_ref().filter(|s| s.started) {
+            let half = rules::half_chip(unit);
+            let now = show::halves_taken(&save.table);
+            shown.shells += half.times(now.saturating_sub(s.taken_halves).into());
+            if s.stage < show::Stage::Counted && save.table.over() {
+                let back = i64::from(now) + save.table.gain().halves;
+                let by = half.times(back.unsigned_abs());
+                shown.shells = if back > 0 { shown.shells.saturating_sub(by) } else { shown.shells + by };
+            }
+        }
         // What is put down for the next bet (not while a deal is being saved:
         // the purse has paid it then).
         if self.betting() && !self.dealing() && self.bets.total() > 0 {
@@ -540,10 +551,7 @@ impl Solo {
         };
         let gain = table.gain();
         let money = Money { unit: save.table_unit, play: false };
-        let amount = match gain.shells {
-            0 => amount_of(gain, money),
-            n => worth(money, n.unsigned_abs()),
-        };
+        let amount = if (gain.shells, gain.halves) == (0, 0) { amount_of(gain, money) } else { money.change(gain) };
         self.history.push((net.signum() as i8, format!("{sign}{amount}")));
         if self.history.len() > 5 {
             self.history.remove(0);
@@ -829,7 +837,11 @@ impl Cards {
             places.purse = ((purse.center() - page.min) / places.s).to_pos2();
         }
         let money = Money { unit: self.solo.unit(desk.igloo.get()), play: false };
-        self.solo.scene.finish(ui, &places, &|n| worth(money, n));
+        // The count goes up in whole chips; where it stops, the half shows too.
+        let won = desk.igloo.get().table.gain();
+        self.solo.scene.finish(ui, &places, &|n| {
+            if won.halves != 0 && i64::try_from(n) == Ok(won.shells) { money.change(won) } else { worth(money, n) }
+        });
         // The first press while he counts or turns slowly only ends that.
         let rushing = !self.rules && self.solo.rushing();
         let up = !self.solo.practice && self.solo.resulting() && !self.rules && self.solo.result_at.is_some_and(|since| time - since >= SKIP_AFTER);

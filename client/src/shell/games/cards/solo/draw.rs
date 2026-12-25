@@ -175,7 +175,8 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
     let bust = result && net < 0 && hands.iter().all(|h| h.outcome == Some(Outcome::Bust));
     // Much: a doubled hand, two hands, or a quarter of their shells.
     let gain = if result { table.gain() } else { Gain::default() };
-    let quarter = gain.shells != 0 && banada_core::shells::Shells::from(gain.shells.unsigned_abs()).times(4) >= frame.save.total();
+    let came = gain.at(frame.money.unit).1;
+    let quarter = came != 0 && came.times(4) >= frame.save.total();
     let big = result && (hands.len() > 1 || hands.iter().any(|h| h.doubled) || quarter);
     let blackjack = net > 0 && hands.iter().any(|h| matches!(h.outcome, Some(Outcome::Blackjack | Outcome::EvenMoney)));
     if !solo.practice {
@@ -592,7 +593,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         }
         let held = show.insured[hand.spot];
         if held > 0 && at.h == 0 && (!show.peeked || rules::natural(&first.dealer)) && !swept {
-            labels::tag(ui, places, pos2(x, low - places.pick(13.0, 10.0)), &format!("insured {}", money.short(held)), Tone::Even);
+            labels::tag(ui, places, pos2(x, low - places.pick(13.0, 10.0)), &format!("insured {}", money.change(Gain { shells: held.into(), halves: super::show::round_at(table, hand.spot).map_or(0, |r| r.insurance_halves().into()), ..Gain::default() })), Tone::Even);
         }
     }
 
@@ -611,7 +612,9 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     } else if !solo.numbered && (resulted || show.stage == At::Paid && small.is_some()) {
         let mut head = words::head_of(table, money);
         if let Some(n) = small {
-            head.title = format!("You win {}", worth(money, n));
+            let won = table.gain();
+            let said = if won.halves != 0 && i64::try_from(n) == Ok(won.shells) { money.change(won) } else { worth(money, n) };
+            head.title = format!("You win {said}");
         }
         labels::headline(ui, places, &mut solo.scene, id * 2 + 1, at, &head, true);
     }

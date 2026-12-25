@@ -256,7 +256,7 @@ fn copy_the_file() -> Trick {
         let mut dice = rng.clone();
         let Some(seen) = hand(&mut peek, MIN_BET, &mut dice) else { break };
         save = from_bytes(&file, "sim").expect("it reads");
-        let Some(_) = hand(&mut save, if seen > 0 { MAX_BET } else { MIN_BET }, &mut rng) else { break };
+        let Some(_) = hand(&mut save, if seen.shells > 0 { MAX_BET } else { MIN_BET }, &mut rng) else { break };
         played += 1;
     }
     let gain = save.shells.saturating_sub(before);

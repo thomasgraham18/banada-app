@@ -73,6 +73,8 @@ pub(in crate::shell::games) struct Show {
     pub insured: [u32; 3],
     /// The chips that have left the purse for the table.
     pub taken: u64,
+    /// The half chips of insurance among them (see `rules::Round::half`).
+    pub taken_halves: u32,
     /// A side bet's win is being said.
     pub side_head: bool,
     /// He has looked at the corner of his hidden card.
@@ -145,6 +147,11 @@ pub(in crate::shell::games) fn chips_taken(table: &Table) -> u64 {
         .sum()
 }
 
+/// The half chips insurance took on top of its whole ones.
+pub(in crate::shell::games) fn halves_taken(table: &Table) -> u32 {
+    table.rounds().filter(|r| r.insured > 0).map(rules::Round::insurance_halves).sum()
+}
+
 /// All the chips that come back, once the table is over.
 pub(in crate::shell::games) fn chips_back(table: &Table) -> u64 {
     if !table.over() {
@@ -200,7 +207,7 @@ impl Show {
 
     /// The table is clear: nothing of this hand is shown any more.
     pub fn cleared(table: &Table) -> Show {
-        Show { started: true, taken: chips_taken(table), stage: Stage::Cleared, ..Show::default() }
+        Show { started: true, taken: chips_taken(table), taken_halves: halves_taken(table), stage: Stage::Cleared, ..Show::default() }
     }
 
     /// His hidden card lies open.
@@ -401,6 +408,7 @@ impl Show {
                 let cost = round_at(table, spot).map_or(0, |r| r.insured);
                 self.insured[spot] = cost;
                 self.taken += u64::from(cost);
+                self.taken_halves += round_at(table, spot).map_or(0, rules::Round::insurance_halves);
             }
             Step::Walrus => self.stage = Stage::Walrus,
             Step::Lift if self.stage == Stage::Walrus => self.stage = Stage::Lift,
