@@ -15,6 +15,8 @@ Semantic Versioning.
 - **No more sticker icons:** the signs, the games, the shops, Settings, the PC tools, the treats and every trophy are neon blocks now. Brick by Brick is the Banada cube.
 - **Your buddy by the Windows clock** looks out of an ice cube, so Banada is easier to spot there.
 - The small buttons at the foot of the sidebar are square outlines, like the start screen's, and light up in their own colour.
+- Thaw & Order is put away for now: its card in the game room, its line on Home and its switch in Settings. Nothing you have is lost.
+- **No more sticker icons:** the signs, the games, the shops, Settings, the PC tools and every trophy are neon blocks now. Brick by Brick is the Banada cube.
 
 ### Fixed
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.

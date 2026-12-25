@@ -238,15 +238,17 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
         let (title, words, keys) = sharing_words(o);
         add(Sharing(o), Tab::Friends, group, title, words, o.words, keys);
     }
-    add(
-        Talk,
-        Tab::Friends,
-        group,
-        "Friends hear about my games",
-        "Mr. Walrus jokes in Thaw & Order about who beat who.",
-        "Thaw & Order: Mr. Walrus jokes about who beat who, and friends see it. Off, none mention you.",
-        "thaw order jokes",
-    );
+    if !cut(Cut::Thaw) {
+        add(
+            Talk,
+            Tab::Friends,
+            group,
+            "Friends hear about my games",
+            "Mr. Walrus jokes in Thaw & Order about who beat who.",
+            "Thaw & Order: Mr. Walrus jokes about who beat who, and friends see it. Off, none mention you.",
+            "thaw order jokes",
+        );
+    }
     let group = "On my Discord profile";
     add(
         Discord,
