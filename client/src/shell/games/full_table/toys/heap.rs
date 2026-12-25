@@ -732,8 +732,10 @@ impl Heap {
         let met = held_in.distance(at) > 0.5 && !h.against;
         h.against = held_in.distance(at) > 0.5;
         let into = h.speed.dot((at - held_in).normalized());
+        // On its way to the ring it goes on through: no edge lights up.
+        let through = self.ring.is_some_and(|r| h.speed.normalized().dot((r.0 - at).normalized()) > 0.8);
         (h.at, h.aim, h.moved, h.last) = (next, at, true, now);
-        if met {
+        if met && !through {
             self.bump(held_in, into);
         }
     }
@@ -1151,12 +1153,16 @@ mod tests {
             }
             let given = h.give(3.0).map(|c| c.len());
             h.release(3.0);
+            // On its way there no edge lights up on the empty felt between.
+            let lit = !h.take_bumps().is_empty();
+            assert!(lit == ring.is_none_or(|r| r.0.distance(to) > 100.0), "{ring:?} {to:?}");
             (given, all - h.chips())
         };
         let ring = pos2(620.0, 300.0);
         assert_eq!(carry(Some((ring, 40.0)), ring), (Some(1), 1), "laid in the ring");
         assert_eq!(carry(None, ring), (None, 0), "not your turn");
         assert_eq!(carry(Some((ring, 40.0)), ring + vec2(0.0, 60.0)), (None, 0), "beside it: it goes home");
+        assert_eq!(carry(Some((ring, 40.0)), pos2(620.0, 60.0)), (None, 0), "past it: it goes home");
     }
 
     #[test]
