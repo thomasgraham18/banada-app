@@ -51,12 +51,21 @@ pub enum Game {
     PolarPulse,
 }
 
-/// Put away for more work (the owner, 2026-12-24). Only hidden: the code, the
-/// saves, scores and trophies all stay. To bring one back, delete its line.
+/// Put away for more work (the owner, 2026-12-24 and 25: 1.0 is Igloo 21,
+/// Hold'em and Brick by Brick). Only hidden: the code, the saves, scores and
+/// trophies all stay. To bring one back, delete its line.
 pub const SHELVED: &[Game] = &[
     Game::Table(NightGame::Board),
     Game::Table(NightGame::Dice),
     Game::Table(NightGame::Draw),
+    // Kings of the Ice.
+    Game::Table(NightGame::Chess),
+    // Icefall.
+    Game::Table(NightGame::FourInARow),
+    // Under the Ice.
+    Game::Table(NightGame::Fleet),
+    // Whiteout.
+    Game::Table(NightGame::Cards),
     Game::SnowRun,
     Game::PolarPulse,
 ];

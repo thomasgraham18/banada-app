@@ -5,7 +5,10 @@
 //! Each game has a trophy of its own in `sticker`, in gold, silver or bronze;
 //! until it has one it is a cup.
 
-use banada_core::talk::{self, EVERY_FRIEND, EVERY_GAME, NIGHT_CROWN, THREE_NIGHTS, TUSK};
+use banada_core::{
+    open_games::{shelved, Game},
+    talk::{self, EVERY_FRIEND, EVERY_GAME, NIGHT_CROWN, THREE_NIGHTS, TUSK},
+};
 use banada_ui::{self as kit, igloo_art::paint_tusk, sprite::Pose, sticker::Sticker};
 use eframe::egui::{Painter, Pos2, Rect, Vec2};
 
@@ -137,7 +140,9 @@ pub fn named(word: &str) -> Option<(&'static str, &'static str)> {
 /// "Silver at Kings of the Ice, 10 wins": the next one the newest trophy
 /// short of gold leads to.
 pub fn next_to_win(holds: &[String]) -> Option<String> {
-    holds.iter().filter_map(|w| trophy(w)).find_map(|one| {
+    // Nothing leads on to a game that is put away.
+    let away = |game: &str| talk::night_game(game).is_some_and(|g| shelved(Game::Table(g)));
+    holds.iter().filter_map(|w| trophy(w)).filter(|one| !away(&one.game)).find_map(|one| {
         let (metal, wins) = match one.metal? {
             Metal::Bronze => ("Silver", 10),
             Metal::Silver => ("Gold", 50),
@@ -171,7 +176,9 @@ mod tests {
         assert_eq!(named("chess_bronze"), Some((lines::title("chess").unwrap(), "First win")));
         assert_eq!(named("chess_tin"), None);
         let holds = words(&["night_crown", "fleet_gold", "chess_bronze"]);
-        assert_eq!(next_to_win(&holds), Some(format!("Silver at {}, 10 wins", lines::title("chess").unwrap())));
+        // Every game with a trophy of its own is put away for now.
+        assert!(shelved(Game::Table(banada_core::gamenight_result::NightGame::Chess)));
+        assert_eq!(next_to_win(&holds), None);
         assert_eq!(next_to_win(&words(&["fleet_gold"])), None);
     }
 }

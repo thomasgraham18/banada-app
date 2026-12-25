@@ -10,6 +10,7 @@ Semantic Versioning.
 ### Changed
 - **Brick by Brick looks new:** everything fits one window, with keys for every buy and questions as cards over the ice.
   Every click knocks a brick out of the cube, and the loose ones can be stacked, thrown and juggled.
+  Hunter sits on his half-built wall and watches the work; his paw marks what pays for itself fastest.
 
 ### Added
 - **Igloo 21 has its own song.** It never ends, a drum and ice notes join in as you put more down, and everything goes quiet when he turns a card that matters. Your Table music setting and volume work for it.
@@ -19,6 +20,8 @@ Semantic Versioning.
 - **Emotes at Igloo 21:** right-click your buddy at the solo table for a wheel of eight moves, from a fist pump to a spin and a bow. Click one, or hold, slide and let go.
 
 ### Changed
+- The game room is down to Igloo 21, Igloo Hold'em and Brick by Brick. The other games are put away for
+  more work; your trophies and saves are kept.
 - **One player card everywhere:** click your buddy on Home and you get the same card as for a friend, with Pet, Shh,
   Change name, Hats, How we met and All about under it. The old pop-up is gone.
 - The card also opens from the boards, a friend's buddy visiting you, the friends' tables and Game Night.
