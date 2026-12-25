@@ -40,7 +40,7 @@ pub(super) fn chip_spot(slot: Option<usize>) -> Spot {
 /// Where hand `h` of your `of` stands: you have the middle place.
 pub(super) fn my_hand(h: usize, of: usize) -> HandAt {
     let of = of.max(1) as u8;
-    HandAt { place: Ring::Middle, h: h as u8, k: of, places: 1, count: of }
+    HandAt { place: Ring::Middle, h: h as u8, k: of, places: 1, count: of, i: h as u8 }
 }
 
 /// The round's end as it was first shown.

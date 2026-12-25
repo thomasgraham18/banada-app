@@ -553,6 +553,8 @@ impl Solo {
         let gain = table.gain();
         let money = Money { unit: save.table_unit, play: false };
         let amount = if (gain.shells, gain.halves) == (0, 0) { amount_of(gain, money) } else { money.change(gain) };
+        // A push says so in figures, not with a blank.
+        let amount = if amount.is_empty() { "0".to_owned() } else { amount };
         self.history.push((net.signum() as i8, format!("{sign}{amount}")));
         if self.history.len() > 5 {
             self.history.remove(0);

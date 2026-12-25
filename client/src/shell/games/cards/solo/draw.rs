@@ -54,6 +54,16 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     ice::wall(ui.painter(), places);
     solo.scene.walrus(ui.painter(), places);
     ice::table(ui.painter(), places);
+    // The stack stands up the whole left side until a hand or a bet comes there.
+    solo.scene.roomy = {
+        let left = &solo.bets.on[0];
+        let empty = left.main == 0 && left.sides.iter().all(|&n| n == 0);
+        solo.show.as_ref().map_or(empty, |s| {
+            // A split row from another place can reach over there too.
+            let at: Vec<_> = (0..s.hands.len()).map(|h| s.at(h)).collect();
+            s.hands.iter().all(|h| h.spot != 0) && (empty || s.stage < At::Cleared) && places.leaves_the_column(&at)
+        })
+    };
     full_table::felt_toys(ui, places, &mut solo.scene, false);
     solo.scene.box_look = solo.swap.look(&save.table, betting, time);
     solo.scene.shoe(ui.painter(), places);
@@ -129,7 +139,8 @@ fn walrus_says(frame: &Frame, solo: &Solo, aside: Option<&str>) -> String {
         return "Let me see...".into();
     }
     if table.current().is_some_and(|r| r.asks) {
-        return "An ace. Care to insure?".into();
+        // Asked for his view, he gives it.
+        return solo.asked.unwrap_or("An ace. Care to insure?").to_owned();
     }
     if let Some(asked) = solo.asked {
         return asked.to_owned();
@@ -679,7 +690,8 @@ fn question(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Opt
     kit::guide::mark(ui, crate::shell::tour::CARDS, rack::with_letters(ui, places, no, false), kit::guide::Side::Above);
     rack::resting_keys(ui, places);
     let mut pressed = None;
-    if rack::answer_button(ui, places, no, "No thanks", "", ready, false) {
+    let spaced = rack::space_declines(ui, ready && ui.is_enabled());
+    if rack::answer_button(ui, places, no, "No thanks", "", ready, false) || spaced {
         pressed = Some(Reply::Decline);
     }
     if rack::answer_button(ui, places, offer, q.shows, &q.yes, ready && (even || can_insure), true) {

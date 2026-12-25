@@ -129,6 +129,12 @@ fn space_stands(ui: &egui::Ui, ready: bool) -> bool {
     fresh && now - since >= STAND_SETTLES && typed(ui, Letter::Space)
 }
 
+/// Space as No thanks' second key, with Stand's guard: a burst of presses
+/// that dealt the hand never answers the question.
+pub(in crate::shell::games) fn space_declines(ui: &egui::Ui, ready: bool) -> bool {
+    space_stands(ui, ready)
+}
+
 /// Was Space just typed, for the table? Taken if so.
 pub(in crate::shell::games) fn space_typed(ui: &egui::Ui) -> bool {
     typed(ui, Letter::Space)
@@ -413,7 +419,9 @@ pub(in crate::shell::games) fn coral_at(ui: &mut egui::Ui, places: &Places, rect
 /// doesn't glow.
 pub(in crate::shell::games) fn go(ui: &mut egui::Ui, places: &Places, words: &str, under: &str, quiet: bool, enabled: bool) -> bool {
     let pressed = enabled && (typed(ui, Letter::Space) || words == "Repeat" && typed(ui, letter::REPEAT));
-    filled(ui, places, places.coral(), words, under, "Space", quiet, enabled) || pressed
+    // Repeat shows its own letter (Space presses it too).
+    let letter = if words == "Repeat" { "R" } else { "Space" };
+    filled(ui, places, places.coral(), words, under, letter, quiet, enabled) || pressed
 }
 
 /// The lesson's "Next": the coral button in a place of its own, with no letter.

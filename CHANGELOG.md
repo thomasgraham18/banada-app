@@ -11,6 +11,11 @@ Semantic Versioning.
 
 ### Added
 - **While you were out:** come home and what your crew cut counts up, each job says what it brought, and Collect (or Space) sends the shells flying into your purse.
+- At Igloo 21: Repeat shows its R, Space answers No thanks, Ask Mr. Walrus answers during insurance, and a push reads "last 0".
+- At Igloo 21, holding a chip lights the Tip box instead of laying a box over Mr. Walrus.
+- At Igloo 21 your spare chips stand up the whole left side while nothing lies on the left place.
+- At Igloo 21, Double, Split and Surrender each keep their own place and only show when you can use them.
+- At Igloo 21, split hands beside other places share one row, so none lies over another, off the table or in your chips.
 - At Igloo 21's friends' table you get your full time to bet, even when a friend bets the moment a round ends.
 - At Igloo 21's friends' table, Place your bet waits until the last round's cards are swept away.
 - Playing Igloo 21 by the book now says what it paid, quietly under your shells.

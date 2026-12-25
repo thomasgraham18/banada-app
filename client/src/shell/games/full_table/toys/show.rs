@@ -120,13 +120,38 @@ fn walls(places: &Places, friends: bool) -> Walls {
     }
 }
 
+/// With nothing on the left place, the drawing's column: all the felt left of
+/// its ring, from the near edge to the top, with Restack at the top. (It moves
+/// out of the way again when a hand comes to lie there.)
+fn column(places: &Places) -> Walls {
+    let p = |big, little| places.pick(big, little);
+    let left = places.cx - places.rx + 8.0;
+    let foot = places.cy + places.ry - places.rim - 8.0;
+    let top = places.yb + p(18.0, 14.0);
+    let low = places.spot + p(14.0, 8.0);
+    // Two piles wide at the least, where the window leaves that beside the keys.
+    let wide = (places.cx - p(422.0, 264.0)).max(left + p(130.0, 100.0));
+    let high = (places.cx - p(400.0, 308.0)).max(left + p(130.0, 100.0));
+    let ring = places.ring(Place::Left);
+    let mut off = vec![restack_room(places, pos2(left, top)), tray(places), Rect::from_center_size(ring, vec2(places.r, places.r) * 2.3)];
+    off.extend(places.rack_buttons().map(|key| key.expand(4.0)));
+    Walls {
+        // (The top one first: Restack stands in its corner.)
+        parts: vec![Rect::from_min_max(pos2(left, top), pos2(high.max(wide), low)), Rect::from_min_max(pos2(left, low), pos2(wide, foot))],
+        tidy: high.max(wide),
+        off,
+        close: true,
+        edge: edge(places),
+    }
+}
+
 /// All the felt a hand on the left place may lay its cards and total on.
 fn left_cards(places: &Places) -> Rect {
     let mut all = Rect::NOTHING;
     for count in 1..=3u8 {
         for k in 1..=2u8 {
             for h in 0..k {
-                let at = HandAt { place: Place::Left, h, k, places: count, count };
+                let at = HandAt { place: Place::Left, h, k, places: count, count, i: h };
                 for i in 0..5 {
                     all = all.union(places.card(at, 5, i));
                 }
@@ -143,7 +168,7 @@ fn own_cards(places: &Places) -> Rect {
     let mut all = Rect::NOTHING;
     for k in 1..=4u8 {
         for h in 0..k {
-            let at = HandAt { place: Place::Middle, h, k, places: 1, count: k };
+            let at = HandAt { place: Place::Middle, h, k, places: 1, count: k, i: h };
             for i in 0..5 {
                 all = all.union(places.card(at, 5, i));
             }
@@ -243,7 +268,7 @@ fn play(
 ) -> Option<(u64, Spot)> {
     let (now, moves) = (scene.now(), scene.moves());
     let poker = places.poker;
-    let room = walls(places, friends);
+    let room = if scene.roomy && !friends && poker.is_none() { column(places) } else { walls(places, friends) };
     let d = poker.map_or_else(|| chip_size(places, &room), |p| p.felt_d);
     // Once the chips are worth ten times as much, so is each of the stack's.
     let times = poker.map_or(1, |_| (scene.flights.values.first().copied().unwrap_or(5) / WORTH[0]).max(1));
@@ -669,7 +694,7 @@ mod tests {
                     let covers = Rect::from_min_max(pos2(pile.at.x - d * 0.48, top), pos2(pile.at.x + d * 0.48, pile.at.y + d * 0.34));
                     for k in 1..=4u8 {
                         for hand in 0..k {
-                            let at = HandAt { place: Place::Middle, h: hand, k, places: 1, count: k };
+                            let at = HandAt { place: Place::Middle, h: hand, k, places: 1, count: k, i: hand };
                             for i in 0..5 {
                                 let card = places.card(at, 5, i);
                                 assert!(!covers.intersects(card), "{w}x{h}: {covers:?} on your card {card:?} of {k} hands");
@@ -726,7 +751,7 @@ mod tests {
                     let covers = Rect::from_min_max(pos2(pile.at.x - d * 0.48, top), pos2(pile.at.x + d * 0.48, pile.at.y + d * 0.34));
                     for k in 1..=2u8 {
                         for hand in 0..k {
-                            let at = HandAt { place: Place::Left, h: hand, k, places: 1, count: 1 };
+                            let at = HandAt { place: Place::Left, h: hand, k, places: 1, count: 1, i: hand };
                             for i in 0..5 {
                                 let card = places.card(at, 5, i);
                                 if covers.intersects(card) {
@@ -780,6 +805,29 @@ mod tests {
             }
         }
         assert!(found.is_empty(), "{}", found.join("\n"));
+    }
+
+    /// With nothing on the left, the stack stands up the side as drawn (#92,
+    /// #113): it reaches the upper half, and leaves Restack, the keys and the
+    /// ring clear.
+    #[test]
+    fn a_free_left_side_is_a_tall_column() {
+        for (w, h) in [(960.0, 660.0), (960.0, 1300.0), (1366.0, 768.0), (1720.0, 1300.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+            let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0)));
+            let room = column(&places);
+            let d = chip_size(&places, &room);
+            let mut heap = crate::shell::games::full_table::toys::heap::Heap::default();
+            heap.lay(&counts(30_000), column(&places), d);
+            let top = heap.piles.iter().map(|p| p.at.y).fold(f32::MAX, f32::min);
+            let foot = places.cy + places.ry - places.rim;
+            assert!(heap.piles.len() >= 8 && top < places.yb + (foot - places.yb) * 0.55, "{w}x{h}: {} piles up to {top}", heap.piles.len());
+            for pile in &heap.piles {
+                let face = Rect::from_center_size(pile.at, vec2(d * 0.9, d * 0.6));
+                for over in &room.off {
+                    assert!(!over.intersects(face), "{w}x{h}: {face:?} on {over:?}");
+                }
+            }
+        }
     }
 
     #[test]

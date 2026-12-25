@@ -95,14 +95,86 @@ fn hands_of_one_to_six_keep_apart_and_on_the_page() {
     }
 }
 
+/// Splits beside other places: up to six hands, no card or bet on another's,
+/// none off the table (#4, #7, #9, #13).
 #[test]
-fn hit_and_stand_stay_put_and_the_others_are_centred_over_them() {
+fn split_hands_beside_other_places_keep_apart_and_on_the_table() {
+    let tables: [&[usize]; 8] = [&[1, 1, 0], &[2, 1, 1], &[1, 1, 1, 0], &[2, 1, 1, 1, 0], &[1, 1, 1, 1, 0, 0], &[2, 1, 1, 1, 1, 0], &[2, 2, 2, 2, 1, 0], &[2, 1, 0, 0, 0, 0]];
     for p in rooms() {
-        let all = p.moves(&[Move::Double, Move::Hit, Move::Stand, Move::Split, Move::Surrender]);
-        let two = p.moves(&[Move::Hit, Move::Stand, Move::Surrender]);
-        assert_eq!((all[1], all[2]), (two[0], two[1]));
-        assert!((two[2].center().x - p.cx).abs() < 0.01 && two[2].bottom() <= two[0].top());
-        assert!((all[0].union(all[4]).center().x - p.cx).abs() < 0.01);
+        for spots in tables {
+            for cards in [2, 3, 6] {
+                let mut things = Vec::new();
+                for hand in 0..spots.len() {
+                    let at = HandAt::of(spots, hand);
+                    let fan = (0..cards).map(|i| p.card(at, cards, i)).reduce(|a, b| a.union(b)).unwrap();
+                    assert!(fan.left() >= p.cx - p.rx && fan.right() <= p.cx + p.rx, "{spots:?} {cards}: {fan:?}");
+                    let chips = chips_at(&p, p.spot_at(Spot::Hand(at)), Width::BET);
+                    assert!(chips.left() >= p.cx - p.rx + p.rim && chips.right() <= p.cx + p.rx - p.rim, "{spots:?}: {chips:?}");
+                    things.push((format!("hand {hand} cards"), fan));
+                    things.push((format!("hand {hand} chips"), chips));
+                }
+                apart(&format!("{spots:?} {cards}"), &p, &things);
+            }
+        }
+    }
+}
+
+/// In a packed row every hand's cards are one size, and up to five of them
+/// each show their number whole.
+#[test]
+fn a_packed_row_has_one_card_size_and_shows_every_number() {
+    for p in rooms() {
+        for spots in [&[2, 1, 1, 0][..], &[2, 1, 1, 1, 1, 0]] {
+            let fans: Vec<_> = (0..spots.len()).flat_map(|h| (2..=5).map(move |n| (h, n))).map(|(h, n)| p.hand_fan(HandAt::of(spots, h), n)).collect();
+            for fan in &fans {
+                assert!((fan.w - fans[0].w).abs() < 0.01, "{spots:?}: {} and {}", fan.w, fans[0].w);
+                assert!(fan.step >= fan.w * 0.55, "{spots:?}: {} of {}", fan.step, fan.w);
+            }
+        }
+    }
+}
+
+/// The tall stack stays beside hands that keep clear of it and falls back
+/// when a split row reaches it, at any size.
+#[test]
+fn a_split_row_that_reaches_the_stack_moves_it() {
+    for p in rooms() {
+        let row = |spots: &[usize]| (0..spots.len()).map(|i| HandAt::of(spots, i)).collect::<Vec<_>>();
+        assert!(p.leaves_the_column(&row(&[1])), "{:?}", p.hand_fan(HandAt::ALONE, 6).x0);
+        assert!(!p.leaves_the_column(&row(&[1, 1, 1, 1, 1])), "five from the middle reach it");
+        // What it says is clear is clear.
+        for spots in [&[1][..], &[1, 1], &[1, 1, 1], &[1, 1, 1, 1], &[2, 1], &[2, 2, 1]] {
+            let at = row(spots);
+            if p.leaves_the_column(&at) {
+                let edge = p.cx - p.pick(400.0, 308.0);
+                assert!(at.iter().all(|&a| (0..6).all(|i| p.card(a, 6, i).left() > edge)), "{spots:?}");
+            }
+        }
+    }
+}
+
+/// The box a held chip lights for a tip lies beside his window, not over him.
+#[test]
+fn the_tip_box_is_not_over_the_walrus() {
+    for p in rooms() {
+        assert!(p.tip().right() + 8.0 < p.cx - p.arch * 0.6, "{:?}", p.tip());
+    }
+}
+
+#[test]
+fn every_move_has_its_own_place_and_never_leaves_it() {
+    for p in rooms() {
+        let can = [Move::Double, Move::Hit, Move::Stand, Move::Split, Move::Surrender];
+        let all = p.moves(&can);
+        // Whatever else can be used, each stands where it did (#50).
+        for pick in 0..32_u32 {
+            let some: Vec<Move> = can.iter().enumerate().filter(|(i, _)| pick & (1 << i) != 0).map(|(_, &m)| m).collect();
+            for (m, r) in some.iter().zip(p.moves(&some)) {
+                assert_eq!(Some(r), can.iter().position(|c| c == m).map(|i| all[i]), "{m:?} among {some:?}");
+            }
+        }
+        assert!((all[0].union(all[4]).center().x - p.cx).abs() < 0.01 && all[0].bottom() <= all[1].top());
+        assert!(all[0].right() < all[3].left() && all[3].right() < all[4].left());
     }
 }
 

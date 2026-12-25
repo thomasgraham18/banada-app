@@ -147,6 +147,8 @@ pub(super) struct Scene {
     drag: Option<drag::Drag>,
     /// Your own stack, to play with.
     heap: toys::Heap,
+    /// Nothing lies on the left place: the stack has the whole column.
+    pub roomy: bool,
     /// The chips of poker's piles, as they were laid.
     poker_laid: poker::Laid,
     /// Your bets in play, tossed.

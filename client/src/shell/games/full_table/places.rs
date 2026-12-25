@@ -44,12 +44,19 @@ pub(in crate::shell::games) struct HandAt {
     pub k: u8,
     pub places: u8,
     pub count: u8,
+    /// Which of the `count` hands, left to right.
+    pub i: u8,
 }
 
 impl HandAt {
+    /// The first hand of this one's place.
+    pub fn first(self) -> HandAt {
+        HandAt { h: 0, i: self.i.saturating_sub(self.h), ..self }
+    }
+
     /// One hand alone on the middle place.
     #[cfg(test)]
-    pub const ALONE: HandAt = HandAt { place: Place::Middle, h: 0, k: 1, places: 1, count: 1 };
+    pub const ALONE: HandAt = HandAt { place: Place::Middle, h: 0, k: 1, places: 1, count: 1, i: 0 };
 
     /// Hand `i` of hands standing on these places (0 left to 2 right), in the
     /// order given.
@@ -63,6 +70,7 @@ impl HandAt {
             k: spots.iter().filter(|&&s| s == spot).count().max(1) as u8,
             places: places.iter().filter(|p| **p).count().max(1) as u8,
             count: spots.len().max(1) as u8,
+            i: i.min(u8::MAX.into()) as u8,
         }
     }
 }
@@ -435,7 +443,7 @@ impl Places {
             Spot::Bet(place) => self.ring(place),
             Spot::Tab(place, i) => self.tab(place, usize::from(i)),
             Spot::Hand(at) => self.hand_ring(at),
-            Spot::Side(at, i) => self.petal(self.hand_ring(HandAt { h: 0, ..at }), self.pick(1.84, 1.89), usize::from(i)),
+            Spot::Side(at, i) => self.petal(self.hand_ring(at.first()), self.pick(1.84, 1.89), usize::from(i)),
             Spot::Walrus | Spot::Pay => pos2(self.cx, self.yb + 12.0),
             Spot::Buddy(i) if self.poker.is_some() => self.poker_home(usize::from(i)),
             Spot::Buddy(i) => self.seat(usize::from(i)).buddy,
@@ -543,10 +551,26 @@ impl Places {
     /// The middle of a hand: the hands of a split stand side by side within
     /// their place.
     pub fn hand_x(&self, at: HandAt) -> f32 {
+        if self.packed(at) {
+            return self.cx + (f32::from(at.i) - (f32::from(at.count) - 1.0) / 2.0) * self.slot(at.count);
+        }
         if at.k < 2 {
             return self.place_x(at.place);
         }
         self.place_x(at.place) + (f32::from(at.h) - (f32::from(at.k) - 1.0) / 2.0) * 2.0 * self.apart(at)
+    }
+
+    /// A split with other places in play: the hands no longer fit by their
+    /// places, so all of them share one row, in order, none over another and
+    /// none out to where your stack lies.
+    fn packed(&self, at: HandAt) -> bool {
+        !self.crowd && self.poker.is_none() && at.places > 1 && at.count > at.places
+    }
+
+    /// The room each of `count` packed hands has across.
+    fn slot(&self, count: u8) -> f32 {
+        let half = self.pick(400.0_f32, 270.0).min(self.rx - self.pick(70.0, 50.0));
+        (2.0 * half / f32::from(count.max(1))).min(self.pick(230.0, 160.0))
     }
 
     /// Half the way from one hand of a split to the next.
@@ -558,6 +582,12 @@ impl Places {
         if self.crowd { apart.min((reach + 4.0) / f32::from(at.k)) } else { apart }
     }
 
+    /// Do these hands, however long, stay right of your stack's column?
+    pub fn leaves_the_column(&self, hands: &[HandAt]) -> bool {
+        let edge = self.cx - self.pick(400.0, 308.0);
+        hands.iter().all(|&at| self.hand_fan(at, 6).x0 > edge && self.hand_x(at) - self.r > edge)
+    }
+
     /// The middle of a hand's bet ring.
     pub fn hand_ring(&self, at: HandAt) -> Pos2 {
         pos2(self.hand_x(at), self.spot - self.lift(at.place))
@@ -566,6 +596,9 @@ impl Places {
     /// The width a hand's cards may take.
     fn hand_room(&self, at: HandAt) -> f32 {
         let cw = self.mine_w;
+        if self.packed(at) {
+            return self.slot(at.count) - self.pick(14.0, 10.0);
+        }
         let room = match () {
             _ if at.k < 2 => cw * if at.count < 2 { 4.0 } else { 3.4 },
             _ if at.places > 1 => self.pick(132.0, 100.0),
@@ -590,7 +623,11 @@ impl Places {
 
     /// The cards of a hand of yours.
     pub fn hand_fan(&self, at: HandAt, n: usize) -> Fan {
-        self.fan(n, self.hand_x(at), self.mine_y - self.lift(at.place), self.mine_w, self.hand_room(at), false)
+        let room = self.hand_room(at);
+        // Packed, the whole row has one card size, small enough that five
+        // cards still show each number whole.
+        let w = if self.packed(at) { self.mine_w.min(room / 3.24) } else { self.mine_w };
+        self.fan(n, self.hand_x(at), self.mine_y - self.lift(at.place), w, room, false)
     }
 
     /// Card `i` of the `n` cards of a hand.
@@ -615,23 +652,22 @@ impl Places {
         Rect::from_min_size(pos2(x, self.act), vec2(w, self.pick(52.0, 40.0)))
     }
 
-    /// Where the moves stand, one rectangle for each of `can`. Hit and Stand
-    /// never move; Double, Split and Surrender, those of them that can be
-    /// used, are centred as a group over them.
+    /// Where the moves stand, one rectangle for each of `can`. None of them
+    /// ever moves: Double, Split and Surrender each have their own place over
+    /// Hit and Stand, left empty while it can't be used.
     pub fn moves(&self, can: &[Move]) -> Vec<Rect> {
-        let upper = |m: &Move| !m.big();
         let (w, gap) = (self.pick(136.0, 112.0), self.pick(11.0, 9.0));
-        let count = can.iter().filter(|m| upper(m)).count() as f32;
-        let from = self.cx - (count * w + (count - 1.0) * gap) / 2.0;
-        let order = [Move::Double, Move::Split, Move::Surrender];
+        let from = self.cx - (3.0 * w + 2.0 * gap) / 2.0;
         can.iter()
-            .map(|&m| match m {
-                Move::Hit => self.big_key(0),
-                Move::Stand => self.big_key(1),
-                _ => {
-                    let before = order.iter().take_while(|&&o| o != m).filter(|o| can.contains(o)).count() as f32;
-                    Rect::from_min_size(pos2(from + before * (w + gap), self.up()), vec2(w, self.pick(42.0, 34.0)))
-                }
+            .map(|&m| {
+                let slot = match m {
+                    Move::Hit => return self.big_key(0),
+                    Move::Stand => return self.big_key(1),
+                    Move::Double => 0.0,
+                    Move::Split => 1.0,
+                    Move::Surrender => 2.0,
+                };
+                Rect::from_min_size(pos2(from + slot * (w + gap), self.up()), vec2(w, self.pick(42.0, 34.0)))
             })
             .collect()
     }
