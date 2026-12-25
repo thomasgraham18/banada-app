@@ -10,6 +10,7 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- Banada starts about half as loud as before. The new volume turns it back up.
 - **Settings > Sound:** a page of its own with the volume of all of Banada, and a slider and a mute each for music, voices, cards, chips, fire and wind, Plinko and bricks, buttons and Windows pop-ups. What you had chosen stays.
 - Your chip corner is one L with no wall inside it, and your mouse stays on the chips you hold.
 - Chips stay where you let go, a flick throws them, and they bounce and roll. A mess stays until you pick it up or restack.

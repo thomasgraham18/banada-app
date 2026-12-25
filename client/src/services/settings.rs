@@ -513,8 +513,8 @@ pub struct Settings {
     /// The buddy never says anything unhinged (stored this way round so a
     /// missing field means "it may").
     pub skip_unhinged: bool,
-    /// How loud all of Banada is, 0 to 100 (`Settings::loudness`). `None`: full,
-    /// as it was mixed.
+    /// How loud all of Banada is, 0 to 100 (`Settings::loudness`). `None`: never
+    /// touched, `START_VOLUME`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_volume: Option<u8>,
     /// All of it is silent; `app_volume` stays for when it isn't.
@@ -606,17 +606,20 @@ pub struct Settings {
 
 /// The stops of the slider of `Settings::app_volume`: one every 5.
 pub const VOLUME_STOPS: usize = 21;
+/// Where that slider starts: 10.4 dB under the full mix, about half as loud. At
+/// full Thomas found that anybody would turn it down at once.
+pub const START_VOLUME: u8 = 55;
 
 impl Settings {
     /// Where the slider of the whole app's volume stands, of `VOLUME_STOPS`.
     pub fn volume_stop(&self) -> usize {
-        usize::from(self.app_volume.unwrap_or(100).min(100)) * (VOLUME_STOPS - 1) / 100
+        usize::from(self.app_volume.unwrap_or(START_VOLUME).min(100)) * (VOLUME_STOPS - 1) / 100
     }
 
     /// The slider was put at `stop`. Whoever moves it wants to hear it.
     pub fn set_volume_stop(&mut self, stop: usize) {
         let to = (stop.min(VOLUME_STOPS - 1) * 100 / (VOLUME_STOPS - 1)) as u8;
-        self.app_volume = (to < 100).then_some(to);
+        self.app_volume = Some(to);
         self.app_muted = false;
     }
 
@@ -626,7 +629,7 @@ impl Settings {
         if self.app_muted {
             return 0.0;
         }
-        (f32::from(self.app_volume.unwrap_or(100).min(100)) / 100.0).powi(2)
+        (f32::from(self.app_volume.unwrap_or(START_VOLUME).min(100)) / 100.0).powi(2)
     }
 
     /// May Banada come up with something by itself: a Windows pop-up, a buddy
@@ -991,10 +994,11 @@ mod tests {
     }
 
     #[test]
-    fn banada_starts_at_full_volume_and_mute_keeps_the_level() {
-        // Whoever comes from an older version hears it as it was.
+    fn banada_starts_about_half_as_loud_and_mute_keeps_the_level() {
+        // Also for whoever comes from an older version, which had no volume.
         let mut s: Settings = lenient(serde_json::from_str(r#"{"skip_room_sound":true}"#).unwrap());
-        assert!(!s.app_muted && s.loudness() == 1.0 && s.volume_stop() == VOLUME_STOPS - 1 && s.skip_room_sound);
+        let down = 20.0 * s.loudness().log10();
+        assert!(!s.app_muted && (-10.5..-10.3).contains(&down) && s.volume_stop() == 11 && s.skip_room_sound, "{down} dB");
         s.set_volume_stop(10);
         assert!(s.app_volume == Some(50) && s.volume_stop() == 10 && (0.2..0.3).contains(&s.loudness()));
         s.app_muted = true;
@@ -1003,7 +1007,10 @@ mod tests {
         assert!(back.app_muted && back.app_volume == Some(50));
         // Moving it is meant to be heard.
         s.set_volume_stop(20);
-        assert!(!s.app_muted && s.app_volume.is_none() && s.loudness() == 1.0);
+        assert!(!s.app_muted && s.loudness() == 1.0);
+        // Full is a choice too, and is kept.
+        let back = lenient(serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap());
+        assert_eq!(back.app_volume, Some(100));
         for stop in 0..VOLUME_STOPS {
             s.set_volume_stop(stop);
             assert_eq!(s.volume_stop(), stop);

@@ -540,7 +540,7 @@ mod tests {
         // Touching the bar while muted is heard again.
         rig.click(mute);
         rig.click(pos2(bar.center().x, bar.top() + 1.0));
-        assert!(!rig.settings.get().app_muted && rig.settings.get().app_volume.is_none());
+        assert!(!rig.settings.get().app_muted && rig.settings.get().app_volume == Some(100));
         if place_sounds::has_room() {
             let was = rig.settings.get().skip_room_sound;
             rig.click(pos2(panel.center().x, panel.bottom() - 23.0));
