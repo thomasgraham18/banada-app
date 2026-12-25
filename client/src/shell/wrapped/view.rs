@@ -115,7 +115,7 @@ impl Wrapped {
         if last {
             next |= kit::primary_button(&mut footer, "Keep it \u{2192}", true);
         } else {
-            next |= kit::link(&mut footer, "SPACE \u{2192}", kit::accent(), true);
+            next |= kit::small_button_keyed(&mut footer, "Next \u{2192}", "Space", true);
         }
 
         let under = Rect::from_min_size(pos2(rect.left(), rect.bottom() + 10.0), vec2(CARD.x, 30.0));
@@ -126,7 +126,7 @@ impl Wrapped {
             next = false;
         }
         under.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if kit::small_button(ui, "Esc \u{b7} Close", true) {
+            if kit::small_button_keyed(ui, "Close", "Esc", true) {
                 self.close();
                 next = false;
             }

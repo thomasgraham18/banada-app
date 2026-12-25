@@ -1,7 +1,7 @@
 //! The page frame by frame, without a window.
 
 use super::*;
-use crate::{games::holdem::ME, services::friends::Friends};
+use crate::{games::holdem::ME, services::friends::Friends, shell::buddy::lineup};
 
 struct Rig {
     /// Sent with the next frame.
@@ -653,4 +653,55 @@ fn a_chip_in_a_friends_ring_never_bets_by_itself() {
     rig.press(egui::Key::D);
     hear(&mut rig, 30);
     assert_eq!(sent(), 1);
+}
+
+/// Whose card a click on `words` opens (empty: your own), put away again.
+fn card_at(rig: &mut Rig, words: &str) -> Option<String> {
+    rig.click(words);
+    let asked = lineup::asked_card(&rig.ctx);
+    lineup::close_card(&rig.ctx);
+    rig.frames(2);
+    asked
+}
+
+/// A buddy and a winner's name did nothing when clicked.
+#[test]
+fn a_click_on_a_buddy_or_a_winner_opens_their_card() {
+    let mut rig = Rig::new("turn");
+    rig.friends.make_up(5);
+    rig.frames(30);
+    let friends: Vec<(String, String)> = rig.friends.others().iter().map(|f| (f.key.clone(), f.card.name.clone())).collect();
+    let lines = rig.lines();
+    let here: Vec<_> = friends.iter().filter(|f| lines.iter().any(|l| l.0 == f.1)).collect();
+    assert!(!here.is_empty(), "no friend's buddy plays: {lines:?}");
+    for (key, name) in here {
+        assert_eq!(card_at(&mut rig, name).as_ref(), Some(key), "{name}");
+    }
+
+    let (igloo, settings, friends) = (&mut rig.igloo, &mut rig.settings, &mut rig.friends);
+    rig.page.preview_friends("empty", igloo, settings, friends);
+    for _ in 0..200 {
+        rig.frame();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        if rig.lines().iter().any(|l| l.0 == "You") {
+            break;
+        }
+    }
+    assert_eq!(card_at(&mut rig, "You").as_deref(), Some(""));
+    let holder = rig.friends.others()[0].clone();
+    assert_eq!(card_at(&mut rig, lineup::owner(&holder)).as_ref(), Some(&holder.key));
+}
+
+/// A game went on under an open card, and dealt the next hand there.
+#[test]
+fn a_game_waits_while_a_card_is_read() {
+    let mut rig = Rig::new("jackpot");
+    rig.frames(30);
+    lineup::ask_card(&rig.ctx, "");
+    let before = rig.igloo.get().poker.solo.as_ref().map(|s| s.hand_no);
+    rig.frames(300);
+    assert_eq!(rig.igloo.get().poker.solo.as_ref().map(|s| s.hand_no), before);
+    lineup::close_card(&rig.ctx);
+    rig.frames(300);
+    assert_ne!(rig.igloo.get().poker.solo.as_ref().map(|s| s.hand_no), before);
 }

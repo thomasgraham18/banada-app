@@ -85,7 +85,7 @@ fn settings(ui: &mut egui::Ui, files: &[(String, bool)], go: &str, action: &mut 
                     None => line(48.0, text_strong, 25.5, pal::text(), name),
                 }
                 let switch = egui::Rect::from_min_size(egui::pos2(row.right() - 372.0 * by, row.top() + 16.0 * by), vec2(366.0, 63.0) * by);
-                if let Some(side) = ui.push_id(path, |ui| at.segmented(ui, switch, &["Keep mine", "Replace"], usize::from(*replace))).inner {
+                if let Some(side) = ui.push_id(path, |ui| at.segmented(ui, switch, &["Keep mine", "Replace"], &[kit::pal::mint(), kit::pal::amber()], usize::from(*replace))).inner {
                     *action = Some(Action::TickSetting(n, side == 1));
                 }
                 ui.painter().hline(row.x_range(), row.bottom() - 1.0, Stroke::new(1.0, kit::look().line.gamma_multiply(0.4)));

@@ -10,7 +10,7 @@ mod show;
 #[cfg(test)]
 mod tests;
 
-pub use draw::{Chair, Go, Input, Lobby, ModeKey, Phase, Pressed, Table, Turn, Who};
+pub use draw::{Chair, Go, Input, Lobby, ModeKey, Phase, Pressed, Table, Turn, Who, Winner};
 pub use raise::{Raise, Size};
 pub use show::Stage;
 #[cfg(test)]

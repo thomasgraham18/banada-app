@@ -518,3 +518,63 @@ fn in_a_gap_the_nearest_brick_goes_and_the_sparks_are_on_it() {
     assert_eq!(gone.at, [1, 0, -1], "the back corner is the nearest");
     assert!(rig.ice.fx.sparks.iter().all(|s| s.at.distance(gap) > 5.0));
 }
+
+/// A full ice of bricks left lying in view, the first put down the oldest.
+fn full_ice(rig: &mut Rig) -> Vec<u64> {
+    let (hw, d1) = (rig.ice.cam.hw, rig.ice.cam.d1);
+    let n = rig.ice.cap();
+    let ids = (0..n)
+        .map(|i| {
+            let (side, step) = (if i % 2 == 0 { -1.0 } else { 1.0 }, i / 2);
+            let at = Vector::new(side * (hw - 0.6 - (step / 5) as f32), BH, d1 - 0.6 - (step % 5) as f32);
+            let id = rig.add(at);
+            rig.ice.toys.last_mut().unwrap().used = 0;
+            id
+        })
+        .collect();
+    rig.run(2.0);
+    // Those behind Hunter count as played with, so that the rest all show.
+    for i in 0..rig.ice.toys.len() {
+        rig.ice.toys[i].used = u32::from(rig.ice.hidden(i));
+    }
+    ids
+}
+
+/// The ones in `ids` that lie in full view, oldest first.
+fn in_view(ice: &Ice, ids: &[u64]) -> Vec<u64> {
+    ids.iter().copied().filter(|&id| ice.toy(id).unwrap().used == 0).collect()
+}
+
+fn melting(ice: &Ice) -> Vec<u64> {
+    ice.toys.iter().filter(|t| t.gone.is_some()).map(|t| t.id).collect()
+}
+
+#[test]
+fn a_brick_nobody_can_see_melts_first() {
+    let mut rig = Rig::new(1366.0, 768.0);
+    let ids = full_ice(&mut rig);
+    assert!(melting(&rig.ice).is_empty());
+    // The newest of the old ones goes round behind the cube.
+    let behind = *ids.last().unwrap();
+    let i = rig.ice.toy_index(behind).unwrap();
+    let body = rig.ice.toys[i].body;
+    rig.ice.world.phys.bodies[body].set_translation(Vector::new(0.0, BH, CZ - 2.2), true);
+    rig.run(2.0);
+    assert!(rig.ice.hidden(rig.ice.toy_index(behind).unwrap()));
+    rig.add(Vector::new(0.0, 3.5, 2.0));
+    assert_eq!(melting(&rig.ice), [behind]);
+}
+
+#[test]
+fn with_all_in_view_the_oldest_melts_but_not_by_the_pointer() {
+    let mut rig = Rig::new(1366.0, 768.0);
+    let ids = full_ice(&mut rig);
+    let ids = in_view(&rig.ice, &ids);
+    rig.add(Vector::new(0.0, 3.5, 2.0));
+    assert_eq!(melting(&rig.ice), [ids[0]]);
+    rig.run(1.0);
+    rig.ice.mouse = Some(rig.ice.cam.at(rig.place(ids[1])).at);
+    rig.add(Vector::new(0.0, 3.5, 2.0));
+    let gone = melting(&rig.ice);
+    assert!(gone.len() == 1 && gone[0] != ids[1], "{gone:?}");
+}

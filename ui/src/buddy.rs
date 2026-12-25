@@ -191,18 +191,18 @@ impl Dressed {
         if self.alien { "Alien" } else { self.buddy.species.label() }
     }
 
-    /// What its age at `stage` is called: "Owlet", "Grown fox".
+    /// What its age at `stage` is called: "Owlet", "Grown Fox".
     pub fn stage_name(&self, stage: Stage) -> &'static str {
         match stage {
             _ if !self.alien => stage.name(self.buddy.species),
-            Stage::Hatchling => "Little alien",
-            Stage::Fledgling => "Young alien",
-            Stage::Grown => "Grown alien",
-            Stage::Elder => "Elder alien",
+            Stage::Hatchling => "Little Alien",
+            Stage::Fledgling => "Young Alien",
+            Stage::Grown => "Grown Alien",
+            Stage::Elder => "Elder Alien",
         }
     }
 
-    /// What people read for its age: "Grown fox", "Elder fox", "Starborn fox".
+    /// What people read for its age: "Grown Fox", "Elder Fox", "Starborn Fox".
     pub fn age_name(&self) -> String {
         // A special skin is a secret: it never names itself.
         if self.night && self.look == 0 {
@@ -210,6 +210,16 @@ impl Dressed {
         } else {
             self.stage_name(self.stage).to_owned()
         }
+    }
+
+    /// The same inside a sentence: "grown fox", but "young Fenrir".
+    pub fn age_in_words(&self) -> String {
+        banada_core::buddy::in_a_sentence(&self.age_name())
+    }
+
+    /// Its animal inside a sentence.
+    pub fn animal_in_words(&self) -> String {
+        if self.alien { "alien".to_owned() } else { self.buddy.species.in_words() }
     }
 }
 
@@ -821,9 +831,9 @@ mod tests {
     fn a_buddy_worn_as_the_alien_reads_as_one() {
         let real = Dressed::plain(Buddy::of("x"));
         let alien = real.worn(Some(Worn { alien: true, branch: Some(Branch::Navy), ..Worn::default() }));
-        assert_eq!((alien.animal(), alien.age_name(), alien.branch()), ("Alien", "Grown alien".to_owned(), Branch::Navy));
+        assert_eq!((alien.animal(), alien.age_name(), alien.branch()), ("Alien", "Grown Alien".to_owned(), Branch::Navy));
         let at = |stage, night| Dressed { stage, night, ..alien }.age_name();
-        assert_eq!([at(Stage::Hatchling, false), at(Stage::Fledgling, false), at(Stage::Elder, false), at(Stage::Elder, true)], ["Little alien", "Young alien", "Elder alien", "Starborn alien"]);
+        assert_eq!([at(Stage::Hatchling, false), at(Stage::Fledgling, false), at(Stage::Elder, false), at(Stage::Elder, true)], ["Little Alien", "Young Alien", "Elder Alien", "Starborn Alien"]);
         assert_eq!((real.worn(None), real.branch()), (real, Branch::of(real.buddy.species)));
     }
 
