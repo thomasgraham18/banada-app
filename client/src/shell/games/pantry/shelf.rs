@@ -32,7 +32,7 @@ fn pointed(ui: &egui::Ui) -> f32 {
 
 /// Units the tour's arrow needs over Feed besides; 0 while it points elsewhere.
 pub(super) fn arrow(ui: &egui::Ui, fit: Fit) -> f32 {
-    pointed(ui) * (kit::guide::room(ui.ctx()) / fit.k - OVER_KEYS + 10.0).max(0.0)
+    pointed(ui) * (kit::guide::room(ui.ctx()) / fit.k - OVER_KEYS + 24.0).max(0.0)
 }
 
 /// How far down the page goes, in units: no further than the window shows

@@ -281,7 +281,7 @@ impl Plinko {
         self.rack.stats(ui, &brush, plinko.dropped, self.board.best, self.board.won, self.board.lost, 1.0 - 0.4 * d);
 
         let (line, many, floor) = (plinko.line, many_of(desk.igloo.get()), self.floor(desk));
-        let many_words = logic::commas(Shells::from(many));
+        let many_words = logic::field_words(Shells::from(many));
         let wide = painter.layout_no_wrap(many_words, brush::mono(brush.font(18.0)), egui::Color32::WHITE).size().x / lay.u + 14.0;
         let keys = over.keys(wide.clamp(58.0, 124.0));
         let line_words = if line > 0 { format!("{} left", logic::brief(line)) } else { format!("Drop {}", logic::brief(many)) };
@@ -341,7 +341,12 @@ impl Plinko {
         let mut over = ui.new_child(egui::UiBuilder::new().id_salt("plinko-top").max_rect(shaken));
         over.set_clip_rect(area);
         over.multiply_opacity(alpha);
-        match tabletop::top_row_bare(&mut over, &stage, &row, desk.moves) {
+        // The arch, as wide as it is where the keys end.
+        let arch = lay.rect(lay.arch());
+        let (round, up) = (arch.width() / 2.0, arch.bottom() - tabletop::row_foot(&stage, shaken.top()));
+        let half = if up < round { (round * round - up.max(0.0).powi(2)).sqrt() + 5.0 } else { f32::NEG_INFINITY };
+        let door = [arch.center().x - half, arch.center().x + half];
+        match tabletop::top_row_beside(&mut over, &stage, &row, desk.moves, door) {
             Some(Top::AllGames) => return Some(Nav::Go(Page::GameNight)),
             Some(Top::Right) => self.rules = !self.rules,
             Some(Top::Also(1)) => tabletop::turn_room_sound(desk.settings),

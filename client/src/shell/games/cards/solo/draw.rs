@@ -713,10 +713,9 @@ fn moves(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Option
     if ready {
         let pair = can.iter().zip(&rects).filter(|(c, _)| matches!(c.0, Turn::Hit | Turn::Stand)).map(|(_, r)| rack::with_letters(ui, places, *r, true));
         if let Some(both) = pair.reduce(Rect::union) {
-            if kinds.len() > 2 {
-                // Other keys stand right over them: no room for a frame there.
-                kit::guide::arrow(ui, crate::shell::tour::CARDS, both, kit::guide::Side::Left);
-            } else {
+            // With other keys right over them there is only room for an arrow
+            // beside Hit, which would read as advice: then none.
+            if kinds.len() <= 2 {
                 kit::guide::mark(ui, crate::shell::tour::CARDS, both, kit::guide::Side::Above);
             }
         }

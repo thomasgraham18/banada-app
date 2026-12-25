@@ -1469,6 +1469,7 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
         self.screen.look(ctx.input(|i| i.focused));
+        kit::cursor::use_mitten(!self.settings.get().skip_mitten);
         kit::smooth::set(self.settings.get().graphics);
         kit::smooth::set_animations(self.buddy.moves());
         if kit::roll::take_switch(ui.ctx()) {
@@ -1916,6 +1917,7 @@ impl eframe::App for App {
             }
             Some(Nav::LevelUp(levels)) => {
                 self.games.igloo.update(|s| crate::games::levels::buy(s, levels));
+                voices::walrus(voices::Line::LevelUp, 4, ctx.input(|i| i.time));
                 ctx.request_repaint();
             }
             Some(Nav::Wave(visit)) => {

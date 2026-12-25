@@ -430,26 +430,26 @@ fn a_bare_room_fits_every_window() {
     let mut rig = Rig::new("bare", 0, takes_buy_ins());
     rig.room.closed = Closed::at_first();
     fits("Game room, no friends and few games", &mut rig, &[]);
-    rig.room.closed.plinko = true;
+    assert!(rig.room.plinko_open());
     rig.room.lobby.chosen = Some(Choice::Page(Page::Plinko));
     fits("Game room, Plinko open and on the table", &mut rig, &[]);
 }
 
-/// Plinko: closed before any word, kept once said, and off the table when
-/// the owner closes it again.
+/// Plinko: open before any word and where only an older app kept one, off the
+/// table when the owner closes it, and that is kept.
 #[test]
-fn plinko_waits_for_the_owners_word_and_it_is_kept() {
+fn plinko_is_open_until_the_owner_closes_it() {
     let mut rig = Rig::new("plinko-word", 0, takes_buy_ins());
-    assert!(!GameRoom::new(None).plinko_open(), "never asked");
+    assert!(GameRoom::new(None).plinko_open(), "never asked");
     rig.room.solo_dir = rig.dir.clone();
-    let open = Closed { plinko: true, ..Closed::default() };
-    rig.room.heard_closed(&open);
-    assert!(rig.room.plinko_open());
-    assert!(GameRoom::new(rig.dir.clone()).plinko_open(), "kept for when the site can't be reached");
+    std::fs::write(rig.dir.clone().unwrap().join(super::CLOSED_FILE), r#"{"held":["dice"],"early":[]}"#).unwrap();
+    assert!(GameRoom::new(rig.dir.clone()).plinko_open(), "an older app's file");
     (rig.room.lobby.filter, rig.room.lobby.chosen) = (Filter::Solo, Some(Choice::Page(Page::Plinko)));
-    rig.room.heard_closed(&Closed::default());
+    rig.room.heard_closed(&Closed { plinko: false, ..Closed::default() });
     assert_eq!((rig.room.plinko_open(), rig.room.lobby.filter, rig.room.lobby.chosen), (false, Filter::All, None));
-    assert!(!GameRoom::new(rig.dir.clone()).plinko_open());
+    assert!(!GameRoom::new(rig.dir.clone()).plinko_open(), "kept for when the site can't be reached");
+    rig.room.heard_closed(&Closed::default());
+    assert!(rig.room.plinko_open() && GameRoom::new(rig.dir.clone()).plinko_open());
 }
 
 #[test]
