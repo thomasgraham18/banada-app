@@ -17,6 +17,8 @@ use crate::shell::games::tabletop as top;
 
 /// The number shrinks this long on its way to where the chips go.
 const HOME: f64 = 0.48;
+/// The fire round it burns on this much longer.
+const COOLS: f64 = 0.25;
 /// A called hand comes this long after the hit (a small win's: sooner), and
 /// stamps in this long.
 const CALLED: f64 = 0.42;
@@ -225,6 +227,15 @@ impl Scene {
         self.flights.hurry(now);
         if let Some(call) = self.call.as_ref().map(|c| (c.name, c.under.clone())) {
             self.call(call.0, call.1);
+        }
+    }
+
+    /// Seconds until nothing of the big number is left, its fire included, once
+    /// it is sent home now.
+    pub fn number_leaves(&self) -> f64 {
+        match &self.count {
+            Some(c) if self.moves && self.number_up() => HOME + if c.burning { COOLS } else { 0.0 },
+            _ => 0.0,
         }
     }
 

@@ -548,7 +548,7 @@ pub(in crate::shell::games) fn poker_key(ui: &mut egui::Ui, places: &Places, loo
         _ => places.pick(19.0, 16.0),
     };
     let style = mono(places, size, if big { 0.07 } else { 0.03 }, true);
-    top::words(painter, shown.center(), Align2::CENTER_CENTER, shown.width() - places.len(12.0), words, &style, ink_of);
+    top::words(painter, shown.center(), Align2::CENTER_CENTER, shown.width() - places.len(20.0), words, &style, ink_of);
     if let Some((_, written)) = letter {
         // On the key's edge, clear of the words.
         let half = kbd_size(painter, places, written) / 2.0;

@@ -329,6 +329,12 @@ impl SoloTable {
         self.since = time;
     }
 
+    /// What a big win's number reads, until it is gone.
+    #[cfg(test)]
+    pub fn number(&self) -> Option<u64> {
+        self.table.number()
+    }
+
     /// Before the day it opens: the table with nobody at it.
     pub fn locked(&mut self, ui: &mut egui::Ui, desk: &Desk, covered: bool, time: f64) {
         self.table.advance(None, None, desk.moves, time);

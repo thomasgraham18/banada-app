@@ -204,6 +204,8 @@ pub struct Table {
     raise: Raise,
     /// Events of `Show` not yet drawn.
     pending: Vec<Event>,
+    /// Until then a win's number is on its way out: no keys or chips under it.
+    clears: f64,
     /// Chips on their way into your ring: how many, and when they are there.
     building: Vec<(u64, f64)>,
     /// Cards thrown in: from where (units), since when, and how they turn.
@@ -232,7 +234,7 @@ pub struct Table {
 impl Default for Table {
     /// Shows what is there at once: a visit, a game taken up again.
     fn default() -> Table {
-        Table { scene: Default::default(), show: Show::default(), raise: Raise::default(), pending: Vec::new(), building: Vec::new(), ghosts: Vec::new(), list: false, game: 0, settle: true, cheered: 0, ground: egui::layers::ShapeIdx(0), dealt: Vec::new(), chats: Vec::new(), #[cfg(test)] faces: Vec::new() }
+        Table { scene: Default::default(), show: Show::default(), raise: Raise::default(), pending: Vec::new(), clears: f64::NEG_INFINITY, building: Vec::new(), ghosts: Vec::new(), list: false, game: 0, settle: true, cheered: 0, ground: egui::layers::ShapeIdx(0), dealt: Vec::new(), chats: Vec::new(), #[cfg(test)] faces: Vec::new() }
     }
 }
 
@@ -341,6 +343,18 @@ impl Table {
         self.dealt.iter().find(|(own, _)| (own.start.0..own.end.0).contains(&i)).map(|d| d.1)
     }
 
+    /// The big number goes to your chips; its place is free once it is gone.
+    fn number_home(&mut self, places: &Places) {
+        self.clears = self.scene.now() + self.scene.number_leaves();
+        let home = self.scene.poker_home(places);
+        self.scene.home_count(home);
+    }
+
+    /// Is a win's number, or what is left of its fire, where the keys are?
+    fn numbered(&self) -> bool {
+        self.scene.number_up() || self.scene.now() < self.clears
+    }
+
     /// `Scene::card`, and a note of what it painted.
     fn deal(&mut self, painter: &egui::Painter, places: &Places, id: impl Hash + Debug + Copy, rest: Rect, card: Card, dim: bool) {
         let from = painter.add(Shape::Noop);
@@ -397,8 +411,7 @@ impl Table {
 
         // Over with the hand, over with its number.
         if !matches!(input.phase, Phase::Hand) && self.scene.number_up() {
-            let home = self.scene.poker_home(places);
-            self.scene.home_count(home);
+            self.number_home(places);
         }
         // Space, or a click on the bare table, ends a count at once, and then
         // brings the next hand.
@@ -422,11 +435,20 @@ impl Table {
             self.show.skip(self.scene.now());
             ui.ctx().request_repaint();
         }
+        if self.scene.now() < self.clears {
+            ui.ctx().request_repaint();
+        }
         // The table's next step comes by itself.
         if let Some(at) = self.show.next_at() {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((at - self.scene.now()).max(0.0)));
         }
         pressed
+    }
+
+    /// What a big win's number reads, until it is gone.
+    #[cfg(test)]
+    pub fn number(&self) -> Option<u64> {
+        self.scene.count_reads().filter(|r| r.1 > 0).map(|r| r.0)
     }
 
     /// The shared cards as they lie, and all the chips in the pot and before

@@ -71,7 +71,7 @@ fn kinds(save: &IglooSave) -> Vec<(String, bool, Act)> {
     let chips = ("Chips".to_owned(), true, Act::Kind(Kind::Chips));
     let bets = money::BUY_INS.into_iter().map(|n| {
         let kind = Kind::Shells(n);
-        let words = if pot::terms(save, n).1 { stake_time(n).1.trim_start_matches("a ").trim_start_matches("an ").to_owned() } else { format!("Bet {}", pot::price(save, n).short()) };
+        let words = if pot::terms(save, n).1 { stake_time(n).1.trim_start_matches("a ").trim_start_matches("an ").replace("day's work", "workday") } else { format!("Bet {}", pot::price(save, n).short()) };
         (words, money::can_buy(save, kind), Act::Kind(kind))
     });
     std::iter::once(chips).chain(bets).collect()
@@ -163,7 +163,7 @@ impl FriendsSide {
         };
         let can_sit = self.free() && money::can_buy(save, kind) && seated < SEATS && !answer.settling;
         let go = match me {
-            None => drawn::Go { words: "Take a seat", under: &price, space: price.is_empty(), enabled: can_sit },
+            None => drawn::Go { words: "Take a seat", under: &price, space: price.is_empty() && seated < SEATS, enabled: can_sit },
             Some(_) => drawn::Go { words: "Deal", under: "", space: true, enabled: seated >= 2 && self.free() && !answer.settling },
         };
         let wins = wins(desk, friends, answer);

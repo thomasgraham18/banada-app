@@ -31,6 +31,7 @@ impl Table {
     pub(super) fn keys(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input, legal: Option<Legal>) -> Option<Pressed> {
         match &input.phase {
             Phase::Lobby(lobby) => self.lobby(ui, places, input, lobby),
+            Phase::Over { .. } if self.numbered() => None,
             Phase::Over { go, .. } => rack::go(ui, places, go, "", false, !input.covered).then_some(Pressed::Go),
             Phase::Hand if input.leaving => self.leaving(ui, places, input),
             Phase::Hand => self.hand_keys(ui, places, input, legal),
@@ -71,7 +72,7 @@ impl Table {
         let some = legal.filter(|l| l.raise.is_some());
         let to = some.and_then(|l| self.raise.to(&l));
         // A big win's number stands where the chips and the moves are.
-        let number = self.scene.number_up();
+        let number = self.numbered();
         if !input.lesson && !number {
             self.rack(ui, places, input, legal);
         }

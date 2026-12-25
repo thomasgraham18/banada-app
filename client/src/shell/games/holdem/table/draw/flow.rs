@@ -51,8 +51,7 @@ impl Table {
                 What::NewHand => {
                     self.scene.flights.clear();
                     self.scene.skip_count();
-                    let home = self.scene.poker_home(places);
-                    self.scene.home_count(home);
+                    self.number_home(places);
                     self.building.clear();
                     self.ghosts.clear();
                     self.scene.play(Clip::Deal);

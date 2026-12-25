@@ -170,6 +170,25 @@ fn space_and_enter_go_on_in_the_lesson() {
     assert_eq!(said(&mut rig), third);
 }
 
+/// The next hand's chips and keys came up under a win's burning number.
+#[test]
+fn the_keys_wait_for_a_wins_number_and_its_fire() {
+    let mut rig = Rig::new("jackpot");
+    let (mut gone, mut read, mut back) = (None, 0, false);
+    for _ in 0..600 {
+        let said = rig.frame().to_uppercase();
+        if let Some(n) = rig.page.solo.number() {
+            (gone, read) = (Some(rig.time), read.max(n));
+        }
+        // Its fire goes out after it.
+        let Some(gone) = gone else { continue };
+        let keys = said.lines().any(|l| l == "RAISE" || l == "UNDO" || l == "NEXT GAME");
+        assert!(!keys || rig.time > gone + 0.15, "{read} at {} and the keys at {}", gone, rig.time);
+        back |= keys;
+    }
+    assert!(read >= 1000 && back, "{read} {back}");
+}
+
 /// "Two pair, you" stood in the list before a shared card lay there.
 #[test]
 fn the_list_of_hands_marks_only_what_the_cards_shown_make() {
