@@ -542,7 +542,7 @@ impl Cards {
             chosen: modes.iter().position(|m| *m == mode).unwrap_or(0),
             right: Some("Rules"),
             // The room's sound, where the build has it.
-            also: crate::services::place_sounds::has_room().then(|| if desk.settings.get().skip_room_sound { "Room sound off" } else { "Room sound on" }),
+            also: tabletop::room_sound(desk.settings),
             save: &shown,
             note: note.as_ref().map(|(words, color)| (words.as_str(), *color)),
             // The daily hands keep no book.
@@ -565,8 +565,8 @@ impl Cards {
                 self.solo.leave();
                 ui.ctx().request_repaint();
             }
-            Some(Top::Also) => {
-                desk.settings.update(|s| s.skip_room_sound = !s.skip_room_sound);
+            Some(Top::Also(_)) => {
+                tabletop::turn_room_sound(desk.settings);
                 ui.ctx().request_repaint();
             }
             Some(Top::Book) => {

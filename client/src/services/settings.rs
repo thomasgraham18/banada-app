@@ -528,7 +528,7 @@ pub struct Settings {
     pub music_volume: Option<u8>,
     /// The music around Banada is paused (the key in the title bar).
     pub pause_music: bool,
-    /// No wind and fire in the room at Igloo 21. Its volume is `place_volume`.
+    /// No wind and fire in the igloo, at every game played there. Its volume is `place_volume`.
     pub skip_room_sound: bool,
     /// Home stays quiet: no wind, fire or steps.
     pub skip_place_sounds: bool,

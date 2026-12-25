@@ -323,12 +323,14 @@ impl Plinko {
         let mut seen = desk.igloo.get().clone();
         seen.shells = logic::shown(&seen, self.board.held());
         let stage = Stage::new(ui.ctx(), area);
+        let mut also = vec![if desk.settings.get().skip_card_sounds { "Sound off" } else { "Sound on" }];
+        also.extend(tabletop::room_sound(desk.settings));
         let row = TopRow {
             title: "Plinko",
             modes: &[],
             chosen: 0,
             right: Some("Rules"),
-            also: Some(if desk.settings.get().skip_card_sounds { "Sound off" } else { "Sound on" }),
+            also: &also,
             save: &seen,
             note: None,
             book: None,
@@ -340,7 +342,8 @@ impl Plinko {
         match tabletop::top_row_bare(&mut over, &stage, &row, desk.moves) {
             Some(Top::AllGames) => return Some(Nav::Go(Page::GameNight)),
             Some(Top::Right) => self.rules = !self.rules,
-            Some(Top::Also) => desk.settings.update(|s| s.skip_card_sounds = !s.skip_card_sounds),
+            Some(Top::Also(1)) => tabletop::turn_room_sound(desk.settings),
+            Some(Top::Also(_)) => desk.settings.update(|s| s.skip_card_sounds = !s.skip_card_sounds),
             _ => return None,
         }
         ui.ctx().request_repaint();
