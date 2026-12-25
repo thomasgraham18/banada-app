@@ -20,6 +20,7 @@ Semantic Versioning.
 - **Background music:** the quiet Kevin MacLeod tracks now play around the whole of Banada, with a neon **Music** key at the top to pause them (remembered) and a switch under Settings > Sound. Igloo 21's own song and Polar Pulse take over on their pages, and it stops while anything else plays or the window isn't in front.
 - **The igloo's fire crackles** softly under Hold'em and Brick by Brick too, and in the game room, and goes on as you walk from one to the next. The **Room sound** key is on their pages as well.
 - **A blackjack's cards glow** gold at Igloo 21 while the chips burst.
+- **Plinko** in Mr. Walrus's game room: drop a chip down the ice and it pays by the slot it lands in, up to 100 times the chip. Every drop helps fill his arch, which pours free chips. Fair games shows the odds of every slot.
 
 ### Changed
 - **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
@@ -40,11 +41,13 @@ Semantic Versioning.
 - **Mods looks new:** every game is on one wall, each with its own shelf of crates, and the mod you pick has a card with its buttons beside them. Drag a crate onto the card to install it.
 - The game room's list of games is now a board: each game says who is there or waiting when someone is, and its block moves when you point at it.
 - **Build on the Minecraft island** while the pack downloads: left click breaks a block, right click places it, middle click picks one. The igloo made room, and the trees, flag and fire are blocks too.
+- **Banada's own click:** buttons now make a key click of our own, made in code.
 - **Sound is balanced everywhere:** voices come through clearly over the music, sleepy buddies really whisper, and the wind and fire on Home stay behind the music.
 - The bar across the top writes every place's name in every window, the smallest one too.
 
 ### Fixed
 - At the two loudest volume settings a huge win could crackle. It stays clean now.
+- A buddy could go missing after the window was resized; it stays now.
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
 - The sharp crack in Igloo 21's room sound and in the campfire on Home is gone. The rest of the fire sounds as it did.
 - The chips that burst out on a blackjack at Igloo 21 fly every way now, not in two clumps.
@@ -52,6 +55,11 @@ Semantic Versioning.
 - Igloo 21: the colours in your chip stack are mixed instead of lying in rows.
 - Igloo 21: the key letters on Hit, Stand, Double, Split, Surrender and insurance sit on the button's corner.
 - Igloo 21: with a pair dealt, Double, Split and Surrender no longer cover the key letters on Hit and Stand.
+- Igloo 21: your chip stack and its fire no longer cover the side bet names.
+- Igloo 21: each new round the number keys start on the middle hand again, and the Deal key says the whole amount (277.5M, not 277M).
+- Igloo 21: "at the top" stays on its key in small windows, and Restack is written over the fire.
+- Igloo 21: you can bet the left or right hand first, or alone.
+- Igloo 21 friends' table: your buddy, its words and the React button keep clear of the rim and of the friend beside you.
 - Igloo 21: in some window sizes the discard pile, the card box, the rules and the friends' totals no longer lie over each other, and Bounty stays inside its arc.
 - Igloo 21: your buddy and the friends' words stay off the table's rim, the room's lines no longer cross the friends' felt, and a huge purse stays on one line in a narrow window.
 - A buddy's ribbon aura no longer ends in a straight edge beside its face.
@@ -67,8 +75,6 @@ Semantic Versioning.
   Hunter sits on his half-built wall and watches the work; his paw marks what pays for itself fastest.
 
 ### Added
-- **Plinko** in Mr. Walrus's game room: drop a chip down the ice and it pays by the slot it lands in, up to 100 times the chip. Every drop helps fill his arch, which pours free chips. Fair games shows the odds of every slot.
-- **Banada's own click:** buttons now make a key click of our own, made in code.
 - **Igloo 21 without the mouse:** press a chip's number again to bet it, Shift, Ctrl or Alt with a number drops it on a side bet, and the left and right arrows move between your hands. Space stands too, once you have let it rest.
 - **Igloo 21 has its own song when you play alone.** It never ends, a drum and ice notes join in as you put more down, and everything goes quiet when he turns a card that matters. Your Table music setting and volume work for it.
 - **Wins count up** at Igloo 21 when you play alone, a note higher with every chip. A big one trembles, a huge one burns, and Space or a click skips to the end.

@@ -125,7 +125,7 @@ pub(crate) fn shape(rect: Rect, to: TextureId, shot: Shot) -> Shape {
             }
             // SAFETY: as above; what it changes that egui doesn't set again
             // itself is put back.
-            if let Some(Err(e)) = card.as_mut().map(|c| unsafe { c.draw(gl, texture, &shot) }) {
+            if let Some(Err(e)) = card.as_mut().map(|c| unsafe { c.draw(gl, to, texture, &shot) }) {
                 ctx_failed(e);
             }
         })),
@@ -722,7 +722,7 @@ impl Card {
         }
     }
 
-    unsafe fn draw(&mut self, gl: &glow::Context, to: glow::Texture, shot: &Shot) -> Result<(), String> {
+    unsafe fn draw(&mut self, gl: &glow::Context, picture: TextureId, to: glow::Texture, shot: &Shot) -> Result<(), String> {
         let mut hash = DefaultHasher::new();
         (shot.px, shot.scale.to_bits(), shot.foot.map(f32::to_bits), shot.border, shot.tint.0, shot.tint.1.to_bits(), shot.fine, shot.snow.to_bits()).hash(&mut hash);
         shot.edge.map(|e| (e.low, e.high, e.strength.to_bits())).hash(&mut hash);
@@ -746,6 +746,9 @@ impl Card {
         for s in &shot.stars {
             (s.a.map(f32::to_bits), s.b.map(f32::to_bits), s.half.to_bits(), s.colour).hash(&mut hash);
         }
+        // The card gives a dropped picture's texture to the next one: without
+        // this, a buddy drawn there again looked already drawn and stayed blank.
+        picture.hash(&mut hash);
         let hash = hash.finish();
         if self.drawn.get(&to) == Some(&hash) {
             return Ok(());

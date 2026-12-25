@@ -22,6 +22,33 @@ use crate::{
 
 const WINDOWS: [(f32, f32); 6] = [(960.0, 660.0), (1280.0, 800.0), (1366.0, 768.0), (1720.0, 1300.0), (1920.0, 1080.0), (3440.0, 1440.0)];
 
+/// Dropped, Best and Tonight in their longest words, against the rim.
+#[test]
+fn no_number_reaches_the_rim() {
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let mut longest: Vec<String> = (0..76).flat_map(|n| [1u64, 999].map(|k| format!("\u{2212}{}", Shells::pow10(n).times(k).words()))).collect();
+    longest.extend(["\u{2212}999,999".into(), format!("\u{2212}{}", Shells::PURSE.words()), Shells::from(u64::MAX).words()]);
+    let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+        for (w, h) in WINDOWS.into_iter().chain([(760.0, 1270.0), (1280.0, 1024.0)]) {
+            let lay = Layout::new(Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0)));
+            let rim = lay.rect(lay.board()).right() - lay.len(14.0);
+            let place = lay.rect(lay.stats()[2]);
+            for words in &longest {
+                let mut tall = lay.len(26.5);
+                for (part, size) in words.split(' ').zip([super::rack::stat_size(&lay), super::rack::STAT_NAME]) {
+                    let part = ui.painter().layout_no_wrap(part.to_owned(), super::brush::mono(super::brush::font_size(&lay, size)), egui::Color32::WHITE);
+                    tall += part.size().y;
+                    let right = place.center().x + part.size().x / 2.0;
+                    assert!(right + lay.len(14.0) < rim, "{w}x{h}: {words} ends {} from the rim", rim - right);
+                }
+                assert!(tall <= place.height() + 1.0, "{w}x{h}: {words} is {tall} tall in {}", place.height());
+            }
+        }
+    });
+    out.textures_delta.clear();
+}
+
 /// The left lamp may point at any slot and never shines on a chip.
 #[test]
 fn no_chip_is_ever_in_a_beam() {
@@ -191,6 +218,8 @@ fn an_empty_purse_gets_mr_walrus_then_a_word() {
     assert_eq!(save.shells, crate::games::economy::WALRUS_TO);
     save.shells = 3u32.into();
     assert_eq!(says(&mut save, &mut board, &mut run), [logic::SMALLER]);
+    save.shells = Shells::ZERO;
+    assert_eq!(says(&mut save, &mut board, &mut run), [logic::EMPTY]);
 }
 
 #[test]
@@ -288,6 +317,17 @@ fn a_number_is_typed_in() {
     }
     let lay = page.lay.expect("drawn");
     let at = lay.rect(lay.keys(124.0).many.value).center();
+    // The wheel works right on the number, and on the keys beside it.
+    let turn = |delta| egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: vec2(0.0, delta), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Default::default() };
+    for (spot, delta, many) in [(at, 1.0, 25), (lay.rect(lay.keys(124.0).many.more).center(), 1.0, 50), (at, -1.0, 25)] {
+        frame(&mut page, &mut igloo, vec![egui::Event::PointerMoved(spot)]);
+        for _ in 0..8 {
+            frame(&mut page, &mut igloo, Vec::new());
+        }
+        frame(&mut page, &mut igloo, vec![turn(delta)]);
+        frame(&mut page, &mut igloo, Vec::new());
+        assert_eq!(igloo.get().plinko.many, many);
+    }
     let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
     frame(&mut page, &mut igloo, vec![egui::Event::PointerMoved(at), button(true)]);
     frame(&mut page, &mut igloo, vec![button(false)]);

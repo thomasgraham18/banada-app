@@ -107,7 +107,8 @@ fn pack_voices(folder: Option<&Path>) {
             clips.push(format!("({name:?}, {line:?}, {})", packed(&clip)));
         }
     }
-    generated("voices.rs", format!("const CLIPS: &[(&str, &str, &[u8])] = &[{}];\n", clips.join(", ")));
+    // `static`, so that there is one of each: `voices.rs` knows a take by where it lies.
+    generated("voices.rs", format!("static CLIPS: &[(&str, &str, &[u8])] = &[{}];\n", clips.join(", ")));
 }
 
 fn pack_places(folder: Option<&Path>) {

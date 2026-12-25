@@ -166,9 +166,11 @@ pub fn pops(brush: &Brush, board: &Board) {
         let y = lay.slots - 26.0 - (p.k % 2) as f32 * 34.0 - if born > 0.3 { 14.0 } else { born * 46.0 } - (age - 0.5).max(0.0) * 40.0;
         let alpha = ((1.1 - age) * 2.5).clamp(0.0, 1.0);
         let size = if PAYS[p.k] >= 100 { 26.0 } else { 19.0 } + 5.0 * board.keys[p.k].heat.min(2.0);
-        let x = lay.slot_x(p.k).clamp(lay.cx - lay.half + 60.0, lay.cx + lay.half - 60.0);
         let words = plus(p.sum);
         let galley = brush.painter.layout_no_wrap(words, mono(brush.font(size)), Color32::PLACEHOLDER);
+        // Never over the rim, however long.
+        let most = (lay.half - 30.0 - galley.size().x / 2.0 / lay.u).max(0.0);
+        let x = lay.cx + (lay.slot_x(p.k) - lay.cx).clamp(-most, most);
         let at = brush.at(x, y) - galley.size() / 2.0;
         let out = brush.len(3.0);
         for i in 0..8 {
@@ -220,7 +222,7 @@ pub fn banner(brush: &Brush, board: &Board, moves: bool) {
         brush.painter.fonts_mut(|f| Shape::text(f, at, Align2::CENTER_CENTER, text, font, color))
     };
     show(words(c - vec2(0.0, brush.len(28.0)), "100\u{d7}", kit::script(brush.font(92.0)), faded(0xfff3e0, alpha)));
-    show(words(c + vec2(0.0, brush.len(58.0)), &plus(sum), mono(brush.font(44.0)), faded(MINT, alpha)));
+    show(words(c + vec2(0.0, brush.len(58.0)), &plus(sum), mono(brush.font(44.0f32.min(740.0 / plus(sum).chars().count() as f32))), faded(MINT, alpha)));
 }
 
 /// The sparks that jump between two chips at the side.

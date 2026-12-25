@@ -135,7 +135,7 @@ fn what_is_written_at_the_top_keeps_clear_of_his_cards() {
 /// The app's own room at the six window sizes it is checked at, and the tall
 /// half-screen one.
 fn windows() -> impl Iterator<Item = (bool, Places)> {
-    let sizes = [(960.0, 660.0), (1280.0, 720.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0), (960.0, 1200.0), (830.0, 660.0), (1000.0, 1400.0), (1280.0, 800.0)];
+    let sizes = [(960.0, 660.0), (1280.0, 720.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0), (960.0, 1200.0), (830.0, 660.0), (1000.0, 1400.0), (1280.0, 800.0), (1720.0, 1300.0), (3440.0, 1440.0)];
     sizes.into_iter().flat_map(|(w, h): (f32, f32)| {
         let room = Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0));
         [(false, Places::long(room)), (true, Places::friends(room))]
@@ -217,7 +217,8 @@ fn buddies_and_their_names_stand_on_the_felt() {
         let edge = crate::shell::games::full_table::ice::long_outline(&p, -2.0, 0.0);
         let mut things = Vec::new();
         let (foot, b) = p.me(friends);
-        things.push(("you".to_owned(), Rect::from_min_max(pos2(foot.x - b * 0.4, foot.y - b), pos2(foot.x + b * 0.4, foot.y))));
+        // Tail and all.
+        things.push(("you".to_owned(), Rect::from_min_max(pos2(foot.x - b * 0.65, foot.y - b), pos2(foot.x + b * 0.65, foot.y))));
         if friends {
             for i in 0..4 {
                 // The buddy, and the name and what goes on under it.
@@ -236,4 +237,20 @@ fn buddies_and_their_names_stand_on_the_felt() {
         }
     }
     assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+#[test]
+fn the_react_button_keeps_clear_of_the_near_friend_and_the_keys() {
+    for (friends, p) in windows() {
+        if !friends || p.narrow() && p.tall() {
+            continue;
+        }
+        let size = format!("{}x{}", p.rect.width(), p.rect.height() + 36.0);
+        let (foot, b) = p.seat_buddy(0);
+        let near = Rect::from_min_max(pos2(foot.x - b * 0.65, foot.y - b), pos2(foot.x + b * 0.65, foot.y));
+        assert!(!meet(p.react(), near), "{size}: {:?} on {near:?}", p.react());
+        for key in p.rack_buttons() {
+            assert!(!meet(p.react(), key), "{size}: {:?} on {key:?}", p.react());
+        }
+    }
 }

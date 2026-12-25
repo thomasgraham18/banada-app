@@ -211,6 +211,9 @@ impl Games {
     /// The game room and Game Night, on every page. Returns what to pop up.
     pub fn poll_room(&mut self, ctx: &egui::Context, signed_in: bool, friends: &[Friend], notes: &mut Notifications) -> Vec<room::News> {
         self.igloo.save_again(SAVE_AGAIN);
+        if let Some(left) = self.igloo.write_due() {
+            ctx.request_repaint_after(left);
+        }
         self.room.poll(ctx, signed_in, &mut self.igloo, friends, notes)
     }
 
@@ -1270,5 +1273,61 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Leaving a game is not quitting: whatever is played after it is kept,
+    /// also when Banada is not closed properly.
+    #[test]
+    fn what_is_played_after_leaving_a_game_is_kept() {
+        use crate::games::blackjack::{self, SideKind};
+        let dir = std::env::temp_dir().join(format!("banada-games-left-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let (mut settings, mut notes, mut time) = (settings(), Notifications::default(), 0.0);
+        let mut games = Games::new(Some(dir.clone()), &mut settings);
+        games.igloo.update(|s| s.shells = 250_000u32.into());
+        let mut drops = |games: &mut Games, settings: &mut SettingsStore| {
+            for down in [None, Some(true), Some(false), None] {
+                time += 0.05;
+                let events = down.map(|pressed| egui::Event::Key { key: egui::Key::Space, physical_key: None, pressed, repeat: false, modifiers: Default::default() });
+                let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 810.0))), time: Some(time), focused: true, events: events.into_iter().collect(), ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let mut desk = Desk { igloo: &mut games.igloo, settings: &mut *settings, notes: &mut notes, moves: true, village: &mut games.village };
+                    games.plinko.show(ui, &mut desk);
+                });
+                out.textures_delta.clear();
+            }
+        };
+        let every = [Page::Plinko, Page::Igloo21, Page::Bricks, Page::Holdem, Page::PolarPulse, Page::Levels, Page::GameNight, Page::Fair, Page::Pantry, Page::SnowMarket, Page::Plinko];
+        for (round, page) in every.into_iter().enumerate() {
+            drops(&mut games, &mut settings);
+            games.left(page);
+            games.igloo.update(|s| {
+                blackjack::deal_at_home_places(s, &[(10, [0; 3])], &[1], SideKind::Bounty, || round as u64).unwrap();
+                while s.table.playing() {
+                    blackjack::decline(s);
+                    blackjack::stand(s);
+                }
+            });
+            drops(&mut games, &mut settings);
+            games.left(Page::Plinko);
+            let since = std::time::Instant::now();
+            while !games.igloo.on_disk() {
+                assert!(since.elapsed().as_secs() < 5, "nothing is saved any more after leaving game page {round}");
+                std::thread::yield_now();
+            }
+            // As another Banada would find it now, without this one closing.
+            let (now, found) = (games.igloo.get().clone(), Igloo::open(Some(dir.clone()), &settings.get().install_id));
+            assert_eq!((found.get().shells, &found.get().plinko, &found.get().table), (now.shells, &now.plinko, &now.table), "after leaving game page {round}");
+        }
+        assert_eq!(games.igloo.get().plinko.dropped, 2 * every.len() as u64);
+        drops(&mut games, &mut settings);
+        let now = games.igloo.get().clone();
+        drop(games);
+        let again = Igloo::open(Some(dir.clone()), &settings.get().install_id);
+        assert_eq!((again.get().shells, &again.get().plinko), (now.shells, &now.plinko));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -398,10 +398,10 @@ impl Room {
         self.rings -= 1;
         // Left as the real part and right as the other: one way back for both.
         let mut sum: [Wave; 2] = [[[0.0; 2]; WIDE]; 2];
-        for ear in 0..2 {
+        for (ear, sum) in sum.iter_mut().enumerate() {
             for (i, wall) in self.tail[ear].iter().enumerate() {
                 let past = &self.past[ear][(self.newest + i) % parts];
-                for ((s, &a), &b) in sum[ear].iter_mut().zip(past).zip(wall) {
+                for ((s, &a), &b) in sum.iter_mut().zip(past).zip(wall) {
                     let t = times(a, b);
                     s[0] += t[0];
                     s[1] += t[1];
