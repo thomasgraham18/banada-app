@@ -213,6 +213,11 @@ fn the_walrus_answers_only_when_asked_and_by_the_book() {
         let desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: false, village: &mut Default::default() };
         cards.ask(&desk);
         assert_eq!(cards.solo.asked, answer, "{state}");
+        // His view is what he says, during the insurance question too (#67).
+        if let Some(said) = answer {
+            let words = painted(&mut cards, &mut igloo, &mut settings);
+            assert!(words.iter().any(|w| w == said), "{state}: {words:?}");
+        }
     }
 }
 

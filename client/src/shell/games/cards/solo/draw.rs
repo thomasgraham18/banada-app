@@ -139,7 +139,8 @@ fn walrus_says(frame: &Frame, solo: &Solo, aside: Option<&str>) -> String {
         return "Let me see...".into();
     }
     if table.current().is_some_and(|r| r.asks) {
-        return "An ace. Care to insure?".into();
+        // Asked for his view, he gives it.
+        return solo.asked.unwrap_or("An ace. Care to insure?").to_owned();
     }
     if let Some(asked) = solo.asked {
         return asked.to_owned();
@@ -689,7 +690,8 @@ fn question(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Opt
     kit::guide::mark(ui, crate::shell::tour::CARDS, rack::with_letters(ui, places, no, false), kit::guide::Side::Above);
     rack::resting_keys(ui, places);
     let mut pressed = None;
-    if rack::answer_button(ui, places, no, "No thanks", "", ready, false) {
+    let spaced = rack::space_declines(ui, ready && ui.is_enabled());
+    if rack::answer_button(ui, places, no, "No thanks", "", ready, false) || spaced {
         pressed = Some(Reply::Decline);
     }
     if rack::answer_button(ui, places, offer, q.shows, &q.yes, ready && (even || can_insure), true) {
