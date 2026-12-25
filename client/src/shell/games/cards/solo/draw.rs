@@ -63,7 +63,10 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
         solo.show.as_ref().map_or(empty, |s| {
             // A split row from another place can reach over there too.
             let at: Vec<_> = (0..s.hands.len()).map(|h| s.at(h)).collect();
-            s.hands.iter().all(|h| h.spot != 0) && (empty || s.stage < At::Cleared) && places.leaves_the_column(&at)
+            // (A bet put there for the next round counts while the last one is
+            // still being cleared away.)
+            let waits = betting && !solo.dealing() || s.stage >= At::Cleared;
+            s.hands.iter().all(|h| h.spot != 0) && (empty || !waits) && places.leaves_the_column(&at)
         })
     };
     solo.scene.row = solo.show.as_ref().filter(|s| s.stage < At::Cleared).and_then(|s| {
