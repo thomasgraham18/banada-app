@@ -164,7 +164,7 @@ fn seen_by(ui: &mut egui::Ui, size: Size, desk: &mut Desk) {
     head(ui, size, "On your Discord profile");
     ui.add_space(size.px(8.0));
     ui.spacing_mut().item_spacing.y = 0.0;
-    seen(ui, size, !s.hide_from_discord, Sticker::IconHome, "Playing Banada", "or your Minecraft pack");
+    seen(ui, size, !s.hide_from_discord, Sticker::IconHome, "Playing Banada", "your game and how it's going");
     seen(ui, size, s.discord_show_game && !s.hide_from_discord, Sticker::Igloo21, "Playing Balatro", "from Steam");
 }
 

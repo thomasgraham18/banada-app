@@ -1,5 +1,5 @@
 //! The page with made-up mods: that it fits at every size, that a crate dropped
-//! in the toolbox does what the button does, and where an install ends up.
+//! on the card does what the button does, and where an install ends up.
 
 use std::sync::mpsc::{self, Sender};
 
@@ -70,8 +70,6 @@ fn mods(views: Vec<GameView>) -> (Mods, Sender<Event>) {
 
 fn picked(id: &str) -> Mods {
     let mut mods = mods(some_packs()).0;
-    let GameList::Loaded(rows) = &mods.games else { unreachable!() };
-    mods.selected_game = rows.iter().find(|r| r.view.entry.id == id).unwrap().view.entry.game_id().to_owned();
     mods.selected_pack = id.into();
     mods
 }
@@ -118,8 +116,8 @@ fn every_other_state_fits() {
     failed.games = GameList::Failed(banada_core::error::CONTENT_REJECTED.into());
     fits("list failed", failed);
     let mut nothing = picked("jet");
-    nothing.tab = Tab::Updates;
-    fits("empty tab", nothing);
+    nothing.filter = "no such thing".into();
+    fits("nothing found", nothing);
     let mut lost = picked("jet");
     if let Some(row) = lost.row_mut("jet") {
         row.view.folders.clear();
@@ -189,17 +187,17 @@ fn press(at: Pos2, pressed: bool) -> Input {
 
 #[test]
 #[cfg(debug_assertions)]
-fn a_crate_dropped_in_the_toolbox_is_the_same_as_the_button() {
+fn a_crate_dropped_on_the_card_is_the_same_as_the_button() {
     let mut mods = picked("camp");
     let mut window = Window::new();
     window.frame(&mut mods, Vec::new(), "");
     let crate_at = window.frame(&mut mods, Vec::new(), "Deep Pockets").1.unwrap().center();
-    // The toolbox is at the top of the right column.
-    let toolbox = pos2(1600.0 - 150.0, 200.0);
+    // The picked mod's crate is at the top of the right column.
+    let card = pos2(1600.0 - 240.0, 230.0);
     window.frame(&mut mods, vec![Input::PointerMoved(crate_at), press(crate_at, true)], "");
     window.frame(&mut mods, vec![Input::PointerMoved(crate_at + vec2(30.0, 0.0))], "");
-    window.frame(&mut mods, vec![Input::PointerMoved(toolbox)], "");
-    let action = window.frame(&mut mods, vec![press(toolbox, false)], "").0;
+    window.frame(&mut mods, vec![Input::PointerMoved(card)], "");
+    let action = window.frame(&mut mods, vec![press(card, false)], "").0;
     assert!(matches!(action, Some(Action::Install(view)) if view.entry.id == "packs"));
     // Let go anywhere else and nothing happens.
     window.frame(&mut mods, vec![Input::PointerMoved(crate_at), press(crate_at, true)], "");
@@ -242,7 +240,7 @@ fn an_install_ends_beside_its_mod() {
     let ask = FolderAsk { key: "GAME".into(), label: "game folder".into(), is_game: true, hint: String::new(), problem: None };
     worker.send(Event::NeedFolder { game_id: "packs".into(), ask }).unwrap();
     drain(&mut mods);
-    assert_eq!((mods.selected_game.as_str(), mods.selected_pack.as_str(), mods.filter.as_str()), ("Frost", "packs", ""));
+    assert_eq!((mods.selected_pack.as_str(), mods.filter.as_str()), ("packs", ""));
     assert!(question(match &mods.games {
         GameList::Loaded(rows) => rows,
         _ => unreachable!(),

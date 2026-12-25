@@ -14,6 +14,7 @@ mod lobby;
 mod solo;
 mod words;
 
+use crate::shell::presence::Scene;
 use super::{
     tabletop::{self as tt, Top, TopRow},
     *,
@@ -37,6 +38,15 @@ pub struct Holdem {
 }
 
 impl Holdem {
+    /// Where the page is, for Discord.
+    pub(super) fn scene(&self) -> Scene {
+        if !self.friends.on_screen() {
+            return Scene::Holdem;
+        }
+        let (friends, taken) = self.friends.company();
+        Scene::HoldemFriends { friends, taken, seats: banada_core::holdem::SEATS }
+    }
+
     pub fn left(&mut self) {
         self.list = false;
         self.solo = Default::default();

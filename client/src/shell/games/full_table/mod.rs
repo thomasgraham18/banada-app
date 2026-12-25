@@ -133,6 +133,8 @@ impl Nudge {
 /// or turning, and Mr. Walrus's move. It begins anew with `default`.
 #[derive(Default)]
 pub(super) struct Scene {
+    /// Mr. Walrus says nothing of his own here: the tour is talking.
+    pub hushed: bool,
     pub flights: Flights,
     motion: motion::Motion,
     /// The chip or pile in hand, and what the rack's chips say.
@@ -430,7 +432,9 @@ impl Scene {
     pub fn back(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, tilt: f32, after: f64) {
         if self.motion.appears(motion::key("back-in", id)) {
             card_sounds::play(Cue::Deal, self.now + after);
-            voices::walrus(voices::Line::Deal, 4, self.now);
+            if !self.hushed {
+                voices::walrus(voices::Line::Deal, 4, self.now);
+            }
         }
         let deal = self.motion.deal_after(motion::key("back-in", id), rest.center(), shoe::mouth(places), after);
         let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, angle: deal.angle + tilt, ..deal };
@@ -498,6 +502,14 @@ impl Scene {
         if self.moves {
             self.bursts.push((at, self.now));
             card_sounds::play(Cue::Burst, self.real);
+        }
+    }
+
+    /// Under each card at `rest` of the hand over `spot`: gold light, while its
+    /// blackjack bursts.
+    pub fn glow(&self, painter: &Painter, places: &Places, spot: Spot, rest: Rect) {
+        for (_, since) in self.bursts.iter().filter(|b| b.0 == spot) {
+            toys::glow(painter, places, rest, self.now - since);
         }
     }
 

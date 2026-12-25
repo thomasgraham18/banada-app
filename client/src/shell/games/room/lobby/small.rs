@@ -46,11 +46,11 @@ pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &
             title: (y + 26.0, 52.0),
             tabs: [width - 300.0, y + 4.0, 300.0, 44.0],
             top: y + 66.0,
-            how: Shelf { cols: ((width / 200.0) as usize).clamp(2, 6), row: 196.0, picture: 128.0, font: 18.0, told: false },
+            how: Shelf::small(),
             width,
         };
         hovered = picker(room, ui, at, &shelf, desk, seen, did);
-        let mut y = shelf.top + seen.tiles.len().div_ceil(shelf.how.cols) as f32 * shelf.how.row + 16.0;
+        let mut y = shelf.top + seen.tiles.len() as f32 * shelf.how.row + 16.0;
         if seen.tickets.len() > 1 {
             y += waiting::heading(ui, at, y, width, friends);
             y = tickets(ui, at, y, width, true, &seen.tickets, 1, did) + 16.0;

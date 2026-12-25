@@ -280,7 +280,7 @@ impl Scene<'_> {
         d.hat = d.hat.filter(|h| !same_spot(*h, item));
         d.stage = d.stage.max(Stage::Fledgling);
         // An aura reaches far over its buddy: smaller, so all of it fits.
-        let share = if d.buddy.aura.is_some() { 0.5 } else { 0.66 };
+        let share = if d.buddy.aura.is_some() { 0.6 } else { 0.66 };
         let own = (self.rect.height() * share / kit::buddy3d::tall(&d).max(0.8)).min(self.room.width() * 0.78);
         let time = buddy::alive(self.ui, &d, self.desk.moves);
         let foot = pos2(self.room.center().x, self.ground + self.rect.height() * 0.05);

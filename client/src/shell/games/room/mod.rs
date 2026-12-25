@@ -441,6 +441,11 @@ impl GameRoom {
         }
     }
 
+    /// What the site last said of the hands of the day.
+    pub(super) fn today(&mut self, line: Option<String>) {
+        self.lobby.today = line;
+    }
+
     pub(super) fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) -> Option<Nav> {
         self.on_screen = true;
         if !self.arrivals.fresh.is_empty() {

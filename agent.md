@@ -107,7 +107,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `features/mods/`:
   - `mod.rs`: state and task adapter, `busy`.
   - `worker.rs`: the one worker thread, commands and events (`Refresh { quiet }`, `changes()`).
-  - The page is drawn on `fit` (approved drawing): `page.rs` (games, crates on shelves, the question), `pick.rs` (toolbox, the picked mod, an install's progress), `job.rs` (one install's state), `view.rs` (what there is to show). Art: `ui/src/crate_art.rs`; shared page parts: `ui/src/fit/parts.rs` (hanging sign, facts, care buttons, state dot) and `fit/ask.rs` (a question card).
+  - The page is drawn on `fit` (approved drawing): `page.rs` (every game's shelf of crates on one wall, the question), `pick.rs` (the picked mod's card, an install's progress), `job.rs` (one install's state), `view.rs` (what there is to show), `made_up.rs` (`do "mods some|job|none|lost|broken|empty"` of the screen tests). Art: `ui/src/crate_art.rs`; shared page parts: `ui/src/fit/parts.rs` (hanging sign, facts, care buttons, state dot), `ui/src/keycap.rs` (the keys and the page's coral button) and `fit/ask.rs` (a question card).
 - `features/send/`: the Send files page and its task; `outbox.rs` keeps the list (waiting and sent) in `<data>\sent.json`, with each file's upload id so it resumes after a restart.
 - `features/downloads/`:
   - `mod.rs`: page and state.
@@ -116,7 +116,8 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - `history.rs`: `downloads.json`, last 50, `pack_id`/version.
 - `features/minecraft/`:
   - `page.rs` (with `page/`): the page, drawn on a `Fit` sheet: the pack's sign, its island (`banada_ui::island`:
-    built as far as the download is; friends playing stand on it, `crowd`), the one button (the sign's chain) and the
+    built as far as the download is, dug and built on with the game's own clicks, heard through `services/island_sounds.rs`;
+    friends playing stand on it, `crowd`), the one button (the sign's chain) and the
     questions (`page/ask.rs`). `made_up.rs`: its states for tests and `do minecraft`.
   - `mod.rs`: state; install/update/repair/remove of `Banada-<id>` as tasks; get Prism. Repair leaves changed settings alone (`minecraft::is_normal_change`, `leaving`) unless the player resets them, and names mods that aren't the pack's.
   - `servers.rs`: asks the packs' servers for their status every minute (`mccp_core::mcping`).
@@ -156,7 +157,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - `doorbell.rs`: `Doorbell`, one thread from start to quit (also in the tray) that always has a `/wait` out; `rings()` for the shell's `listen`: pack list → `content.check_soon`, app → `updates.check_soon`, gifts and visits → `friends.ask_now`. A gift, or a new Banada, found while hidden is a Windows pop-up. Off or old sites: it backs off and the timers do the work.
   - `help/`: a "Request help" session. `mod.rs`: the worker (check the site, get RustDesk, start it, post `/help`, watch until either side ends it) and `State`. `rustdesk.rs`: runs RustDesk from outside: edits its settings files (`%APPDATA%\RustDesk\config`; the friend's own values are saved in `<data>\remote-help\` and put back at the end, or when Banada next starts after a crash), runs `--server` in a job object that dies with Banada, and reads its log to know when the owner is connected. The password is new for each session and never logged. The download goes on from its `.part` after a break (a silent line is given up after 30 s), and a request that fails is posted as an `outcome` (action `help`) for the owner's Inbox. `history.rs`: the player's own past sessions for Activity's "Help from <owner>" list (asked for only while that page is open, at most every 5 minutes and after a session; 404 from an older site shows nothing).
   - `account.rs`: "Sign in with Discord" on this PC: the browser, the one-time listener on 127.0.0.1, and the session token in `signin.dat` (DPAPI; never in `settings.json` or the log). Posts for what friends share use `social_server()` and give the status to `heard`: only a 401 signs out, and only the session it was about. `Settings` keeps who it is (`account`), whose the buddy is (`buddy_of`), `sign_in_needed` and `door_later`. `sign_in_ready` is the last answer to `GET /auth/discord` (asked every 5 minutes; default no): until the site has a client secret nothing of signing in shows (`shell/sign_in.rs::offered`, `door`) and buddies go by install id.
-  - `discord.rs`: Rich Presence: tells the Discord app on this PC (its named pipe) what the profile shows. `APPLICATION` is the owner's Discord application "Banada" (public id); `PICTURE` is fetched by Discord from this public repo. What to show: `shell::discord_activity` (the pack being played, from `Feature::playing`; else, opted in with `discord_show_game`, a Steam or Epic game from `games_running`; else "In the app", which isn't said from the tray). `App::buddy_for_discord` adds the buddy in the corner: its picture comes from `assets/buddies/3d/` (0.32.0 and older, and the bot's posts, still take the old drawings one folder up; made by the ignored test `write_buddy_pictures` in `ui/src/buddy.rs`; run it again after changing how buddies look, and push before releasing). Off with `hide_from_discord`.
+  - `discord.rs`: Rich Presence: tells the Discord app on this PC (its named pipe) what the profile shows. `APPLICATION` is the owner's Discord application "Banada" (public id); the big pictures (`assets/discord/`, one per game) are fetched by Discord from this public repo, so a new one shows only once it is on main; a Get Banada button goes under every status. What to show: `shell::discord_activity` (the pack being played, from `Feature::playing`; else, opted in with `discord_show_game`, a Steam or Epic game from `games_running`; else where the player is in Banada, which isn't said from the tray: `shell/presence.rs`, Mr. Walrus's lines, true ones about finished hands only, read from the play counters, never a shell amount, a friend's name, a held-back game or anything of the hands of the day; `Games::discord_scene` says where). `App::buddy_for_discord` adds the buddy in the corner: its picture comes from `assets/buddies/3d/` (0.32.0 and older, and the bot's posts, still take the old drawings one folder up; made by the ignored test `write_buddy_pictures` in `ui/src/buddy.rs`; run it again after changing how buddies look, and push before releasing). Off with `hide_from_discord`.
   - `optins.rs`: the registry of sharing choices (`ALL`). Every new sharing is an opt-in there, off by default; Settings shows `offered()`, the ones that aren't cut.
   - `games_running.rs`: the game running on this PC, looked for every 15 s by its own thread, only while the opt-in is on and Discord shows Banada. Its name goes to Discord only: never to the site, reports or the log. The Mods page keeps its own watch (`watch_packs`) for the games its installed packs are in (`Feature::played`); that only counts towards the buddy's growth.
   - `processes.rs`: is a program running; `list` reads command lines and start times, `paths` the programs' full paths. `pc.rs`: reads this PC's `PcInfo` from Windows.
@@ -424,6 +425,12 @@ a server folder whose Java is `scripts/fake_java.py` (`scripts/fake_pack.py` wri
 updates run for real: in the server folder, `start-seconds` slows a start, and a mod with
 "crasher" in its name makes it fail.
 
+**The app's own sound:** a cloud PC has no sound card, but the app can write down what it plays. Build with
+`BANADA_SOUNDS`, start the client with `BANADA_UI_TEST_TAPE=<empty folder>`, play, then
+`python3 scripts/ui_tape.py <folder> out.wav [from] [to]` mixes it (needs numpy). First run `ui_tape.py focus`: songs, rooms
+and voices play only in the window in use, and are missing from the recording without it. Card, chip, voice and click sounds and
+Igloo 21's mixer are all in it; Windows' own output is not tested by it.
+
 **`do` commands** (the features' own code paths, scratch data only):
 - `pages`, `page <id>`, `state`.
 - `solo <hand|lost|pushed|bust|blackjack|split|both|four|insurance|even|surrendered|sides|beside|pair|places|places-over|bets>`: that hand on Igloo 21's solo table (`places`: three places mid hand; `bets`: three places with bets, not dealt).
@@ -446,8 +453,9 @@ updates run for real: in the server folder, `start-seconds` slows a start, and a
 - `wipe [everything]`: the owner's buddy wipe arrives: the hatch again.
 - `hands <intro|playing|insurance|over|last|board|picked|yesterday|off|signed-out|live>`: the hands of the day in Igloo 21,
   against a made-up site; `live` goes back to the real one. `crown [off]`: the player wears yesterday's crown.
-- `table <empty|seated|betting|asking|picking|ready|split|over|bonus|full|off|live>`: Igloo 21's friends' table against a
-  made-up site (it also puts the held shells in the igloo, and seats two friends for Home's line).
+- `table <empty|seated|betting|asking|picking|ready|split|over|bonus|full|off|win-huge|win-flip|win-rare|win-blackjack|live>`: Igloo 21's friends' table against a
+  made-up site (it also puts the held shells in the igloo, and seats two friends for Home's line). `win-*`: your own big
+  win as his turn begins (`win-huge` burns, `win-flip` turns his card slowly and he draws twice, `win-rare` three sevens).
 - `chess <new|picked|check|promote|capture|won|clocks>`: a table against the first friend's buddy, set up in that
   position (`clocks`: with the friends' live clocks). Squares are clickable by name, as "e2, White pawn".
 - `poker <new|turn|showdown|won|lost|locked|lesson [1-5]>`: Igloo Hold'em solo (`lesson`: the first-time explanation at that step).

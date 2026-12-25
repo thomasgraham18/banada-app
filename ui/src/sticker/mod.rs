@@ -7,6 +7,7 @@
 //! from the same picture (`finish::recolor_sticker`).
 
 mod files;
+pub mod moving;
 mod small;
 
 use eframe::egui::{
@@ -127,6 +128,13 @@ pub fn paint(painter: &Painter, rect: Rect, what: Sticker) {
 /// Standing with its foot at `foot`, a unit `per_unit` points long.
 pub fn place(painter: &Painter, foot: Pos2, per_unit: f32, what: Sticker, pose: Pose) {
     paint_in(painter, what.placed(foot, per_unit), what, pose);
+}
+
+/// Like `place`, bent sideways: its foot stays, and every point goes `lean`
+/// times its height to the left.
+pub fn bent(painter: &Painter, foot: Pos2, per_unit: f32, what: Sticker, lean: f32) {
+    let warp = |p: Pos2| pos2(p.x + lean * (p.y - foot.y), p.y);
+    paint_warped(painter, what.placed(foot, per_unit), what, Color32::WHITE, warp);
 }
 
 /// Standing with the bottom middle of its picture at `at`, `height` tall.

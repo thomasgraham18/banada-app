@@ -47,6 +47,7 @@ pub mod settings;
 pub mod sound;
 pub mod table_music;
 pub mod brick_sounds;
+pub mod island_sounds;
 pub mod card_sounds;
 pub mod clicks;
 pub mod voices;
