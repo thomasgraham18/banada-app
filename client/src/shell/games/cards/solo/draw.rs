@@ -358,7 +358,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
         let hand = ["left hand", "middle hand", "right hand"][at];
         if at != MIDDLE && on.main == 0 {
             let closed = (bets.mains() > 0 && free == 0).then_some("no shells");
-            if spot::add_hand(ui, places, place, &format!("Add a hand: {hand}"), open, closed) {
+            if spot::add_hand(ui, places, &solo.scene, place, &format!("Add a hand: {hand}"), open, closed) {
                 pressed = Some(Press::Ring(at));
             }
             continue;

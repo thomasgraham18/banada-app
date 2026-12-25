@@ -10,6 +10,12 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- Your chip corner is one L with no wall inside it, and your mouse stays on the chips you hold.
+- Chips stay where you let go, a flick throws them, and they bounce and roll. A mess stays until you pick it up or restack.
+- A burst pile stays burst: no chip pulls itself back into a stack.
+- An empty place at Igloo 21 is a neon plus instead of "+ hand".
+- With several split hands at Igloo 21, the cards stay much bigger.
+- A blackjack on an odd bet of 1-shell chips pays the half shell, rounded your way (25 pays 38).
 - **Brick by Brick:** when the ice is full, a loose brick you can't see melts first, not one you just knocked out by the pointer.
 - **Buddy names**: more unkind words are turned down.
 - **A new shell:** your shells are a pink and violet scallop now, everywhere they show.

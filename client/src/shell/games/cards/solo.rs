@@ -242,6 +242,12 @@ impl Solo {
         *self = self.kept();
     }
 
+    /// `places` for the hands lying there now.
+    fn sized(&self, places: Places) -> Places {
+        let longest = self.show.iter().flat_map(|show| &show.hands).map(|hand| hand.cards.len()).max();
+        Places { longest: longest.unwrap_or(0).min(u8::MAX.into()) as u8, ..places }
+    }
+
     /// Is what lies on the table still on its way to what the save says?
     pub fn busy(&self, table: &Table) -> bool {
         self.unsaved || self.show.as_ref().is_some_and(|s| s.stage < show::Stage::Result && s.next(table).is_some())
@@ -832,8 +838,10 @@ impl Cards {
         let places = Places::long(page);
         self.solo.scene.begin(time, desk.moves, &CHIPS.map(u64::from));
         self.solo.scene.look = desk.card_look();
-        self.solo.places = Some(places);
+        self.solo.places = Some(self.solo.sized(places));
         self.solo.advance(ui.ctx(), desk, time);
+        let places = self.solo.sized(places);
+        self.solo.places = Some(places);
         let busy = self.solo.busy(&desk.igloo.get().table);
         let aside = if self.solo.practice { None } else { self.aside(ui, desk, busy, time) };
         // R while the hand still lies there: on to the next, and the same bet.

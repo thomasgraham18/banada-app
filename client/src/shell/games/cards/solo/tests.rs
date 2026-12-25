@@ -742,3 +742,18 @@ fn a_pile_with_a_half_chip_says_it_on_the_way_home_too() {
     assert_eq!(solo.scene.flights.said(), [(62, Some(313u32.into()))]);
 }
 
+
+/// #3: between rounds the chips on the left place send the stack out of their
+/// way. A hand not yet dealt once counted as one playing elsewhere.
+#[test]
+fn bets_on_the_left_move_the_stack_out_of_their_way() {
+    let mut igloo = Igloo::open(None, "x");
+    igloo.update(|s| (s.shells, s.table_unit) = (Shells::pow10(9), 1u32.into()));
+    let mut settings = super::super::super::tests::settings();
+    let mut cards = Cards::default();
+    painted(&mut cards, &mut igloo, &mut settings);
+    assert!(cards.solo.scene.roomy, "nothing is bet");
+    cards.preview_places("bets", &mut igloo);
+    painted(&mut cards, &mut igloo, &mut settings);
+    assert!(!cards.solo.scene.roomy);
+}
