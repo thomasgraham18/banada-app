@@ -123,15 +123,10 @@ impl Levels {
         let art = fit.rect(middle - side / 2.0, top + 48.0, side, side);
         let response = ui.interact(art, ui.scope_id().with("emblem"), Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Your emblem"));
-        // The Master's head turns, where the page may move.
-        let time = (rank.is_master() && desk.moves && kit::smooth::watched(ui.ctx())).then(|| ui.input(|i| i.time));
-        if time.is_some() && ui.is_rect_visible(art) {
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / badge::FRAMES));
-        }
-        moving_emblem(&painter, art, &shown, time);
+        let standing = Standing { level: shown.level(), ..rules::standing(&save) };
+        emblem(&painter, art, &standing, who.dressed.branch(), true);
 
         let mut y = top + 48.0 + side + 62.0;
-        let standing = Standing { level: shown.level(), ..rules::standing(&save) };
         let title = if rank.is_master() { words(&standing) } else { format!("Level {}", shown.level()) };
         fit.title(&painter, middle, y, Align::Center, 78.0, wide - 16.0, &title);
         y = self.service(ui, fit, middle, y + 74.0, wide - 16.0, &standing, who.dressed.buddy.species);
@@ -367,7 +362,7 @@ impl Levels {
             let response = ui.interact(slot, ui.scope_id().with(("prestige", i)), Sense::hover());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, said.clone()));
             if earned {
-                badge::paint(&painter, slot, badge::beast(i + 1), badge::tier(TOP, false), None);
+                badge::paint(&painter, Rect::from_center_size(slot.center(), Vec2::splat(fit.len(64.0))), Badge::new(i + 1, TOP), None);
             } else {
                 let next = i == had;
                 let art = Rect::from_center_size(slot.center(), Vec2::splat(fit.len(if next { 80.0 } else { 66.0 })));

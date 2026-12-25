@@ -489,7 +489,7 @@ impl Felt {
         let tag_fits = |tag: f32| tag + painter.layout_no_wrap(info.name.clone(), font.clone(), kit::pal::warm_white()).size().x <= right - at;
         if let Some(standing) = info.standing.as_ref().filter(|s| tag_fits(levels::rank_tag_width(painter, emblem, s) + 3.0)) {
             let tag = levels::rank_tag_width(painter, emblem, standing) + 3.0;
-            levels::rank_tag(painter, pos2(at, name_y), emblem, standing);
+            levels::rank_tag(painter, pos2(at, name_y), emblem, standing, info.look.as_ref().map(Dressed::branch));
             at += tag;
         }
         let color = fade(if turn { kit::pal::cyan() } else { kit::pal::text() });

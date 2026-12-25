@@ -613,9 +613,9 @@ fn flip_mark(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32) -> bool {
 }
 
 /// The level badge in a square `side` across.
-fn emblem(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, side: f32, standing: &Standing) {
+fn emblem(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, side: f32, standing: &Standing, branch: Branch) {
     let rect = fit.rect(x, y, side, side);
-    levels::emblem(ui.painter(), rect, &levels::rank_of(standing));
+    levels::emblem(ui.painter(), rect, standing, branch, false);
     let response = ui.interact(rect, ui.scope_id().with("emblem"), Sense::hover());
     let words = levels::words(standing);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &words));
@@ -841,7 +841,7 @@ fn standing(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData, foot: &Foo
     let badge = if data.standing.is_some() { badge } else { 0.0 };
     fit.title(&painter, 44.0, 104.0, Align::Min, 150.0_f32.min(w * 0.208), size.x - 44.0 - badge - 20.0, &data.name);
     if let Some(standing) = &data.standing {
-        emblem(ui, fit, size.x - 12.0 - badge, 12.0, badge, standing);
+        emblem(ui, fit, size.x - 12.0 - badge, 12.0, badge, standing, data.dressed.branch());
     }
 
     if data.dressed.buddy.aura.is_none() {
@@ -963,7 +963,7 @@ fn lying(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData, foot: &Foot, 
     fit.title(&painter, x, 56.0, Align::Min, 82.0, wide - badge - 8.0, &data.name);
     let mut y = 114.0;
     if let Some(standing) = &data.standing {
-        emblem(ui, fit, x + wide - badge + 6.0, 10.0, badge, standing);
+        emblem(ui, fit, x + wide - badge + 6.0, 10.0, badge, standing, data.dressed.branch());
         level_row(ui, fit, x, y + 16.0, wide, (28.0, 18.0), standing, data);
         level_bar(fit, &painter, x, y + 34.0, wide, 11.0, standing, data, glow);
         levels_link(ui, fit.rect(x, y, wide, 56.0), foot, pressed);
@@ -992,7 +992,7 @@ fn strip(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) {
     let badge = if data.standing.is_some() { 66.0 } else { 0.0 };
     fit.title(&painter, x, 44.0, Align::Min, 60.0, wide - badge - 6.0, &data.name);
     if let Some(standing) = &data.standing {
-        emblem(ui, fit, x + wide - badge, 16.0, badge, standing);
+        emblem(ui, fit, x + wide - badge, 16.0, badge, standing, data.dressed.branch());
         let level = fit.words(&painter, x, 98.0, Align::Min, text_strong, 20.0, 0.0, kit::pal::warm_white(), wide, &levels::words(standing));
         let rank = dressed.branch().rank(ranks::level_of(standing));
         let rank = if standing.envelope.is_some() { "" } else { rank };
