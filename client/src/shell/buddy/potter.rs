@@ -6,7 +6,7 @@ use std::f32::consts::{PI, TAU};
 
 use banada_core::buddy::Moment;
 use banada_ui::{self as kit, sprite::Pose};
-use eframe::egui::{self, pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
 /// From one habit to the next, in seconds.
 pub const EVERY: f64 = 11.0;
