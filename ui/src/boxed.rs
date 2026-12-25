@@ -147,15 +147,16 @@ fn thin(ui: &Ui, rect: Rect, response: Response, galley: std::sync::Arc<egui::Ga
 
 /// A row of a list in a box, `wide` points: the chosen one is ringed.
 pub fn row(ui: &mut Ui, words: &str, wide: f32, chosen: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(wide, 36.0), Sense::click());
+    // A name longer than the list is wide takes a second line.
+    let galley = ui.painter().layout(words.to_owned(), text(15.5), Color32::PLACEHOLDER, wide - 18.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(wide, (galley.size().y + 14.0).max(36.0).round()), Sense::click());
     response.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, chosen, words));
     let color = if chosen || response.hovered() || response.has_focus() { crate::accent() } else { pal::text() };
     let painter = ui.painter();
     if chosen {
         painter.rect_stroke(rect, 11.0, Stroke::new(2.0, crate::accent()), StrokeKind::Inside);
     }
-    let galley = painter.layout_no_wrap(words.to_owned(), text(15.5), color);
-    painter.galley(pos2(rect.left() + 14.0, rect.center().y - galley.size().y / 2.0), galley, color);
+    painter.galley(pos2(rect.left() + 12.0, rect.center().y - galley.size().y / 2.0), galley, color);
     pointer(&response, true)
 }
 

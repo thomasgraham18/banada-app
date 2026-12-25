@@ -216,6 +216,7 @@ impl WinUtil {
             }, |this, ui, i| this.extra_height(ui, size, i));
             ui.add_space(size.px(28.0).round());
         }
+        whole_points(ui);
         !groups.is_empty()
     }
 
@@ -243,7 +244,9 @@ impl WinUtil {
                     let about = if about.is_empty() { 0.0 } else { pieces::lay(ui, size, about, text, 15.5, Color32::PLACEHOLDER, about_room).size().y };
                     (name.max(size.px(36.0)) + about + size.px(2.0) + extra.below + size.px(26.0)).max(size.px(62.0))
                 })
-                .fold(0.0, f32::max);
+                .fold(0.0, f32::max)
+                // Whole points, or everything under the row sits between pixels.
+                .ceil();
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), high), Sense::hover());
             ui.add_space(-ui.spacing().item_spacing.y);
             if !seen(ui, rect) {
@@ -448,20 +451,24 @@ fn dropdown(ui: &mut Ui, size: Size, item: &Item, options: &[String], current: O
     response.widget_info(|| WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{}: {label}", item.name)));
     let response = kit::cursor::over_key(response, true);
 
-    // Wide enough that the longest name stays clear of the scroll bar.
-    let wide = width.max(248.0) - 14.0;
+    // As wide as its field, edge to edge: the margins and outline come out of it.
+    let wide = width - 21.0;
+    // Under its field while there is room for a few rows there.
+    let under = (ui.ctx().content_rect().bottom() - field.bottom() - 40.0).clamp(150.0, 420.0);
     let shown = egui::Popup::menu(&response)
         .gap(12.0)
         .width(wide)
         .frame(boxed::frame(color, boxed::ROUND).inner_margin(egui::Margin { left: 7, right: 7, top: 7, bottom: 12 }))
         .show(|ui| {
-            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                ui.set_width(wide);
+            egui::ScrollArea::vertical().max_height(under).show(ui, |ui| {
+                // The rows leave the scroll bar its room inside the box.
+                let row = wide - kit::SCROLL_BAR_WIDTH;
+                ui.set_width(row);
                 ui.spacing_mut().item_spacing.y = 1.0;
                 // WinUtil's own "Default" means the same as leaving it.
                 let all = std::iter::once(("", "Leave as it is".to_owned())).chain(options.iter().filter(|o| *o != "Default").map(|o| (o.as_str(), nice(o))));
                 for (value, words) in all {
-                    if boxed::row(ui, &words, wide, current == value).clicked() && current != value {
+                    if boxed::row(ui, &words, row, current == value).clicked() && current != value {
                         picked = Some(value.to_owned());
                     }
                 }
@@ -477,6 +484,14 @@ fn dropdown(ui: &mut Ui, size: Size, item: &Item, options: &[String], current: O
         }
     }
     picked
+}
+
+/// Ends a list on a whole point: left between two, egui's test builds write
+/// "Unaligned" over the page.
+fn whole_points(ui: &mut Ui) {
+    let end = ui.cursor().top().max(ui.min_rect().bottom()).ceil();
+    ui.add_space(end - ui.cursor().top());
+    ui.expand_to_include_y(end);
 }
 
 /// Chris's picks, for tweaks or for built-in apps.
