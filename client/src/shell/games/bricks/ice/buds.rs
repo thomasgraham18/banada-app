@@ -47,15 +47,19 @@ impl Ice {
         self.place();
     }
 
-    /// Your buddy front right, friends in the other corners.
+    /// Your buddy front right, friends in the other corners; Hunter has the
+    /// front left one if he is on the ice.
     pub(super) fn place(&mut self) {
         let (hw, d0, d1) = (self.cam.hw, self.cam.d0, self.cam.d1);
-        let spots = [(0.55 - hw, d0 + 0.7), (1.0 - hw, d1 - 0.85), (hw - 0.55, d0 + 0.7), (2.3 - hw, d0 + 0.6)];
+        let mut spots = vec![(0.55 - hw, d0 + 0.7), (1.0 - hw, d1 - 0.85), (hw - 0.55, d0 + 0.7), (2.3 - hw, d0 + 0.6)];
+        if self.hunter_on_ice().is_some() {
+            spots.remove(1);
+        }
         let mut n = 0;
         for u in &mut self.buds {
             let (x, z) = if u.friend {
                 n += 1;
-                spots[(n - 1) % 4]
+                spots[(n - 1) % spots.len()]
             } else {
                 (hw - 1.0, d1 - 0.85)
             };
@@ -82,6 +86,9 @@ impl Ice {
 
     /// A brick flew into a buddy.
     pub(super) fn bumped(&mut self, id: u64, speed: f32, yours: bool) {
+        if id == super::hunter::ID && speed > 2.5 {
+            self.hunter_blinks();
+        }
         let Some(i) = self.buds.iter().position(|u| u.id == id) else { return };
         if speed > 2.5 && self.clock - self.buds[i].hit_at > 0.5 {
             self.buds[i].hit_at = self.clock;

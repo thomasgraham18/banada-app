@@ -25,6 +25,7 @@ pub(super) enum What {
     Cube,
     Brick(u64),
     Bud(usize),
+    Hunter,
     Block(usize),
     Nothing,
 }
@@ -86,6 +87,9 @@ impl Ice {
                 return What::Bud(i);
             }
         }
+        if self.hunter_on_ice().is_some() && self.hunter_rect().contains(at) {
+            return What::Hunter;
+        }
         self.block_at(at).map_or(What::Nothing, What::Block)
     }
 
@@ -105,6 +109,7 @@ impl Ice {
                 self.cheer_one(i, 5.0);
                 self.did.push(Did::Bud(self.buds[i].key.clone()));
             }
+            What::Hunter => self.hunter_blinks(),
             What::Block(i) => self.press_block(i),
             What::Nothing => self.tap_ice(at),
         }
@@ -292,6 +297,9 @@ impl Ice {
                 (x, z) = (w.x, w.z + CZ);
             }
         }
+        if y < 1.0 {
+            x = self.past_hunter(x, z);
+        }
         self.hand = Vector::new(x, y, z);
         self.trail.push((self.hand, self.clock));
         while self.trail.len() > 2 && self.clock - self.trail[0].1 > 0.09 {
@@ -324,6 +332,10 @@ impl Ice {
             What::Cube => egui::CursorIcon::PointingHand,
             What::Bud(i) => {
                 self.over = Some(Over::Bud(self.buds[i].key.clone()));
+                egui::CursorIcon::PointingHand
+            }
+            What::Hunter => {
+                self.over = Some(Over::Hunter);
                 egui::CursorIcon::PointingHand
             }
             What::Block(i) => {

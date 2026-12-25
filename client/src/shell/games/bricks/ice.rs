@@ -17,6 +17,7 @@ mod camera;
 mod cube;
 mod fx;
 mod hands;
+mod hunter;
 mod ink;
 mod paint;
 mod sim;
@@ -64,6 +65,7 @@ pub(super) enum Did {
 pub(super) enum Over {
     Block(usize),
     Bud(String),
+    Hunter,
 }
 
 /// What the page tells the ice each frame.
@@ -78,6 +80,8 @@ pub(super) struct Now<'a> {
     pub unit: f32,
     /// Room kept free at the top for the income, in points.
     pub head: f32,
+    /// Hunter's place beside the ice, in points. `None`: on the ice.
+    pub hunter: Option<Rect>,
     pub moves: bool,
     /// The Winter, for the lanterns' colour.
     pub night: u32,
@@ -90,6 +94,7 @@ pub(super) struct Ice {
     toys: Vec<toys::Toy>,
     cube: cube::Cube,
     buds: Vec<buds::Friend>,
+    hunter: hunter::Hunter,
     blocks: Vec<Block>,
     lit: Vec<arch::Lit>,
     fx: fx::Fx,
@@ -148,6 +153,7 @@ impl Ice {
         self.pointer(ui, &response, &cube);
         self.pass(passed);
         self.paint(ui);
+        self.show_hunter(ui);
         if kit::smooth::watched(ui.ctx()) && self.moving() {
             kit::smooth::next(ui.ctx());
         }
@@ -162,6 +168,7 @@ impl Ice {
         if !self.started || cam.area != area || cam.k != now.unit || cam.head != now.head {
             self.resize(area, now.unit, now.head);
         }
+        self.set_hunter(now.hunter);
         self.set_blocks(now.blocks);
         self.set_buds(now.buds);
         if self.thaw != self.thawed {
@@ -261,6 +268,7 @@ impl Ice {
     /// Block `i` of the arch has just been built.
     pub fn build(&mut self, i: usize) {
         self.light_block(i);
+        self.hunter_blinks();
         self.wake();
     }
 
@@ -356,6 +364,7 @@ impl Ice {
         match over {
             Over::Block(i) if *i < self.blocks.len() => self.block_rect(*i),
             Over::Bud(key) => self.bud_of(key).map_or(self.cam.area, |i| self.bud_rect(i)),
+            Over::Hunter => self.hunter_rect(),
             Over::Block(_) => self.cam.area,
         }
     }

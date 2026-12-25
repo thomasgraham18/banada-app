@@ -97,6 +97,12 @@ impl Camera {
         cam
     }
 
+    /// The same eye on something that stands by itself: the point (0, 0, 0)
+    /// lands on `at`, a unit there is `u` points.
+    pub fn on(at: Pos2, u: f32, k: f32, area: Rect) -> Camera {
+        Camera { area, k, u, f: u * DIST, origin: at, ..Camera::default() }
+    }
+
     pub fn see(&self, x: f32, y: f32, z: f32) -> Seen {
         let (sp, cp) = PITCH.sin_cos();
         let deep = DIST - (y * sp + z * cp);
