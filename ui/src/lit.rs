@@ -187,7 +187,7 @@ impl Posed {
         let p = &self.picture;
         let look = p.look.filter(|_| !ground);
         let (rainbow, stars) = match p.layers.first() {
-            Some((model, _)) if look.is_some() => buddy3d::extras(model, look, p.yaw, &p.held, scale, foot),
+            Some((model, _)) if look.is_some() => buddy3d::extras(model, look, p.yaw, crate::model::Lies::default(), &p.held, scale, foot),
             _ => (None, Vec::new()),
         };
         Shot { layers: p.layers.clone(), px, scale, foot, border: p.border, tint: ([0; 3], 0.0), edge: None, snow: 0.0, fine: gpu::fineness(px, scale * p.size), kind, rainbow, stars }

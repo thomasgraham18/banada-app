@@ -143,7 +143,7 @@ pub(super) fn add<'a>(ui: &egui::Ui, stage: &mut Stage<'a>, painter: &Painter, w
         let clock = stage.time;
         let (holds, tusk, court, sparkler) = (place.holds, place.tusk, place.court, place.sparkler);
         let dust = stage.dust(&dressed);
-        stage.stand_buddy(dressed, at, drawn, dust, move |painter, ground| {
+        stage.stand_buddy(dressed, at, drawn, dust, true, move |painter, ground| {
             art::paint_stage(painter, &dressed, standing(&dressed, ground, drawn), size, Pose::default(), time);
             // The newest trophy that moves stands beside whoever holds it.
             shelf::paint_in_hand(painter, ground + vec2(size * 0.46, 0.0), size * 0.36, holds, tusk);

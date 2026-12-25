@@ -1194,9 +1194,10 @@ impl BuddyUi {
         Self::does(Trick::ALL[(time / 21.0) as usize % known], t, size)
     }
 
+    /// A trick is made for one that looks to the right; at home it looks left.
     fn does(trick: Trick, t: f32, size: f32) -> Act {
         let (shift, pose) = tricks::at(trick, t);
-        Act { over: trick == Trick::Backflip, x: shift.x * size, lift: -shift.y * size, angle: pose.angle, scale: pose.scale, turned: pose.flip, next: 1.0 / 30.0, ..Act::default() }
+        Act { over: trick == Trick::Backflip, x: -shift.x * size, lift: -shift.y * size, angle: -pose.angle, scale: pose.scale, turned: pose.flip, next: 1.0 / 30.0, ..Act::default() }
     }
 
     /// Habit `habit`, `since` seconds after it began. `rest`: seconds until
@@ -1205,7 +1206,7 @@ impl BuddyUi {
         let len = potter::length(habit);
         if since < len {
             let (shift, pose, extra) = potter::at(habit, since / len);
-            return Act { habit: (since > 0.0).then_some(habit), x: shift.x * size, lift: -shift.y * size, angle: pose.angle, scale: pose.scale, turned: pose.flip, extra, next: 1.0 / 30.0, ..Act::default() };
+            return Act { habit: (since > 0.0).then_some(habit), x: shift.x * size, lift: -shift.y * size, angle: pose.angle, lies: pose.lies, scale: pose.scale, turned: pose.flip, extra, next: 1.0 / 30.0, ..Act::default() };
         }
         let (extra, fades) = potter::left(habit, since - len);
         Act { extra, next: if fades { 0.1 } else { rest }, ..Act::default() }
@@ -1642,11 +1643,14 @@ impl Act {
     fn on_card(mut self) -> Act {
         match self.habit {
             Some(habit) if potter::goes_right(habit) => self.turned = !self.turned,
-            // The other way round it would lie on its tail, in the air.
-            Some(8) | None => {}
-            Some(_) => (self.x, self.angle) = (-self.x, -self.angle),
+            _ => (self.x, self.angle) = (-self.x, -self.angle),
         }
         self
+    }
+
+    /// How far down on the snow it is, 0 to 1.
+    fn down(&self) -> f32 {
+        self.lies / potter::LAID.1
     }
 
     /// The short walk the other way, towards the rink, without the waddle.
@@ -1682,6 +1686,8 @@ struct Act {
     x: f32,
     lift: f32,
     angle: f32,
+    /// How far it is laid down on the snow (`Pose::lies`).
+    lies: f32,
     scale: Vec2,
     /// Looking away from the igloo.
     away: bool,
@@ -1705,7 +1711,7 @@ struct Act {
 
 impl Default for Act {
     fn default() -> Self {
-        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, over: false, habit: None, play: None, extra: None, lifted: false, dance: None, next: 60.0 }
+        Act { x: 0.0, lift: 0.0, angle: 0.0, lies: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, over: false, habit: None, play: None, extra: None, lifted: false, dance: None, next: 60.0 }
     }
 }
 

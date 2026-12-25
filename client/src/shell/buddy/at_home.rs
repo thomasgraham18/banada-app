@@ -69,7 +69,23 @@ impl Moment {
     /// Where its feet are now, and how large it is drawn.
     pub fn now(&self) -> (Pos2, f32) {
         let Stand { foot, k } = self.stand;
-        (pos2(foot.x + self.act.x * k, foot.y - self.act.lift * k), SIZE_AT_HOME * self.dressed.relative_size() * k)
+        let drawn = SIZE_AT_HOME * self.dressed.relative_size() * k;
+        (pos2(foot.x + self.act.x * k, foot.y - self.act.lift * k) + self.laid(drawn), drawn)
+    }
+
+    /// How far its feet are from where it stood while it lies in the snow, or is
+    /// on its way there.
+    fn laid(&self, drawn: f32) -> Vec2 {
+        if self.act.lies == 0.0 {
+            return Vec2::ZERO;
+        }
+        let (angle, back) = potter::LAID;
+        (potter::LAID_AT - banada_ui::buddy3d::lying(&self.dressed, angle, back).center().to_vec2()) * drawn * self.act.down()
+    }
+
+    /// It lies in the snow, or is on its way down or up.
+    pub fn lies(&self) -> bool {
+        self.act.lies > 0.0
     }
 
     /// It is doing more than standing there.
@@ -104,6 +120,7 @@ impl Moment {
             flip: act.away == act.turned,
             alpha: if self.asleep { 0.85 } else { 1.0 },
             angle: act.angle,
+            lies: act.lies,
             scale: act.scale,
             play: act.play,
             lifted: act.lifted,
@@ -111,11 +128,13 @@ impl Moment {
             dance: act.dance,
             emote: None,
             room: None,
+            busy: act.habit.is_some() || act.angle != 0.0,
         };
-        let foot = standing(&self.dressed, pos2(x, ground - act.lift * k), drawn);
+        let foot = standing(&self.dressed, pos2(x, ground - act.lift * k) + self.laid(drawn), drawn);
         // The angel it made lies under it; the rest is in front.
         let extra = |under: bool| {
             if let Some(extra) = act.extra.filter(|e| matches!(e, potter::Extra::Angel(_)) == under) {
+                let home = if under { home + potter::LAID_AT * drawn } else { home };
                 potter::paint(painter, extra, home, pos2(x, ground), drawn, act.turned, banada_ui::buddy3d::eyes(&self.dressed));
             }
         };
