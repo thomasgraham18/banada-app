@@ -49,6 +49,7 @@ Semantic Versioning.
 - Downloads shows a picture or the first lines of a text file before you fetch it, and marks what was put up in the last week. Banada Admin makes these when it publishes.
 
 ### Changed
+- Every button's words stand in its middle; the key that presses it is a small badge on its top left corner.
 - Buying one level now asks first when it takes most of your shells, as buying many does.
 - Your buddy has one rare line fewer.
 - **Mr. Walrus is a real 3D figure now**, everywhere he shows up: soft skin, a woven vest, ivory tusks, gold buttons, and eyes with lids that blink, wink and look around. No dark outline and no sticker edge. He moves just as he did.

@@ -1068,3 +1068,35 @@ mod split_tests {
         assert!(!stacks(200.0, 0.0));
     }
 }
+
+#[cfg(test)]
+mod hotkey_tests {
+    /// No button's words carry its hotkey ("Remove (X)", "Esc · Close"): the
+    /// key goes on the corner (`small_button_keyed`, the card tables' `badge`).
+    #[test]
+    fn no_label_has_its_hotkey_written_in_it() {
+        fn carries(line: &str) -> bool {
+            let keys = ["Esc", "ESC", "Enter", "ENTER", "Space", "SPACE"];
+            let bracketed = ('A'..='Z').map(|c| c.to_string()).chain(keys.map(String::from)).any(|k| line.contains(&format!("({k})\"")));
+            let led = keys.iter().any(|k| ["\\u{b7}", "\\u{2192}", "·", "→"].iter().any(|mark| line.contains(&format!("\"{k} {mark}"))));
+            bracketed || led
+        }
+        fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, found);
+                } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("widgets.rs") {
+                    let code = std::fs::read_to_string(&path).unwrap();
+                    found.extend(code.lines().enumerate().filter(|(_, l)| carries(l)).map(|(n, l)| format!("{}:{}: {}", path.display(), n + 1, l.trim())));
+                }
+            }
+        }
+        assert!(carries("small_button(\"Remove (X)\")") && carries("\"Esc \\u{b7} Close\""));
+        let mut found = Vec::new();
+        for dir in ["src", "../client/src", "../admin/src"] {
+            walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(dir), &mut found);
+        }
+        assert!(found.is_empty(), "a hotkey in a label:\n{}", found.join("\n"));
+    }
+}
