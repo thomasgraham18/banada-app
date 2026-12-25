@@ -103,6 +103,7 @@ Semantic Versioning.
 - On Home, names no longer cover the weather vane, the chimney or the star on a roof.
 - **Voices that had nowhere to play now do:** Ellie Mae pipes up at treat time and over a spring she has found, and Mr. Walrus has a few more things to say at his tables and when your buddy levels up.
 - **Mr. Walrus talks about your fold:** at Hold'em his words about folding now come when you fold, not when a buddy does.
+- **Mr. Walrus keeps his accent:** some of his table and tour lines are new takes. Two short tour moments are words only for now.
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
 - The sharp crack in Igloo 21's room sound and in the campfire on Home is gone. The rest of the fire sounds as it did.
 - The chips that burst out on a blackjack at Igloo 21 fly every way now, not in two clumps.

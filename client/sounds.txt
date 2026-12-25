@@ -555,14 +555,12 @@ voices/walrus-tour/03-treat-done.ogg
 voices/walrus-tour/04-bricks.ogg
 voices/walrus-tour/05-bricks-done.ogg
 voices/walrus-tour/06-cards.ogg
-voices/walrus-tour/07-cards-done.ogg
 voices/walrus-tour/08-useful.ogg
 voices/walrus-tour/09-end.ogg
 voices/walrus-tour/10-end-paid-before.ogg
 voices/walrus-tour/11-skipped.ogg
 voices/walrus-tour/12-first.ogg
 voices/walrus-tour/13-pressed.ogg
-voices/walrus-tour/14-reveal.ogg
 voices/walrus-tour/15-welcome-back.ogg
 voices/walrus-tour/16-downloading.ogg
 voices/walrus-tour/17-practice-twenty.ogg
