@@ -15,6 +15,7 @@ mod headline;
 mod latecomers;
 mod measures;
 mod players;
+mod plinko;
 mod report;
 mod rules;
 mod stakes;
