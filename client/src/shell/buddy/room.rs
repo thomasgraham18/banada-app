@@ -25,11 +25,14 @@ fn line(painter: &Painter, points: &[Pos2], width: f32, color: Color32) {
     painter.add(Shape::line(points.to_vec(), Stroke::new(width, color)));
 }
 
+/// How far down the big room its wall ends and its floor begins.
+pub(super) const WALL: f32 = 0.72;
+
 /// The big room, `w` by `h` units from the sheet's (0, 0). `dim`: whoever
 /// lives here is away.
 /// `round`: its corners that are the card's own.
 pub(super) fn big(painter: &Painter, fit: Fit, w: f32, h: f32, color: Color32, dim: bool, round: CornerRadius) {
-    let (x0, x1, y0, y1) = (0.13 * w, 0.87 * w, 0.0955 * h, 0.72 * h);
+    let (x0, x1, y0, y1) = (0.13 * w, 0.87 * w, 0.0955 * h, WALL * h);
     let at = |x: f32, y: f32| fit.pos(x, y);
     let [base, wall, floor] = walls();
     painter.rect_filled(fit.rect(0.0, 0.0, w, h), round, base);
@@ -83,7 +86,9 @@ pub(super) fn big(painter: &Painter, fit: Fit, w: f32, h: f32, color: Color32, d
         let to = at(near.0, near.1);
         tube(&[from + (to - from).normalized() * fit.len(8.0), to]);
     }
-    line(painter, &[at(0.0, h), at(w, h)], fit.len(3.0).max(1.0), color.gamma_multiply(if dim { 0.6 } else { 1.0 }));
+    // Not past the round corners of the card.
+    let inside = |round: u8| if round > 0 { 16.0 } else { 0.0 };
+    line(painter, &[at(inside(round.sw), h), at(w - inside(round.se), h)], fit.len(3.0).max(1.0), color.gamma_multiply(if dim { 0.6 } else { 1.0 }));
 }
 
 /// How a little room looks.

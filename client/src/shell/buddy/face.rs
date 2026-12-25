@@ -238,6 +238,8 @@ pub(in crate::shell) struct Stands {
     keys: Option<(f32, f32)>,
     /// How far to each side the walls are.
     walls: f32,
+    /// From the wall behind it to just before its front edge.
+    floor: egui::Rangef,
 }
 
 /// How far from the room's sides it stays with all of it: the picture ends at
@@ -284,12 +286,12 @@ impl Stands {
         // Two rows of words.
         let top = line_y + 36.0;
         let at = |up: f32| pos2(size.x / 2.0, size.y - up);
-        Stands { rest: (at(front), own), back: (at(up), own_back), top, keys: keys.then(|| (size.x / 2.0 - KEY_IN - KEY.x, size.y - if lying { KEY_UP_LYING } else { KEY_UP })), walls: size.x / 2.0 - EDGE }
+        Stands { rest: (at(front), own), back: (at(up), own_back), top, keys: keys.then(|| (size.x / 2.0 - KEY_IN - KEY.x, size.y - if lying { KEY_UP_LYING } else { KEY_UP })), walls: size.x / 2.0 - EDGE, floor: egui::Rangef::new(room::WALL * size.y, size.y - 12.0) }
     }
 
     fn on(self, fit: Fit) -> Stands {
         let on = |(foot, own): (Pos2, f32)| (fit.pos(foot.x, foot.y), fit.len(own));
-        Stands { rest: on(self.rest), back: on(self.back), top: fit.pos(0.0, self.top).y, keys: self.keys.map(|(x, y)| (fit.len(x), fit.pos(0.0, y).y)), walls: fit.len(self.walls) }
+        Stands { rest: on(self.rest), back: on(self.back), top: fit.pos(0.0, self.top).y, keys: self.keys.map(|(x, y)| (fit.len(x), fit.pos(0.0, y).y)), walls: fit.len(self.walls), floor: egui::Rangef::new(fit.pos(0.0, self.floor.min).y, fit.pos(0.0, self.floor.max).y) }
     }
 
     pub fn rest(&self) -> (Pos2, f32) {
@@ -316,10 +318,15 @@ impl Stands {
         (2.0 * self.walls / large.x.max(1.0)).min((low - self.top) / large.y.max(1.0)).min(1.0)
     }
 
+    /// Where the floor is seen, from top to bottom.
+    pub fn floor(&self) -> egui::Rangef {
+        self.floor
+    }
+
     /// The room itself, on the screen: for `Pose::room`.
     pub fn room(&self) -> Room {
         let around = |far: f32| egui::Rangef::point(self.rest.0.x).expand(far);
-        Room { walls: around(self.walls), keys: self.keys.map(|(beside, key)| (around(beside), key)), busy: false }
+        Room { walls: around(self.walls), keys: self.keys.map(|(beside, key)| (around(beside), key)) }
     }
 
     /// How far to the side it has to go not to be in a wall with a part of it
