@@ -231,7 +231,7 @@ pub(crate) fn paint_ghost(painter: &Painter, rect: Rect, what: Sticker, alpha: f
 
 /// Its shape alone over `rect`, in one colour.
 pub(crate) fn paint_shape(painter: &Painter, rect: Rect, what: Sticker, color: Color32) {
-    let texture = texture(painter.ctx(), what, SHAPE);
+    let texture = texture(painter.ctx(), what, SHAPE, rect.width());
     painter.add(quad(&texture, rect, color, &|p| p));
 }
 

@@ -128,6 +128,87 @@ const DRAW={
     if(m&&b){const p=.48/m.length;m.forEach((r,j)=>[...r].forEach((ch,i)=>{if(ch=='#')D.quad([.26+i*p,.26+(i+1)*p+.004],[1.14-(j+1)*p,1.14-j*p+.004],.84,C.warm)}))}
     else{const st=b?.13:.17;D.poly([[-st,0],[0,-st],[st,0],[0,st]].map(([u,v])=>[.5+u,.9+v,.84]),C.warm);}},
 };
+// ---- The Collection: a picture of its own for each achievement, and the keepsakes ----
+const F={f:[.62,.44,.26]},LIT={lit:1};
+Object.assign(DRAW,{
+  // a crate with its first pack coming out of it
+  'feat-unpacked'(D){const b=D.big,c=C.amber;D.under(0,1,0,.56,0,1);D.poly([[.0,.56,0],[1,.56,0],[1,.56,1],[0,.56,1]],mix(C.navy,c,.2));D.box(.2,.8,.3,.98,.2,.8,C.mint,{f:[.9,.5,.3],glow:1});D.poly([[.2,.98,.2],[.8,.98,.2],[.8,.98,.8],[.2,.98,.8]],mix(C.navy,C.snow,.9));D.edges(.2,.8,.3,.98,.2,.8,C.mint,.8);
+    D.poly([[0,.56,1],[1,.56,1],[1,0,1],[0,0,1]],mix(C.navy,c,.34));D.poly([[1,.56,1],[1,.56,0],[1,0,0],[1,0,1]],mix(C.navy,c,.22));D.line([[0,.56,0],[1,.56,0],[1,.56,1],[0,.56,1]],c,.9,1,1);D.line([[0,.56,1],[0,0,1],[1,0,1],[1,.56,1]],c,.9);D.line([[1,0,1],[1,0,0],[1,.56,0]],c,.9);
+    if(b){D.line([[0,.28,1],[1,.28,1],[1,.28,0]],c,.5,.6);D.quad([.38,.62],[.12,.44],1,C.warm);}},
+  // the igloo, with a window for each of the four of you
+  'feat-full-igloo'(D){const b=D.big,c=C.ice,f={f:[.56,.4,.24],fill:'#7fb4ee',glow:1};D.box(0,1,0,.5,0,1,c,f);D.box(.14,.86,.5,.78,.14,.86,c,f);D.box(.32,.68,.78,.98,.32,.68,c,f);
+    D.lamp([.1,.3],[.16,.38],1,C.pink);D.lamp([.68,.9],[.16,.38],1,C.mint);D.lamp([.4,.6],[0,.38],1,C.gold);D.poly([[1,.38,.62],[1,.38,.38],[1,.16,.38],[1,.16,.62]],C.violet);if(b)D.line([[1,.38,.62],[1,.38,.38],[1,.16,.38],[1,.16,.62]],C.warm,.6,1,1);},
+  // a skate
+  'feat-ice-legs'(D){const c=C.cyan;D.box(-.1,1.12,0,.1,.42,.56,C.silver,{f:[.9,.75,.5]});D.box(.04,.16,.1,.24,.42,.56,C.silver,F);D.box(.84,.96,.1,.24,.42,.56,C.silver,F);D.box(-.02,.52,.24,1.04,.26,.72,c,{f:[.6,.44,.28],glow:1});D.box(.52,1.06,.24,.56,.26,.72,c,{f:[.6,.44,.28],glow:1});D.box(-.07,.57,.9,1.1,.2,.78,C.warm,{f:[.95,.75,.5]});
+    if(D.big)for(const y of [.42,.58,.74])D.quad([.3,.48],[y,y+.06],.72,C.warm);},
+  // the lantern that was still burning
+  'feat-night-watch'(D){const b=D.big,c=C.amber;D.box(.1,.9,0,.14,.1,.9,c,F);D.box(.24,.76,.14,.86,.24,.76,C.gold,LIT);const p=.1;for(const [x,z] of [[.14,.14],[.76,.14],[.14,.76],[.76,.76]])D.box(x,x+p,.14,.86,z,z+p,c,{f:[.8,.55,.32]});D.box(.06,.94,.86,1,.06,.94,c,{f:[.62,.44,.26],glow:1});D.box(.28,.72,1,1.14,.28,.72,c,F);
+    D.tube([[.36,1.14,.64],[.36,1.38,.64],[.64,1.38,.36],[.64,1.14,.36]],c);},
+  // three parcels
+  'feat-parcel-service'(D){const p=(x,X,y,Y,z,Z,c,r)=>{D.box(x,X,y,Y,z,Z,c,{f:[.5,.34,.2],glow:1});const m=(x+X)/2,w=(X-x)*.1;D.poly([[m-w,Y,z],[m+w,Y,z],[m+w,Y,Z],[m-w,Y,Z]],r);D.poly([[m-w,Y,Z],[m+w,Y,Z],[m+w,y,Z],[m-w,y,Z]],mix(C.navy,r,.8));D.edges(x,X,y,Y,z,Z,c,.85)};
+    p(0,1,0,.42,0,1,C.amber,C.violet);p(.08,.84,.42,.78,.14,.9,C.violet,C.gold);p(.26,.78,.78,1.12,.28,.8,C.mint,C.coral);},
+  // a hammer standing on its head's block
+  'feat-handy'(D){const b=D.big;D.box(.08,.92,0,.2,.08,.92,C.amber,F);D.box(.41,.59,.2,.98,.41,.59,C.amber,{f:[.8,.55,.36]});D.box(.3,.7,.86,1.24,.02,.72,C.silver,{f:[.75,.5,.3],glow:1});D.box(.25,.75,.81,1.29,.72,1.0,C.coral,{f:[.8,.55,.32],glow:1});if(b){D.box(.12,.28,.2,.34,.7,.86,C.silver,F);D.box(.7,.86,.2,.34,.24,.4,C.silver,F);}},
+  // an hourglass
+  'feat-marathon'(D){const c=C.gold,b=D.big,g=(x,y,Y)=>D.glass(x,1-x,y,Y,x,1-x,C.cyan),sand=(x,y,Y)=>D.box(x,1-x,y,Y,x,1-x,C.amber,LIT);D.box(0,1,0,.14,0,1,c,{f:[.62,.44,.26],glow:1});sand(.2,.14,.32);g(.12,.14,.46);g(.28,.46,.6);sand(.46,.3,.72);g(.42,.6,.72);sand(.34,.74,.86);g(.28,.72,.86);sand(.2,.88,1.04);g(.12,.86,1.18);D.box(0,1,1.18,1.32,0,1,c,{f:[.62,.44,.26],glow:1});},
+  // the hole in the ice, and what came out
+  'feat-gone-fishing'(D){const c=C.ice,b=D.big;D.box(0,1,0,.3,0,1,c,{f:[.8,.4,.24],fill:'#a9dcff',glow:1});D.poly([[.16,.3,.16],[.84,.3,.16],[.84,.3,.84],[.16,.3,.84]],'#0c3a78');D.line([[.16,.3,.16],[.84,.3,.16],[.84,.3,.84],[.16,.3,.84]],C.cyan,.7,1,1);
+    const k=C.coral,o={f:[.95,.78,.5],glow:1};D.box(-.02,.2,.86,1.14,.46,.6,k,o);D.box(.2,.32,.72,1.0,.44,.62,k,o);D.box(.32,.88,.56,1.06,.4,.66,k,o);D.box(.88,1.04,.64,.9,.42,.64,k,o);D.quad([.74,.84],[.82,.93],.66,C.navy);if(b){D.quad([.4,.5],[.62,1.0],.66,C.warm);D.box(.5,.66,1.06,1.18,.48,.58,k,o);}},
+  // the mountain, snow and all
+  'feat-avalanche'(D){const c=C.violet,s={f:[.98,.75,.45],fill:'#cfeaff'};D.box(0,1,0,.34,0,1,c,{f:[.55,.38,.22],glow:1});D.box(.1,.8,.34,.68,.1,.8,c,{f:[.55,.38,.22],glow:1});D.box(.18,.62,.68,.98,.18,.62,C.snow,s);D.box(.28,.5,.98,1.2,.28,.5,C.snow,s);D.box(.4,.62,.34,.5,.8,.96,C.snow,s);D.box(.62,.86,.34,.54,.82,1.0,C.snow,s);if(D.big)D.box(.84,.98,.34,.46,.5,.64,C.snow,s);},
+  // a calendar with its week full
+  'feat-regular'(D){const c=C.amber,b=D.big;D.box(0,1,0,1,.34,.66,c,{f:[.6,.3,.24],glow:1});D.quad([0,1],[.76,1],.66,mix(C.navy,C.coral,.95));D.edges(0,1,0,1,.34,.66,c,.85);for(const x of [.2,.68])D.box(x,x+.12,.92,1.12,.62,.74,C.silver,F);
+    if(b){for(let i=0;i<7;i++){const x=.1+(i%4)*.21,y=i<4?.44:.14;D.quad([x,x+.16],[y,y+.2],.66,i<6?C.mint:C.gold);}}else for(let i=0;i<4;i++){const x=.12+(i%2)*.42,y=i<2?.42:.1;D.quad([x,x+.34],[y,y+.24],.66,i<3?C.mint:C.gold);}},
+  // an armchair: part of the furniture
+  'feat-furniture'(D){const c=C.pink,o={f:[.66,.46,.28],glow:1};D.box(0,1,.1,1.02,0,.28,c,o);D.box(0,.24,.1,.64,.28,1,c,o);D.box(.24,.76,.1,.42,.28,.96,C.gold,{f:[.95,.66,.4]});D.box(.76,1,.1,.64,.28,1,c,o);if(D.big)for(const [x,z] of [[.03,.86],[.83,.86],[.86,.04]])D.box(x,x+.12,0,.1,z,z+.12,C.amber,F);},
+  // a wardrobe, with a hat box on top
+  'feat-wardrobe'(D){const c=C.violet,b=D.big;D.box(0,1,0,1.12,.16,.84,c,{f:[.6,.36,.22],glow:1});D.quad([.08,.47],[.1,1.02],.84,mix(C.navy,c,.6));D.quad([.53,.92],[.1,1.02],.84,mix(C.navy,c,.6));D.line([[.5,0,.84],[.5,1.12,.84]],c,.7);D.box(.36,.44,.5,.62,.84,.88,C.gold,LIT);D.box(.56,.64,.5,.62,.84,.88,C.gold,LIT);D.box(.24,.76,1.12,1.34,.28,.74,C.coral,{f:[.8,.55,.32]});D.box(.2,.8,1.34,1.44,.24,.78,C.warm,{f:[.95,.72,.46]});},
+  // the door, open, with the light on
+  'feat-open-door'(D){const c=C.ice,o={f:[.7,.46,.28],fill:'#7fb4ee',glow:1},b=D.big;D.box(0,1,0,1.16,.3,.6,c,o);D.lamp([.22,.78],[0,.92],.6,C.gold);D.box(.78,.86,0,.92,.6,1.1,C.amber,{f:[.8,.6,.4]});if(b)D.box(.86,.92,.4,.5,.94,1.02,C.gold,LIT);D.poly([[.2,0,.66],[.74,0,.66],[.74,0,1.06],[.2,0,1.06]],mix(C.navy,C.coral,.8));D.line([[.2,0,.66],[.74,0,.66],[.74,0,1.06],[.2,0,1.06]],C.coral,.7,1,1);},
+  // a suitcase
+  'feat-out-visiting'(D){const c=C.mint,b=D.big;D.box(-.04,1.04,0,.84,.3,.72,c,{f:[.6,.36,.22],glow:1});for(const x of [.16,.7]){D.quad([x,x+.14],[0,.84],.72,mix(C.navy,C.coral,.92));D.poly([[x,.84,.3],[x+.14,.84,.3],[x+.14,.84,.72],[x,.84,.72]],C.coral);}D.edges(-.04,1.04,0,.84,.3,.72,c,.85);D.tube([[.36,.84,.51],[.36,1.04,.51],[.64,1.04,.51],[.64,.84,.51]],C.amber);if(b){D.quad([.38,.52],[.46,.6],.72,C.gold);D.quad([.5,.62],[.2,.32],.72,C.violet);}},
+  // a cloud and its snow
+  'feat-weather-report'(D){const s={f:[.97,.76,.5],fill:'#cfe3ff',glow:1},c=C.silver;D.box(0,.5,.5,.86,.1,.9,c,s);D.box(.24,.72,.5,1.14,.2,.8,c,s);D.box(.72,1.08,.5,.8,.2,.8,c,s);for(const [x,y] of [[.1,.2],[.44,.04],[.78,.2]]){const p=D.big?.13:.17;D.box(x,x+p,y,y+p,.55,.55+p,C.cyan,LIT);}},
+  // a square sun
+  'feat-clear-skies'(D){const p=.1,q=(x,y)=>D.box(x-p,x+p,y-p,y+p,.5-p,.5+p,C.amber,LIT);q(-.22,.5);q(-.04,1.04);q(-.04,-.04);q(.5,1.24);D.box(.18,.82,.18,.82,.18,.82,C.gold,LIT);D.edges(.18,.82,.18,.82,.18,.82,C.warm,.6);q(.5,-.26);q(1.06,1.02);q(1.06,-.06);q(1.24,.5);for(const u of [.3,.58])D.quad([u,u+.1],[.5,.66],.82,C.navy);D.quad([.36,.64],[.32,.39],.82,C.navy);},
+  // a shovel in a block of snow
+  'feat-dug-out'(D){const s=C.snow;D.box(0,1,0,.44,0,1,s,{f:[.95,.6,.34],fill:'#bfe6ff',glow:1});D.box(.22,.78,.36,.72,.42,.52,C.cyan,{f:[.8,.5,.34],glow:1});D.box(.43,.57,.72,1.2,.42,.54,C.amber,{f:[.85,.6,.4]});D.box(.28,.72,1.2,1.34,.42,.54,C.amber,{f:[.85,.6,.4]});D.box(.1,.34,.44,.6,.7,.94,s,{f:[.95,.6,.34],fill:'#bfe6ff'});if(D.big)D.box(.74,.9,.44,.55,.72,.88,s,{f:[.95,.6,.34],fill:'#bfe6ff'});},
+  // a lookout, lit
+  'feat-lookout'(D){const c=C.cyan;D.box(.02,.98,0,.16,.02,.98,C.violet,F);D.box(.2,.8,.16,.72,.2,.8,c,{f:[.6,.38,.22],glow:1});D.quad([.4,.6],[.16,.46],.8,C.gold);D.box(.08,.92,.72,.84,.08,.92,c,F);D.box(.24,.76,.84,1.16,.24,.76,C.gold,LIT);D.box(.12,.88,1.16,1.28,.12,.88,C.coral,{f:[.75,.5,.3]});D.box(.34,.66,1.28,1.42,.34,.66,C.coral,{f:[.75,.5,.3]});},
+  // a block that broke, with a plaster on it
+  'feat-mended-net'(D){const c=C.mint,b=D.big;D.box(0,1,0,.96,0,1,c,{f:[.6,.34,.2],glow:1});D.line([[0,.62,1],[.24,.7,1],[.38,.56,1],[.6,.72,1],[.78,.6,1],[1,.66,1],[1,.8,.7],[1,.6,.4],[1,.7,0]],C.navy,1.6);
+    const h=(u,v,f)=>D.poly([[u[0],v[0],1],[u[1],v[0],1],[u[1],v[1],1],[u[0],v[1],1]],f);h([.38,.62],[.18,.9],C.coral);h([.14,.86],[.42,.66],C.coral);h([.4,.6],[.44,.64],C.warm);if(b)for(const [u,v] of [[.2,.52],[.76,.52],[.48,.26],[.48,.8]])h([u,u+.05],[v,v+.05],mix(C.coral,C.navy,.4));},
+  // a snowman, calm
+  'feat-calm-winter'(D){const s={f:[.96,.7,.42],fill:'#cfeaff',glow:1},c=C.snow,b=D.big;D.box(.04,.96,0,.54,.04,.96,c,s);D.box(.12,.88,.54,.64,.12,.88,C.coral,{f:[.95,.8,.55]});D.box(.16,.84,.64,1.2,.16,.84,c,s);D.box(.1,.9,1.2,1.28,.1,.9,C.violet,{f:[.8,.55,.32]});D.box(.26,.74,1.28,1.52,.26,.74,C.violet,{f:[.8,.55,.32]});
+    for(const u of [.26,.62])D.quad([u,u+.1],[.94,1.06],.84,C.navy);D.box(.44,.56,.82,.92,.84,1.04,C.amber,LIT);if(b)for(const y of [.1,.3])D.quad([.45,.55],[y,y+.1],.96,C.navy);},
+  // the two cards you were dealt
+  'feat-dealt-in'(D){const b=D.big;D.slab(.2,C.violet);D.back(.24,.2,.4,.44,.76);D.card(.76,.2,.56,b?'A':'',spade,0,.44,.76);if(b)D.stack(.5,.2,.86,2,C.gold,.1,.08);},
+  // a fin through the felt
+  'feat-card-shark'(D){const c=C.cyan,o={f:[.8,.6,.32],glow:1},b=D.big;D.slab(.26,C.mint);const n=b?6:4;for(let i=0;i<n;i++){const t=i/n,h=.9/n;D.box(.1+.62*Math.pow(t,.75),.8+.2*t*t,.26+i*h,.26+(i+1)*h+.002,.4,.6,c,{...o,k:.7});}for(const [a,e,z] of b?[[.02,.98,.7],[.16,.84,.82]]:[[.04,.96,.76]])D.poly([[a,.262,z],[e,.262,z],[e,.262,z+.06],[a,.262,z+.06]],C.warm);},
+  // a face that gives nothing away
+  'feat-stone-face'(D){const c=C.silver,b=D.big,o={f:[.62,.42,.24],glow:1};D.box(.08,.92,0,1.16,.1,.9,c,o);D.box(.04,.96,.78,.96,.9,1.02,c,o);D.quad([.18,.42],[.62,.76],.9,C.navy);D.quad([.58,.82],[.62,.76],.9,C.navy);D.box(.4,.6,.36,.8,.9,1.08,c,o);D.quad([.24,.76],[.17,.25],.9,C.navy);if(b){D.quad([.26,.34],[.65,.72],.9,C.gold);D.quad([.66,.74],[.65,.72],.9,C.gold);}},
+  // five in a row, in the lights' own colours
+  'feat-northern-lights'(D){const cs=[C.mint,C.cyan,'#8fb2ff',C.violet,C.pink],b=D.big;D.box(-.02,1.02,0,.14,.26,.74,C.snow,{f:[.95,.6,.36],fill:'#bfe6ff'});cs.forEach((c,i)=>D.box(.03+i*.194,.03+i*.194+.15,.14,.56+i*.17,.4,.6,c,{lit:1}));},
+  // ---- Keepsakes ----
+  snowballs(D){const s={f:[.97,.72,.44],fill:'#cfeaff',glow:1},q=(x,y,z)=>D.box(x,x+.46,y,y+.42,z,z+.46,C.snow,s);q(0,0,0);q(.52,0,0);q(0,0,.52);q(.52,0,.52);q(.26,.42,.26);},
+  spyglass(D){DRAW.check(D)},
+  pennant(D,c){const o={f:[.9,.62,.4],glow:1};D.box(.14,.7,0,.18,.22,.78,C.snow,{f:[.95,.62,.36],fill:'#bfe6ff'});D.box(.35,.49,.18,1.46,.43,.57,C.amber,{f:[.8,.55,.36]});D.box(.49,.8,.82,1.36,.46,.54,c,o);D.box(.8,1.04,.92,1.26,.46,.54,c,o);D.box(1.04,1.24,1.02,1.16,.46,.54,c,o);D.box(.33,.51,1.46,1.58,.41,.59,C.gold,LIT);},
+  // what the buddy's own statue stands on
+  plinth(D){const o={f:[.8,.5,.3],fill:'#8fd0ff',glow:1},c=C.ice;D.box(0,1,0,.14,0,1,c,o);D.box(.12,.88,.14,.4,.12,.88,c,o);D.box(.04,.96,.4,.52,.04,.96,c,o);if(D.big)D.quad([.32,.68],[.2,.34],.88,C.gold);},
+  // Mr. Walrus's ledger
+  ledger(D){const c=C.coral,b=D.big;D.box(.1,.9,0,1.16,.32,.4,c,F);D.box(.14,.88,.04,1.12,.4,.66,C.warm,{f:[.96,.8,.6]});D.box(.1,.9,0,1.16,.66,.76,c,{f:[.62,.42,.26],glow:1});D.quad([.1,.24],[0,1.16],.76,mix(C.navy,c,.75));if(b){D.quad([.34,.8],[.78,.98],.76,C.warm);D.quad([.4,.74],[.85,.91],.76,C.navy);}else D.quad([.38,.78],[.72,.96],.76,C.warm);D.box(.82,.96,.44,.62,.3,.8,C.gold,LIT);},
+  // for those who were here first: the igloo struck in gold
+  founding(D){const c=C.gold,b=D.big;D.box(.06,.94,0,.16,.2,.8,C.violet,F);D.box(-.02,1.02,.16,1.2,.42,.62,c,{f:[.75,.4,.3],glow:1});D.quad([.06,.94],[.24,1.12],.62,mix(C.navy,c,.22));
+    const q=b?.08:.1,m=b?['...##...','..####..','.######.','.######.','########','###..###','###..###']:['..##..','.####.','######','##..##','##..##'];m.forEach((r,j)=>[...r].forEach((h,i)=>{if(h=='#')D.quad([.5+(i-r.length/2)*q,.5+(i+1-r.length/2)*q+.004],[(b?.98:.96)-(j+1)*q,(b?.98:.96)-j*q+.004],.62,C.gold)}));},
+  // a year, kept
+  year(D){const c=C.amber;D.box(0,1.1,0,.9,.36,.62,c,{f:[.6,.26,.24],glow:1});D.quad([0,1.1],[.7,.9],.62,mix(C.navy,C.violet,.95));D.edges(0,1.1,0,.9,.36,.62,c,.85);for(const x of [.2,.76])D.box(x,x+.12,.82,1.02,.58,.7,C.silver,F);D.words(.55,.34,.62,'26',D.big?74:92,C.gold);},
+  globe(D){DRAW.look(D)},
+  // the Lucky Tusk, in its stand
+  tusk(D){const o={f:[1,.8,.56],glow:1},c=C.warm;D.box(.04,.96,0,.2,.14,.86,C.violet,F);if(D.big)D.quad([.34,.66],[.05,.15],.86,C.gold);D.box(.52,.84,.2,.5,.36,.64,C.gold,{f:[.95,.66,.42]});D.box(.55,.81,.5,.8,.38,.62,c,o);D.box(.42,.68,.8,1.06,.4,.6,c,o);D.box(.26,.5,1.06,1.26,.42,.58,c,o);},
+  // the crown of Game Night
+  crown(D){const c=C.gold,o={f:[.9,.6,.36],glow:1};D.box(.02,.98,0,.16,.02,.98,C.violet,F);D.under(.1,.9,.16,.5,.1,.9);const p=(x,z,h)=>D.box(x,x+.2,.44,h,z,z+.2,c,o);p(.08,.08,.86);p(.72,.08,.86);D.box(.08,.92,.16,.46,.08,.92,c,o);p(.08,.72,.86);p(.4,.72,1.04);p(.72,.72,.86);p(.72,.4,1.04);for(const u of [.18,.5,.82])D.quad([u-.06,u+.06],[.24,.36],.92,[C.coral,C.mint,C.cyan][Math.round((u-.18)/.32)]);},
+});
+for(const [n,c] of [['cyan',C.cyan],['mint',C.mint],['amber',C.amber],['violet',C.violet]])DRAW[`pennant-${n}`]=D=>DRAW.pennant(D,c);
 // what is on each game's cup, in squares
 const EMBLEM={
   cards:['..#..','.###.','#####','#.#.#','..#..'],dice:['##.##','##.##','.....','##.##','##.##'],chess:['#.#.#','#####','.###.','.###.','#####'],
