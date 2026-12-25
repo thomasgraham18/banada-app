@@ -526,7 +526,9 @@ pub struct Settings {
     /// Its volume's notch, as for the cards.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub music_volume: Option<u8>,
-    /// No wind and fire in the room at Igloo 21. Its volume is `place_volume`.
+    /// The music around Banada is paused (the key in the title bar).
+    pub pause_music: bool,
+    /// No wind and fire in the igloo, at every game played there. Its volume is `place_volume`.
     pub skip_room_sound: bool,
     /// Home stays quiet: no wind, fire or steps.
     pub skip_place_sounds: bool,
@@ -690,6 +692,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         skip_clicks: take(&mut fields, "skip_clicks"),
         skip_table_music: take(&mut fields, "skip_table_music"),
         music_volume: take(&mut fields, "music_volume"),
+        pause_music: take(&mut fields, "pause_music"),
         skip_room_sound: take(&mut fields, "skip_room_sound"),
         skip_place_sounds: take(&mut fields, "skip_place_sounds"),
         place_volume: take(&mut fields, "place_volume"),

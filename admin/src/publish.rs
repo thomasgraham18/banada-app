@@ -227,7 +227,25 @@ fn candidate(pack: &ScannedPack, version: String) -> Manifest {
         locations: pack.locations.clone(),
         files: pack.files.iter().map(|f| f.entry.clone()).collect(),
         minecraft: pack.minecraft_info(),
+        previews: Default::default(),
+        added: Default::default(),
     }
+}
+
+/// A download pack's looks and dates (see `previews`). A file or folder that
+/// is as it was keeps the date it had.
+fn dress(pack: &ScannedPack, old: Option<&Manifest>, mut manifest: Manifest) -> Manifest {
+    if pack.experience != Experience::Files {
+        return manifest;
+    }
+    manifest.previews = crate::previews::of(&pack.files);
+    manifest.added = crate::previews::added(old, &manifest.files);
+    manifest
+}
+
+/// Without what is only for looks, for telling whether the content changed.
+fn bare(manifest: &Manifest) -> Manifest {
+    Manifest { previews: Default::default(), added: Default::default(), ..manifest.clone() }
 }
 
 /// The version of a pack that was never published.
@@ -245,7 +263,7 @@ fn decide(pack: &ScannedPack, existing: Option<&Manifest>, bump: Bump) -> Result
     }
     let Some(old) = existing else {
         let version = first_version(pack);
-        return Ok((candidate(pack, version.clone()), PackStatus::New { version }));
+        return Ok((dress(pack, None, candidate(pack, version.clone())), PackStatus::New { version }));
     };
 
     let mut same = candidate(pack, old.version.clone());
@@ -254,13 +272,13 @@ fn decide(pack: &ScannedPack, existing: Option<&Manifest>, bump: Bump) -> Result
         // moved when downloads got their own folder) isn't a change.
         same.game_id = old.game_id.clone();
     }
-    let same_content = same == *old;
+    let same_content = same == bare(old);
     let pin_moved = pack.pinned_version.as_ref().is_some_and(|p| *p != old.version);
     // Used once: it stays in pack.json, but once it is published (or passed)
     // the numbers count up by themselves again.
     let next = pack.next_version.clone().filter(|n| parse_version(n).ok() > parse_version(&old.version).ok());
     if same_content && !pin_moved && (next.is_none() || pack.pinned_version.is_some()) {
-        return Ok((old.clone(), PackStatus::Unchanged { version: old.version.clone() }));
+        return Ok((dress(pack, Some(old), old.clone()), PackStatus::Unchanged { version: old.version.clone() }));
     }
 
     let to = match &pack.pinned_version {
@@ -281,7 +299,7 @@ fn decide(pack: &ScannedPack, existing: Option<&Manifest>, bump: Bump) -> Result
         from: old.version.clone(),
         to: to.clone(),
     };
-    Ok((candidate(pack, to), status))
+    Ok((dress(pack, Some(old), candidate(pack, to)), status))
 }
 
 pub(crate) fn load_existing(site: &Path, id: &str) -> Result<Option<Manifest>> {

@@ -10,7 +10,7 @@ use banada_ui::{
     igloo_art,
     sticker::{self, Sticker},
     mono_bold, text, text_strong,
-    village_art::{self, Piece},
+    wares,
 };
 use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Painter, Rect, Sense};
 
@@ -37,7 +37,7 @@ pub(super) enum Art {
     /// A year's card.
     Year(u16),
     Moment(Moment, Dressed),
-    Goal(Goal, Color32),
+    Goal(Goal),
     Ledger,
 }
 
@@ -58,7 +58,7 @@ impl Art {
                 painter.text(card.center(), egui::Align2::CENTER_CENTER, year, mono_bold((34.0 * k).max(8.0)), kit::pal::amber());
             }
             Art::Moment(moment, dressed) => igloo_art::paint_moment(painter, middle(180.0, 132.0), *moment, dressed),
-            Art::Goal(goal, glow) => village_art::paint_fit(painter, Piece::Goal(*goal), middle(160.0, 150.0), *glow),
+            Art::Goal(goal) => sticker::paint(painter, middle(160.0, 150.0), wares::goal(*goal)),
             Art::Ledger => games::paint_ledger(painter, middle(170.0, 130.0)),
         }
     }

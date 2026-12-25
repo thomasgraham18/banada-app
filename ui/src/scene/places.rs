@@ -49,8 +49,8 @@ pub const LANTERN: Place = village(1800.0, 905.0, 210.0);
 pub const SECOND_IGLOO: Place = yard(318.0, 868.0, 330.0);
 /// Where one of those buddies stands.
 pub const OLDER_BUDDY: Place = yard(222.0, 912.0, 125.0);
-/// The two lamps on the yard's path.
-pub const PATH_LAMPS: [Place; 2] = [yard(748.0, 1215.0, 90.0), yard(1378.0, 1080.0, 85.0)];
+/// The bit of path before the player's door with a lamp at each side of it.
+pub const PATH_LAMPS: Place = yard(612.0, 1118.0, 290.0);
 
 /// A place in the yard for something bought.
 pub fn spot(spot: Spot) -> Place {

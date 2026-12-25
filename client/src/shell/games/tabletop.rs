@@ -447,9 +447,9 @@ pub(in crate::shell) enum Top {
     Mode(usize),
     /// The right-hand button.
     Right,
-    /// The one left of it.
-    Also,
-    /// The one left of that.
+    /// This one of those left of it (`TopRow::also`).
+    Also(usize),
+    /// The one left of those: "Leave game" at Hold'em.
     Extra,
     /// Igloo 21's little book of rare hands.
     Book,
@@ -464,9 +464,9 @@ pub(in crate::shell) struct TopRow<'a> {
     pub chosen: usize,
     /// "Rules", "Leave game".
     pub right: Option<&'a str>,
-    /// A second one, left of it: the room's sound at Igloo 21.
-    pub also: Option<&'a str>,
-    /// A third, left of both: "Leave game" at Hold'em.
+    /// More of them, left of it: the room's sound (`room_sound`) last.
+    pub also: &'a [&'a str],
+    /// Another, left of them all: "Leave game" at Hold'em.
     pub extra: Option<&'a str>,
     /// The purse as it is to be shown (held back until a hand is over).
     pub save: &'a IglooSave,
@@ -474,6 +474,20 @@ pub(in crate::shell) struct TopRow<'a> {
     pub note: Option<(&'a str, Color32)>,
     /// How many rare hands the little book has, where the table keeps one.
     pub book: Option<usize>,
+}
+
+/// The key of the igloo's fire and wind, the same one switch at every game that
+/// has them. Nothing in a build without the recording.
+pub(in crate::shell) fn room_sound(settings: &crate::services::settings::SettingsStore) -> &'static [&'static str] {
+    if !crate::services::place_sounds::has_room() {
+        return &[];
+    }
+    if settings.get().skip_room_sound { &["Room sound off"] } else { &["Room sound on"] }
+}
+
+/// It was pressed.
+pub(in crate::shell) fn turn_room_sound(settings: &mut crate::services::settings::SettingsStore) {
+    settings.update(|s| s.skip_room_sound = !s.skip_room_sound);
 }
 
 /// Where the right-hand button starts and how much room the purse has after
@@ -557,6 +571,15 @@ fn book_job(stage: &Stage, words: &str, have: usize) -> LayoutJob {
     both
 }
 
+/// "Room on" for "Room sound on", where two keys must share the row.
+pub(super) fn brief_of(name: &str) -> &str {
+    match name {
+        "Room sound on" => "Room on",
+        "Room sound off" => "Room off",
+        _ => name,
+    }
+}
+
 /// "All games", the title, the switch, the right-hand button and the purse.
 /// Returns what was pressed.
 pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool) -> Option<Top> {
@@ -595,13 +618,17 @@ pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &Top
         (painter.layout_job(job(name, &style, style.font.size, kit::pal::text())).size().x + 20.0).max(stage.len(stage.pick(86.0, 70.0)))
     };
     let right = row.right.map_or(0.0, wide);
-    let also_wide = |face: Option<&str>| face.map_or(0.0, |face| wide(face) + gap);
+    let also_wide = |faces: &[&str]| faces.iter().map(|face| wide(face) + gap).sum::<f32>();
     let extra = row.extra.map_or(0.0, |name| wide(name) + gap);
     // In a narrow window the book's key and the room's sound say less.
-    let brief = row.also.map(|name| if row.book.is_some() || row.extra.is_some() { name.strip_prefix("Room ").unwrap_or(name) } else { name });
+    let brief: Vec<&str> = match row.also {
+        [name] if row.book.is_some() || row.extra.is_some() => vec![name.strip_prefix("Room ").unwrap_or(name)],
+        [_, _, ..] => row.also.iter().map(|name| brief_of(name)).collect(),
+        _ => row.also.to_vec(),
+    };
     let booked = |words: &str| row.book.map_or(0.0, |have| painter.layout_job(book_job(stage, words, have)).size().x + 20.0 + gap);
     let (long, short) = (booked("Rare hands"), booked("Hands"));
-    let button = right + extra + also_wide(brief);
+    let button = right + extra + also_wide(&brief);
     let button_gap = if row.right.is_some() { gap } else { 0.0 };
 
     // The title is written smaller before anything is crowded out.
@@ -628,7 +655,7 @@ pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &Top
     let mut x = title_end + gap;
     let (mut faces, mut switch_wide) = (faces, switch_wide);
     if switch_wide > 0.0 {
-        if x + switch_wide + gap + short + also_wide(brief) + right + extra + button_gap + wants > edge {
+        if x + switch_wide + gap + short + also_wide(&brief) + right + extra + button_gap + wants > edge {
             faces = row.modes.iter().map(|(_, short)| *short).collect();
             switch_wide = switch_widths(&painter, stage, &faces).iter().sum();
         }
@@ -640,12 +667,16 @@ pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &Top
 
     // Room for the three keys beside the whole purse.
     let space = edge - x - button_gap - wants - right - extra;
-    let (book, book_words, face) = if long + also_wide(row.also) <= space {
+    // In a small window two keys at their full length would lie on the arch in
+    // the middle of the page.
+    let (book, book_words, face): (f32, &str, &[&str]) = if stage.small && row.also.len() > 1 {
+        (short, "Hands", &brief[..])
+    } else if long + also_wide(row.also) <= space {
         (long, "Rare hands", row.also)
     } else if short + also_wide(row.also) <= space {
         (short, "Hands", row.also)
     } else {
-        (short, "Hands", brief)
+        (short, "Hands", &brief[..])
     };
     let also = also_wide(face);
     let end = (x + book + extra + right + also + button_gap + wants).clamp(end, edge);
@@ -668,10 +699,12 @@ pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &Top
         }
     }
     let left = left + extra;
-    if let (Some(name), Some(face)) = (row.also, face) {
-        let rect = Rect::from_min_size(pos2(left, middle - tall / 2.0), vec2(also - gap, tall));
+    let mut x = left;
+    for (i, (name, face)) in row.also.iter().zip(face).enumerate() {
+        let rect = Rect::from_min_size(pos2(x, middle - tall / 2.0), vec2(wide(face), tall));
+        x += wide(face) + gap;
         if action_button(ui, stage, rect, &Action::new(name, "", kit::pal::cyan()).quiet().shows(face), moves) {
-            pressed = Some(Top::Also);
+            pressed = Some(Top::Also(i));
         }
     }
     if let Some(name) = row.right {
@@ -893,7 +926,7 @@ mod tests {
                 let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                 ctx.run_ui(input, |ui| {
                     let s = Stage::new(ui.ctx(), ui.max_rect());
-                    let row = TopRow { title: "Igloo Hold'em", modes: &[("Solo", "Solo"), ("Friends' table", "Friends")], chosen: 0, right: Some("Leave game"), also: None, extra: None, save: &save, note: Some(("not used here, this table has its own chips", kit::pal::muted())), book: None };
+                    let row = TopRow { title: "Igloo Hold'em", modes: &[("Solo", "Solo"), ("Friends' table", "Friends")], chosen: 0, right: Some("Leave game"), also: &["Room sound off"], extra: None, save: &save, note: Some(("not used here, this table has its own chips", kit::pal::muted())), book: None };
                     assert_eq!(top_row(ui, &s, &row, true), None);
                     assert!(!action_button(ui, &s, s.mid_area(-100.0, 300.0, 200.0, 80.0), &Action::new("Hit", "take a card", kit::pal::mint()), true));
                     assert!(!action_button(ui, &s, s.mid_area(-45.0, 400.0, 90.0, 40.0), &Action::new("Split", "", kit::pal::violet()).cant("needs two equal cards"), true));

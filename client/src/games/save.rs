@@ -317,6 +317,9 @@ impl IglooSave {
         if item.is_dome_light() {
             return self.dome_light() == Some(item);
         }
+        if item.is_frame() {
+            return self.frame() == Some(item);
+        }
         self.owned.contains(&item) && self.out.contains(&item)
     }
 
@@ -324,6 +327,11 @@ impl IglooSave {
     /// more than one out.
     pub fn dome_light(&self) -> Option<Item> {
         self.out.iter().rev().copied().find(|i| i.is_dome_light() && self.owned.contains(i))
+    }
+
+    /// The frame around the buddy's name: the one put on last.
+    pub fn frame(&self) -> Option<Item> {
+        self.out.iter().rev().copied().find(|i| i.is_frame() && self.owned.contains(i))
     }
 
     /// The rides `account` may show as its own: the first account signed in

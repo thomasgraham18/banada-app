@@ -59,9 +59,8 @@ fn keepsakes(me: &Me, shelf: Shelf) -> Vec<Thing> {
         let day = day_words(day).unwrap_or_default();
         things.push(thing(Art::Ledger, "Mr. Walrus's ledger", day.clone(), format!("Mr. Walrus's ledger, {day}")));
     }
-    let glow = art::glow_color(me.dressed.buddy.glow);
     for goal in &me.igloo.village.keepsakes {
-        things.push(thing(Art::Goal(*goal, glow), goal.label(), "Built together".into(), format!("You helped raise {}.", goal.label())));
+        things.push(thing(Art::Goal(*goal), goal.label(), "Built together".into(), format!("You helped raise {}.", goal.label())));
     }
     for globe in bricks.globes.iter().rev() {
         let landmarks = kit::plural(globe.landmarks as usize, "landmark");

@@ -1,12 +1,20 @@
-//! Quiet music at the card tables, going round without a gap. The shell says
-//! each frame whether it may be heard (`tick`): on a table's page, at the
-//! window, switched on, and nothing else playing on this PC. The tracks may not
-//! lie in the public repo, so `build.rs` packs them from the release PC's sounds
-//! folder; a build without them is silent.
+//! Quiet music: on Banada's pages and at the card tables, one set of tracks,
+//! so that there are never two of them. The shell says each frame whether it
+//! may be heard (`tick`): at the window, switched on, not paused, not on a page
+//! with music of its own (Igloo 21's song, Polar Pulse) and nothing else
+//! playing on this PC. It comes in and goes out softly, and goes on from where
+//! it was. The tracks may not lie in the public repo, so `build.rs` packs them
+//! from the release PC's sounds folder; a build without them is silent.
+//!
+//! `Desk` is the mixing, in plain numbers. It runs on a thread of its own with
+//! an output of its own; another thread decodes the track that comes next.
 
 use std::{
     cell::RefCell,
-    sync::{mpsc, Arc},
+    sync::{
+        mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError},
+        Arc,
+    },
     thread,
     time::Duration,
 };
@@ -15,7 +23,7 @@ use eframe::egui;
 
 use super::{
     card_sounds::{decode, level},
-    sound::{Player, Song},
+    sound::{Song, Stream, BLOCK},
 };
 
 include!(concat!(env!("OUT_DIR"), "/music.rs"));
@@ -23,96 +31,225 @@ include!(concat!(env!("OUT_DIR"), "/music.rs"));
 /// Is there anything to hear?
 pub const HAVE: bool = !MUSIC.is_empty();
 
-/// Under the cards and the voices.
-const SOFT: f32 = 0.35;
-/// This long at a table with nothing else playing before it starts, so that a
-/// player that is only just heard of isn't talked over.
+/// Under the cards and the voices, and over Home's wind and fire.
+const SOFT: f32 = 0.44;
+/// What is left of it while somebody speaks.
+const ASIDE: f32 = 0.6;
+/// This long with nothing else playing before it starts, so that a player that
+/// is only just heard of isn't talked over, and so that a game's own song has
+/// gone before this one comes back.
 const WAIT: f64 = 2.5;
-/// It comes in over this long.
-const IN_SECS: f64 = 2.0;
+/// Frames a second. The tracks are all at this rate, in stereo.
+const RATE: u64 = 44_100;
+/// It comes in over this long, and goes over this long.
+const IN_SECS: f32 = 2.0;
+const OUT_SECS: f32 = 0.8;
+/// A lower volume is reached over this long, and a higher one over this long.
+const DOWN_SECS: f32 = 0.3;
+const UP_SECS: f32 = 1.5;
+/// A track goes round until it has played this long, then the next comes.
+const TURN: u64 = 180 * RATE;
+/// Two tracks cross over this long.
+const CROSS: u64 = 3 * RATE;
+/// The next one is unpacked this long before it is wanted.
+const AHEAD: u64 = 15 * RATE;
+/// Between tries for a sound output.
+const RETRY: Duration = Duration::from_secs(3);
 
-/// The track cut to start from silence: its first seconds rising, once, and
-/// then round and round from where they end. Only those seconds are held twice.
-fn faded_in(mut song: Song) -> (Song, Song) {
-    let channels = usize::from(song.channels).max(1);
-    let over = f64::from(song.rate) * IN_SECS;
-    let head = (over as usize * channels).min(song.pcm.len());
-    let rising = song.pcm[..head].iter().enumerate();
-    let rising = rising.map(|(i, &s)| (f64::from(s) * ((i / channels) as f64 / over).min(1.0)) as i16).collect();
-    let first = Song { pcm: rising, rate: song.rate, channels: song.channels };
-    song.pcm.rotate_left(head);
-    (first, song)
+fn frames(song: &Song) -> u64 {
+    (song.pcm.len() / 2) as u64
 }
 
-/// The start and the loop of a track at its volume: made off the UI's thread,
-/// as minutes of music take a moment to unpack.
-type Made = (Arc<Song>, Arc<Song>);
+fn frame_of(song: &Song, at: u64) -> [f32; 2] {
+    let first = (at % frames(song)) as usize * 2;
+    [f32::from(song.pcm[first]), f32::from(song.pcm[first + 1])]
+}
 
-fn make(bytes: &'static [u8], notch: u8) -> Option<Made> {
-    let mut song = decode(bytes)?;
-    let gain = level(notch) * SOFT;
-    song.pcm.iter_mut().for_each(|s| *s = (f32::from(*s) * gain) as i16);
-    let (first, around) = faded_in(song);
-    Some((Arc::new(first), Arc::new(around)))
+/// How long a track is on: whole rounds of it, at least `TURN`.
+fn turn_of(song: &Song) -> u64 {
+    frames(song) * TURN.div_ceil(frames(song).max(1)).max(1)
+}
+
+/// What plays, how far it got and how loud.
+struct Desk {
+    now: Arc<Song>,
+    /// Frames of `now` played, over all its rounds.
+    at: u64,
+    next: Option<Arc<Song>>,
+    /// Frames into the cross to `next`.
+    cross: u64,
+    /// 0 is silent, 1 is all the way in.
+    fade: f32,
+    /// The volume it is on the way to, and where it is.
+    level: f32,
+    to: f32,
+    wanted: bool,
+}
+
+impl Desk {
+    fn new(now: Arc<Song>, at: u64) -> Desk {
+        Desk { now, at, next: None, cross: 0, fade: 0.0, level: 0.0, to: 0.0, wanted: false }
+    }
+
+    /// `level`: how loud (1: the recording), `None` to fade away.
+    fn set(&mut self, level: Option<f32>) {
+        self.wanted = level.is_some();
+        if let Some(level) = level {
+            self.to = level;
+            if self.fade == 0.0 {
+                self.level = level;
+            }
+        }
+    }
+
+    fn silent(&self) -> bool {
+        !self.wanted && self.fade == 0.0
+    }
+
+    /// Should the next track be on its way?
+    fn wants_next(&self) -> bool {
+        self.next.is_none() && self.at + AHEAD >= turn_of(&self.now)
+    }
+
+    /// The next frames, left and right taking turns. `true`: the next track has
+    /// taken over.
+    fn render(&mut self, out: &mut [i16]) -> bool {
+        let second = RATE as f32;
+        let mut moved = false;
+        for pair in out.as_chunks_mut::<2>().0 {
+            self.fade = if self.wanted {
+                (self.fade + 1.0 / (IN_SECS * second)).min(1.0)
+            } else {
+                (self.fade - 1.0 / (OUT_SECS * second)).max(0.0)
+            };
+            let over = if self.to < self.level { DOWN_SECS } else { UP_SECS };
+            self.level += (self.to - self.level) / (over / 3.0 * second);
+            if self.silent() {
+                *pair = [0, 0];
+                continue;
+            }
+            let mut sound = frame_of(&self.now, self.at);
+            // A track that is late unpacking: this one goes round once more.
+            let crossing = self.cross > 0 || self.at + CROSS >= turn_of(&self.now);
+            if let Some(next) = self.next.as_ref().filter(|_| crossing) {
+                let over = self.cross as f32 / CROSS as f32;
+                let coming = frame_of(next, self.cross);
+                sound = [0, 1].map(|i| sound[i] * (1.0 - over) + coming[i] * over);
+                self.cross += 1;
+            }
+            self.at += 1;
+            if self.cross >= CROSS {
+                if let Some(next) = self.next.take() {
+                    (self.now, self.at, self.cross, moved) = (next, CROSS, 0, true);
+                }
+            }
+            let gain = self.fade * self.level;
+            *pair = sound.map(|s| (s * gain) as i16);
+        }
+        moved
+    }
+}
+
+/// A packed track, if it is one that can be mixed.
+fn track(n: usize) -> Option<Arc<Song>> {
+    let song = decode(MUSIC.get(n % MUSIC.len().max(1))?)?;
+    (u64::from(song.rate) == RATE && song.channels == 2 && song.pcm.len() >= 2).then(|| Arc::new(song))
+}
+
+/// The music's thread. It holds the output and a track only while there is
+/// something to hear, and remembers where it was.
+fn run(words: Receiver<Option<f32>>) {
+    let mut want: Option<f32> = None;
+    // Where to go on: which track, and how far into its turn.
+    let (mut which, mut from) = (0, 0);
+    let mut on: Option<(Stream, Desk)> = None;
+    let mut unpacking: Option<Receiver<Option<Arc<Song>>>> = None;
+    loop {
+        loop {
+            match words.try_recv() {
+                Ok(word) => want = word,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => return,
+            }
+        }
+        let Some((stream, desk)) = &mut on else {
+            if want.is_some() {
+                on = track(which).and_then(|song| Stream::open().map(|stream| (stream, Desk::new(song, from))));
+            }
+            if on.is_none() {
+                // Nothing to play, or no sound card: wait without spinning.
+                match words.recv_timeout(RETRY) {
+                    Ok(word) => want = word,
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            }
+            continue;
+        };
+        desk.set(want);
+        if desk.wants_next() && unpacking.is_none() {
+            let (give, given) = mpsc::channel();
+            let n = which + 1;
+            let _ = thread::Builder::new().name("music-unpack".into()).spawn(move || give.send(track(n)));
+            unpacking = Some(given);
+        }
+        if let Some(Ok(song)) = unpacking.as_ref().map(Receiver::try_recv) {
+            (desk.next, unpacking) = (song, None);
+        }
+        let mut gone = false;
+        let mut block = [0i16; 2 * BLOCK];
+        while stream.free() && !desk.silent() {
+            if desk.render(&mut block) {
+                which = (which + 1) % MUSIC.len().max(1);
+            }
+            if !stream.write(&block) {
+                gone = true;
+                break;
+            }
+        }
+        if gone || desk.silent() {
+            from = desk.at;
+            (on, unpacking) = (None, None);
+        } else {
+            stream.wait();
+        }
+    }
 }
 
 #[derive(Default)]
 struct Band {
-    player: Option<Player>,
+    say: Option<Sender<Option<f32>>>,
     /// Since when it may be heard.
     since: Option<f64>,
-    /// The notch of what plays or is being made.
-    notch: Option<u8>,
-    making: Option<mpsc::Receiver<Option<Made>>>,
-    playing: bool,
-    /// Each visit plays the next track.
-    next: usize,
+    level: Option<f32>,
 }
 
 impl Band {
-    fn hush(&mut self) {
-        if self.playing {
-            if let Some(player) = &mut self.player {
-                player.stop();
-            }
-            self.next += 1;
-        }
-        (self.playing, self.making, self.notch) = (false, None, None);
-    }
-
-    fn tick(&mut self, ctx: &egui::Context, notch: Option<u8>) {
-        let Some(notch) = notch.filter(|_| HAVE) else {
-            self.since = None;
-            self.hush();
-            return;
-        };
+    fn tick(&mut self, ctx: &egui::Context, notch: Option<u8>, paused: bool, talking: bool) {
         let now = ctx.input(|i| i.time);
-        let since = *self.since.get_or_insert(now);
-        if self.notch.is_some_and(|n| n != notch) {
-            // A new volume: start again with it.
-            self.hush();
+        let free = notch.filter(|_| HAVE);
+        if free.is_none() {
+            self.since = None;
         }
-        if now - since < WAIT {
-            ctx.request_repaint_after(Duration::from_secs_f64(WAIT - (now - since)));
+        let waits = free.map_or(0.0, |_| WAIT - (now - *self.since.get_or_insert(now)));
+        if waits > 0.0 && !paused {
+            ctx.request_repaint_after(Duration::from_secs_f64(waits));
+        }
+        // Pausing isn't leaving: the key starts it again at once.
+        let heard = free.filter(|_| !paused && waits <= 0.0).map(|notch| level(notch) * SOFT * if talking { ASIDE } else { 1.0 });
+        if heard == self.level {
             return;
         }
-        if self.notch.is_none() {
-            let bytes = MUSIC[self.next % MUSIC.len()];
-            let (tell, made) = mpsc::channel();
-            let _ = thread::Builder::new().name("table-music".into()).spawn(move || tell.send(make(bytes, notch)));
-            (self.notch, self.making) = (Some(notch), Some(made));
-        }
-        let Some(making) = &self.making else { return };
-        match making.try_recv() {
-            Ok(Some((first, around))) => {
-                self.making = None;
-                self.player = self.player.take().or_else(Player::open);
-                if let Some(player) = &mut self.player {
-                    self.playing = player.play_looped(&first, &around);
-                }
+        self.level = heard;
+        if self.say.is_none() {
+            let (say, words) = mpsc::channel();
+            if thread::Builder::new().name("music".into()).spawn(move || run(words)).is_ok() {
+                self.say = Some(say);
             }
-            Err(mpsc::TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(100)),
-            _ => self.making = None,
+        }
+        if let Some(say) = &self.say {
+            // A thread that could not be kept is silence.
+            let _ = say.send(heard);
         }
     }
 }
@@ -122,27 +259,86 @@ thread_local! {
     static BAND: RefCell<Band> = RefCell::default();
 }
 
-/// Every frame: play at `notch`, or stop (`None`).
-pub fn tick(ctx: &egui::Context, notch: Option<u8>) {
-    BAND.with_borrow_mut(|b| b.tick(ctx, notch));
+/// Every frame: `notch` is its volume, `None` when it may not be heard here and
+/// now. `paused`: the player's own pause. `talking`: somebody speaks, and it
+/// gives way.
+pub fn tick(ctx: &egui::Context, notch: Option<u8>, paused: bool, talking: bool) {
+    BAND.with_borrow_mut(|b| b.tick(ctx, notch, paused, talking));
+}
+
+/// Track `n` from `from` seconds in, as it is heard at `notch` once it has come
+/// in, with somebody speaking or not in each 60th of a second: for `balance`.
+#[cfg(test)]
+pub fn heard(n: usize, from: f64, talking: &[bool], notch: u8) -> Option<Vec<i16>> {
+    let mut desk = Desk::new(track(n)?, (from * RATE as f64) as u64);
+    desk.set(Some(level(notch) * SOFT));
+    desk.fade = 1.0;
+    let mut out = vec![0; talking.len() * RATE as usize / 60 * 2];
+    for (block, &talking) in out.chunks_mut(RATE as usize / 60 * 2).zip(talking) {
+        desk.set(Some(level(notch) * SOFT * if talking { ASIDE } else { 1.0 }));
+        desk.render(block);
+    }
+    Some(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn flat(value: i16, secs: u64) -> Arc<Song> {
+        Arc::new(Song { pcm: vec![value; (secs * RATE) as usize * 2], rate: RATE as u32, channels: 2 })
+    }
+
+    fn run_for(desk: &mut Desk, secs: f64) -> (Vec<i16>, bool) {
+        let mut out = vec![0; (secs * RATE as f64) as usize * 2];
+        let moved = desk.render(&mut out);
+        (out, moved)
+    }
+
     #[test]
-    fn the_packed_tracks_are_sounds() {
-        for track in MUSIC {
-            assert!(decode(track).is_some_and(|song| song.seconds() > 5.0), "not a track");
+    fn the_packed_tracks_are_sounds_it_can_mix() {
+        for n in 0..MUSIC.len() {
+            assert!(track(n).is_some_and(|song| song.seconds() > 5.0), "not a track");
         }
     }
 
     #[test]
-    fn it_comes_in_from_silence_and_goes_round() {
-        let flat = Song { pcm: (1000..1040).collect(), rate: 10, channels: 1 };
-        let (first, around) = faded_in(flat);
-        assert_eq!((first.pcm.len(), first.pcm[0], first.pcm[10]), (20, 0, 505));
-        assert_eq!((around.pcm.len(), around.pcm[0], around.pcm[39]), (40, 1020, 1019));
+    fn it_comes_in_and_goes_out_softly_and_goes_on_from_there() {
+        let mut desk = Desk::new(flat(1000, 10), 0);
+        desk.set(Some(1.0));
+        let (out, _) = run_for(&mut desk, 3.0);
+        let at = |secs: f64| out[(secs * RATE as f64) as usize * 2];
+        assert!(at(0.0) == 0 && (450..550).contains(&at(1.0)) && at(2.5) >= 999, "{} {} {}", at(0.0), at(1.0), at(2.5));
+        desk.set(None);
+        let (out, _) = run_for(&mut desk, 1.0);
+        assert!(out[0] >= 990 && out[out.len() - 1] == 0 && desk.silent());
+        // Three seconds in, and 0.8 of fading.
+        assert!(desk.at.abs_diff((3.8 * RATE as f64) as u64) < 100, "{}", desk.at);
+    }
+
+    #[test]
+    fn a_new_volume_is_slid_to() {
+        let mut desk = Desk::new(flat(1000, 10), 0);
+        desk.set(Some(1.0));
+        run_for(&mut desk, 3.0);
+        desk.set(Some(0.5));
+        let (out, _) = run_for(&mut desk, 1.0);
+        assert!(out[0] >= 990 && (495..505).contains(&out[out.len() - 1]));
+    }
+
+    #[test]
+    fn the_next_track_is_crossed_into() {
+        let turn = turn_of(&flat(0, 10));
+        assert_eq!(turn, TURN);
+        let mut desk = Desk::new(flat(1000, 10), turn - AHEAD);
+        assert!(desk.wants_next());
+        desk.next = Some(flat(-1000, 10));
+        desk.fade = 1.0;
+        desk.set(Some(1.0));
+        desk.level = 1.0;
+        let (out, moved) = run_for(&mut desk, 16.0);
+        let at = |secs: f64| out[(secs * RATE as f64) as usize * 2];
+        assert!(at(11.0) == 1000 && at(13.5).abs() < 20 && at(15.5) == -1000, "{} {} {}", at(11.0), at(13.5), at(15.5));
+        assert!(moved && desk.next.is_none());
     }
 }

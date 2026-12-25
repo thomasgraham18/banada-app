@@ -424,6 +424,13 @@ pub struct Tape {
 
 #[cfg(test)]
 impl Tape {
+    /// As loud as it is heard at `notch`.
+    pub fn at(notch: u8) -> Tape {
+        let mut tape = Tape::default();
+        tape.desk.volume(volume(notch));
+        tape
+    }
+
     /// One frame at `now`, with these heard in it, each so long ago.
     pub fn frame(&mut self, now: f64, chips: usize, cues: &[(Cue, f32)]) {
         let upto = 2 * (now * f64::from(RATE)) as usize;

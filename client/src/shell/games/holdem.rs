@@ -40,8 +40,6 @@ pub struct Holdem {
     solo: solo::SoloTable,
     /// A table's rules are open.
     rules: bool,
-    /// The drawn table is what the page shows.
-    at_table: bool,
     /// Its shells are settled on every page (`poll`).
     friends: friends::FriendsSide,
 }
@@ -57,7 +55,7 @@ impl Holdem {
     }
 
     pub fn left(&mut self) {
-        (self.list, self.rules, self.at_table) = (false, false, false);
+        (self.list, self.rules) = (false, false);
         self.solo = Default::default();
         // A game that is over gives way to the choice of the next.
         self.solo.choose_again();
@@ -99,8 +97,7 @@ impl Holdem {
             let learning = open && solo::SoloTable::learning(desk);
             let at_table = open && solo::SoloTable::at_table(desk);
             let among = side == Side::Friends && self.friends.has_game();
-            self.at_table = at_table || among;
-            if self.at_table {
+            if at_table || among {
                 if self.rules && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                     self.rules = false;
                 }
@@ -136,11 +133,6 @@ impl Holdem {
         nav
     }
 
-    /// A game is on the drawn table, solo or among friends.
-    pub fn at_poker_table(&self) -> bool {
-        self.at_table
-    }
-
     /// The top row. A table has Igloo 21's, over its own room.
     fn top(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, side: Side, offered: bool, opened: &Opened) -> Option<Nav> {
         let open = side == Side::Solo && opened.solo_holdem();
@@ -156,7 +148,6 @@ impl Holdem {
         };
         let note = note.as_deref().map(|n| if n.starts_with(super::purse::UNUSED) { super::purse::UNUSED } else { n });
         let shown = if at_table && !among { self.solo.purse(desk.igloo.get()) } else { desk.igloo.get().clone() };
-        let sound = at_table && crate::services::place_sounds::has_room();
         // A narrow window has no room for the switch beside a game's own keys;
         // "Leave game" is the way out of one.
         let tight = playing && ui.max_rect().width() < 800.0;
@@ -165,7 +156,7 @@ impl Holdem {
             modes: if offered && !tight { &[("Solo", "Solo"), ("Friends' table", "Friends")] } else { &[] },
             chosen: usize::from(side == Side::Friends),
             right: if at_table { Some("Rules") } else if learning { Some("Skip") } else { None },
-            also: sound.then(|| if desk.settings.get().skip_room_sound { "Room sound off" } else { "Room sound on" }),
+            also: tt::room_sound(desk.settings),
             extra: (playing && (among || !self.solo.leaving())).then_some("Leave game"),
             save: &shown,
             note: note.map(|n| (n, kit::pal::muted())),
@@ -188,8 +179,8 @@ impl Holdem {
                 self.rules = !self.rules;
                 ui.ctx().request_repaint();
             }
-            Some(Top::Also) => {
-                desk.settings.update(|s| s.skip_room_sound = !s.skip_room_sound);
+            Some(Top::Also(_)) => {
+                tt::turn_room_sound(desk.settings);
                 ui.ctx().request_repaint();
             }
             Some(Top::Extra) => {

@@ -485,6 +485,7 @@ impl FriendsTable {
         if bare {
             self.anim.scene.discards(ui.painter(), &places, self.anim.scene.swept());
         }
+        full_table::felt_toys(ui, &places, &mut self.anim.scene, true);
         {
             let save = desk.igloo.get();
             let owns = rules::chips_in(self.purse.unwrap_or(save.shells), economy::bet_unit(save));
@@ -494,7 +495,8 @@ impl FriendsTable {
         let thanks = self.thanks.filter(|t| time < t.1).map(|t| t.0.to_owned());
         let asked = self.asked.filter(|a| (a.0, a.1) == (answer.round, answer.beat.into())).map(|a| a.2.to_owned());
         let told = self.anim.told(answer.round);
-        let says = thanks.or(asked).or(aside).unwrap_or_else(|| walrus_says(&cloth, &answer, bare, told).to_owned());
+        let poked = self.anim.scene.poked().map(str::to_owned);
+        let says = poked.or(thanks).or(asked).or(aside).unwrap_or_else(|| walrus_says(&cloth, &answer, bare, told).to_owned());
         // While his card turns slowly the room is quiet.
         let says = if cloth.hushed() { String::new() } else { says };
         if !says.is_empty() {

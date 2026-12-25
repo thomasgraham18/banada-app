@@ -298,7 +298,7 @@ impl Answer {
         if self.word != Word::Ok || !matches!(self.phase, Phase::Asking | Phase::Picking) || chair.ready || chair.bet == 0 || chair.active().is_none() {
             return false;
         }
-        let round = Round { stake: Stake::Shells(chair.bet), dealer: self.walrus.clone(), hands: chair.hands.clone(), asks: chair.asks, insured: chair.insured, sides: Vec::new() };
+        let round = Round { stake: Stake::Shells(chair.bet), dealer: self.walrus.clone(), hands: chair.hands.clone(), asks: chair.asks, insured: chair.insured, sides: Vec::new(), half: false };
         let mut table = Table::default();
         table.round = Some(round);
         let seat = hands::Seat { table, chips: if chair.fun { u32::MAX } else { shells }, walrus: Table::default() };

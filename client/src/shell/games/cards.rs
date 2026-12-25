@@ -158,6 +158,11 @@ impl Money {
         format!("{}{point}{rest}{name}", &digits[..lead])
     }
 
+    /// How much a round came to, up or down, half chips and all.
+    pub(super) fn change(self, gain: Gain) -> String {
+        if self.play { thousands(gain.shells.unsigned_abs() as u32) } else { gain.at(self.unit).1.short() }
+    }
+
     fn noun(self, n: u32) -> &'static str {
         match (self.play, self.of(n) == 1) {
             (true, true) => "chip",
@@ -177,7 +182,7 @@ impl Money {
 /// What one hand of `stake` brings or costs if it ends so: the rules' own sum.
 fn if_it_ends(stake: Stake, outcome: Outcome) -> Gain {
     let hand = rules::Hand { cards: vec![], doubled: false, done: true, outcome: Some(outcome) };
-    Round { stake, dealer: vec![], hands: vec![hand], asks: false, insured: 0, sides: Vec::new() }.gain()
+    Round { stake, dealer: vec![], hands: vec![hand], asks: false, insured: 0, sides: Vec::new(), half: false }.gain()
 }
 
 /// The same without the sign, with its noun: "1.8B shells", "1 sardine".
@@ -237,12 +242,12 @@ pub(super) struct Question {
 }
 
 pub(super) fn question_words(round: &Round, money: Money) -> Question {
-    let cost = round.insurance().unwrap_or(0);
+    let cost = Gain { shells: round.insurance().unwrap_or(0).into(), halves: round.insurance_halves().into(), ..Gain::default() };
     if round.even_money() {
         let now = amount_of(if_it_ends(round.stake, Outcome::EvenMoney), money);
         Question { yes: format!("take {now} now"), shows: "Even money" }
     } else {
-        Question { yes: format!("{} more", money.short(cost)), shows: "Insurance" }
+        Question { yes: format!("{} more", money.change(cost)), shows: "Insurance" }
     }
 }
 
@@ -541,7 +546,7 @@ impl Cards {
             chosen: modes.iter().position(|m| *m == mode).unwrap_or(0),
             right: Some("Rules"),
             // The room's sound, where the build has it.
-            also: crate::services::place_sounds::has_room().then(|| if desk.settings.get().skip_room_sound { "Room sound off" } else { "Room sound on" }),
+            also: tabletop::room_sound(desk.settings),
             extra: None,
             save: &shown,
             note: note.as_ref().map(|(words, color)| (words.as_str(), *color)),
@@ -565,8 +570,8 @@ impl Cards {
                 self.solo.leave();
                 ui.ctx().request_repaint();
             }
-            Some(Top::Also) => {
-                desk.settings.update(|s| s.skip_room_sound = !s.skip_room_sound);
+            Some(Top::Also(_)) => {
+                tabletop::turn_room_sound(desk.settings);
                 ui.ctx().request_repaint();
             }
             Some(Top::Extra) => {}

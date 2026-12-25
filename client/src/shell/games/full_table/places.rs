@@ -462,7 +462,18 @@ impl Places {
     /// Undo, Clear, ×2, Max.
     pub fn rack_buttons(&self) -> [Rect; 4] {
         let (bw, bh) = (self.pick(96.0, 62.0), self.pick(42.0, 36.0));
-        let end = (self.chips as f32 - 1.0) / 2.0 * self.rack_step() + self.rack_d / 2.0 + self.pick(78.0, 30.0);
+        let chips = (self.chips as f32 - 1.0) / 2.0 * self.rack_step() + self.rack_d / 2.0;
+        let mut end = chips + self.pick(78.0, 30.0);
+        // With friends beside you the keys close up to the chips, out of
+        // reach of their tails.
+        if self.long && self.crowd && !(self.narrow() && self.tall()) {
+            let (foot, size) = buddy(self.seat(0).buddy, self.pick(96.0, 62.0));
+            let clear = self.cx - foot.x - 0.65 * size - 4.0 - self.pick(10.0, 8.0) - bw;
+            let (top, low) = (self.rack - bh - self.pick(9.0, 7.0), self.rack + self.pick(9.0, 7.0) + bh);
+            if foot.y > top - 4.0 && foot.y - size < low + 4.0 {
+                end = end.min(clear.max(chips + self.pick(18.0, 12.0)));
+            }
+        }
         let off = self.pick(9.0, 7.0);
         let at = |x: f32, y: f32| Rect::from_min_size(pos2(x, y), vec2(bw, bh));
         let (left, right) = (self.cx - end - bw, self.cx + end);
@@ -723,7 +734,20 @@ impl Places {
                     out = near - 0.62 * (size + self.pick(96.0, 62.0));
                 }
             }
+            // Nor under the lower key on your side: you stand below it.
+            let mut below = false;
+            if friends {
+                let max = self.rack_buttons()[3];
+                if self.cx + out - 0.55 * size < max.right() && self.cx + out + 0.55 * size > max.left() - self.pick(10.0, 8.0) {
+                    let under = max.bottom() + 4.0 + 0.72 * size;
+                    (below, y) = (y < under, y.max(under));
+                }
+            }
             let edge = super::ice::long_outline(self, -4.0, 0.0);
+            // Below a key, a step in rather than back up onto it.
+            while below && out > self.rx / 2.0 && !super::spot::inside(&edge, pos2(self.cx + out + 0.5 * size, y + 0.07 * size)) {
+                out -= 2.0;
+            }
             while y > self.spot && !super::spot::inside(&edge, pos2(self.cx + out + 0.4 * size, y + 0.07 * size)) {
                 y -= 2.0;
             }
@@ -815,7 +839,11 @@ impl Places {
         let meets = area.left() < shoe.right() && area.right() > shoe.left() && area.top() < shoe.bottom() && area.bottom() > shoe.top();
         if !self.shoeless && meets {
             let left = shoe.right() + 4.0;
-            let right = (left + wide).min(self.cx + self.rx - 4.0);
+            // Room left between it and the rim.
+            let mut right = (left + wide).min(self.cx + self.rx - 18.0);
+            if right - left < 140.0 {
+                right = (left + wide).min(self.cx + self.rx - 4.0);
+            }
             if friends && right - left >= 130.0 {
                 area.min.x = left;
                 area.max.x = right;
