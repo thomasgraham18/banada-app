@@ -11,13 +11,16 @@
 //! `ice::table`, `scene.shoe`, everything on the table, `scene.finish`.
 
 mod auras;
+mod bignum;
 mod cards;
 pub(super) mod chips;
+pub(super) mod count;
 mod draw;
+pub(super) mod emotes;
 pub(super) mod drag;
 pub(super) mod flights;
 pub(super) mod ice;
-mod keys;
+pub(in crate::shell::games) mod keys;
 pub(super) mod labels;
 mod motion;
 mod toys;
@@ -39,13 +42,14 @@ use banada_ui::{
 };
 use banada_core::blackjack::Card;
 use crate::services::card_sounds::{self, Cue};
-use eframe::egui::{self, layers::ShapeIdx, pos2, vec2, Painter, Rect};
+use eframe::egui::{self, layers::ShapeIdx, pos2, vec2, Painter, Rect, Vec2};
 
 pub(super) use auras::{Phase, Read};
 #[cfg(all(debug_assertions, feature = "ui-testing"))]
 pub(crate) use auras::PREVIEW as AURA;
 pub(super) use drag::{pile_at, Draggable, Dropped};
 pub(super) use draw::{ink, Xf};
+pub(super) use bignum::{Paid, Tally};
 pub(super) use flights::{Flight, Flights, Knock, Pile};
 pub(super) use why::Why;
 pub(super) use places::{Fan, HandAt, Move, Place, Places, Spot, Width};
@@ -146,6 +150,14 @@ pub(super) struct Scene {
     pub box_look: shoe::Look,
     /// Something that never stands still was drawn this frame.
     breathes: bool,
+    /// A win being counted up, or its number standing; a rare hand called out;
+    /// the shake of the count's last hit.
+    count: Option<Box<bignum::Counting>>,
+    call: Option<bignum::Call>,
+    quake: Option<bignum::Quake>,
+    /// His card being turned slowly, and the one that turns without its sound.
+    slow: Option<(egui::Id, motion::Slow)>,
+    quiet: Option<egui::Id>,
     /// Why a chip was just refused: over which spot, and until when.
     note: Option<(Spot, String, f64)>,
 }
@@ -182,7 +194,7 @@ impl Scene {
     /// Shake what was painted since `mark`.
     pub fn jolt(&mut self, ui: &egui::Ui) {
         if let Some(from) = self.mark.take() {
-            kit::feel::jolt(ui, from, self.impact.offset(self.real));
+            kit::feel::jolt(ui, from, self.impact.offset(self.real) + self.quaking());
             kit::feel::keep_up(ui.ctx(), &self.impact, self.real);
         }
     }
@@ -205,7 +217,7 @@ impl Scene {
 
     /// Is anything on its way? (Mr. Walrus's breathing aside.)
     pub fn moving(&self) -> bool {
-        self.motion.moving() || self.flights.moving(self.now) || !self.bursts.is_empty()
+        self.motion.moving() || self.flights.moving(self.now) || !self.bursts.is_empty() || self.number_moving()
     }
 
     /// Mr. Walrus begins a move, from its start even if he is in one.
@@ -291,6 +303,24 @@ impl Scene {
         draw::paint(painter, shapes, xf);
     }
 
+    /// Lift his card `id` slowly off the table over `long` seconds, growing
+    /// to `big`: it is edge on at the end, and stays so until it is laid.
+    pub fn lift_card(&mut self, id: impl std::hash::Hash + std::fmt::Debug + Copy, long: f64, big: f32) {
+        self.slow = Some((motion::key("card-at", id), motion::Slow { since: self.now, long, big, down: false }));
+    }
+
+    /// Lay the lifted card down again, its face now up.
+    pub fn lay_card(&mut self, id: impl std::hash::Hash + std::fmt::Debug + Copy, long: f64, big: f32) {
+        self.slow = Some((motion::key("card-at", id), motion::Slow { since: self.now, long, big, down: true }));
+    }
+
+    /// Card `id` turns over without the table's own sound, and nothing lifts
+    /// it: a screen that sounds the turn itself, or a slow flip cut short.
+    pub fn quiet_turn(&mut self, id: impl std::hash::Hash + std::fmt::Debug + Copy) {
+        self.slow = None;
+        self.quiet = Some(motion::key("card-at", id));
+    }
+
     /// The same, with the next card of its fan lying over it.
     #[allow(clippy::too_many_arguments)]
     pub fn card_covered(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, face: Option<Card>, dim: bool, cover: Cover) -> bool {
@@ -300,14 +330,27 @@ impl Scene {
             card_sounds::play(Cue::Deal, self.now);
         }
         let deal = self.motion.deal(motion::key("card-in", id), rect.center(), shoe::mouth(places));
-        if face.is_some() && self.moves && self.motion.hides(motion::key("card-turn", id)) {
+        let key = motion::key("card-at", id);
+        // A slow turn is its own: lifted while its back shows, laid once its
+        // face does.
+        let slow = self.slow.filter(|s| s.0 == key && s.1.down == face.is_some() && self.moves).map(|s| s.1);
+        if face.is_some() && self.moves && slow.is_none() && self.quiet != Some(key) && self.motion.hides(motion::key("card-turn", id)) {
             card_sounds::play(Cue::Turn, self.now);
         }
-        let narrow = self.motion.flip(motion::key("card-turn", id), rect.center(), face.is_none());
+        let mut narrow = self.motion.flip(motion::key("card-turn", id), rect.center(), face.is_none());
+        let pose = slow.map(|s| {
+            narrow = 1.0;
+            self.motion.busy_until(s.since + s.long);
+            s.pose(self.now)
+        });
         if self.moves && (deal.shift.length() > 1.0 || (at - rest.min).length() > 1.0) {
             banada_ui::living::watch(painter.ctx(), places.at(rect.center() + deal.shift));
         }
-        let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, scale: deal.scale * vec2(narrow, 1.0), light: if dim { 0.52 } else { 1.0 }, ..deal };
+        let mut xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, scale: deal.scale * vec2(narrow, 1.0), light: if dim { 0.52 } else { 1.0 }, ..deal };
+        if let Some(pose) = pose {
+            (xf.about, xf.shift, xf.scale) = (places.area(rect).center(), vec2(0.0, -places.len(pose.up)), Vec2::splat(pose.scale));
+            (xf.tilt, xf.depth) = (pose.tilt, places.len(motion::PERSPECTIVE));
+        }
         if !cards::themed(painter, places.area(rect), xf, &self.look, face) {
             draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face, cover), xf);
         }
@@ -401,8 +444,10 @@ impl Scene {
     pub fn finish(&mut self, ui: &egui::Ui, places: &Places, say: &dyn Fn(u64) -> String) {
         self.flights.set = self.look.chips;
         self.juggles.finish(ui, places, self.look.chips, self.now, self.moves);
+        self.tick_count(places);
         self.flights.paint(ui.painter(), places, self.now, say);
         toys::burst(ui.painter(), places, &mut self.bursts, self.now);
+        self.paint_count(ui, places, say);
         self.jolt(ui);
         self.paint_note(ui, places);
         // Held by the hand, not by the table: a blow does not shake it.

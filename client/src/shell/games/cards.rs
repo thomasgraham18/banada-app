@@ -8,6 +8,8 @@ use banada_core::shells::Shells;
 use std::time::Duration;
 
 mod bets;
+mod book;
+pub(in crate::shell::games) mod rare;
 pub(super) mod solo;
 pub(super) mod tonight;
 
@@ -81,6 +83,8 @@ pub struct Cards {
     mode: Mode,
     /// The rules lie over the table.
     rules: bool,
+    /// The little book of rare hands lies over it.
+    book: bool,
     /// What Mr. Walrus has for this visit of the story, once solo showed.
     story: Option<Story>,
     /// The hands and moves since you sat down.
@@ -98,7 +102,7 @@ struct Story {
 
 impl Default for Cards {
     fn default() -> Self {
-        Cards { solo: Default::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, story: None, rules: false, tonight: Default::default(), slip: None }
+        Cards { solo: Default::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, story: None, rules: false, book: false, tonight: Default::default(), slip: None }
     }
 }
 
@@ -256,6 +260,9 @@ impl Cards {
             if matches!(*word, "places" | "places-over" | "bets" | "reshuffle") {
                 self.preview_places(word, igloo);
             }
+            if word.starts_with("win-") {
+                self.preview_win(word, igloo);
+            }
             igloo.update(|s| match *word {
                 // The same hand with side bets: its flush wins 21+3.
                 "sides" => {
@@ -337,10 +344,33 @@ impl Cards {
         self.solo.leave();
     }
 
+    /// UI testing: the little book, over whichever table has one.
+    #[cfg(feature = "ui-testing")]
+    pub(super) fn test_book(&mut self) {
+        if self.mode == Mode::Today {
+            self.solo();
+        }
+        (self.book, self.rules) = (true, false);
+    }
+
+    /// While the book is open no key reaches the table: Escape, Space and
+    /// Enter close it, the others do nothing (Ctrl's stay the app's).
+    fn book_keys(&mut self, ui: &egui::Ui) {
+        if !self.book {
+            return;
+        }
+        let close = ui.input_mut(|i| {
+            let close = [egui::Key::Escape, egui::Key::Space, egui::Key::Enter].map(|key| i.consume_key(egui::Modifiers::NONE, key)).contains(&true);
+            i.events.retain(|e| !matches!(e, egui::Event::Key { modifiers, .. } if !modifiers.command) && !matches!(e, egui::Event::Text(_)));
+            close
+        });
+        self.book = !close;
+    }
+
     /// The hands of the day are what shows next.
     pub(super) fn hands_of_the_day(&mut self) {
         if self.mode != Mode::Today {
-            (self.mode, self.rules) = (Mode::Today, false);
+            (self.mode, self.rules, self.book) = (Mode::Today, false, false);
             self.solo.leave();
             self.table.left();
         }
@@ -378,8 +408,9 @@ impl Cards {
         if self.rules && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.rules = false;
         }
-        // While the rules are read, keys play nothing.
-        crate::shell::games::full_table::rack::keys_off(ui.ctx(), self.rules);
+        self.book_keys(ui);
+        // While the rules, the book or the emote wheel is open, keys play nothing.
+        crate::shell::games::full_table::rack::keys_off(ui.ctx(), self.rules || self.book || self.solo.emotes.is_open());
         let mut nav = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             let page = ui.max_rect();
@@ -414,6 +445,14 @@ impl Cards {
                 nav = Some(Nav::Go(Page::Fair));
             }
         });
+        if self.book {
+            // The same held-back counts as the key that opened it.
+            let save = if mode == Mode::Solo { self.solo.purse(desk.igloo.get()) } else { desk.igloo.get().clone() };
+            if book::show(ui.ctx(), &save) {
+                self.book = false;
+                ui.ctx().request_repaint();
+            }
+        }
         nav
     }
 
@@ -436,6 +475,8 @@ impl Cards {
             also: crate::services::place_sounds::has_room().then(|| if desk.settings.get().skip_room_sound { "Room sound off" } else { "Room sound on" }),
             save: &shown,
             note: note.as_ref().map(|(words, color)| (words.as_str(), *color)),
+            // The daily hands keep no book.
+            book: (mode != Mode::Today).then(|| rare::have(&shown)),
         };
         // Solo's table draws its own room.
         let pressed = match mode {
@@ -455,6 +496,10 @@ impl Cards {
             }
             Some(Top::Also) => {
                 desk.settings.update(|s| s.skip_room_sound = !s.skip_room_sound);
+                ui.ctx().request_repaint();
+            }
+            Some(Top::Book) => {
+                (self.book, self.rules) = (true, false);
                 ui.ctx().request_repaint();
             }
             Some(Top::Right) => {
@@ -584,7 +629,9 @@ const GIFT: &str = "Mr. Walrus noticed your empty purse.";
 /// A press that hurries a result away: a click on the table, Space or Enter.
 pub(super) fn hurried(ui: &egui::Ui, table: Rect) -> bool {
     let key = |key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
-    let click = ui.input(|i| i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(|p| table.contains(p)));
+    let click = ui.input(|i| i.pointer.primary_clicked()).then(|| ui.input(|i| i.pointer.interact_pos())).flatten();
+    // Not a click on the book that lies over the table.
+    let click = click.is_some_and(|p| table.contains(p) && ui.ctx().layer_id_at(p).is_none_or(|l| l == ui.layer_id()));
     click || key(egui::Key::Space) || key(egui::Key::Enter)
 }
 

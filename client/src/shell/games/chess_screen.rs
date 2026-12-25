@@ -707,7 +707,7 @@ impl ChessScreen {
         play = pressed.or(play);
 
         self.scene.jolt(ui);
-        let row = TopRow { title: "Kings of the Ice", modes: &[], chosen: 0, right: Some("Rules"), also: None, save: host.save, note: None };
+        let row = TopRow { title: "Kings of the Ice", modes: &[], chosen: 0, right: Some("Rules"), also: None, save: host.save, note: None, book: None };
         if tabletop::top_row_bare(ui, &Stage::new(ui.ctx(), rect), &row, table.moves) == Some(Top::Right) {
             self.panel = Some(Panel::How);
         }
