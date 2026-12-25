@@ -247,3 +247,26 @@ fn twenty_million_hands_of_each() {
     row("pocket pair", h.pocket_pairs, h.hands, 1.0 / 17.0);
     assert_eq!((t, h), (SIM_TWENTYONE, SIM_HOLDEM), "the page shows other numbers");
 }
+
+#[test]
+fn plinko_adds_up() {
+    let ways: Vec<u64> = (0..=12).map(plinko_ways).collect();
+    assert_eq!(ways, [1, 12, 66, 220, 495, 792, 924, 792, 495, 220, 66, 12, 1]);
+    assert_eq!(ways.iter().sum::<u64>(), 4096);
+    assert_eq!(format!("{:.1} {:.1}", plinko_back() * 100.0, plinko_back_with_arch() * 100.0), "89.3 98.2");
+}
+
+#[test]
+fn a_plinko_run_is_the_games_own_draw() {
+    let (mut a, mut b) = (plinko(5), plinko(5));
+    a.run(1_000);
+    b.run(400);
+    b.run(600);
+    assert_eq!(a.tally(), b.tally());
+    let t = a.tally();
+    assert_eq!((t.drops, t.pours, t.slots.iter().sum::<u64>(), t.put), (1_000, 3, 1_000, 30_000));
+    // The first chip is the draw's first path.
+    let mut one = plinko(5);
+    one.run(1);
+    assert_eq!(one.tally().slots[crate::plinko::path(5, 1).count_ones() as usize], 1);
+}

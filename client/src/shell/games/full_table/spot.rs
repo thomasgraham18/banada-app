@@ -278,7 +278,17 @@ pub(in crate::shell::games) fn keep_won(scene: &mut Scene, places: &Places, at: 
     }
 }
 
-/// The flames of a bet rise over the name of the arc above it (`i` 1): it is written once more on top of them. `full`: chips lie in it. Call
+/// Where the name of arc `i` round `c` lies once chips are in it, in units: a
+/// little generous.
+pub(in crate::shell::games) fn name_box(places: &Places, c: Pos2, i: usize, name: &str) -> Rect {
+    let size = places.label(places.pick(12.5, 10.5)) / places.s;
+    let (w, h) = (0.65 * size * name.chars().count() as f32, size);
+    let at = round(places, c, i, 0.0, OUT + 0.28);
+    let x = at.x - w * [1.0, 0.5, 0.0][i];
+    Rect::from_min_size(pos2(x, at.y - h / 2.0), vec2(w, h))
+}
+
+/// The flames of a bet rise over the names round it: each is written once more on top of them. `full`: chips lie in it. Call
 /// it after `Scene::burn`.
 pub(in crate::shell::games) fn name_over(painter: &Painter, places: &Places, scene: &Scene, c: Pos2, i: usize, name: &str, full: bool) {
     if !scene.auras.hot() {
@@ -286,7 +296,11 @@ pub(in crate::shell::games) fn name_over(painter: &Painter, places: &Places, sce
     }
     let at = round(places, c, i, 0.0, if full { OUT + 0.28 } else { name_at(i) });
     let style = mono(places, places.pick(12.5, 10.5), 0.02, false);
-    let align = if full && i == 0 { Align2::RIGHT_CENTER } else { Align2::CENTER_CENTER };
+    let align = match i {
+        0 if full => Align2::RIGHT_CENTER,
+        2 if full => Align2::LEFT_CENTER,
+        _ => Align2::CENTER_CENTER,
+    };
     let write = |off: Vec2, color| line(painter, places, at.x + off.x, at.y + off.y, align, if full { 140.0 } else { places.r * 1.5 }, name, &style, color);
     for k in 0..8 {
         write(Vec2::angled(k as f32 * std::f32::consts::TAU / 8.0) * 1.6, ink::GROUND);

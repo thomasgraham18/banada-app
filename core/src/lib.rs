@@ -34,6 +34,7 @@ pub mod music;
 pub mod naming;
 pub mod net;
 pub mod open_games;
+pub mod plinko;
 pub mod odds;
 pub mod paths;
 pub mod pc;

@@ -12,3 +12,4 @@ pub(super) use burst::{burst, glow};
 pub(super) use heap::Heap;
 pub(super) use juggle::Juggles;
 pub(in crate::shell::games) use show::stack;
+pub(super) use show::restack_over;

@@ -17,6 +17,7 @@ Semantic Versioning.
 - **Big wins at the friends' table:** your own wins count up and burn there too, Mr. Walrus turns his card slowly when a lot of yours is riding, and rare hands you win with friends go in your book.
 - **A practice hand on the tour:** Mr. Walrus's first hand of Igloo 21 with you is on his own shells, and nothing of yours is on it.
 - **A blackjack's cards glow** gold at Igloo 21 while the chips burst.
+- **Plinko** in Mr. Walrus's game room: drop a chip down the ice and it pays by the slot it lands in, up to 100 times the chip. Every drop helps fill his arch, which pours free chips. Fair games shows the odds of every slot.
 
 ### Changed
 - **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
@@ -37,8 +38,12 @@ Semantic Versioning.
 - **Mods looks new:** every game is on one wall, each with its own shelf of crates, and the mod you pick has a card with its buttons beside them. Drag a crate onto the card to install it.
 - The game room's list of games is now a board: each game says who is there or waiting when someone is, and its block moves when you point at it.
 - **Build on the Minecraft island** while the pack downloads: left click breaks a block, right click places it, middle click picks one. The igloo made room, and the trees, flag and fire are blocks too.
+- **Banada's own click:** buttons now make a key click of our own, made in code.
+- **Sound is balanced at Igloo 21:** Mr. Walrus's voice comes through clearly over the song, and sleepy buddies really whisper.
 
 ### Fixed
+- At the two loudest volume settings a huge win could crackle. It stays clean now.
+- A buddy could go missing after the window was resized; it stays now.
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
 - The sharp crack in Igloo 21's room sound and in the campfire on Home is gone. The rest of the fire sounds as it did.
 - The chips that burst out on a blackjack at Igloo 21 fly every way now, not in two clumps.
@@ -46,6 +51,11 @@ Semantic Versioning.
 - Igloo 21: the colours in your chip stack are mixed instead of lying in rows.
 - Igloo 21: the key letters on Hit, Stand, Double, Split, Surrender and insurance sit on the button's corner.
 - Igloo 21: with a pair dealt, Double, Split and Surrender no longer cover the key letters on Hit and Stand.
+- Igloo 21: your chip stack and its fire no longer cover the side bet names.
+- Igloo 21: each new round the number keys start on the middle hand again, and the Deal key says the whole amount (277.5M, not 277M).
+- Igloo 21: "at the top" stays on its key in small windows, and Restack is written over the fire.
+- Igloo 21: you can bet the left or right hand first, or alone.
+- Igloo 21 friends' table: your buddy, its words and the React button keep clear of the rim and of the friend beside you.
 - Igloo 21: in some window sizes the discard pile, the card box, the rules and the friends' totals no longer lie over each other, and Bounty stays inside its arc.
 - Igloo 21: your buddy and the friends' words stay off the table's rim, the room's lines no longer cross the friends' felt, and a huge purse stays on one line in a narrow window.
 

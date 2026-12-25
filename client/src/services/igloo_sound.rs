@@ -73,6 +73,7 @@ enum Word {
     Bed(f32, f32),
     Stakes(usize),
     Burn(bool),
+    Talk(bool),
 }
 
 /// The UI's side: what was last said, for a band that starts later.
@@ -86,11 +87,12 @@ struct Table {
     bed: f32,
     stakes: usize,
     burn: bool,
+    talk: bool,
 }
 
 impl Default for Table {
     fn default() -> Table {
-        Table { band: None, levels: Levels::default(), clock: None, since: None, bed: 1.0, stakes: 0, burn: false }
+        Table { band: None, levels: Levels::default(), clock: None, since: None, bed: 1.0, stakes: 0, burn: false, talk: false }
     }
 }
 
@@ -116,6 +118,7 @@ impl Table {
             self.say(Word::Bed(self.bed, 0.0));
             self.say(Word::Stakes(self.stakes));
             self.say(Word::Burn(self.burn));
+            self.say(Word::Talk(self.talk));
         }
     }
 }
@@ -168,6 +171,16 @@ pub fn burn(on: bool) {
         if t.burn != on {
             t.burn = on;
             t.say(Word::Burn(on));
+        }
+    });
+}
+
+/// Somebody speaks, or no longer: the song and the room give way.
+pub fn talk(on: bool) {
+    TABLE.with_borrow_mut(|t| {
+        if t.talk != on {
+            t.talk = on;
+            t.say(Word::Talk(on));
         }
     });
 }
@@ -253,6 +266,7 @@ fn pass_on(mixer: &mut Mixer, word: Word, played: Option<u64>, now: Instant) {
         Word::Bed(level, secs) => mixer.bed(level, secs),
         Word::Stakes(top_bets) => mixer.stakes(top_bets),
         Word::Burn(on) => mixer.burn(on),
+        Word::Talk(on) => mixer.talk(on),
     }
 }
 
