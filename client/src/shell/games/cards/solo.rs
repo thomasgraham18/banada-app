@@ -40,21 +40,21 @@ const MINT: Color32 = Color32::from_rgb(0x5e, 0xf2, 0xc2);
 
 /// The slow turn of his hidden card, and the shorter one when the last was at
 /// most `LATELY` hands ago.
-const LIFT: f64 = 1.55;
-const LIFT_AGAIN: f64 = 0.8;
-const LATELY: u64 = 3;
+pub(in crate::shell::games) const LIFT: f64 = 1.55;
+pub(in crate::shell::games) const LIFT_AGAIN: f64 = 0.8;
+pub(in crate::shell::games) const LATELY: u64 = 3;
 /// A card he draws in the hush is turned this long, and his cards come down
 /// this long.
-const LIFT_DRAWN: f64 = 0.52;
-const LAY: f64 = 0.3;
-const LAY_DRAWN: f64 = 0.2;
+pub(in crate::shell::games) const LIFT_DRAWN: f64 = 0.52;
+pub(in crate::shell::games) const LAY: f64 = 0.3;
+pub(in crate::shell::games) const LAY_DRAWN: f64 = 0.2;
 /// How large a card grows as it is lifted.
-const BIG: f32 = 1.24;
-const BIG_DRAWN: f32 = 1.12;
+pub(in crate::shell::games) const BIG: f32 = 1.24;
+pub(in crate::shell::games) const BIG_DRAWN: f32 = 1.12;
 /// A side bet's counted win stands this long, and the biggest result this much
 /// longer than others.
 const SIDES_STAND: f64 = 1.2;
-const HUGE_STANDS: f64 = 0.9;
+pub(in crate::shell::games) const HUGE_STANDS: f64 = 0.9;
 /// Between the steps a press hurries through, and the longest any flight or
 /// sweep still takes then.
 const SKIP_BEAT: f64 = 0.13;

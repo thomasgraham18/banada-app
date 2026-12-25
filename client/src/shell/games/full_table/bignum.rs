@@ -179,6 +179,11 @@ impl Scene {
         self.count.as_ref().is_some_and(|c| !c.count.landed(self.real))
     }
 
+    /// Is a rare hand's name up, or on its way there?
+    pub fn calling(&self) -> bool {
+        self.call.is_some()
+    }
+
     /// Does the big number stand where the keys are?
     pub fn number_up(&self) -> bool {
         self.count.as_ref().is_some_and(|c| c.count.tier > 0 && c.home.is_none())

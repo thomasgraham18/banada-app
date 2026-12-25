@@ -14,6 +14,7 @@ Semantic Versioning.
 - **Your Discord profile tells on you:** it says which Banada game you're at, with a picture for each and a line from
   Mr. Walrus about your streaks, your blackjacks and who's at the table. A Get Banada button sits under it. The
   switch in Settings still turns it all off.
+- **Big wins at the friends' table:** your own wins count up and burn there too, Mr. Walrus turns his card slowly when a lot of yours is riding, and rare hands you win with friends go in your book.
 
 ### Changed
 - **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.

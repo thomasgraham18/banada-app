@@ -445,8 +445,9 @@ updates run for real: in the server folder, `start-seconds` slows a start, and a
 - `wipe [everything]`: the owner's buddy wipe arrives: the hatch again.
 - `hands <intro|playing|insurance|over|last|board|picked|yesterday|off|signed-out|live>`: the hands of the day in Igloo 21,
   against a made-up site; `live` goes back to the real one. `crown [off]`: the player wears yesterday's crown.
-- `table <empty|seated|betting|asking|picking|ready|split|over|bonus|full|off|live>`: Igloo 21's friends' table against a
-  made-up site (it also puts the held shells in the igloo, and seats two friends for Home's line).
+- `table <empty|seated|betting|asking|picking|ready|split|over|bonus|full|off|win-huge|win-flip|win-rare|live>`: Igloo 21's friends' table against a
+  made-up site (it also puts the held shells in the igloo, and seats two friends for Home's line). `win-*`: your own big
+  win as his turn begins (`win-huge` burns, `win-flip` turns his card slowly and he draws twice, `win-rare` three sevens).
 - `chess <new|picked|check|promote|capture|won|clocks>`: a table against the first friend's buddy, set up in that
   position (`clocks`: with the friends' live clocks). Squares are clickable by name, as "e2, White pawn".
 - `poker <new|turn|showdown|won|lost|locked|lesson [1-5]>`: Igloo Hold'em solo (`lesson`: the first-time explanation at that step).

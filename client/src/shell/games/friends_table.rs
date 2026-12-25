@@ -18,8 +18,9 @@ use banada_core::{
     table::{Answer, Ask, Chair, Emote, Phase, ASK_SECS, BET_SECS, BONUS_A_DAY, BONUS_SHELLS, MAX_BET, MIN_BET, PICK_SECS, REACT_EVERY_MS, REACT_SHOW_MS, SEATS},
 };
 
-use super::{cards::tonight::{Did, Judged}, full_table::Clip, *};
+use super::{cards::{rare, tonight::{Did, Judged}}, full_table::Clip, *};
 mod bets;
+mod big;
 mod cloth;
 mod felt;
 mod pot;
@@ -105,6 +106,7 @@ pub struct FriendsTable {
     say: bool,
     said: bool,
     cloth: Cloth,
+    big: big::Big,
     bet: Bets,
     /// What moves on the table.
     anim: show::Show,
@@ -157,6 +159,7 @@ impl Default for FriendsTable {
             say: false,
             said: false,
             cloth: Cloth::default(),
+            big: Default::default(),
             bet: Bets::new(),
             anim: Default::default(),
             on_ring: 0,
@@ -254,10 +257,16 @@ impl FriendsTable {
             if let Some(answer) = self.service.answer() {
                 let (promise, verdict) = (&mut self.promise, &mut self.verdict);
                 let round = igloo.get().counted.table;
+                let mut found = Vec::new();
                 self.tell.extend(igloo.update(|i| {
                     let held = i.held;
                     let got = economy::table_heard(i, answer, sure);
                     stats::friends21(i, answer, held);
+                    // Once a round, in the save that marks it counted.
+                    if i.counted.table != round {
+                        found = big::rare_of(answer);
+                        rare::note(i, &found);
+                    }
                     if let Some(found) = checked(promise, answer, held) {
                         *verdict = Some((answer.round, found.as_ref().ok().map(|k| k.broken.is_none())));
                         match found {
@@ -267,6 +276,9 @@ impl FriendsTable {
                     }
                     got
                 }));
+                if self.open && !found.is_empty() {
+                    self.big.unsaid = found;
+                }
                 // A round just counted, with you at the table: its hands.
                 if self.open && igloo.get().counted.table != round {
                     if let Some(chair) = answer.mine().or_else(|| answer.seats.iter().find(|c| c.you)) {
@@ -320,6 +332,7 @@ impl FriendsTable {
     /// The page or the mode was left.
     pub fn left(&mut self) {
         self.aside = Default::default();
+        self.hush_all();
         if std::mem::take(&mut self.open) {
             // In the middle of a round nobody should wait.
             let playing = self.service.answer().is_some_and(|a| {
@@ -334,10 +347,14 @@ impl FriendsTable {
         (self.cloth, self.anim, self.purse, self.stood, self.reacting, self.on_ring) = (Cloth::default(), Default::default(), None, None, false, 0);
     }
 
-    /// What the purse should show while cards are on their way, winnings are
-    /// still on the table, or chips lie in your ring.
-    pub fn purse(&self) -> Option<Shells> {
-        self.purse
+    /// The save as the top row and the book are to show it.
+    pub fn shown(&self, save: &IglooSave) -> IglooSave {
+        let mut shown = save.clone();
+        if let Some(shells) = self.purse {
+            shown.shells = shells;
+        }
+        rare::take_out(&mut shown, &self.big.unsaid);
+        shown
     }
 
     /// Lay the cards; before the header, which shows the purse.
@@ -351,10 +368,11 @@ impl FriendsTable {
         if !self.cloth.looked && answer.over {
             self.cleared = Some(answer.round);
         }
-        self.cloth.lay(ui, answer, desk.moves, time);
+        let answer = answer.clone();
+        self.lay_cards(ui, &answer, desk.moves, time);
         // Winnings count once they have flown home.
         let flying = desk.moves && answer.over && self.cleared != Some(answer.round) && answer.mine().is_some_and(|c| !c.hands.is_empty()) && !self.anim.home(answer.round, time);
-        if !(self.cloth.busy(answer) || flying) || self.purse.is_none() {
+        if !(self.cloth.busy(&answer) || flying) || self.purse.is_none() {
             let save = desk.igloo.get();
             let mut shells = save.shells;
             if self.on_ring > 0 {
@@ -433,6 +451,7 @@ impl FriendsTable {
         let had = self.result_stands(ui, &answer, busy, time);
         // Between rounds, with nothing left to show: the bets.
         let bare = answer.phase == Phase::Betting && !busy && had;
+        let turning = self.cloth.turning.take();
         let (cloth, reactions) = (std::mem::take(&mut self.cloth), self.reactions);
         let mut places = Places::friends(rect);
         // Chips to and from the purse go where the top row drew it.
@@ -442,11 +461,18 @@ impl FriendsTable {
         self.anim.begin(time, desk.moves);
         self.anim.clearing(bare);
         self.anim.scene.look = desk.card_look();
+        // Once the bets show, or he deals again, a count has had its time.
+        if bare || !answer.over {
+            self.anim.finish_count();
+        }
+        if let Some(turning) = turning {
+            self.turn_his_card(turning, cloth.round, time);
+        }
         let clock = self.clock(&answer).filter(|_| !bare).map(|c| c.1);
         let felt = Felt { places, cloth: &cloth, reactions: &reactions, moves: desk.moves, chips: true, time, bare, clock };
         self.anim.walrus_deals(&cloth, &answer);
         // The printed rules stand until a headline is up.
-        let headed = !bare && answer.over && !cloth.busy(&answer);
+        let headed = !bare && answer.over && !cloth.busy(&answer) && self.anim.counted(answer.round) != Some(true);
         full_table::rack::watch_space(ui);
         felt::room(ui, &places, &mut self.anim, !headed);
         // Between rounds the last one's cards lie in the discard pile; the next
@@ -462,7 +488,10 @@ impl FriendsTable {
         felt.walrus_cards(ui, &mut self.anim, &answer);
         let thanks = self.thanks.filter(|t| time < t.1).map(|t| t.0.to_owned());
         let asked = self.asked.filter(|a| (a.0, a.1) == (answer.round, answer.beat.into())).map(|a| a.2.to_owned());
-        let says = thanks.or(asked).or(aside).unwrap_or_else(|| walrus_says(&cloth, &answer, bare).to_owned());
+        let told = self.anim.told(answer.round);
+        let says = thanks.or(asked).or(aside).unwrap_or_else(|| walrus_says(&cloth, &answer, bare, told).to_owned());
+        // While his card turns slowly the room is quiet.
+        let says = if cloth.hushed() { String::new() } else { says };
         if !says.is_empty() {
             labels::bubble(ui, &places, &mut self.anim.scene, &says);
         }
@@ -473,27 +502,29 @@ impl FriendsTable {
         } else {
             nav = self.watching(ui, &felt, &answer, &faces).or(nav);
         }
-        if answer.over && !busy && !bare {
+        let ended = answer.over && !busy && !bare;
+        if ended {
             self.result(ui, &felt, desk, &answer);
-            // A press hurries it away (not one on the tip).
-            let on_tip = ui.input(|i| i.pointer.interact_pos()).is_some_and(|at| places.area(places.tip()).contains(at));
-            let again = super::full_table::rack::repeat_typed(ui);
-            self.bet.again |= again;
-            if self.stood.is_some_and(|s| time - s.1 >= SKIP_AFTER) && !on_tip && (hurried(ui, rect) || again) {
-                self.cleared = Some(answer.round);
-                ui.ctx().request_repaint();
-            }
         }
         if !busy {
             self.fair(ui, &felt, &answer);
         }
-        self.tips(ui, &felt, desk, &answer, time);
+        // All keys are gone while the big number or the hush is on.
+        if !cloth.hushed() && !self.anim.scene.number_up() {
+            self.tips(ui, &felt, desk, &answer, time);
+        }
         let mine = answer.mine().map(felt::amounts_of);
         self.anim.scene.finish(ui, &places, &|n| mine.as_ref().map_or_else(|| n.to_string(), |say| say(n)));
         let chairs: Vec<_> = answer.seats.iter().map(|c| felt::amounts(c, bare)).collect();
         self.anim.paint_theirs(ui, &places, &|seat, n| chairs.get(seat).map_or_else(|| n.to_string(), |say| say(n)));
         self.anim.done(bare);
+        // How it ended is told: the top row may count it.
+        if bare || !answer.over || ended && !self.anim.scene.counting() {
+            self.big.unsaid.clear();
+        }
         self.cloth = cloth;
+        self.after_hush(ended || bare || !answer.over);
+        self.presses(ui, &places, rect, &answer, ended, time);
         if answer.left_ms > 0 {
             ui.ctx().request_repaint_after(Duration::from_millis(200));
         }
@@ -549,12 +580,16 @@ impl FriendsTable {
         let held = match state {
             "asking" | "picking" | "ready" | "rich" => Some(fake::ROUND),
             "split" => Some(fake::ROUND),
-            "over" | "bonus" => Some(fake::DONE),
+            "over" | "bonus" | "win-huge" | "win-flip" | "win-rare" => Some(fake::DONE),
             _ => None,
         };
         igloo.update(|i| {
             i.shells = i.shells.max(Shells::from(if state == "split" { 940u32 } else { 1140 }));
             (i.held, i.last_paid, i.today.table_bonuses) = (held.map(|round| Held { round, shells: fake::BET, unit: Shells::from(1u32) }), 0, 0);
+            // A big win is counted into the book each time it is shown.
+            if state.starts_with("win-") {
+                i.counted.table = 0;
+            }
             if state.starts_with("rich") {
                 // A village that makes a chip worth millions. The purse first:
                 // a small one holds the chip down, and the loop would not end.
@@ -575,8 +610,21 @@ impl FriendsTable {
         } else {
             self.bet.remember(bet, unit.into());
         }
-        // A finished round is laid out, as if the page had watched it.
-        self.cloth.looked = matches!(state, "over" | "bonus");
+        // A finished round is laid out, as if the page had watched it; a big
+        // win lies there just before his turn.
+        self.cloth.looked = matches!(state, "over" | "bonus") || state.starts_with("win-");
+        if state.starts_with("win-") {
+            let keys: Vec<String> = friends.others().iter().map(|f| f.key.clone()).collect();
+            if let Ok(answer) = fake::new(state, &keys)(Ok(None)) {
+                self.cloth.reconcile(&answer);
+                while let Some(next @ Some(_)) = self.cloth.next(&answer) {
+                    self.cloth.put(&answer, next);
+                }
+                // His second card is still to come, so that the page has
+                // looked before he turns it.
+                self.cloth.walrus = 1;
+            }
+        }
     }
 }
 
