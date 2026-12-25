@@ -19,6 +19,7 @@ Semantic Versioning.
 - **Emotes at Igloo 21:** right-click your buddy at the solo table for a wheel of eight moves, from a fist pump to a spin and a bow. Click one, or hold, slide and let go.
 
 ### Changed
+- **New level badges:** a neon face for every prestige, in a square frame that gets richer the further you go and lights up at levels 10, 25 and 50. After the last prestige, what's in the envelope has a badge of its own.
 - **New icons:** a neon block for each app, in its own colour. Banada is blue with an igloo, Banada Admin purple with a lookout tower, Banada Panel orange with a server.
 
 ### Fixed

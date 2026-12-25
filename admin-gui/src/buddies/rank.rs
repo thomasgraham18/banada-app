@@ -6,7 +6,7 @@ use banada_core::{
     buddy::Standing,
     ranks::{Branch, Envelope, STARTS},
 };
-use banada_ui::badge;
+use banada_ui::badge::{self, Badge};
 use eframe::egui::{self, pos2, vec2, Align, Rect, Sense, Stroke, StrokeKind};
 
 use super::{
@@ -35,9 +35,8 @@ pub fn draw(ui: &mut egui::Ui, s: &Shown, draft: &mut Draft) {
         .collect();
     let picked = style::tiles(ui, k, 64.0, true, &tiles, |i, painter, rect, _| {
         let side = rect.width().min(rect.height());
-        let level = if master && i == 10 { Standing::TOP } else { r.level };
         let square = Rect::from_center_size(rect.center(), vec2(side, side));
-        badge::paint(painter, square, badge::beast(i as u32), badge::tier(level, i == 10), None);
+        badge::paint(painter, square, Badge::new(i as u32, r.level), None);
     });
     if let Some(i) = picked {
         draft.prestige(i as u32);

@@ -7,9 +7,9 @@ use banada_core::{
     ranks::{self, Branch, Envelope},
     shells::Shells,
 };
-use banada_ui::{badge, fit::LEAST_TEXT};
+use banada_ui::badge::{self, Badge};
 use eframe::egui::{FontId, Galley};
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 mod mountain;
 mod page;
@@ -39,37 +39,11 @@ pub(in crate::shell) fn words(standing: &Standing) -> String {
     }
 }
 
-/// The badge of `rank`, as large as fits `rect`: the beast of its prestige in
-/// the frame of its level (`banada_ui::badge`). From `badge::SMALL` it has
-/// the number in its foot.
-pub(in crate::shell) fn emblem(painter: &Painter, rect: Rect, rank: &Rank) {
-    moving_emblem(painter, rect, rank, None);
-}
-
-/// `emblem`, with the Master's head turning at `time`.
-fn moving_emblem(painter: &Painter, rect: Rect, rank: &Rank, time: Option<f64>) {
-    let size = rect.width().min(rect.height());
-    let master = rank.is_master();
-    let tier = badge::tier(rank.level(), master);
-    let beast = badge::beast(rank.prestige());
-    badge::paint(painter, rect, beast, tier, time.filter(|_| master));
-    if size >= badge::SMALL {
-        // The Master's number can be long: it shrinks to fit the foot, and
-        // is left off where that would be too small to read.
-        let unit = size / 200.0;
-        let n = number(rank).to_string();
-        let color = badge::number_color(tier);
-        let tall = (badge::NUMBER_TALL * unit).max(LEAST_TEXT);
-        let wide = badge::NUMBER_WIDE * unit;
-        let galley = painter.layout_no_wrap(n.clone(), kit::mono_bold(tall), color);
-        let tall = tall * (wide / galley.size().x).min(1.0);
-        if tall < LEAST_TEXT {
-            return;
-        }
-        let galley = painter.layout_no_wrap(n, kit::mono_bold(tall), color);
-        let middle = rect.center() + vec2(0.0, badge::NUMBER_AT * unit);
-        painter.galley(middle - galley.size() / 2.0, galley, color);
-    }
+/// The badge of `standing`, as large as fits `rect` (`banada_ui::badge`).
+/// `number`: the level in its foot, for where nothing beside it says it.
+pub(in crate::shell) fn emblem(painter: &Painter, rect: Rect, standing: &Standing, branch: Branch, number: bool) {
+    let said = number.then(|| self::number(&rank_of(standing)));
+    badge::paint(painter, rect, Badge::of(standing, branch), said);
 }
 
 /// The space between a rank and the name it stands before.
@@ -127,10 +101,12 @@ pub(in crate::shell) fn classified_hover(ui: &egui::Ui, bar: Option<(Rect, &'sta
 }
 
 /// The emblem (`size` across) and the level beside a name. Returns how wide
-/// it is; `rank_tag_width` says so beforehand.
-pub(in crate::shell) fn rank_tag(painter: &Painter, left_middle: Pos2, size: f32, standing: &Standing) -> f32 {
+/// it is; `rank_tag_width` says so beforehand. `branch`: `None` where nobody
+/// knows their buddy.
+pub(in crate::shell) fn rank_tag(painter: &Painter, left_middle: Pos2, size: f32, standing: &Standing, branch: Option<Branch>) -> f32 {
     let rank = rank_of(standing);
-    emblem(painter, Rect::from_min_size(left_middle - vec2(0.0, size / 2.0), Vec2::splat(size)), &rank);
+    let badge = branch.map_or(Badge::new(standing.prestige, standing.level), |branch| Badge::of(standing, branch));
+    badge::paint(painter, Rect::from_min_size(left_middle - vec2(0.0, size / 2.0), Vec2::splat(size)), badge, None);
     let galley = painter.layout_no_wrap(number(&rank).to_string(), mono(size * 0.55), kit::pal::text());
     let wide = size + 3.0 + galley.size().x;
     painter.galley(pos2(left_middle.x + size + 3.0, left_middle.y - galley.size().y / 2.0), galley, kit::pal::text());
@@ -226,24 +202,14 @@ mod tests {
         let mut settings = super::super::tests::settings();
         let mut notes = Notifications::default();
         let mut igloo = Igloo::open(None, "test");
-        for p in 0..=PRESTIGES {
-            for size in [20.0, 160.0] {
-                // The first drawing is on a thread of its own.
-                let draw = || ctx.run_ui(Default::default(), |ui| {
-                    emblem(ui.painter(), Rect::from_min_size(Pos2::ZERO, Vec2::splat(size)), &Rank { level: 50, prestige: p, master: 12_345 });
+        for prestige in 0..=PRESTIGES {
+            for (size, number, shapes) in [(20.0, true, 1), (160.0, true, 2), (160.0, false, 1)] {
+                let mut out = ctx.run_ui(Default::default(), |ui| {
+                    let standing = Standing { level: 50, prestige, master: 12_345, ..Standing::default() };
+                    emblem(ui.painter(), Rect::from_min_size(Pos2::ZERO, Vec2::splat(size)), &standing, Branch::Army, number);
                 });
-                // The badge, and on a big one the number.
-                let all = if size < badge::SMALL { 1 } else { 2 };
-                let there = (0..600).any(|_| {
-                    let mut out = draw();
-                    out.textures_delta.clear();
-                    let there = out.shapes.len() >= all;
-                    if !there {
-                        std::thread::sleep(std::time::Duration::from_millis(50));
-                    }
-                    there
-                });
-                assert!(there, "{p} {size}");
+                out.textures_delta.clear();
+                assert_eq!(out.shapes.len(), shapes, "{prestige} {size} {number}");
             }
         }
         let mut page = Levels::default();

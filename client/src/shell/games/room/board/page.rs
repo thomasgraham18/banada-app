@@ -4,7 +4,7 @@
 
 use std::cmp::Reverse;
 
-use banada_core::{buddy::Friend, talk::{night_game, Tally}};
+use banada_core::{buddy::{Friend, Standing}, talk::{night_game, Tally}};
 use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed},
@@ -18,7 +18,7 @@ use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Painter, Rect, 
 
 use super::{ranked, Side, Village, PICKS};
 use crate::{
-    games::levels::{standing, Rank},
+    games::levels::standing,
     shell::{
         buddy::{self, lineup},
         games::{levels, room::{lines, shelf}, top_bar, Desk, Purse, Who},
@@ -48,7 +48,7 @@ struct Entry {
     unit: &'static str,
     /// Before the figure: the prestige of a level.
     before: Option<String>,
-    rank: Option<Rank>,
+    standing: Option<Standing>,
     dressed: Dressed,
 }
 
@@ -184,7 +184,7 @@ impl Side {
                     .into_iter()
                     .map(|(place, index, standing)| {
                         let friend = index.map(|i| &friends[i]);
-                        let (before, value, unit, rank) = match board {
+                        let (before, value, unit, shown) = match board {
                             Village::Richest => (None, standing.purse.short(), "shells", None),
                             Village::Collector => (None, standing.things.to_string(), if standing.things == 1 { "thing" } else { "things" }, None),
                             Village::Level => {
@@ -193,10 +193,10 @@ impl Side {
                                     Some((before, value)) => (Some(before.to_owned()), value.to_owned()),
                                     None => (None, words.clone()),
                                 };
-                                (before, value, "", Some(levels::rank_of(&standing)))
+                                (before, value, "", Some(standing))
                             }
                         };
-                        Entry { key: friend.map_or_else(String::new, |f| f.key.clone()), name: friend.map_or("You", lineup::owner).to_owned(), place, value, unit, before, rank, dressed: dressed(friend) }
+                        Entry { key: friend.map_or_else(String::new, |f| f.key.clone()), name: friend.map_or("You", lineup::owner).to_owned(), place, value, unit, before, standing: shown, dressed: dressed(friend) }
                     })
                     .collect();
                 return none(Middle::Rows(rows));
@@ -252,7 +252,7 @@ impl Side {
                     (false, false) => "wins",
                 },
                 before: None,
-                rank: None,
+                standing: None,
                 dressed: dressed(friend),
             })
             .collect();
@@ -399,9 +399,9 @@ impl Side {
         // An aura's rings lie a little over the step's top: the words stay under them.
         let under = block.with_min_y(block.top() + fit.len(if entry.dressed.buddy.aura.is_some() { 54.0 } else { 8.0 }));
         let big = fit.len(if sizes.small { 48.0 } else { 64.0 });
-        let big = entry.rank.as_ref().filter(|_| words_tall + big < under.height()).map(|rank| (rank, big));
+        let big = entry.standing.as_ref().filter(|_| words_tall + big < under.height()).map(|standing| (standing, big));
         // On a low step the badge stands before the level instead.
-        let small = entry.rank.as_ref().filter(|_| big.is_none()).map(|rank| (rank, value.size().y));
+        let small = entry.standing.as_ref().filter(|_| big.is_none()).map(|standing| (standing, value.size().y));
         let before_value = small.map_or(0.0, |b| b.1 + fit.len(6.0));
         let all_tall = words_tall + big.map_or(0.0, |b| b.1);
         let col = called.size().x.max(before_value + value.size().x + unit_wide).max(before.as_ref().map_or(0.0, |g| g.size().x)).max(big.map_or(0.0, |b| b.1));
@@ -416,16 +416,16 @@ impl Side {
             *y += size.y;
         };
         put(called, &mut y);
-        if let Some((rank, side)) = big {
-            levels::emblem(&painter, Rect::from_min_size(pos2(middle - side / 2.0, y), vec2(side, side)), rank);
+        if let Some((standing, side)) = big {
+            levels::emblem(&painter, Rect::from_min_size(pos2(middle - side / 2.0, y), vec2(side, side)), standing, entry.dressed.branch(), false);
             y += side;
         }
         if let Some(before) = before {
             put(before, &mut y);
         }
         let wide = before_value + value.size().x + unit_wide;
-        if let Some((rank, side)) = small {
-            levels::emblem(&painter, Rect::from_min_size(pos2(middle - wide / 2.0, y), vec2(side, side)), rank);
+        if let Some((standing, side)) = small {
+            levels::emblem(&painter, Rect::from_min_size(pos2(middle - wide / 2.0, y), vec2(side, side)), standing, entry.dressed.branch(), false);
         }
         let at = pos2(middle - wide / 2.0 + before_value, y);
         let foot = at.y + value.size().y;
@@ -467,7 +467,7 @@ impl Side {
             Some(before) => format!("{before} · {}", entry.value),
             None => entry.value.clone(),
         };
-        let badge = if entry.rank.is_some() { 66.0 } else { 0.0 };
+        let badge = if entry.standing.is_some() { 66.0 } else { 0.0 };
         let value_most = (most - unit_wide - badge).max(40.0);
         let right = x + wide - 6.0;
         if let Some(unit) = unit {
@@ -476,9 +476,9 @@ impl Side {
         }
         let value = fit.words(&painter, right - unit_wide, middle, Align::Max, mono_bold, 28.0, 0.0, pal::warm_white(), value_most, &said);
         let mut end = (value.left() - fit.origin.x) / fit.k;
-        if let Some(rank) = &entry.rank {
+        if let Some(standing) = &entry.standing {
             end -= badge;
-            levels::emblem(&painter, fit.rect(end, middle - 30.0, 60.0, 60.0), rank);
+            levels::emblem(&painter, fit.rect(end, middle - 30.0, 60.0, 60.0), standing, entry.dressed.branch(), false);
         }
         fit.words(&painter, name_x, middle, Align::Min, text_strong, 28.0, 0.0, color, (end - name_x - 14.0).max(30.0), &entry.name);
         response.on_hover_cursor(CursorIcon::PointingHand).clicked()
@@ -576,7 +576,7 @@ impl Side {
                     None => {
                         let side = art.height().min(art.width());
                         let badge = Rect::from_center_size(art.center(), vec2(side, side));
-                        kit::badge::paint(&painter, badge, kit::badge::beast(0), kit::badge::tier(25, false), None);
+                        kit::badge::paint(&painter, badge, kit::badge::Badge::new(0, 25), None);
                     }
                 }
                 let ink = if on { kit::accent() } else { pal::text() };
