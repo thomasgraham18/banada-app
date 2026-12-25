@@ -215,8 +215,9 @@ impl Places {
             mine_w: own.cw,
             act: own.lo,
             wal: p(0.56, 0.36),
-            // The drawing places the box's corner; this is its foot.
-            shoe: pos2(cx + q(202.0, 126.0, 120.0) + p(59.0, 32.0), yb - p(48.0, 24.0) + p(45.0, 25.0)),
+            // Its foot. Higher than in the drawing, where a shared card that
+            // rises touched it.
+            shoe: pos2(cx + q(261.0, 158.0, 152.0), yb - p(15.0, 7.0)),
             purse: pos2(vw - p(170.0, 110.0), p(60.0, 36.0)),
             shoeless: false,
             long: true,
@@ -422,6 +423,11 @@ impl Places {
         Rect::from_min_size(pos2(left + k as f32 * (own.bw + own.bgap), own.board), vec2(own.bw, own.bw * 1.4))
     }
 
+    /// How far a shared card that counts rises out of the row.
+    pub fn board_rise(&self) -> f32 {
+        self.pick(8.0, 5.0)
+    }
+
     /// Your card 0 or 1.
     pub fn my_card(&self, c: usize) -> Rect {
         let own = self.own();
@@ -515,6 +521,45 @@ impl Places {
         let (w, g) = (self.pick(150.0, 112.0), self.pick(12.0, 8.0));
         let x = self.cx - (3.0 * w + 2.0 * g) / 2.0 + k as f32 * (w + g);
         Rect::from_min_size(pos2(x, self.rack - self.pick(24.0, 18.0)), vec2(w, self.pick(48.0, 36.0)))
+    }
+}
+
+/// Where the first-time lesson's own things are on the table: in the place of
+/// the rack, its small keys and the print, which it leaves out.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(in crate::shell::games) struct Teach {
+    /// What your buddy says, beside it.
+    pub talk: Rect,
+    pub go: Rect,
+    /// The row of dots, one a step.
+    pub dots: Rect,
+}
+
+impl Places {
+    /// Poker's table for the lesson: your buddy stands by its words.
+    pub fn lesson(rect: Rect) -> (Places, Teach) {
+        let mut places = Places::poker(rect);
+        let own = places.own();
+        let p = |big: f32, little: f32| places.pick(big, little);
+        // Between the pill under your cards and the big keys, whose letters
+        // stand a little above them.
+        let low = own.lo - p(8.0, 7.0);
+        let (from, high) = if own.tall { (places.rack - 52.0, 96.0) } else { (places.makes().y + p(14.0, 11.0), p(112.0, 86.0)) };
+        // A little nearer to the keys: the pill has its own outline.
+        let middle = from + high / 2.0 + (low - from - high) * if own.tall { 0.5 } else { 0.68 };
+        let cx = places.cx + if own.tall { 186.0 } else { p(430.0, 312.0) };
+        let me = picture(pos2(cx, 0.0), p(104.0, 68.0));
+        let left = places.cx - if own.tall { places.rx - 12.0 } else { p(356.0, 236.0) };
+        let talk = Rect::from_min_max(pos2(left, middle - high / 2.0), pos2(me.left() - p(10.0, 6.0), middle + high / 2.0));
+        let (wide, dots) = (p(180.0, 136.0), vec2(p(120.0, 105.0), p(24.0, 21.0)));
+        // In a tall window the big keys leave no room beside them.
+        let go = if own.tall { Rect::from_min_size(pos2(cx - wide / 2.0, talk.top() - 96.0), vec2(wide, own.lo_h)) } else { Rect::from_min_size(pos2(cx - wide / 2.0, own.lo), vec2(wide, own.lo_h)) };
+        // Under the button; where that would be the rim, in the corner of the
+        // talk, whose last line is never that long.
+        let dots = if own.tall { Rect::from_center_size(pos2(cx, go.bottom() + 18.0), dots) } else { Rect::from_min_size(talk.max - dots - vec2(p(12.0, 8.0), p(3.0, 0.5)), dots) };
+        let me = pos2(cx, talk.bottom() - p(4.0, 6.0));
+        places.poker = Some(Poker { me, ..own });
+        (places, Teach { talk, go, dots })
     }
 }
 

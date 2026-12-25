@@ -83,7 +83,9 @@ impl Table {
         let spot = view.seats.get(me)?;
         let some = legal.filter(|l| l.raise.is_some());
         let to = some.and_then(|l| self.raise.to(&l));
-        self.rack(ui, places, input, legal);
+        if !input.lesson {
+            self.rack(ui, places, input, legal);
+        }
         // Keys of this kind of game stand in the moves' row instead.
         if input.keys.iter().any(|k| !k.corner) {
             return None;

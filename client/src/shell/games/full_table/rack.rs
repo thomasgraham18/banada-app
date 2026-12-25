@@ -404,6 +404,11 @@ pub(in crate::shell::games) fn go(ui: &mut egui::Ui, places: &Places, words: &st
     filled(ui, places, places.coral(), words, under, "Space", quiet, enabled) || pressed
 }
 
+/// The lesson's "Next": the coral button in a place of its own, with no letter.
+pub(in crate::shell::games) fn next(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str) -> bool {
+    filled(ui, places, rect, words, "", "", false, true)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn filled(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str, under: &str, letter: &str, quiet: bool, enabled: bool) -> bool {
     let area = places.area(rect);

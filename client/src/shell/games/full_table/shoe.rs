@@ -79,19 +79,21 @@ fn unit(places: &Places) -> f32 {
     }
 }
 
-/// What the standing box covers, in units: its corners as the camera sees
-/// them, with its glow and the card waiting on its lip.
-pub(super) fn bounds(places: &Places) -> Rect {
-    let corners = [-W, W].into_iter().flat_map(|w| [[BACK, 0.0, w], [LIP, 0.0, w], [LIP, SILL, w], [KNEE, HF, w], [BACK, HB, w]]);
+/// The standing box's corners as the camera sees them, with the card waiting
+/// on its lip, in units.
+pub(super) fn corners(places: &Places) -> impl Iterator<Item = Pos2> {
+    let (foot, unit) = (places.shoe, unit(places));
+    let body = [-W, W].into_iter().flat_map(|w| [[BACK, 0.0, w], [LIP, 0.0, w], [LIP, SILL, w], [KNEE, HF, w], [BACK, HB, w]]);
     let lip = [[LIP + 24.0, 1.0, -26.0], [LIP + 24.0, 1.0, 26.0]];
-    let glow = 8.0 * 0.95;
+    // As `Pen::shoe` places it.
+    body.chain(lip).map(move |p| foot + (project(p) * 0.95 + vec2(0.0, -10.0)) * unit)
+}
+
+/// What the standing box covers, in units, with its glow.
+pub(super) fn bounds(places: &Places) -> Rect {
     let mut seen = Rect::NOTHING;
-    for p in corners.chain(lip) {
-        // As `Pen::shoe` places it.
-        let v = places.shoe + (project(p) * 0.95 + vec2(0.0, -10.0)) * unit(places);
-        seen.extend_with(v);
-    }
-    seen.expand(glow * unit(places))
+    corners(places).for_each(|p| seen.extend_with(p));
+    seen.expand(8.0 * 0.95 * unit(places))
 }
 
 /// How high the box reaches, in units from the room's top.

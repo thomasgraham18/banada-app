@@ -389,6 +389,33 @@ fn his_long_lines_end_above_the_card_box_and_clear_of_the_purse() {
     }
 }
 
+/// A shared card that counts rises towards the card box, and so do a buddy's
+/// cards when they open.
+#[test]
+fn the_card_box_touches_no_card_that_rises() {
+    use crate::shell::games::full_table::shoe;
+    for (w, h) in pages() {
+        let places = at(w, h);
+        let corners: Vec<Pos2> = shoe::corners(&places).collect();
+        // Everything on the lines between its corners is all of its outline.
+        let far = |rect: Rect| {
+            let lines = corners.iter().flat_map(|&a| corners.iter().map(move |&b| (a, b)));
+            lines.flat_map(|(a, b)| (0..=20).map(move |t| a.lerp(b, t as f32 / 20.0))).map(|p| rect.distance_to_pos(p)).fold(f32::INFINITY, f32::min)
+        };
+        let least = places.pick(8.0, 6.0);
+        for k in 0..5 {
+            let gap = far(places.board_card(k).translate(vec2(0.0, -places.board_rise())));
+            assert!(gap >= least, "{w}x{h}: the box is {gap} from shared card {k}");
+        }
+        for i in 0..5 {
+            for card in places.seat_cards(i, true) {
+                let gap = far(card);
+                assert!(gap >= least, "{w}x{h}: the box is {gap} from a card at {i}");
+            }
+        }
+    }
+}
+
 /// What a friend calls out covers no words, number, card or bet of anybody else's.
 #[test]
 fn what_friends_say_covers_nothing() {
