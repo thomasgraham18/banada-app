@@ -71,7 +71,8 @@ The full rules are in the skill `banada-game-table`.
 | **The ring round the hand being played, the spot you point at and the spots with chips are purple** | 24 | Green, mint, blue |
 | Advice on your best move shows only when you press "Ask Mr. Walrus" | 24 | A line that shows by itself. A switch in Rules |
 | Max goes in four presses: your bet, its side bets, the other hands, their side bets. Each hand may have the full highest bet | 24 | One top bet for all hands |
-| Deal says "Deal" and the amount, nothing else, and stays coral | 24 | "Same as last time", "win 1 plus 165" |
+| Deal says only "Deal", and stays coral | 25 | "Deal" and the amount; "Same as last time", "win 1 plus 165" |
+| Your total bet stands under "Place your bet" as a neon sign: our cursive as a hollow tube, electric purple (`#c46bff`, white core), flickering on as the bet changes (later) | 25 | The amount on the Deal button |
 | Bets are cleared after a round, a clear Repeat brings them back | 24 | Bets that stay |
 | "You lose", small and red, top left. Each hand says Lose or Bust | 24 | "Walrus wins" and sums |
 | A result stays 2.5 seconds alone, 7.5 with friends, and can be skipped | 24 | |
