@@ -257,7 +257,10 @@ impl Pen<'_> {
             pen.out.extend(banada_ui::decks::back_on(pen.painter.ctx(), pen.look, corners));
         };
         laid(self, [[front - 1.0, high(front + 4.0), -cw], [front - 1.0, high(front + 4.0), cw], [front + 11.0, floor, -cw]]);
-        ring(self, &[[front + 6.0, floor + 14.0, -12.0], [front + 3.0, floor + 26.0, 0.0], [front + 6.0, floor + 14.0, 12.0], [front + 9.0, floor + 2.0, 0.0]], 1.8, light);
+        // The plain back's own mark.
+        if self.look.deck.is_none() {
+            ring(self, &[[front + 6.0, floor + 14.0, -12.0], [front + 3.0, floor + 26.0, 0.0], [front + 6.0, floor + 14.0, 12.0], [front + 9.0, floor + 2.0, 0.0]], 1.8, light);
+        }
 
         // The near wall, see-through.
         graded(self, &side(W), [BACK, HB, W], [LIP, 0.0, W], [rgba(0x303a_709e), rgba(0x181e_4475), rgba(0x0c0f_2ab3)]);
