@@ -2032,23 +2032,27 @@ impl App {
     /// and only when there is a tray icon to come back from).
     /// The tour's bar, while one is on.
     fn walrus_tour(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
-        let tour = self.settings.get().buddy.tour?;
-        if !buddy::has_buddy(self.settings.get()) {
-            return None;
+        let tour = self.settings.get().buddy.tour.filter(|_| buddy::has_buddy(self.settings.get()));
+        // The practice hand is the card step's alone.
+        if tour.is_none_or(|t| t.step != tour::Step::Cards) {
+            self.games.practised();
         }
+        let tour = tour?;
         if tour::owes_a_treat(tour, &self.settings.get().buddy, self.games.igloo.get()) {
             self.settings.update(|s| s.buddy.tour_treat = true);
             self.games.igloo.update(|s| s.sardines += 1);
         }
         let done = tour::done(tour, &self.settings.get().buddy, self.games.igloo.get());
         let moves = self.buddy.moves();
-        kit::guide::want(ui.ctx(), tour::targets(tour.step, done), moves);
+        let practice = self.games.practising().filter(|_| tour.step == tour::Step::Cards && !done);
+        kit::guide::want(ui.ctx(), tour::practice_targets(practice).unwrap_or_else(|| tour::targets(tour.step, done)), moves);
         let done = self.tour.settled(ui.ctx(), tour.step, done);
         let owner = self.owner();
         let save = &self.settings.get().buddy;
         let scene = tour::Scene {
             tour,
             done,
+            practice,
             page: self.page,
             name: &save.name,
             owner: &owner,
@@ -2062,6 +2066,10 @@ impl App {
             tour::Press::Go(page) => Some(Nav::Go(page)),
             tour::Press::Next => self.tour_to(tour.step.next()?),
             tour::Press::Skip => self.tour_to(tour::Step::Skipped),
+            tour::Press::RealHand => {
+                self.games.practised();
+                None
+            }
             tour::Press::Close => {
                 self.settings.update(|s| s.buddy.tour = None);
                 None
@@ -2073,7 +2081,14 @@ impl App {
     fn tour_to(&mut self, step: tour::Step) -> Option<Nav> {
         let mut next = tour::begin(step, self.games.igloo.get());
         match step {
-            tour::Step::Cards => self.games.solo_table(),
+            tour::Step::Cards => {
+                self.games.solo_table();
+                if !self.settings.get().buddy.practised {
+                    // Marked first: never twice.
+                    self.settings.update(|s| s.buddy.practised = true);
+                    self.games.practise();
+                }
+            }
             tour::Step::End if !self.settings.get().buddy.toured => {
                 next.gift = true;
                 // Marked first: rather never than twice.

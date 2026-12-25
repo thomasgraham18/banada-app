@@ -15,6 +15,7 @@ Semantic Versioning.
   Mr. Walrus about your streaks, your blackjacks and who's at the table. A Get Banada button sits under it. The
   switch in Settings still turns it all off.
 - **Big wins at the friends' table:** your own wins count up and burn there too, Mr. Walrus turns his card slowly when a lot of yours is riding, and rare hands you win with friends go in your book.
+- **A practice hand on the tour:** Mr. Walrus's first hand of Igloo 21 with you is on his own shells, and nothing of yours is on it.
 
 ### Changed
 - **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
@@ -28,6 +29,7 @@ Semantic Versioning.
   The card's old back with best games and PC details is gone.
 - **Name your buddy anything:** type the name yourself, or take one of three ideas. Mr. Walrus turns down the rude ones.
 - **The simple first screen looks new:** a little neon block world stands beside the button and builds itself while Minecraft downloads. Drag it to turn it, click a block to make it hop. Somebody is still stuck in the ice.
+- **The tour points in neon cubes:** two hopping chevrons of little blocks and a thin mint outline in place of the big green arrow. They settle down after a few seconds.
 
 ### Fixed
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.

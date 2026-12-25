@@ -62,13 +62,19 @@ const SKIP_BEAT: f64 = 0.13;
 /// Solo's table between frames. The bets stay for the next visit; the rest is
 /// found again from the save.
 pub(super) struct Solo {
+    /// The tour's practice hand (`practice`): a throwaway save, rigged.
+    pub practice: bool,
+    /// Deal was pressed on the practice table.
+    pub deal_pressed: bool,
+    /// He has owned up to it: no result stands any more.
+    pub owned_up: bool,
     pub bets: Bets,
     /// The third side bet the bet screen last showed: what is dealt, even if
     /// Monday has come since.
     third: SideKind,
     /// A bet was dealt and not yet put back for the next hand.
     owes: bool,
-    scene: ft::Scene,
+    pub(super) scene: ft::Scene,
     /// The emote wheel, and what your buddy does when asked.
     pub emotes: ft::emotes::Emotes,
     /// The table as last laid out: where a tip flies.
@@ -124,6 +130,9 @@ pub(super) struct Solo {
 impl Default for Solo {
     fn default() -> Self {
         Solo {
+            practice: false,
+            deal_pressed: false,
+            owned_up: false,
             bets: Bets::default(),
             third: super::third_now(),
             owes: false,
@@ -234,6 +243,30 @@ impl Solo {
     /// Is what lies on the table still on its way to what the save says?
     pub fn busy(&self, table: &Table) -> bool {
         self.unsaved || self.show.as_ref().is_some_and(|s| s.stage < show::Stage::Result && s.next(table).is_some())
+    }
+
+    /// The shells are back: the headline and the loss go.
+    pub(super) fn own_up(&mut self) {
+        self.owned_up = true;
+        self.history.clear();
+    }
+
+    /// The hand is told: its result is up, or was.
+    pub(super) fn told(&self) -> bool {
+        self.show.as_ref().is_some_and(|s| s.started && s.told)
+    }
+
+    /// Tests: the result has been said.
+    #[cfg(test)]
+    pub(super) fn show_told_for_test(&mut self) {
+        let mut show = Show::default();
+        (show.started, show.told) = (true, true);
+        self.show = Some(show);
+    }
+
+    /// The first cards lie there.
+    pub(super) fn cards_down(&self) -> bool {
+        self.show.as_ref().is_some_and(|s| s.started && s.stage >= At::Play)
     }
 
     /// No hand is shown: the bet, the chips and Deal.
@@ -407,6 +440,9 @@ impl Solo {
         // (More steps than any table asks for.)
         for _ in 0..200 {
             let Some(step) = self.show.as_ref().and_then(|s| s.next(table)) else { return };
+            if self.practice && step == Step::Clear {
+                return;
+            }
             if !fly::due(step, time, self.ready_at, desk.moves) {
                 break;
             }
@@ -472,7 +508,10 @@ impl Solo {
             }
             Step::Home => {
                 // His cards and yours go to the discard pile with the chips.
-                self.scene.sweep();
+                // The practice hand stays up while he talks about it.
+                if !self.practice {
+                    self.scene.sweep();
+                }
                 let home = self.scene.home();
                 self.scene.home_count(home);
             }
@@ -776,10 +815,10 @@ impl Cards {
         self.solo.places = Some(places);
         self.solo.advance(ui.ctx(), desk, time);
         let busy = self.solo.busy(&desk.igloo.get().table);
-        let aside = self.aside(ui, desk, busy, time);
+        let aside = if self.solo.practice { None } else { self.aside(ui, desk, busy, time) };
         // R while the hand still lies there: on to the next, and the same bet.
         // While a count runs it only ends the count.
-        if (self.solo.resulting() || self.solo.scene.counting()) && !self.rules && ft::rack::repeat_typed(ui) {
+        if !self.solo.practice && (self.solo.resulting() || self.solo.scene.counting()) && !self.rules && ft::rack::repeat_typed(ui) {
             self.solo.bets.again = true;
             if self.solo.scene.counting() {
                 self.solo.rush(time);
@@ -800,7 +839,7 @@ impl Cards {
         self.solo.scene.finish(ui, &places, &|n| worth(money, n));
         // The first press while he counts or turns slowly only ends that.
         let rushing = !self.rules && self.solo.rushing();
-        let up = self.solo.resulting() && !self.rules && self.solo.result_at.is_some_and(|since| time - since >= SKIP_AFTER);
+        let up = !self.solo.practice && self.solo.resulting() && !self.rules && self.solo.result_at.is_some_and(|since| time - since >= SKIP_AFTER);
         // (A tip is not a press on the table.)
         let space = ui.input(|i| i.key_pressed(egui::Key::Space));
         if (rushing || up) && !matches!(pressed, Some(draw::Pressed::Tip(..))) && hurried(ui, under_row(page, stage)) {
@@ -822,6 +861,18 @@ impl Cards {
 
     fn pressed(&mut self, desk: &mut Desk, pressed: draw::Pressed, time: f64) {
         use draw::Pressed;
+        // The practice hand is laid for them: Deal, then Stand.
+        if self.solo.practice {
+            match pressed {
+                Pressed::Deal => {
+                    self.solo.emotes.stop();
+                    self.solo.deal_pressed = true;
+                    return;
+                }
+                Pressed::Move(Turn::Stand) | Pressed::Ask => {}
+                _ => return,
+            }
+        }
         match pressed {
             Pressed::Bet(press) => {
                 self.solo.helped = false;
@@ -939,6 +990,7 @@ impl Cards {
     /// A choice of yours: counted for tonight if the table took it.
     fn choose(&mut self, desk: &mut Desk, judged: Option<Judged>, change: impl FnOnce(&mut IglooSave)) {
         self.solo.asked = None;
+        let judged = judged.filter(|_| !self.solo.practice);
         let before = desk.igloo.get().table.clone();
         self.act(desk, |s| {
             change(s);
@@ -962,7 +1014,7 @@ impl Cards {
         });
         let now = &desk.igloo.get().table;
         if *now != table {
-            if now.over() && !table.rounds().eq(now.rounds()) {
+            if !self.solo.practice && now.over() && !table.rounds().eq(now.rounds()) {
                 now.rounds().filter(|r| !r.asks).for_each(|r| self.tonight.hands(&r.hands));
             }
             self.solo.changed(was_playing);
