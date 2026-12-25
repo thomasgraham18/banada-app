@@ -51,13 +51,14 @@ Semantic Versioning.
 - The game room's list of games is now a board: each game says who is there or waiting when someone is, and its block moves when you point at it.
 - **Build on the Minecraft island** while the pack downloads: left click breaks a block, right click places it, middle click picks one. The igloo made room, and the trees, flag and fire are blocks too.
 - **Banada's own click:** buttons now make a key click of our own, made in code.
-
-### Removed
-- Downloads: the "Downloaded before" list and the "Use Downloads folder" button. What you have now says "Downloaded" where it stands.
 - **Sound is balanced everywhere:** voices come through clearly over the music, sleepy buddies really whisper, and the wind and fire on Home stay behind the music.
 - The bar across the top writes every place's name in every window, the smallest one too.
 
+### Removed
+- Downloads: the "Downloaded before" list and the "Use Downloads folder" button. What you have now says "Downloaded" where it stands.
+
 ### Fixed
+- Holding or pointing at a chip, a crate, a treat or anything else you can pick up shows the hand, not Windows' four arrows.
 - At the two loudest volume settings a huge win could crackle. It stays clean now.
 - A buddy could go missing after the window was resized; it stays now.
 - A buddy's ribbon aura no longer ends in a straight edge beside its face.
@@ -67,7 +68,6 @@ Semantic Versioning.
 - The sharp crack in Igloo 21's room sound and in the campfire on Home is gone. The rest of the fire sounds as it did.
 - The chips that burst out on a blackjack at Igloo 21 fly every way now, not in two clumps.
 - Igloo 21: on an odd bet, a blackjack pays exactly 3 to 2, and giving up and insurance are exact too. The friends' table still rounds down for now.
-- Igloo 21: on an odd bet, a blackjack, giving up and insurance pay the half chip too, instead of rounding it away. The friends' table still rounds down for now.
 - Igloo 21: your own chip stack stays on the felt round the table's curved corners.
 - Igloo 21: the colours in your chip stack are mixed instead of lying in rows.
 - Igloo 21: the key letters on Hit, Stand, Double, Split, Surrender and insurance sit on the button's corner.
@@ -79,12 +79,6 @@ Semantic Versioning.
 - Igloo 21 friends' table: your buddy, its words and the React button keep clear of the rim and of the friend beside you.
 - Igloo 21: in some window sizes the discard pile, the card box, the rules and the friends' totals no longer lie over each other, and Bounty stays inside its arc.
 - Igloo 21: your buddy and the friends' words stay off the table's rim, the room's lines no longer cross the friends' felt, and a huge purse stays on one line in a narrow window.
-
-### Fixed
-- Igloo 21: your own chip stack stays on the felt round the table's curved corners.
-- Igloo 21: the colours in your chip stack are mixed instead of lying in rows.
-- Igloo 21: the key letters on Hit, Stand, Double, Split, Surrender and insurance sit on the button's corner.
-- Igloo 21: in some window sizes the discard pile, the card box, the rules and the friends' totals no longer lie over each other, and Bounty stays inside its arc.
 
 ## [0.130.0] - 2026-12-24
 

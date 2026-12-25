@@ -323,14 +323,33 @@ impl Scene {
         }
         let painter = ui.painter();
         let size = places.font(places.pick(14.0, 12.0));
-        let text = painter.layout_no_wrap(words.clone(), kit::mono_bold(size), ink::TEXT);
+        // Poker's ring has cards, a bet and keys close round it: there it says
+        // so on two short lines, in a tall window above your cards.
+        let short = match words.match_indices(' ').map(|(i, _)| i).min_by_key(|&i| i.abs_diff(words.len() / 2)) {
+            Some(i) if places.poker.is_some() => format!("{}\n{}", &words[..i], &words[i + 1..]),
+            _ => words.clone(),
+        };
+        let mut job = egui::text::LayoutJob::simple(short, kit::mono_bold(size), ink::TEXT, f32::INFINITY);
+        job.halign = egui::Align::Center;
+        let text = painter.layout_job(job);
         let pad = vec2(places.len(12.0), places.len(7.0));
-        let over = places.at(places.spot_at(*at)) - vec2(0.0, places.len(places.r * 1.25));
         let half = text.size() / 2.0 + pad;
-        let x = over.x.clamp(places.rect.left() + half.x, (places.rect.right() - half.x).max(places.rect.left() + half.x));
+        let mut over = places.at(places.spot_at(*at)) - vec2(0.0, places.len(places.r * 1.25));
+        let mut right = places.rect.right();
+        if let Some(poker) = places.poker {
+            let (cards, gap) = (places.my_card(0).union(places.my_card(1)), places.len(10.0));
+            let top = places.at(cards.center_top());
+            if poker.tall {
+                over = egui::pos2(top.x, top.y - gap - half.y);
+            } else {
+                over.y -= text.size().y / 4.0 + places.len(8.0);
+                right = places.at(cards.min).x - gap;
+            }
+        }
+        let x = over.x.clamp(places.rect.left() + half.x, (right - half.x).max(places.rect.left() + half.x));
         let area = Rect::from_center_size(egui::pos2(x, over.y), half * 2.0);
         painter.rect(area, places.len(10.0), draw::rgb(0x070b1f), egui::Stroke::new(places.len(1.6), ink::WARM), egui::StrokeKind::Inside);
-        painter.galley(area.min + pad, text, ink::TEXT);
+        painter.galley(egui::pos2(area.center().x, area.top() + pad.y), text, ink::TEXT);
         crate::shell::games::tabletop::named(ui, area, words);
         ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(*until - self.real));
     }

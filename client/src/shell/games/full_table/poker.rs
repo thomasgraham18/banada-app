@@ -148,9 +148,10 @@ impl Places {
         let step = rack - p(74.0, 52.0);
         let part = |right: f32, from: f32, to: f32| Some(Rect::from_min_max(pos2(left, from), pos2(right, to)));
         let (felt, felt_d) = if tall {
-            ([part(ring.x - r - 10.0, top, step - 82.0), part(cx - 100.0, step - 82.0, step - 42.0), part(cx - 36.0, step - 42.0, step)], 38.0)
+            ([part(ring.x - 58.0, top, step - 82.0), part(cx - 100.0, step - 82.0, step - 42.0), part(cx - 36.0, step - 42.0, step)], 38.0)
         } else {
-            let wide = [part(ring.x - r - p(18.0, 12.0), top, step), part(cx - p(378.0, 240.0), top, foot), None];
+            // Clear of the dealer button and of your chips' number.
+            let wide = [part(ring.x - p(97.0, 68.0), top, step), part(cx - p(378.0, 240.0), top, foot), None];
             (wide, (p(66.0, 46.0) * 0.86).min((foot - top) / 6.3).round())
         };
         let own = Poker {

@@ -35,7 +35,8 @@ fn the_layout_is_the_drawings() {
     close("yours", &[o.mine, o.cw, o.cgap, o.ring.x, o.ring.y, o.r, p.rack, o.d, o.gap, o.lo, o.lo_h], &[480.0, 100.0, 10.0, 604.3906, 536.0, 48.0, 708.0, 72.0, 92.0, 792.0, 54.0]);
     close("round", &[o.hands.x, o.hands.y, o.print.x, o.print.y, o.me.x, o.me.y, o.side[0], o.side[1]], &[996.3906, 554.0, 1340.3906, 682.0, 1340.3906, 856.0, 568.0, 535.0]);
     let felt: Vec<f32> = o.felt.into_iter().flatten().flat_map(|r| [r.min.x, r.max.x, r.min.y, r.max.y]).collect();
-    close("felt", &felt, &[60.0, 538.3906, 522.0, 634.0, 60.0, 422.3906, 522.0, 856.0]);
+    // Your chips stop short of the dealer button here, not under it as drawn.
+    close("felt", &felt, &[60.0, 507.39, 522.0, 634.0, 60.0, 422.3906, 522.0, 856.0]);
     close("felt chip", &[o.felt_d], &[53.0]);
 
     let p = at(700.0, 1100.0);
@@ -48,7 +49,7 @@ fn the_layout_is_the_drawings() {
     // "Hands" is ours: the drawing has it in the top row, which is full here.
     close("round", &[o.hands.x, o.hands.y, o.print.x, o.print.y, o.me.x, o.me.y, o.side[0], o.side[1]], &[79.0, 517.2, 350.0, 629.2857, 518.0, 705.5714, 408.5714, 561.5143]);
     let felt: Vec<f32> = o.felt.into_iter().flatten().flat_map(|r| [r.min.x, r.max.x, r.min.y, r.max.y]).collect();
-    close("felt", &felt, &[36.0, 115.0, 539.2, 632.3714, 36.0, 200.0, 632.3714, 672.3714, 36.0, 264.0, 672.3714, 714.3714]);
+    close("felt", &felt, &[36.0, 100.0, 539.2, 632.3714, 36.0, 200.0, 632.3714, 672.3714, 36.0, 264.0, 672.3714, 714.3714]);
     close("felt chip", &[o.felt_d], &[38.0]);
 }
 

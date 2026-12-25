@@ -171,6 +171,7 @@ fn play(
         None => counts(owns / times),
     };
     heap.lay(&owns, walls(places, friends), d);
+    heap.ring = poker.filter(|_| ring_open).map(|p| (p.ring, p.r));
     if heap.chips() == 0 {
         return None;
     }
@@ -234,14 +235,12 @@ fn play(
         heap.drag(p, now);
     }
     if heap.held.is_some() && !ui.input(|i| i.pointer.primary_down()) {
-        let ring = poker.filter(|_| ring_open);
-        let over = |at: egui::Pos2| ring.is_some_and(|p| (at.x - p.ring.x).hypot((at.y - p.ring.y) * 1.15) < p.r * 1.05);
         let at = heap.held.as_ref().map_or(pos2(0.0, 0.0), |h| h.at);
         // What was in your hand, and how you let it go.
         let charged = heap.charged(now);
         let (count, still, top, speed) = heap.held.as_ref().map_or((1, true, true, 0.0), |h| h.let_go());
         let flying = heap.air.len();
-        if let Some(chips) = heap.give(over, now) {
+        if let Some(chips) = heap.give(now) {
             let worth = chips.iter().map(|&c| WORTH[c] * times).sum();
             given = Some((worth, Spot::Held(at.x.round() as i32, at.y.round() as i32)));
             card_sounds::play(Cue::Bet, now);
