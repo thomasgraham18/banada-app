@@ -1530,6 +1530,19 @@ impl BuddyUi {
     }
 }
 
+/// UI testing: the card of `key` over Home, on the side `side` names.
+#[cfg(feature = "ui-testing")]
+pub fn test_card(ctx: &egui::Context, key: &str, side: &str, name: &str) {
+    let side = match side {
+        "names" => face::Side::Names,
+        "met" => face::Side::Met,
+        _ => face::Side::Rooms,
+    };
+    lineup::close_card(ctx);
+    lineup::ask_card(ctx, key);
+    face::turn(ctx, key, side, name);
+}
+
 /// What a UI-testing build's commands (`shell::test_control`) and a pretend
 /// friend change. Each goes the way the app itself would.
 impl BuddyUi {

@@ -70,7 +70,7 @@ impl Side {
 #[cfg(any(test, debug_assertions))]
 pub(super) fn turn(ctx: &egui::Context, key: &str, side: Side, name: &str) {
     let mut state = State::of(ctx, key);
-    (state.side, state.name) = (side, name.to_owned());
+    (state.side, state.name, state.fresh) = (side, name.to_owned(), side == Side::Names);
     ctx.data_mut(|d| d.insert_temp(state_id(), state));
 }
 
@@ -218,16 +218,18 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
     let grown = if lying { 0.7 } else { (size.y / ROOM).min(1.4) };
     let typed = state.name.trim();
     let name = if state.side == Side::Names && !typed.is_empty() && !naming::refused(typed) { typed } else { &data.name };
-    let name_y = if lying { 72.0 } else { 107.0 * grown };
+    // What a very tall room has over that goes above the name and below it.
+    let over = if lying { 0.0 } else { (size.y - ROOM * grown) * 0.4 };
+    let name_y = if lying { 72.0 } else { 107.0 * grown + over };
     fit.title(&painter, middle, name_y, Align::Center, 74.0 * grown.min(1.15), size.x * 0.72 - 10.0, name);
 
-    let line_y = if lying { 118.0 } else { 172.0 * grown };
+    let line_y = if lying { 118.0 } else { 172.0 * grown + over };
     if let Some((here, words)) = &data.online {
         let color = if *here { kit::pal::mint() } else { kit::pal::muted() };
         let said = fit.words(&painter, middle + 9.0, line_y, Align::Center, text, 18.0, 0.0, color, size.x * 0.72 - 30.0, words);
         painter.circle_filled(pos2(said.left() - fit.len(14.0), said.center().y), fit.len(5.0), color);
     } else if let Some(said) = data.mine.as_ref().and_then(|m| m.said.as_ref()) {
-        let most = size.x * 0.72 - 16.0;
+        let most = size.x * if lying { 0.86 } else { 0.72 } - 16.0;
         fit.two_lines(&painter, middle, line_y, Align::Center, text, 18.0, kit::pal::mint(), most, said);
     }
 
@@ -235,10 +237,11 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
     let ground = size.y - if lying { 34.0 } else { 40.0 };
     let dressed = &data.dressed;
     let relative = dressed.relative_size();
-    // Young ones stay a little smaller.
+    // Young ones stay a little smaller; the largest stay clear of the words
+    // while they wave.
     let age = ((relative - 0.5) / 0.7).clamp(0.0, 1.0);
     let tall = ground - line_y - 26.0;
-    let own = fit.len((tall * (0.8 + 0.2 * age) / buddy3d::tall(dressed).max(0.92)).min(size.x * 0.62));
+    let own = fit.len((tall * (0.8 + 0.2 * age).min(0.915) / buddy3d::tall(dressed).max(0.92)).min(size.x * 0.7));
     let foot = fit.pos(middle, ground);
     let clip = ui.max_rect().shrink(fit.len(3.0)).intersect(ui.clip_rect());
     let inside = painter.with_clip_rect(clip.intersect(fit.rect(0.0, 0.0, size.x, size.y)));
@@ -422,9 +425,14 @@ fn rooms(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, data: &CardData
             let press = has && !mine.young;
             let air = if on { Air::On } else if has { lit } else { Air::Dark };
             let (back, response) = cube(ui, fit, at, air, hat.label(), press);
-            let side = if press && response.hovered() { 58.0 } else { 52.0 };
+            let side = if press && response.hovered() { 70.0 } else { 63.0 };
             let place = Rect::from_center_size(back.center(), Vec2::splat(side));
-            art::paint_hat(ui.painter(), fit.rect(place.left(), place.top(), side, side), hat, has);
+            let place = fit.rect(place.left(), place.top(), side, side);
+            if has {
+                art::paint_hat(ui.painter(), place, hat, true);
+            } else {
+                art::paint_hat_shape(ui.painter(), place, hat, kit::look().line.gamma_multiply(0.75));
+            }
             let (color, words) = match () {
                 _ if !has => (kit::pal::muted(), hat.how()),
                 _ if mine.young => (kit::pal::muted(), "Yours. It fits once it's grown"),
@@ -579,6 +587,8 @@ pub(super) fn name_box(ui: &mut egui::Ui, fit: Fit, at: Rect, glow: Color32, nam
         .align(egui::Align2::CENTER_CENTER)
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
+        // The last letter leans out of its own width.
+        .clip_text(false)
         .desired_width(field.width());
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(field));
     let response = child.add(edit);

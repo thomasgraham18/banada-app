@@ -101,7 +101,7 @@ pub(super) enum Air {
 pub(super) fn little(painter: &Painter, fit: Fit, at: Rect, air: Air, hot: bool, edge: f32) -> Rect {
     let (w, h) = (at.width(), at.height());
     let d = w.min(h) * 0.09;
-    let back = Rect::from_min_max(at.min + vec2(d, d * 0.7), at.max - vec2(d, d * 1.35));
+    let back = Rect::from_min_max(at.min + vec2(d, d * 0.7) + Vec2::splat(edge), at.max - vec2(d, d * 1.35) - Vec2::splat(edge));
     let place = |r: Rect| fit.rect(r.left(), r.top(), r.width(), r.height());
     let (outer, inner) = (place(at), place(back));
     let round = fit.len(12.0);
@@ -119,8 +119,8 @@ pub(super) fn little(painter: &Painter, fit: Fit, at: Rect, air: Air, hot: bool,
     if air != Air::Dark {
         painter.rect_filled(inner, 0.0, color.gamma_multiply(if hot || air == Air::On { 0.2 } else { 0.08 }));
     }
-    let thin = fit.len(1.3).max(0.8);
-    let faint = color.gamma_multiply(if air == Air::Dark { 1.0 } else { 0.5 });
+    let thin = fit.len(1.2).max(0.7);
+    let faint = color.gamma_multiply(if air == Air::Dark { 0.7 } else { 0.42 });
     painter.rect_stroke(inner, 0.0, Stroke::new(thin, faint), StrokeKind::Middle);
     let slip = round * 0.29;
     for (far, near, way) in [

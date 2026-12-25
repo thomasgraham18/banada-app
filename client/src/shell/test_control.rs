@@ -541,6 +541,29 @@ impl App {
                 self.games.igloo.update(|i| i.table_unit = unit);
                 self.test_state()
             }
+            // The player card, over Home: your own (`names` or `met` for its
+            // other sides) or the nth friend's.
+            "card" => {
+                self.need_buddy()?;
+                self.go(Page::Home);
+                let key = match first {
+                    None | Some("own" | "names" | "met") => String::new(),
+                    n => {
+                        let n = number(n, MOST_FRIENDS)?;
+                        self.friends.others().get(n.saturating_sub(1)).ok_or("No such friend. `friends <n>` makes some up.")?.key.clone()
+                    }
+                };
+                buddy::test_card(ctx, &key, first.unwrap_or_default(), &self.settings.get().buddy.name);
+                self.test_state()
+            }
+            // `level <n> [prestige]`: how far you are.
+            "level" => {
+                let level = number(first, 50u32)?;
+                let prestige = words.next().map(|w| number(Some(w), 9u32)).transpose()?.unwrap_or(0);
+                self.need_buddy()?;
+                self.games.igloo.update(|i| (i.rank.level, i.rank.prestige) = (level.max(1), prestige));
+                self.test_state()
+            }
             // So many of each helper in the village: shells that come in.
             "crew" => {
                 let n = number(first, 500u32)?;

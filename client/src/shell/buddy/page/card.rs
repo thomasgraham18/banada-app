@@ -110,6 +110,8 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, ground: Pos2, ful
         pose.play = buddy.act(time, d, size).play;
     }
     pose.play = play.or(pose.play);
+    // The buttons are right beside it.
+    act.x = act.x.clamp(-0.12 * size, 0.12 * size);
     let extra = |under: bool| {
         if let Some(extra) = act.extra.filter(|e| matches!(e, potter::Extra::Angel(_)) == under) {
             potter::paint(painter, extra, ground, pos2(ground.x + act.x, ground.y), size, act.turned);

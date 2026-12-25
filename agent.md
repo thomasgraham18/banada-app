@@ -429,6 +429,7 @@ updates run for real: in the server folder, `start-seconds` slows a start, and a
 - `solo <win-good|win-big|win-huge|win-flip|win-blackjack|win-side|win-rare>`: a big win, as the approved page's scene buttons: the first four as his turn begins (`win-huge` burns, `win-flip` turns his card slowly), `win-blackjack` and `win-side` (a pair on the side, then your move) from the deal.
 - `rare <none|some|all>`: Igloo 21's little book of rare hands, filled so far; `book`: open it over the table.
 - `aura [<money 0-3> <run 0-3> [beat]]`: the fire on the chips at Igloo 21 as with that much riding and that long a run, whatever the table says; no numbers: as it is.
+- `card [own|names|met|<n>]`: the player card over Home: yours, with its name box or how you met, or the nth friend's. `level <n> [prestige]`: how far you are.
 - `unit <n>`: a chip at Igloo 21 is worth `n` shells, whatever the village, so that large bets can be seen.
 - `crew <n>`: so many of each helper in the village, so that shells come in all the time.
 - `buddy <species> <stage> [hat]`, `shells <n>`, `treats <n>`, `skip-days <n>`, `sharing` (ask the choices again), `as-new` (the buddy opens its games and shop as it grows, like a new one).
