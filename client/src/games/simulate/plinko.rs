@@ -30,7 +30,7 @@ fn run(start: &IglooSave, which: usize, drops: u32, drops_an_hour: u32, floor: S
         if n % FULL == 0 {
             save.shells += income.part(FULL.into(), drops_an_hour.into());
         }
-        if plinko::over_floor(&save, which, floor) && plinko::drop(&mut save, which).is_some() {
+        if plinko::over_floor(&save, which, floor, Shells::ZERO) && plinko::drop(&mut save, which, Shells::ZERO).is_some() {
             dropped += 1;
         }
     }

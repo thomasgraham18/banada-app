@@ -1,6 +1,8 @@
 //! The falling chips: the player's own set, tumbling. Each chip is drawn once
 //! a turn into one picture, so that a crowd of them is one mesh.
 
+use std::sync::mpsc;
+
 use eframe::egui::{self, epaint::Mesh, pos2, vec2, Color32, ColorImage, Pos2, Rect, TextureHandle, TextureOptions};
 
 use banada_ui::chip_sets::{self, ChipSet};
@@ -88,7 +90,7 @@ fn cell(v: usize, n: usize) -> [usize; 2] {
 }
 
 /// Every turn of every chip of `set`, each `side` pixels. A chip to a
-/// processor: the page waits for this as it opens.
+/// processor.
 pub fn picture(set: Option<ChipSet>, side: usize) -> ColorImage {
     let rows = (CHIPS * TURNS).div_ceil(ACROSS);
     let mut out = ColorImage::filled([ACROSS * side, rows * side], Color32::TRANSPARENT);
@@ -111,17 +113,30 @@ pub fn picture(set: Option<ChipSet>, side: usize) -> ColorImage {
 #[derive(Default)]
 pub struct Atlas {
     made: Option<(Option<ChipSet>, usize, TextureHandle)>,
+    /// Being drawn: up to a second on a slow PC, so never on the page's time.
+    coming: Option<(Option<ChipSet>, usize, mpsc::Receiver<ColorImage>)>,
 }
 
 impl Atlas {
-    /// The pictures for `set`, `across` pixels a chip, made if there are none.
+    /// The pictures for `set`, `across` pixels a chip. Until they are drawn,
+    /// those there were, if any.
     pub fn texture(&mut self, ctx: &egui::Context, set: Option<ChipSet>, across: f32) -> Option<egui::TextureId> {
         // Few sizes, so that a window being resized doesn't draw them again
         // and again.
         let side = ((across / 24.0).ceil() as usize * 24).clamp(48, 144);
-        if self.made.as_ref().is_none_or(|m| (m.0, m.1) != (set, side)) {
-            let made = ctx.load_texture("plinko-chips", picture(set, side), TextureOptions::LINEAR);
-            self.made = Some((set, side, made));
+        if let Some((set, side, image)) = self.coming.as_ref().and_then(|c| Some((c.0, c.1, c.2.try_recv().ok()?))) {
+            self.made = Some((set, side, ctx.load_texture("plinko-chips", image, TextureOptions::LINEAR)));
+            self.coming = None;
+        }
+        let there = self.made.as_ref().is_some_and(|m| (m.0, m.1) == (set, side));
+        if !there && self.coming.as_ref().is_none_or(|c| (c.0, c.1) != (set, side)) {
+            let (done, coming) = mpsc::channel();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = done.send(picture(set, side));
+                ctx.request_repaint();
+            });
+            self.coming = Some((set, side, coming));
         }
         self.made.as_ref().map(|m| m.2.id())
     }

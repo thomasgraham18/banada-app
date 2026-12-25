@@ -164,7 +164,6 @@ struct Voices {
     players: Vec<Player>,
     /// When each player is free again.
     busy: Vec<f64>,
-    next: usize,
     thocked: f64,
     sung: f64,
     /// Chips in the air.
@@ -233,10 +232,17 @@ impl Voices {
             self.players.extend(Player::open());
             self.busy.resize(self.players.len(), 0.0);
         }
+        if let Some((player, song)) = self.pick(now, what, loud, side) {
+            self.players[player].play(&song, 0.0);
+        }
+    }
+
+    /// Who plays it, and the sound itself.
+    fn pick(&mut self, now: f64, what: What, loud: f32, side: f32) -> Option<(usize, Arc<Song>)> {
         // Whoever is free soonest. A full house drops what is quiet anyway.
-        let Some(player) = (0..self.players.len()).min_by(|a, b| self.busy[*a].total_cmp(&self.busy[*b])) else { return };
+        let player = (0..self.busy.len()).min_by(|a, b| self.busy[*a].total_cmp(&self.busy[*b]))?;
         if self.busy[player] > now && loud < 0.2 {
-            return;
+            return None;
         }
         let made = Made { what, loud: (loud * LOUD).round().clamp(1.0, 255.0) as u8, pan: (side * f32::from(PANS)).round() as i8 };
         let gain = level(self.notch) * SOFT;
@@ -244,9 +250,7 @@ impl Voices {
             Arc::new(stereo(&wave(what), f32::from(made.loud) / LOUD * gain, f32::from(made.pan) / f32::from(PANS) * 0.75, wet(what)))
         });
         self.busy[player] = now + song.seconds() * 0.6;
-        let song = song.clone();
-        self.players[player].play(&song, 0.0);
-        self.next = self.next.wrapping_add(1);
+        Some((player, song.clone()))
     }
 }
 
@@ -293,6 +297,49 @@ pub fn tick(ctx: &egui::Context, notch: Option<u8>) {
             ctx.request_repaint();
         }
     });
+}
+
+/// What the page plays, written down as Windows would mix it: to listen to
+/// where there is no sound.
+#[cfg(test)]
+pub struct Tape {
+    voices: Voices,
+    /// Each player's own sound just now: which, and since what sample.
+    playing: Vec<Option<(Arc<Song>, usize)>>,
+    pub out: Vec<f32>,
+}
+
+#[cfg(test)]
+impl Tape {
+    pub fn new(notch: u8) -> Tape {
+        Tape { voices: Voices { notch, busy: vec![0.0; VOICES], ..Voices::default() }, playing: vec![None; VOICES], out: Vec::new() }
+    }
+
+    /// One frame at `now`, with these heard in it.
+    pub fn frame(&mut self, now: f64, chips: usize, cues: &[Cue]) {
+        self.voices.crowd = chips;
+        let mut due = std::mem::take(&mut self.voices.due);
+        for &cue in cues {
+            due.extend(self.voices.heard(cue, now).into_iter().map(|(late, what, loud, side)| (now + late, what, loud, side)));
+        }
+        let from = (now * f64::from(RATE)) as usize;
+        self.upto(from);
+        let (ready, later): (Vec<_>, Vec<_>) = due.into_iter().partition(|d| d.0 <= now);
+        self.voices.due = later;
+        for (_, what, loud, side) in ready {
+            if let Some((player, song)) = self.voices.pick(now, what, loud, side) {
+                self.playing[player] = Some((song, from));
+            }
+        }
+    }
+
+    fn upto(&mut self, to: usize) {
+        for at in self.out.len() / 2..to {
+            for ear in 0..2 {
+                self.out.push(self.playing.iter().flatten().filter_map(|(song, from)| song.pcm.get(2 * (at - from) + ear)).map(|s| f32::from(*s) / 32768.0).sum());
+            }
+        }
+    }
 }
 
 #[cfg(test)]

@@ -178,6 +178,10 @@ impl App {
                 self.go(page);
                 Ok(json!(self.page_id(page)))
             }
+            "plinko" => {
+                let n = number(words.next(), 100_000)?;
+                self.games.plinko.test(first.unwrap_or_default(), n, &mut self.igloo).map(|()| json!(n))
+            }
             "buddy" => {
                 let species = one_of(first, Species::ALL, |s| s.word().to_owned(), "species")?;
                 let stage = one_of(words.next(), &Stage::ALL, |s| s.label().to_lowercase(), "stage")?;

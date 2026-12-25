@@ -17,18 +17,26 @@ use crate::{
     shell::games::Desk,
 };
 
+/// The sound of what the board has just done.
+pub(super) fn cue(lay: &Layout, event: Event) -> Cue {
+    let side = |x: f32| (x - lay.cx) / 480.0;
+    match event {
+        Event::Block { row, steps, x } => Cue::Block { row: row as u8, steps: steps as i8, side: side(x) },
+        Event::Close => Cue::Close,
+        Event::Landed { k, x } => Cue::Land { tenths: rules::PAYS[k], side: side(x) },
+    }
+}
+
 impl Plinko {
     /// What the board has just done: its sounds, lights and buddies.
     pub(super) fn hear(&mut self, lay: &Layout, events: &[Event]) {
         let now = self.board.time;
-        let side = |x: f32| (x - lay.cx) / 480.0;
         for &event in events {
+            sounds::play(cue(lay, event));
             match event {
-                Event::Block { row, steps, x } => sounds::play(Cue::Block { row: row as u8, steps: steps as i8, side: side(x) }),
-                Event::Close => sounds::play(Cue::Close),
-                Event::Landed { k, x } => {
+                Event::Block { .. } | Event::Close => {}
+                Event::Landed { k, .. } => {
                     let tenths = rules::PAYS[k];
-                    sounds::play(Cue::Land { tenths, side: side(x) });
                     if tenths >= 100 {
                         let big = tenths >= 1000;
                         self.lights.spot(lay.slot_x(k), lay.slots, if big { Look::Sky } else { Look::Gold }, now, big);
@@ -82,5 +90,32 @@ impl Plinko {
             let at = std::array::from_fn(|i| [at[i].x - area.left(), area.bottom() - (at[i].y + self.rack.lift[i].0)]);
             brush.add(burner::chips(lay.rect(area), burner::Chips { time, px, slot, at }));
         }
+    }
+
+    /// Bring the open page to a state to look at: the arch filled to `n`
+    /// drops, a line of `n`, or a chip that lands in slot `n` for show, its
+    /// win only on screen.
+    #[cfg(feature = "ui-testing")]
+    pub fn test(&mut self, what: &str, n: u32, igloo: &mut crate::games::save::Igloo) -> Result<(), String> {
+        let lay = self.lay.filter(|_| self.open).ok_or("Open the page first: page plinko")?;
+        match what {
+            "fill" => {
+                igloo.update(|s| s.plinko.fill = n.min(FULL - 1));
+                self.board.fill = n.min(FULL - 1) as f32;
+                self.board.last_drop = self.board.time;
+            }
+            "line" => {
+                igloo.update(|s| s.plinko.line = n.into());
+                self.run.running = n > 0;
+            }
+            "slot" if n <= rules::ROWS as u32 => {
+                let which = usize::from(igloo.get().plinko.chip).min(4);
+                let chip = rules::chip(igloo.get(), which, self.board.held());
+                let fall = rules::Fall { path: ((1u32 << n) - 1) as u16, chip, wins: chip.part(rules::PAYS[n as usize], 10) };
+                self.board.release(&lay, fall, which as u8, false);
+            }
+            _ => return Err("plinko fill <drops>, plinko line <drops> or plinko slot <0 to 12>".into()),
+        }
+        Ok(())
     }
 }

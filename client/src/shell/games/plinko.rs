@@ -64,7 +64,7 @@ pub struct Plinko {
     lay: Option<Layout>,
     /// The page has been looked at since it was last left.
     open: bool,
-    /// Half the purse as it was then: the floor until the player says.
+    /// About half the purse as it was then: the floor until the player says.
     half: Option<Shells>,
     /// The arch as it shows, in blocks, and how many are lit.
     level: f32,
@@ -102,7 +102,7 @@ impl Plinko {
     fn sit_down(&mut self, desk: &Desk, now: f64) {
         let save = desk.igloo.get();
         self.open = true;
-        self.half = Some(rules::floor(save));
+        self.half = Some(save.plinko.floor.unwrap_or_else(|| logic::half(save.shells)));
         self.board.fill = save.plinko.fill as f32;
         self.board.last_drop = self.board.time;
         self.board.best = self.board.best.max(save.plinko.best);
@@ -230,9 +230,10 @@ impl Plinko {
         sounds::crowd(self.board.balls.len());
 
         let save = desk.igloo.get();
-        let shown = logic::shown(save, self.board.held());
+        let held = self.board.held();
+        let shown = logic::shown(save, held);
         let picked = usize::from(save.plinko.chip).min(4);
-        let amounts: [Shells; 5] = std::array::from_fn(|i| rules::chip(save, i));
+        let amounts: [Shells; 5] = std::array::from_fn(|i| rules::chip(save, i, held));
         let off: [bool; 5] = std::array::from_fn(|i| i != picked && shown < amounts[i]);
         let set = save.chip_set;
 

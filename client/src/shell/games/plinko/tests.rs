@@ -112,7 +112,7 @@ fn the_shown_purse_ends_on_the_real_one() {
 fn auto_and_a_line_stop_at_the_floor_as_seen() {
     let (mut save, mut board, mut run) = (purse(100_000), Board::default(), Run::default());
     let floor = Shells::from(99_000u64);
-    let chip = |s: &IglooSave| rules::chip(s, 0);
+    let chip = |s: &IglooSave| rules::chip(s, 0, Shells::ZERO);
     table(&mut save, &mut board, &mut run, floor, |t| t.auto_key());
     let lay = lay();
     let mut events = Vec::new();
@@ -370,4 +370,65 @@ fn how_long_the_chip_pictures_take() {
         let picture = atlas::picture(None, side);
         println!("{:?} in {:.0} ms", picture.size, start.elapsed().as_secs_f64() * 1000.0);
     }
+}
+
+/// The page by ear, as the app itself plays it: chips one by one, Drop held, a
+/// long line over a full arch, then a 10x and a 100x. Where what is, it prints.
+/// `BANADA_TAPE=out.wav cargo test -p client --bin banada -- a_tape --ignored`
+#[test]
+#[ignore = "writes a recording to listen to"]
+fn a_tape_of_the_page() {
+    use crate::services::plinko_sounds::{Cue, Tape};
+    let Ok(to) = std::env::var("BANADA_TAPE") else { return };
+    const NOTCH: u8 = 6;
+    let (mut save, mut board, mut run, lay) = (purse(50_000_000), Board::default(), Run::default(), lay());
+    let mut tape = Tape::new(NOTCH);
+    let (mut lit, mut level, mut poured) = (0, 0.0f32, false);
+    let fall = |right: u32| rules::Fall { path: ((1u32 << right) - 1) as u16, chip: 5u32.into(), wins: 5u32.into() };
+    for frame in 0..60 * 78 {
+        let now = f64::from(frame) / 60.0;
+        let mut cues = Vec::new();
+        let mut events = Vec::new();
+        let at = |s: f64| (s * 60.0) as i32 == frame;
+        table(&mut save, &mut board, &mut run, Shells::ZERO, |t| {
+            if [0.5, 3.5, 6.5].map(at).contains(&true) || at(10.0) {
+                t.press();
+            }
+            if [0.6, 3.6, 6.6].map(at).contains(&true) || at(20.0) {
+                t.run.release();
+            }
+            if at(25.0) {
+                t.line_up(400);
+            }
+            t.tick(1.0 / 60.0);
+            poured = t.poured;
+        });
+        if poured {
+            println!("{now:5.1} the arch pours");
+            cues.push(Cue::Pour);
+        }
+        if at(60.0) || at(68.0) {
+            board.release(&lay, fall(if at(60.0) { 11 } else { 12 }), 0, false);
+        }
+        board.advance(&lay, 1.0 / 60.0, true, &mut events);
+        level += ((board.fill / rules::FULL as f32).max(board.waiting.len() as f32 / rules::POUR as f32) * 15.0 - level) * (1.0 - (-7.0f32 / 60.0).exp());
+        let full = (level + 0.02) as u32;
+        if full > lit && board.waiting.is_empty() {
+            cues.push(Cue::Arch(full));
+        }
+        lit = full;
+        for event in events {
+            cues.push(super::happens::cue(&lay, event));
+            if let Event::Landed { k, .. } = event {
+                if rules::PAYS[k] >= 100 {
+                    println!("{now:5.1} lands on {}x", rules::PAYS[k] / 10);
+                }
+            }
+        }
+        tape.frame(now, board.balls.len(), &cues);
+    }
+    let peak = tape.out.iter().fold(0.0f32, |p, s| p.max(s.abs()));
+    println!("peak {:.1} dBFS, {} samples over", 20.0 * peak.log10(), tape.out.iter().filter(|s| s.abs() > 1.0).count());
+    let floats: Vec<u8> = tape.out.iter().flat_map(|s| s.to_le_bytes()).collect();
+    std::fs::write(to, floats).unwrap();
 }

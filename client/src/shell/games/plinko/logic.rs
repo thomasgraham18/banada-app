@@ -68,13 +68,8 @@ impl Table<'_> {
         usize::from(self.save.plinko.chip).min(plinko::CHIPS.len() - 1)
     }
 
-    fn purse(&self) -> Shells {
-        shown(self.save, self.board.held())
-    }
-
     fn over_floor(&self) -> bool {
-        // Over it by what is seen: over it and what is still falling.
-        plinko::over_floor(self.save, self.which(), self.floor + self.board.held())
+        plinko::over_floor(self.save, self.which(), self.floor, self.board.held())
     }
 
     fn stop(&mut self) {
@@ -88,9 +83,7 @@ impl Table<'_> {
             return false;
         }
         let which = self.which();
-        let price = plinko::chip(self.save, which);
-        let drop = (self.purse() >= price).then(|| plinko::drop(self.save, which)).flatten();
-        let Some(drop) = drop else {
+        let Some(drop) = plinko::drop(self.save, which, self.board.held()) else {
             // Nothing to drop with: Mr. Walrus, once everything has landed.
             if self.board.air() == 0 && economy::walrus(self.save) {
                 self.says.push(HOUSE);
@@ -263,6 +256,11 @@ pub fn floor_step(from: Shells, up: bool) -> Shells {
     } else {
         std::iter::once(Shells::ZERO).chain(rungs).take_while(|r| *r < from).last().unwrap_or(Shells::ZERO)
     }
+}
+
+/// The step at or under half of `purse`: the floor until the player says.
+pub fn half(purse: Shells) -> Shells {
+    floor_step(purse.part(1, 2) + Shells::from(1u32), false)
 }
 
 /// The next step of "At once".

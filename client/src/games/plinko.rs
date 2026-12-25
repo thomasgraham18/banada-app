@@ -45,7 +45,7 @@ pub struct PlinkoSave {
     pub dropped: u64,
     pub best: Shells,
     /// As last picked: the chip, how many at once, and where a line and Auto
-    /// stop. `None`: half the purse, until the player says.
+    /// stop. `None`: about half the purse, until the player says.
     pub chip: u8,
     pub many: u64,
     pub floor: Option<Shells>,
@@ -102,26 +102,27 @@ impl PlinkoSave {
     }
 }
 
-/// Shells of chip `which` just now.
-pub fn chip(save: &IglooSave, which: usize) -> Shells {
-    economy::bet_unit(save).times(CHIPS[which.min(CHIPS.len() - 1)].into())
+/// Shells of chip `which` just now. `held`: what is in the purse already but
+/// still falls on screen; it makes no chip larger until it lands.
+pub fn chip(save: &IglooSave, which: usize, held: Shells) -> Shells {
+    unit(save, held).times(CHIPS[which.min(CHIPS.len() - 1)].into())
 }
 
-/// Where a line and Auto stop.
-pub fn floor(save: &IglooSave) -> Shells {
-    save.plinko.floor.unwrap_or_else(|| economy::two_figures(save.shells.part(1, 2)))
+fn unit(save: &IglooSave, held: Shells) -> Shells {
+    economy::unit_with(save, save.shells.saturating_sub(held))
 }
 
-/// Would the purse still be at the floor after chip `which`?
-pub fn over_floor(save: &IglooSave, which: usize, floor: Shells) -> bool {
-    save.shells.checked_sub(chip(save, which)).is_some_and(|left| left >= floor)
+/// Would the purse still be at the floor after chip `which`, by what is seen?
+pub fn over_floor(save: &IglooSave, which: usize, floor: Shells, held: Shells) -> bool {
+    let seen = save.shells.saturating_sub(held);
+    seen.checked_sub(chip(save, which, held)).is_some_and(|left| left >= floor)
 }
 
-/// Drop chip `which`. `None`: the purse doesn't hold it.
-pub fn drop(save: &mut IglooSave, which: usize) -> Option<Drop> {
-    let unit = economy::bet_unit(save);
+/// Drop chip `which`. `None`: the purse doesn't hold it, `held` aside.
+pub fn drop(save: &mut IglooSave, which: usize, held: Shells) -> Option<Drop> {
+    let unit = unit(save, held);
     let chip = unit.times(CHIPS[which.min(CHIPS.len() - 1)].into());
-    if !save.shells.pay(chip) {
+    if save.shells.saturating_sub(held) < chip || !save.shells.pay(chip) {
         return None;
     }
     save.last_chip = unit;
@@ -192,7 +193,7 @@ mod tests {
         for n in 1..=3 * FULL {
             let before = s.shells;
             let pool = s.plinko.pool;
-            let d = drop(&mut s, n as usize % 5).unwrap();
+            let d = drop(&mut s, n as usize % 5, Shells::ZERO).unwrap();
             let won = d.pour.iter().fold(d.fall.wins, |sum, f| sum + f.wins);
             assert_eq!(s.shells + d.fall.chip, before + won);
             assert_eq!(d.fall.wins.times(10), d.fall.chip.times(PAYS[d.fall.slot()]));
@@ -211,9 +212,9 @@ mod tests {
     fn a_restart_goes_on_with_the_same_falls() {
         let (mut straight, mut stopped) = (purse(1_000_000), purse(1_000_000));
         for _ in 0..700 {
-            let a = drop(&mut straight, 1);
+            let a = drop(&mut straight, 1, Shells::ZERO);
             stopped = serde_json::from_str(&serde_json::to_string(&stopped).unwrap()).unwrap();
-            assert_eq!(a, drop(&mut stopped, 1));
+            assert_eq!(a, drop(&mut stopped, 1, Shells::ZERO));
         }
         assert_eq!(straight, stopped);
     }
@@ -222,20 +223,37 @@ mod tests {
     fn an_empty_purse_drops_nothing() {
         let mut s = purse(4);
         let before = s.clone();
-        assert!(drop(&mut s, 0).is_none() && s == before);
+        assert!(drop(&mut s, 0, Shells::ZERO).is_none() && s == before);
     }
 
     #[test]
     fn the_floor_holds() {
         let mut s = purse(100_000);
         let floor = Shells::from(90_000u32);
-        while s.plinko.dropped < 20_000 && over_floor(&s, 4, floor) {
-            drop(&mut s, 4).unwrap();
+        while s.plinko.dropped < 20_000 && over_floor(&s, 4, floor, Shells::ZERO) {
+            drop(&mut s, 4, Shells::ZERO).unwrap();
             assert!(s.shells >= floor);
         }
         // Sinking keeps what was put aside.
         let pool = s.plinko.pool;
         s.plinko.sink(0);
         assert_eq!((s.plinko.fill, s.plinko.pool), (0, pool));
+    }
+
+    /// A 100x on its way down neither makes the chips larger nor can be
+    /// dropped again before it lands.
+    #[test]
+    fn what_still_falls_does_not_count_yet() {
+        let mut s = purse(100_000);
+        let before = chip(&s, 4, Shells::ZERO);
+        let won = Shells::from(10_000_000u32);
+        s.shells += won;
+        assert_eq!(chip(&s, 4, won), before);
+        assert!(chip(&s, 4, Shells::ZERO) > before);
+        assert!(!over_floor(&s, 4, Shells::from(99_999u32), won));
+        assert_eq!(drop(&mut s, 4, won).unwrap().fall.chip, before);
+        let mut poor = purse(3);
+        poor.shells += won;
+        assert!(drop(&mut poor, 0, won).is_none());
     }
 }
