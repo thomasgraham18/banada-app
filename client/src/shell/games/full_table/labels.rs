@@ -351,12 +351,35 @@ pub(in crate::shell::games) fn chat_bubble(ui: &egui::Ui, places: &Places, scene
     boxed_words(ui, places, scene, (pos2(x, y), most), says, job);
 }
 
+/// Narrow the job as far as it takes no more lines, so that no word is left
+/// alone on the last one.
+fn balance(painter: &egui::Painter, job: &mut LayoutJob) {
+    let rows = |wide: f32| {
+        let mut probe = job.clone();
+        probe.wrap.max_width = wide;
+        painter.layout_job(probe).rows.len()
+    };
+    let (mut low, mut high) = (job.wrap.max_width / 2.0, job.wrap.max_width);
+    let lines = rows(high);
+    if lines < 2 {
+        return;
+    }
+    for _ in 0..6 {
+        let mid = (low + high) / 2.0;
+        if rows(mid) > lines { low = mid } else { high = mid }
+    }
+    job.wrap.max_width = high.ceil();
+}
+
 fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str, mut job: LayoutJob) {
     let painter = ui.painter();
     let pad = bubble_pad(places);
     job.wrap.max_width = (places.len(most) - 2.0 * pad.x).max(1.0);
     // As many lines as the words take (the story's are long).
     job.wrap.max_rows = 8;
+    if places.poker.is_some() {
+        balance(painter, &mut job);
+    }
     let galley = painter.layout_job(job);
     let rect = Rect::from_min_size(places.at(corner), galley.size() + 2.0 * pad);
     let round = places.len(12.0);

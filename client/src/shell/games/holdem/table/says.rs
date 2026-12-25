@@ -186,8 +186,9 @@ pub fn headline(view: &TableView, me: Option<usize>, net: Option<i64>, name: &dy
         Some(0) if mine => ("Even".to_owned(), Tone::Even),
         Some(n) if n < 0 && !folded => (format!("You lose {}", amount(n)), Tone::Lose),
         _ => {
+            // Taken up half way: that you won is known, not how much.
             let one = main.winners.len() == 1 && me != Some(best);
-            (format!("{} win{}", all_of(&main.winners, me, name), if one { "s" } else { "" }), Tone::Calm)
+            (format!("{} win{}", all_of(&main.winners, me, name), if one { "s" } else { "" }), if mine && inn { Tone::Win } else { Tone::Calm })
         }
     };
     Some(Head { title, sub, tone })

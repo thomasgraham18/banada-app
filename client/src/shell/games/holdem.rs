@@ -148,9 +148,12 @@ impl Holdem {
         let note = note.as_deref().map(|n| if n.starts_with(super::purse::UNUSED) { super::purse::UNUSED } else { n });
         let shown = if at_table && !among { self.solo.purse(desk.igloo.get()) } else { desk.igloo.get().clone() };
         let sound = at_table && crate::services::place_sounds::has_room();
+        // A narrow window has no room for the switch beside a game's own keys;
+        // "Leave game" is the way out of one.
+        let tight = playing && ui.max_rect().width() < 800.0;
         let row = TopRow {
             title: "Igloo Hold'em",
-            modes: if offered { &[("Solo", "Solo"), ("Friends' table", "Friends")] } else { &[] },
+            modes: if offered && !tight { &[("Solo", "Solo"), ("Friends' table", "Friends")] } else { &[] },
             chosen: usize::from(side == Side::Friends),
             right: if at_table { Some("Rules") } else if learning { Some("Skip") } else { None },
             also: sound.then(|| if desk.settings.get().skip_room_sound { "Room sound off" } else { "Room sound on" }),
@@ -253,7 +256,7 @@ fn solo_rules(save: &IglooSave) -> Vec<(String, String)> {
 
 /// The states `do poker` knows.
 #[cfg(feature = "ui-testing")]
-pub const STATES: [&str; 9] = ["new", "turn", "showdown", "won", "lost", "locked", "lesson", "folded", "allin"];
+pub const STATES: [&str; 10] = ["new", "turn", "showdown", "won", "lost", "locked", "lesson", "folded", "allin", "rich"];
 
 /// The page under the top row, where no table is being played on: it grows
 /// with the window, and scrolls.

@@ -19,13 +19,17 @@ fn close(what: &str, got: &[f32], drawn: &[f32]) {
     assert!(got.len() == drawn.len() && got.iter().zip(drawn).all(|(a, b)| (a - b).abs() < 0.01), "{what}: {got:?} is not {drawn:?}");
 }
 
+/// The drawing's 1366 by 768, a quarter larger: there the big table's words
+/// are large enough to read. The same in units.
+const BIG_PAGE: (f32, f32) = (1707.5, 960.0);
+
 /// What `layout()` of the drawing says, in node.
 #[test]
 fn the_layout_is_the_drawings() {
-    let p = at(1366.0, 768.0);
+    let p = at(BIG_PAGE.0, BIG_PAGE.1);
     let o = p.own();
     assert!(!p.small && !o.tall && p.long);
-    close("page", &[p.s, p.vw, p.vh, p.cx, p.rx, p.e], &[0.853333, 1600.7813, 900.0, 800.3906, 748.3906, 0.0]);
+    close("page", &[p.s, p.vw, p.vh, p.cx, p.rx, p.e], &[1.066667, 1600.7813, 900.0, 800.3906, 748.3906, 0.0]);
     close("room", &[p.yb, p.rim, p.arch, p.arch_h, p.wal, p.cy, p.ry], &[228.0, 24.0, 150.0, 170.0, 0.56, 262.0, 626.0]);
     close("middle", &[o.board, o.bw, o.bgap, o.pot, o.pot_d, o.head], &[256.0, 80.0, 11.0, 424.0, 64.0, 388.0]);
     close("yours", &[o.mine, o.cw, o.cgap, o.ring.x, o.ring.y, o.r, p.rack, o.d, o.gap, o.lo, o.lo_h], &[480.0, 100.0, 10.0, 604.3906, 536.0, 48.0, 708.0, 72.0, 92.0, 792.0, 54.0]);
@@ -52,7 +56,7 @@ fn the_layout_is_the_drawings() {
 #[test]
 fn the_places_are_the_drawings() {
     let drawn: [(f32, f32, [[f32; 13]; 5]); 2] = [
-        (1366.0, 768.0, [
+        (BIG_PAGE.0, BIG_PAGE.1, [
             [152.8459, 224.0, 152.8459, 334.0, 152.8459, 246.0, 152.8459, 404.0, 100.8459, 404.0, 152.8459, 442.0, 23.0],
             [386.6252, 224.0, 386.6252, 334.0, 386.6252, 246.0, 386.6252, 404.0, 334.6252, 404.0, 386.6252, 442.0, 23.0],
             [1214.1561, 224.0, 1214.1561, 334.0, 1214.1561, 246.0, 1214.1561, 404.0, 1162.1561, 404.0, 1214.1561, 442.0, 23.0],
@@ -171,7 +175,7 @@ fn the_lobbys_keys_are_apart_and_on_the_page() {
 fn chips_have_their_named_places_and_their_worth() {
     assert_eq!(values(80), [5, 10, 25, 50, 100]);
     assert_eq!(values(100), [50, 100, 250, 500, 1000]);
-    let p = at(1366.0, 768.0);
+    let p = at(BIG_PAGE.0, BIG_PAGE.1);
     assert_eq!(p.spot_at(Spot::Bet(Place::Middle)), p.own().ring);
     assert_eq!(p.spot_at(Spot::Seat(2)), p.poker_seat(2).bet);
     assert_eq!(p.spot_at(Spot::Seat(5)), p.own().ring);
@@ -381,4 +385,15 @@ fn his_long_lines_end_above_the_card_box_and_clear_of_the_purse() {
             assert!(bubble.top() >= places.at(places.purse).y + places.len(places.pick(14.0, 12.0)) - 1.0, "{w}x{h}: {line} in the purse");
         }
     }
+}
+
+/// Words that are small on the big table are drawn on the small one before
+/// they are too small to read.
+#[test]
+fn the_big_table_is_never_drawn_small() {
+    for (w, h) in PAGES {
+        let p = at(w, h);
+        assert!(p.small || p.s >= 0.9, "{w}x{h}: {}", p.s);
+    }
+    assert!(at(1366.0, 732.0).small);
 }

@@ -113,7 +113,8 @@ impl Places {
         let (w, h) = (rect.width().max(1.0), rect.height().max(1.0));
         let fit = |k: Vec2| (w / k.x).min(h / k.y);
         let tall = fit(TALL) > fit(SMALL) && h > w;
-        let small = tall || fit(BIG) < 0.8;
+        // The big table's smaller words need nine tenths of its size.
+        let small = tall || fit(BIG) < 0.9;
         let shape = if tall { TALL } else if small { SMALL } else { BIG };
         let s = fit(shape).min(if small { 9.0 } else { 1.55 });
         let p = |big: f32, little: f32| if small { little } else { big };
@@ -173,7 +174,9 @@ impl Places {
             print,
             me,
             side: [q(568.0, 372.0, 392.0) + row(0.3, 0.3, 0.2), 535.0 + row(0.0, 0.0, 0.32)],
-            line: p(84.0, 48.0) + e,
+            // Clear of the top row, which is a big one in all but the smallest
+            // windows.
+            line: p(84.0, if s > 1.1 && !tall { 55.0 } else { 48.0 }) + e,
             felt,
             felt_d,
         };

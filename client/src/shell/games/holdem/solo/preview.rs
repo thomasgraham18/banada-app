@@ -39,7 +39,7 @@ pub fn set_up(state: &str, igloo: &mut Igloo, settings: &mut SettingsStore, frie
 #[cfg(any(debug_assertions, feature = "ui-testing"))]
 fn preview_game(state: &str, seed: u64, mut seats: Vec<Option<Pal>>) -> Option<Solo> {
     let duel = state == "won" || state == "lost";
-    if !matches!(state, "turn" | "showdown" | "folded" | "allin") && !duel {
+    if !matches!(state, "turn" | "showdown" | "folded" | "allin" | "rich") && !duel {
         return None;
     }
     let mut solo = Solo::start(seed, std::mem::take(&mut seats));
@@ -55,6 +55,13 @@ fn preview_game(state: &str, seed: u64, mut seats: Vec<Option<Pal>>) -> Option<S
         }
         solo.out = (0..SEATS).filter(|&i| solo.pal(i).is_some() && solo.stacks[i] == 0).collect();
         (solo.hand_no, solo.button) = (23, ME);
+    }
+    if state == "rich" {
+        // Most of the chips are yours, well into the game.
+        for (i, stack) in solo.stacks.iter_mut().enumerate() {
+            *stack = if i == ME { 4000 } else { 400 };
+        }
+        (solo.hand_no, solo.button) = (13, ME);
     }
     let mut game = solo.resume()?;
     let mut raised = false;
@@ -82,7 +89,7 @@ fn preview_game(state: &str, seed: u64, mut seats: Vec<Option<Pal>>) -> Option<S
         if state == "folded" && seat == ME && !hand.board().is_empty() {
             return (solo.play(&mut game, seat, Move::Fold) && game.hand()?.turn().is_some()).then_some(solo);
         }
-        if matches!(state, "turn" | "folded") && !hand.board().is_empty() {
+        if matches!(state, "turn" | "folded" | "rich") && !hand.board().is_empty() {
             if seat == ME {
                 return (hand.bet() > 0 && legal.raise.is_some()).then_some(solo);
             }
