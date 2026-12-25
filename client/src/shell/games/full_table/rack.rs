@@ -622,4 +622,69 @@ mod corner_tests {
             }
         }
     }
+
+    #[test]
+    fn no_key_letter_lies_under_another_key() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let sizes = [(960.0, 660.0), (1280.0, 720.0), (1302.0, 696.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0), (960.0, 1200.0)];
+        for (w, h) in sizes {
+            let room = Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0));
+            for places in [Places::long(room), Places::friends(room)] {
+                let moves = places.moves(&[Move::Hit, Move::Stand, Move::Double, Move::Split, Move::Surrender]);
+                let mut out = ctx.run_ui(Default::default(), |ui| {
+                    let inset = corner_inset(&places);
+                    // What each key covers, with its lower edge.
+                    let keys: Vec<Rect> = moves.iter().map(|r| {
+                        let a = places.area(*r);
+                        Rect::from_min_max(a.min, a.max + vec2(0.0, places.len(5.0)))
+                    }).collect();
+                    for (i, (rect, letter)) in moves.iter().zip(["W", "S", "D", "A", "X"]).enumerate() {
+                        let a = places.area(*rect);
+                        let mut letters = vec![Rect::from_center_size(a.min + vec2(inset, inset), kbd_size(ui.painter(), &places, letter))];
+                        if i == 1 {
+                            letters.push(Rect::from_center_size(a.right_top() + vec2(-inset, inset), kbd_size(ui.painter(), &places, "Space")));
+                        }
+                        for (j, key) in keys.iter().enumerate().filter(|(j, _)| *j != i) {
+                            for l in &letters {
+                                assert!(!l.intersects(*key), "{w}x{h}: a letter of key {i} {l:?} under key {j} {key:?}");
+                            }
+                        }
+                    }
+                });
+                out.textures_delta.clear();
+            }
+        }
+    }
+
+    /// Why ×2 and Max are greyed stands inside their keys, at every size.
+    #[test]
+    fn what_a_greyed_key_says_stays_on_it() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        for (w, h) in [(960.0, 660.0), (1280.0, 720.0), (1280.0, 800.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+            let room = Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0));
+            for places in [Places::long(room), Places::friends(room)] {
+                let look = RackButtons { enabled: [false; 4], double_name: "Double your bet", max_name: "The most", whys: ["at the top", "too few"] };
+                let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(w, h))), ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| {
+                    rack_buttons(ui, &places, &look);
+                });
+                out.textures_delta.clear();
+                let mut said = 0;
+                for shape in &out.shapes {
+                    let Shape::Text(text) = &shape.shape else { continue };
+                    if !["at the top", "too few"].contains(&text.galley.text()) {
+                        continue;
+                    }
+                    said += 1;
+                    let words = text.galley.rect.translate(text.pos.to_vec2());
+                    let keys = places.rack_buttons();
+                    let on = keys.iter().any(|k| places.area(*k).expand(1.0).contains_rect(words));
+                    assert!(on, "{w}x{h}: {:?} {words:?} off its key", text.galley.text());
+                }
+                assert_eq!(said, 2, "{w}x{h}");
+            }
+        }
+    }
 }

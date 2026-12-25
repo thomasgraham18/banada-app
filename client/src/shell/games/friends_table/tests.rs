@@ -613,6 +613,9 @@ fn a_win_counts_to_the_sites_gain_whatever_comes_between() {
         rig.igloo.update(|s| {
             (s.shells, s.held, s.counted.table) = (1000u32.into(), Some(Held { round: 99, shells: dealt.staked, unit: 1u32.into() }), 0);
         });
+        let want = Shells::from(u32::try_from(1000 + i64::from(dealt.staked) + dealt.gain).unwrap());
+        // All the way it is what there was, or that and all that came back.
+        let purse_is = |rig: &Rig, want: Shells| [Shells::from(1000u32), want].contains(&rig.table.shown(rig.igloo.get()).shells);
         rig.step = 0.05 + 0.05 * f64::from(roll(3));
         rig.frames(60);
         *site.lock().unwrap() = dealt.over.clone();
@@ -655,6 +658,7 @@ fn a_win_counts_to_the_sites_gain_whatever_comes_between() {
                     assert_eq!(rig.table.anim.scene.flights.in_air(crate::shell::games::full_table::Pile::Hand(h), now), 0, "{trial}: hand {h}");
                 }
             }
+            assert!(purse_is(&rig, want), "{trial} {way}: the purse in frame {frame}");
             // The book's count waits for the result.
             let shown = rig.table.shown(rig.igloo.get());
             if way == 0 && !dealt.rare.is_empty() && counting {
@@ -668,19 +672,21 @@ fn a_win_counts_to_the_sites_gain_whatever_comes_between() {
         assert!(!said_early, "{trial}");
         // Long enough for anything still on its way.
         rig.frames(if way >= 2 { 80 } else { 40 });
-        // (A page left before the end had arrived watches it all on return.)
+        // (A page left before the end had arrived watches it all on return:
+        // the winnings too, which the purse shows once they are home.)
         for _ in 0..600 {
-            let anim = &rig.table.anim;
-            if !(anim.scene.counting() || anim.scene.number_up() || rig.table.cloth.hushed()) {
+            let (table, anim) = (&rig.table, &rig.table.anim);
+            let flying = table.service.answer().is_some_and(|a| table.cloth.busy(a) || table.winnings_fly(a, rig.time));
+            if !(anim.scene.counting() || anim.scene.number_up() || flying) {
                 break;
             }
             rig.frames(1);
+            assert!(purse_is(&rig, want), "{trial} {way}: the purse");
         }
         assert!(done, "{trial} {way}: stuck");
         assert!(!rig.table.anim.scene.counting() && !rig.table.cloth.hushed() && !rig.table.anim.scene.number_up(), "{trial} {way}");
         assert!(way == 3 || rig.table.big.unsaid.is_empty(), "{trial} {way}");
         let save = rig.igloo.get();
-        let want = Shells::from(u32::try_from(1000 + i64::from(dealt.staked) + dealt.gain).unwrap());
         if save.held.is_none() {
             assert_eq!(save.shells, want, "{trial}");
             assert_eq!(rig.table.shown(save).shells, want, "{trial}: the purse");

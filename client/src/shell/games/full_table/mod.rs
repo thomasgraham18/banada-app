@@ -505,6 +505,14 @@ impl Scene {
         }
     }
 
+    /// Under each card at `rest` of the hand over `spot`: gold light, while its
+    /// blackjack bursts.
+    pub fn glow(&self, painter: &Painter, places: &Places, spot: Spot, rest: Rect) {
+        for (_, since) in self.bursts.iter().filter(|b| b.0 == spot) {
+            toys::glow(painter, places, rest, self.now - since);
+        }
+    }
+
     /// The dark round a round that is worth a lot, right after the table.
     pub fn dusk(&self, painter: &Painter, places: &Places) {
         self.auras.dusk(painter, places);

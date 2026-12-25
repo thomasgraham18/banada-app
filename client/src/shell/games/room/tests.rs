@@ -430,6 +430,26 @@ fn a_bare_room_fits_every_window() {
     let mut rig = Rig::new("bare", 0, takes_buy_ins());
     rig.room.closed = Closed::at_first();
     fits("Game room, no friends and few games", &mut rig, &[]);
+    rig.room.closed.plinko = true;
+    rig.room.lobby.chosen = Some(Choice::Page(Page::Plinko));
+    fits("Game room, Plinko open and on the table", &mut rig, &[]);
+}
+
+/// Plinko: closed before any word, kept once said, and off the table when
+/// the owner closes it again.
+#[test]
+fn plinko_waits_for_the_owners_word_and_it_is_kept() {
+    let mut rig = Rig::new("plinko-word", 0, takes_buy_ins());
+    assert!(!GameRoom::new(None).plinko_open(), "never asked");
+    rig.room.solo_dir = rig.dir.clone();
+    let open = Closed { plinko: true, ..Closed::default() };
+    rig.room.heard_closed(&open);
+    assert!(rig.room.plinko_open());
+    assert!(GameRoom::new(rig.dir.clone()).plinko_open(), "kept for when the site can't be reached");
+    (rig.room.lobby.filter, rig.room.lobby.chosen) = (Filter::Solo, Some(Choice::Page(Page::Plinko)));
+    rig.room.heard_closed(&Closed::default());
+    assert_eq!((rig.room.plinko_open(), rig.room.lobby.filter, rig.room.lobby.chosen), (false, Filter::All, None));
+    assert!(!GameRoom::new(rig.dir.clone()).plinko_open());
 }
 
 #[test]
@@ -456,7 +476,7 @@ fn every_game_on_the_shelf_behaves_the_same() {
     let mut rig = Rig::new("shelf", 500, takes_buy_ins());
     rig.settle();
     assert_eq!(rig.room.lobby.chosen, None);
-    for tile in shown(&Default::default(), Filter::All).into_iter().take(9) {
+    for tile in shown(&Default::default(), false, Filter::All).into_iter().take(9) {
         rig.press(tile.name, 0);
         assert_eq!(rig.room.lobby.chosen, Some(tile.choice), "{}", tile.name);
         assert!(rig.nav.is_none(), "{} started", tile.name);

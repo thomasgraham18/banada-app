@@ -148,8 +148,15 @@ impl Band {
     }
 }
 
+/// What is left of the song and the room while somebody speaks: 5 dB less.
+const ASIDE: f32 = 0.55;
+
 /// How far behind the limiter hears what goes in, so that it is down in time.
-pub const LOOKAHEAD: u64 = frames(0.006);
+const LIMITER: u64 = frames(0.006);
+/// And the ceiling behind that.
+const CEILING: u64 = frames(0.002);
+/// How late the whole desk is.
+pub const LOOKAHEAD: u64 = LIMITER + CEILING;
 const THRESHOLD: f32 = -5.0;
 const KNEE: f32 = 4.0;
 const RATIO: f32 = 8.0;
@@ -179,7 +186,7 @@ struct Limiter {
 
 impl Limiter {
     fn new() -> Limiter {
-        Limiter { late: vec![[0.0; 2]; LOOKAHEAD as usize], at: 0, down: 0.0, makeup: -0.6 * curve(0.0) }
+        Limiter { late: vec![[0.0; 2]; LIMITER as usize], at: 0, down: 0.0, makeup: -0.6 * curve(0.0) }
     }
 
     fn next(&mut self, frame: [f32; 2]) -> [f32; 2] {
@@ -190,7 +197,55 @@ impl Limiter {
         let gain = 10f32.powf((self.makeup - self.down) / 20.0);
         let out = std::mem::replace(&mut self.late[self.at], frame);
         self.at = (self.at + 1) % self.late.len();
-        out.map(|s| (s * gain).clamp(-1.0, 1.0))
+        out.map(|s| s * gain)
+    }
+}
+
+/// The highest the desk goes at the usual volume. The approved mix stays under
+/// it, so there it changes nothing.
+const HIGHEST: f32 = 0.89;
+
+/// The ceiling when the volume is `louder` times the usual: lower, as the
+/// cards and voices that Windows adds to this are louder then too.
+fn highest(louder: f32) -> f32 {
+    HIGHEST / louder.max(1.0).powf(0.7)
+}
+
+/// What the limiter lets through at a high volume would be cut off flat, which
+/// is heard as a crackle. This turns it down just before instead.
+struct Ceiling {
+    late: Vec<[f32; 2]>,
+    /// What each frame that waits may be turned up to at most, and the frames'
+    /// own share of the turning down.
+    may: Vec<f32>,
+    at: usize,
+    gain: f32,
+}
+
+impl Ceiling {
+    fn new() -> Ceiling {
+        Ceiling { late: vec![[0.0; 2]; CEILING as usize], may: vec![1.0; CEILING as usize], at: 0, gain: 1.0 }
+    }
+
+    fn next(&mut self, frame: [f32; 2], highest: f32) -> [f32; 2] {
+        let level = frame[0].abs().max(frame[1].abs());
+        let may = if level > highest { highest / level } else { 1.0 };
+        if may < 1.0 || self.gain < 1.0 {
+            // Down in a straight line, to be there when the loudest of those
+            // that wait comes out, the one that does now first; up again over
+            // a tenth of a second.
+            let n = self.may.len();
+            let waiting = (0..n).map(|i| self.may[(self.at + i) % n]).chain([may]);
+            let step = waiting.zip(1u16..).map(|(may, ahead)| (may - self.gain) / f32::from(ahead)).fold(f32::INFINITY, f32::min);
+            self.gain += step.min((1.0 - self.gain) * 0.000_25);
+            if self.gain > 0.999_9 {
+                self.gain = 1.0;
+            }
+        }
+        let out = std::mem::replace(&mut self.late[self.at], frame);
+        self.may[self.at] = may;
+        self.at = (self.at + 1) % self.late.len();
+        out.map(|s| (s * self.gain).clamp(-1.0, 1.0))
     }
 }
 
@@ -228,7 +283,11 @@ pub struct Mixer {
     burning: bool,
     burns: Vec<Loop>,
     shots: Vec<Shot>,
+    /// 1, or less while somebody speaks.
+    talk: Ease,
     limiter: Limiter,
+    ceiling: Ceiling,
+    highest: f32,
     random: u32,
     last_take: usize,
 }
@@ -250,7 +309,10 @@ impl Mixer {
             burning: false,
             burns: Vec::new(),
             shots: Vec::new(),
+            talk: Ease::at(1.0),
             limiter: Limiter::new(),
+            ceiling: Ceiling::new(),
+            highest: HIGHEST,
             random: seed.max(1),
             last_take: usize::MAX,
         }
@@ -281,6 +343,7 @@ impl Mixer {
 
     pub fn set(&mut self, levels: Levels) {
         self.levels = levels;
+        self.highest = highest([levels.song, levels.room, levels.hits].into_iter().flatten().fold(1.0, f32::max));
         self.follow();
     }
 
@@ -393,6 +456,12 @@ impl Mixer {
         }
     }
 
+    /// The song and the room give way to a voice. Where a big win has hushed
+    /// them already they stay as they are.
+    pub fn talk(&mut self, on: bool) {
+        self.talk.to(if on { ASIDE } else { 1.0 }, if on { 0.1 } else { 0.5 });
+    }
+
     pub fn burn(&mut self, on: bool) {
         self.burning = on;
         self.follow();
@@ -417,7 +486,7 @@ impl Mixer {
             if let Some(room) = &mut self.room {
                 add(&mut bed, room.frame(now), volume);
             }
-            let level = self.bed.next();
+            let level = self.bed.next().min(self.talk.next());
 
             let mut hits = [0.0; 2];
             for shot in &self.shots {
@@ -431,7 +500,7 @@ impl Mixer {
             let volume = self.hits_volume.next();
 
             let mix = [bed[0] * level + hits[0] * volume, bed[1] * level + hits[1] * volume];
-            let [l, r] = self.limiter.next(mix);
+            let [l, r] = self.ceiling.next(self.limiter.next(mix), self.highest);
             let whole = self.out.next();
             (pair[0], pair[1]) = (l * whole, r * whole);
             self.now += 1;

@@ -8,7 +8,7 @@ use banada_ui::{self as kit, sprite::Play as Move_};
 use super::*;
 use crate::shell::buddy::lineup;
 use crate::shell::games::{
-    full_table::{ice, labels, rack, spot, Cover, Move, Pile, Places, Width},
+    full_table::{ice, labels, rack, spot, Cover, Move, Pile, Places, Spot, Width},
     tabletop::{self as top, Type, LEAST_LABEL, LEAST_WORDS},
 };
 
@@ -259,7 +259,15 @@ impl Felt<'_> {
         let galley = painter.layout_no_wrap(words.to_owned(), text(p.font(15.0)), kit::pal::warm_white());
         let pad = vec2(5.0, 2.0);
         let size_of = galley.size() + 2.0 * pad;
-        let at = pos2((foot.x + size * 0.3).min(p.rect.right() - size_of.x), foot.y - size * 0.98);
+        // Kept on the felt, clear of the rim.
+        let edge = p.at(pos2(p.cx + p.rx - 8.0, 0.0)).x;
+        let beside = pos2(foot.x + size * 0.3, foot.y - size * 0.98);
+        // No room beside the face: over the head, not across it.
+        let at = if beside.x + size_of.x <= edge {
+            beside
+        } else {
+            pos2(edge - size_of.x, foot.y - size - size_of.y - 2.0)
+        };
         let bubble = Rect::from_min_size(at, size_of);
         painter.rect_filled(bubble, kit::radius::BUTTON, kit::look().ground);
         painter.rect_stroke(bubble, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
@@ -444,6 +452,7 @@ impl Felt<'_> {
             let fan = p.hand_fan(at, cards.len());
             let mut here = Vec::new();
             for (i, (card, id)) in cards.iter().zip(&self.cloth.ids[seat][h]).enumerate() {
+                show.scene.glow(ui.painter(), p, Spot::Hand(at), p.card(at, cards.len(), i));
                 if show.scene.card_covered(ui.painter(), p, (self.cloth.round, seat, 1, *id as usize), p.card(at, cards.len(), i), Some(*card), dim, Cover::of(&fan, i)) {
                     here.push(*card);
                 }

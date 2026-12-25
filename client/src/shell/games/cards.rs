@@ -144,6 +144,21 @@ impl Money {
         if self.play { thousands(n) } else { self.of(n).short() }
     }
 
+    /// `short` with every digit kept, "277.5M": what is about to be bet is
+    /// said to the shell it adds up to.
+    pub(super) fn whole(self, n: u32) -> String {
+        let short = self.short(n);
+        let name = short.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ',');
+        if self.play || name.is_empty() {
+            return short;
+        }
+        let digits = self.of(n).to_string();
+        let lead = digits.len() - (digits.len() - 1) / 3 * 3;
+        let rest = digits[lead..].trim_end_matches('0');
+        let point = if rest.is_empty() { "" } else { "." };
+        format!("{}{point}{rest}{name}", &digits[..lead])
+    }
+
     fn noun(self, n: u32) -> &'static str {
         match (self.play, self.of(n) == 1) {
             (true, true) => "chip",
@@ -533,9 +548,10 @@ impl Cards {
             // The daily hands keep no book.
             book: (mode != Mode::Today).then(|| rare::have(&shown)),
         };
-        // Solo's table draws its own room.
+        // The full tables draw their own room, and the row goes over them: a
+        // wall drawn now would lie across their felt.
         let pressed = match mode {
-            Mode::Solo => tabletop::top_row_bare(ui, stage, &row, desk.moves),
+            Mode::Solo | Mode::Friends => tabletop::top_row_bare(ui, stage, &row, desk.moves),
             Mode::Today if self.daily.on_ice(desk.settings.get()) => tabletop::top_row_bare(ui, stage, &row, desk.moves),
             _ => tabletop::top_row(ui, stage, &row, desk.moves),
         };

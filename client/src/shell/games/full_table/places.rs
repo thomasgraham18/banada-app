@@ -12,7 +12,7 @@ use crate::shell::games::tabletop::{LEAST_LABEL, LEAST_WORDS};
 /// The squash of the tabs round a ring.
 pub(in crate::shell::games) const FLAT: f32 = 0.78;
 
-/// A place you can bet on alone. The first hand is always the middle one.
+/// A place you can bet on, any of them alone.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(in crate::shell::games) enum Place {
     Left,
@@ -148,6 +148,9 @@ impl Move {
 
 /// The drawing's pictures of the buddies are boxes `b` wide with air in them:
 /// `paint_buddy` of this size, on this foot, stands as large as they do.
+/// How far a buddy's sprite reaches to a side, tail and all, in its sizes.
+const BUDDY_WIDE: f32 = 0.55;
+
 fn buddy(at: Pos2, b: f32) -> (Pos2, f32) {
     (at + vec2(0.0, 0.05 * b), 0.76 * b)
 }
@@ -437,7 +440,7 @@ impl Places {
 
     /// Undo, Clear, ×2, Max.
     pub fn rack_buttons(&self) -> [Rect; 4] {
-        let (bw, bh) = (self.pick(96.0, 62.0), self.pick(42.0, 30.0));
+        let (bw, bh) = (self.pick(96.0, 62.0), self.pick(42.0, 36.0));
         let end = (self.chips as f32 - 1.0) / 2.0 * self.rack_step() + self.rack_d / 2.0 + self.pick(78.0, 30.0);
         let off = self.pick(9.0, 7.0);
         let at = |x: f32, y: f32| Rect::from_min_size(pos2(x, y), vec2(bw, bh));
@@ -460,7 +463,9 @@ impl Places {
 
     /// The top of Double, Split, Surrender and the insurance answers.
     fn up(&self) -> f32 {
-        self.pick(740.0, 500.0) + self.e
+        // High enough that the letters on Hit's and Stand's corners, and the
+        // lower edge of the keys over them, never meet.
+        (self.pick(740.0, 500.0) + self.e).min(self.act - self.pick(58.0, 49.0))
     }
 
     /// The thin clock over the moves.
@@ -578,7 +583,7 @@ impl Places {
     /// used, are centred as a group over them.
     pub fn moves(&self, can: &[Move]) -> Vec<Rect> {
         let upper = |m: &Move| !m.big();
-        let (w, gap) = (self.pick(136.0, 112.0), self.pick(8.0, 6.0));
+        let (w, gap) = (self.pick(136.0, 112.0), self.pick(11.0, 9.0));
         let count = can.iter().filter(|m| upper(m)).count() as f32;
         let from = self.cx - (count * w + (count - 1.0) * gap) / 2.0;
         let order = [Move::Double, Move::Split, Move::Surrender];
@@ -636,6 +641,28 @@ impl Places {
         buddy(self.seat(i).buddy, self.pick(96.0, 62.0))
     }
 
+    /// The friends' table's React button, clear of the near friend's tail.
+    pub fn react(&self) -> Rect {
+        let (dx, w, h) = self.pick((520.0, 84.0, 34.0), (322.0, 64.0, 28.0));
+        let mut y = if self.narrow() && self.tall() { self.spot + 20.0 } else { self.rack - h / 2.0 };
+        let (mut left, mut w) = (self.cx - dx, w);
+        // Where the near friend's tail would reach it, just inside them,
+        // short of the keys, and narrower if that is all the room.
+        let (friend, half) = (self.seat(0).buddy.x, self.pick(50.0, 34.0));
+        if !(self.narrow() && self.tall()) && left < friend + half && left + w > friend - half {
+            let keys = self.rack_buttons().iter().map(|k| k.left()).fold(f32::MAX, f32::min);
+            let room = keys - 4.0 - (friend + half + 1.0);
+            if room >= 49.0 {
+                (left, w) = (friend + half + 1.0, w.min(room));
+            } else {
+                // No room for its word between them: over the friend's head.
+                let (foot, size) = buddy(self.seat(0).buddy, self.pick(96.0, 62.0));
+                y = foot.y - size - h - 4.0;
+            }
+        }
+        Rect::from_min_size(pos2(left, y), vec2(w, h))
+    }
+
     /// Where `paint_buddy` stands your buddy and its size: bottom right.
     pub fn me(&self, friends: bool) -> (Pos2, f32) {
         let out = if friends {
@@ -653,7 +680,30 @@ impl Places {
             // Under the near friend's name, not beside them: there's no room.
             (out, y) = (290.0, y + 36.0);
         }
-        buddy(pos2(self.cx + out, y), self.pick(104.0, 66.0))
+        let size = self.pick(104.0, 66.0);
+        // Nothing stands on the rim: in from the side, and up out of the
+        // round corner.
+        if self.long {
+            out = out.min(self.rx - 0.4 * size - 8.0);
+            // Outside the near friend is the round corner when the table
+            // brings them close: then you stand on their other side.
+            let near = self.rx * self.pick(0.8, 0.86);
+            if friends && !(self.narrow() && self.tall()) && out > near {
+                let edge = super::ice::long_outline(self, -4.0, 0.0);
+                if !super::spot::inside(&edge, pos2(self.cx + out + BUDDY_WIDE * size, y + 0.07 * size)) {
+                    out = near - 0.62 * (size + self.pick(96.0, 62.0));
+                }
+            }
+            let edge = super::ice::long_outline(self, -4.0, 0.0);
+            while y > self.spot && !super::spot::inside(&edge, pos2(self.cx + out + 0.4 * size, y + 0.07 * size)) {
+                y -= 2.0;
+            }
+            // The fox's tail counts too: a step in until it is on the felt.
+            while out > self.rx / 2.0 && !super::spot::inside(&edge, pos2(self.cx + out + 0.5 * size, y + 0.07 * size)) {
+                out -= 2.0;
+            }
+        }
+        buddy(pos2(self.cx + out, y), size)
     }
 
     /// Mr. Walrus: where his feet are, how many units a unit of his model is,

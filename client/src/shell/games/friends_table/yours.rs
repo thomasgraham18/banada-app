@@ -653,10 +653,8 @@ impl FriendsTable {
         }
         // Left of the small keys, clear of the rack, the moves and the near
         // friend.
-        let (dx, w, h) = p.pick((520.0, 84.0, 34.0), (322.0, 64.0, 28.0));
-        // A narrow table's near friend stands where the rack's row would be.
-        let y = if p.narrow() && p.tall() { p.spot + 20.0 } else { p.rack - h / 2.0 };
-        let rect = Rect::from_min_size(pos2(p.cx - dx, y), vec2(w, h));
+        let rect = p.react();
+        let (w, h) = (rect.width(), rect.height());
         if rack::out_button(ui, p, rect, "React", "React", wait <= 0.0) {
             self.reacting = !self.reacting;
             ui.ctx().request_repaint();
@@ -668,7 +666,7 @@ impl FriendsTable {
         for (i, (name, face, what)) in whats.into_iter().enumerate() {
             let (col, row) = ((i % 2) as f32, (i / 2) as f32);
             let step = vec2(w + p.pick(4.0, 4.0), h + p.pick(4.0, 3.0));
-            let top = pos2(p.cx - dx, rect.top() - 2.0 * step.y);
+            let top = pos2(rect.left(), rect.top() - 2.0 * step.y);
             let choice = Rect::from_min_size(top + vec2(col * step.x, row * step.y), vec2(w, h));
             if rack::out_button(ui, p, choice, face, name, wait <= 0.0) {
                 self.service.send(Ask::React { what });

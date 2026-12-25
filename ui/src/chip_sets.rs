@@ -310,5 +310,12 @@ pub fn side(ctx: &Context, set: Option<ChipSet>, chip: usize, across: f32) -> Op
     texture(ctx, set, chip, Part::Side, 3.0 * across * ctx.pixels_per_point())
 }
 
+/// The face of `chip` and the strip round its side as pixels, the face no
+/// finer than about `wide`: for a table that draws its own tumbling chips.
+pub fn pictures(set: Option<ChipSet>, chip: usize, wide: u32) -> Option<(ColorImage, ColorImage)> {
+    let files = files::of(set, chip.min(BIG));
+    Some((open(files.face, wide)?, open(files.side, 3 * wide)?))
+}
+
 #[cfg(test)]
 mod tests;

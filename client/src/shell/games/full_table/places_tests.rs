@@ -135,7 +135,7 @@ fn what_is_written_at_the_top_keeps_clear_of_his_cards() {
 /// The app's own room at the six window sizes it is checked at, and the tall
 /// half-screen one.
 fn windows() -> impl Iterator<Item = (bool, Places)> {
-    let sizes = [(960.0, 660.0), (1280.0, 720.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0), (960.0, 1200.0), (830.0, 660.0), (1000.0, 1400.0)];
+    let sizes = [(960.0, 660.0), (1280.0, 720.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0), (960.0, 1200.0), (830.0, 660.0), (1000.0, 1400.0), (1280.0, 800.0), (1720.0, 1300.0), (3440.0, 1440.0)];
     sizes.into_iter().flat_map(|(w, h): (f32, f32)| {
         let room = Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0));
         [(false, Places::long(room)), (true, Places::friends(room))]
@@ -167,7 +167,7 @@ fn nothing_lies_on_the_card_box_the_rules_board_or_the_discard_tray() {
         if !p.page().contains_rect(board) {
             found.push(format!("{size}: board {board:?} off the page"));
         }
-        let tray = crate::shell::games::full_table::sweep::spot(&p);
+        let tray = crate::shell::games::full_table::sweep::covered(&p);
         if friends {
             if meet(tray, board) {
                 found.push(format!("{size}: tray {tray:?} on board {board:?}"));
@@ -188,10 +188,10 @@ fn nothing_lies_on_the_card_box_the_rules_board_or_the_discard_tray() {
             // split into four, and the left place split.
             let tables: [&[usize]; 5] = [&[1], &[0, 1, 2], &[1, 1, 1, 1], &[0, 0, 1, 2], &[0, 1, 2, 2]];
             for spots in tables {
-                for hand in 0..spots.len() {
-                    for r in with_total(&p, HandAt::of(spots, hand), 3) {
+                for (hand, cards) in (0..spots.len()).flat_map(|h| (2..=6).map(move |n| (h, n))) {
+                    for r in with_total(&p, HandAt::of(spots, hand), cards) {
                         if meet(r, tray) {
-                            found.push(format!("{size} {spots:?}: hand {hand} {r:?} on tray {tray:?}"));
+                            found.push(format!("{size} {spots:?}: hand {hand} of {cards} cards {r:?} on the pile {tray:?}"));
                         }
                     }
                 }
@@ -206,4 +206,51 @@ fn nothing_lies_on_the_card_box_the_rules_board_or_the_discard_tray() {
         }
     }
     assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+/// Nothing stands on the rim (the outline round the felt).
+#[test]
+fn buddies_and_their_names_stand_on_the_felt() {
+    let mut found = Vec::new();
+    for (friends, p) in windows() {
+        let size = format!("{}x{}{}", p.rect.width(), p.rect.height() + 36.0, if friends { " friends" } else { "" });
+        let edge = crate::shell::games::full_table::ice::long_outline(&p, -2.0, 0.0);
+        let mut things = Vec::new();
+        let (foot, b) = p.me(friends);
+        // Tail and all.
+        things.push(("you".to_owned(), Rect::from_min_max(pos2(foot.x - b * 0.65, foot.y - b), pos2(foot.x + b * 0.65, foot.y))));
+        if friends {
+            for i in 0..4 {
+                // The buddy, and the name and what goes on under it.
+                let (foot, b) = p.seat_buddy(i);
+                let under = p.pick(40.0, 28.0);
+                things.push((format!("friend {i}"), Rect::from_min_max(pos2(foot.x - b * 0.4, foot.y - b), pos2(foot.x + b * 0.4, foot.y + under))));
+            }
+        }
+        for (name, r) in things {
+            for c in [r.left_top(), r.right_top(), r.left_bottom(), r.right_bottom()] {
+                if !crate::shell::games::full_table::spot::inside(&edge, c) {
+                    found.push(format!("{size}: {name} {r:?} on the rim at {c:?}"));
+                    break;
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+#[test]
+fn the_react_button_keeps_clear_of_the_near_friend_and_the_keys() {
+    for (friends, p) in windows() {
+        if !friends || p.narrow() && p.tall() {
+            continue;
+        }
+        let size = format!("{}x{}", p.rect.width(), p.rect.height() + 36.0);
+        let (foot, b) = p.seat_buddy(0);
+        let near = Rect::from_min_max(pos2(foot.x - b * 0.65, foot.y - b), pos2(foot.x + b * 0.65, foot.y));
+        assert!(!meet(p.react(), near), "{size}: {:?} on {near:?}", p.react());
+        for key in p.rack_buttons() {
+            assert!(!meet(p.react(), key), "{size}: {:?} on {key:?}", p.react());
+        }
+    }
 }

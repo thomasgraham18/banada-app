@@ -528,7 +528,7 @@ pub fn sample(voice: &'static str, now: f64) {
 fn joined(takes: &[&[u8]]) -> Option<Song> {
     let mut all: Option<Song> = None;
     for take in takes {
-        let next = decode(take)?;
+        let next = levelled(take)?;
         match &mut all {
             None => all = Some(next),
             Some(song) => {
@@ -539,6 +539,35 @@ fn joined(takes: &[&[u8]]) -> Option<Song> {
         }
     }
     all
+}
+
+/// Is somebody speaking? Music gives way until they are done.
+pub fn talking(now: f64) -> bool {
+    HAVE && CAST.with_borrow(|c| now < c.busy_until)
+}
+
+/// The recordings that came out much louder or softer than the rest, brought
+/// near them: the whispers are the loudest of all, and Mr. Walrus's noises were
+/// lost under the song.
+fn trim(name: &str) -> f32 {
+    match name {
+        n if n.starts_with("a11-") => 0.66,
+        "5-hooah" | "2-nana-moss-cawfee" => 0.66,
+        "react-hmm" | "react-hum" => 1.8,
+        "react-chuckle" | "react-grumble" => 1.5,
+        "react-ohh" => 1.25,
+        _ => 1.0,
+    }
+}
+
+/// A packed recording at the loudness it is played with.
+fn levelled(take: &[u8]) -> Option<Song> {
+    let mut song = decode(take)?;
+    let gain = CLIPS.iter().find(|c| std::ptr::eq(c.2, take)).map_or(1.0, |c| trim(c.1));
+    if gain != 1.0 {
+        song.pcm.iter_mut().for_each(|s| *s = (f32::from(*s) * gain) as i16);
+    }
+    Some(song)
 }
 
 /// Every frame: play what waits, at `notch` (`None`: switched off, or nobody
@@ -588,7 +617,12 @@ mod tests {
     #[test]
     fn the_packed_voices_are_sounds() {
         for clip in CLIPS {
-            assert!(decode(clip.2).is_some_and(|song| song.seconds() > 0.05), "{} {}", clip.0, clip.1);
+            let song = decode(clip.2);
+            assert!(song.as_ref().is_some_and(|song| song.seconds() > 0.05), "{} {}", clip.0, clip.1);
+            // And it is found again when it is played, to be levelled.
+            let most = |song: &Song| song.pcm.iter().map(|s| f32::from(s.unsigned_abs())).fold(0.0, f32::max);
+            let (as_it_is, played) = (most(&song.unwrap()), most(&levelled(clip.2).unwrap()));
+            assert!((played - (as_it_is * trim(clip.1)).min(32_767.0)).abs() <= 2.0, "{} {}", clip.0, clip.1);
         }
         for &species in Species::ALL.iter().filter(|_| HAVE) {
             assert!(Cast::default().pick(CLIPS, of(species), Line::Hello).is_some(), "{species:?}");

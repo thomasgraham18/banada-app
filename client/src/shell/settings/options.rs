@@ -4,7 +4,7 @@
 use crate::services::{
     cuts::{cut, Cut},
     optins::{self, OptIn, Seen},
-    clicks, igloo_sound, place_sounds, table_music, voices,
+    igloo_sound, place_sounds, table_music, voices,
     settings::Settings,
 };
 
@@ -159,9 +159,7 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
         add(TableMusic, Tab::Open, "Sound", "Table music", &words, "", "sound audio mute music background casino poker holdem igloo 21");
         add(MusicVolume, Tab::Open, "Sound", "Table music volume", "", "", "sound audio loud quiet louder music");
     }
-    if clicks::HAVE {
-        add(Clicks, Tab::Open, "Sound", "Button clicks", "A soft keyboard tap, at the card sound volume.", "", "sound audio mute effects keyboard key tap click thock buttons");
-    }
+    add(Clicks, Tab::Open, "Sound", "Button clicks", "A soft keyboard tap, at the card sound volume.", "", "sound audio mute effects keyboard key tap click thock buttons");
     add(
         Player,
         Tab::Open,

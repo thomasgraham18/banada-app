@@ -29,7 +29,7 @@ fn walls(places: &Places, friends: bool) -> Walls {
         return Walls {
             tidy: strip.max.x,
             parts: vec![strip],
-            off: Vec::new(),
+            off: vec![restack_room(places, strip.min)],
             edge: edge(places),
         };
     }
@@ -46,9 +46,12 @@ fn walls(places: &Places, friends: bool) -> Walls {
         // The two friends on your side of the table, with their names, and
         // the React button.
         for i in 0..2 {
-            off.push(Rect::from_center_size(
-                places.seat(i).buddy + vec2(0.0, p(8.0, 5.0)),
-                vec2(p(130.0, 90.0), p(130.0, 90.0)),
+            // The buddy stands up from its feet, with room beside its hat
+            // and tail.
+            let foot = places.seat(i).buddy;
+            off.push(Rect::from_min_max(
+                foot - vec2(p(80.0, 56.0), p(108.0, 74.0)),
+                foot + vec2(p(80.0, 56.0), p(53.0, 40.0)),
             ));
             // And their cards, with their ring under them.
             let seat = places.seat(i);
@@ -58,17 +61,10 @@ fn walls(places: &Places, friends: bool) -> Walls {
                 pos2(seat.chip.x + p(65.0, 46.0), seat.chip.y + p(30.0, 22.0)),
             ));
         }
-        let (dx, w, h) = places.pick((520.0, 84.0, 34.0), (322.0, 64.0, 28.0));
-        off.push(Rect::from_min_size(
-            pos2(places.cx - dx, places.rack - h / 2.0),
-            vec2(w, h),
-        ));
-        // And the Restack button.
-        off.push(Rect::from_min_size(
-            pos2(left, top),
-            vec2(p(92.0, 72.0), p(34.0, 28.0)),
-        ));
+        off.push(places.react());
     }
+    // And the Restack button.
+    off.push(restack_room(places, pos2(left, top)));
     if !friends {
         // The left place's ring and the side bets round it.
         let (ring, r) = (places.ring(Place::Left), places.r);
@@ -76,6 +72,9 @@ fn walls(places: &Places, friends: bool) -> Walls {
             ring - vec2(r * 2.65, r * 2.3),
             ring + vec2(r * 2.65, r),
         ));
+        // Its first arc's word lies out past that, and fire with it.
+        let word = super::super::spot::name_box(places, ring, 0, "Pairs");
+        off.push(word.expand2(vec2(places.pick(12.0, 8.0), places.pick(6.0, 4.0))));
     }
     Walls {
         parts,
@@ -83,6 +82,30 @@ fn walls(places: &Places, friends: bool) -> Walls {
         off,
         edge: edge(places),
     }
+}
+
+/// The Restack button, in the top left of the stack's room at `corner`.
+fn restack_key(places: &Places, corner: Pos2) -> Rect {
+    Rect::from_min_size(corner + vec2(4.0, 4.0), vec2(places.pick(84.0, 64.0), places.pick(26.0, 20.0)))
+}
+
+/// What the piles leave to it.
+fn restack_room(places: &Places, corner: Pos2) -> Rect {
+    restack_key(places, corner).expand(4.0)
+}
+
+/// The stack's fire rises over Restack: its word is written again on top.
+pub(in crate::shell::games::full_table) fn restack_over(painter: &eframe::egui::Painter, places: &Places, walls: &Walls) {
+    let Some(corner) = walls.parts.first().map(|r| r.min) else { return };
+    let at = places.area(restack_key(places, corner)).center();
+    let font = kit::mono_bold(places.label(places.pick(12.0, 9.0)));
+    let write = |off: eframe::egui::Vec2, color| {
+        painter.text(at + off, Align2::CENTER_CENTER, "RESTACK", font.clone(), color);
+    };
+    for k in 0..8 {
+        write(eframe::egui::Vec2::angled(k as f32 * std::f32::consts::TAU / 8.0) * 1.6, draw::ink::GROUND);
+    }
+    write(eframe::egui::Vec2::ZERO, eframe::egui::Color32::WHITE);
 }
 
 /// The felt's own curve, a little inside its line.
@@ -267,10 +290,7 @@ pub(in crate::shell::games) fn stack(
     }
 
     let corner = heap.walls().parts.first().map_or(pos2(0.0, 0.0), |r| r.min);
-    let button = places.area(Rect::from_min_size(
-        corner + vec2(4.0, 4.0),
-        vec2(places.pick(84.0, 64.0), places.pick(26.0, 20.0)),
-    ));
+    let button = places.area(restack_key(places, corner));
     let restack = ui.interact(button, ui.scope_id().with("restack"), Sense::click());
     let ink = if restack.hovered() {
         draw::ink::CYAN
@@ -326,6 +346,74 @@ mod tests {
         let held = heap.held.iter().flat_map(|h| [0, h.chips.len() - 1].map(|n| (h.at, n as f32 * lift)));
         let air = heap.air.iter().map(|c| (c.at, c.h));
         resting.chain(held).chain(air).find_map(|(at, high)| chip(at - vec2(0.0, high)).map(|p| (p, high)))
+    }
+
+    #[test]
+    fn no_pile_lies_on_the_restack_button() {
+        let sizes = [(960.0, 660.0), (1280.0, 720.0), (1280.0, 800.0), (1366.0, 768.0), (1600.0, 900.0), (1720.0, 1300.0), (1920.0, 1080.0), (2560.0, 1440.0), (3440.0, 1440.0), (960.0, 1200.0), (1240.0, 1000.0)];
+        let mut found = Vec::new();
+        for (w, h) in sizes {
+            for friends in [false, true] {
+                let rect = Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0));
+                let places = if friends { Places::friends(rect) } else { Places::long(rect) };
+                let d = places.pick(66.0, 46.0) * 0.92;
+                for owns in [40, 600, 5_000, 40_000, 1_000_000] {
+                    let mut heap = crate::shell::games::full_table::toys::heap::Heap::default();
+                    let room = walls(&places, friends);
+                    let key = restack_key(&places, room.parts[0].min);
+                    heap.lay(&counts(owns), room, d);
+                    let lift = heap.lift();
+                    for pile in &heap.piles {
+                        let top = pile.at.y - (pile.chips.len() - 1) as f32 * lift - d * 0.34;
+                        let covers = Rect::from_min_max(pos2(pile.at.x - d * 0.51, top), pos2(pile.at.x + d * 0.51, pile.at.y + d * 0.46));
+                        if covers.intersects(key) {
+                            found.push(format!("{w}x{h} friends {friends} owning {owns}: {covers:?} on {key:?}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(found.is_empty(), "{}", found.join("\n"));
+    }
+
+    /// The words round a bet stand clear of your stack, at every place.
+    #[test]
+    fn no_pile_lies_on_a_side_bets_name() {
+        use crate::shell::games::full_table::{spot, Place};
+        let mut found = Vec::new();
+        for (w, h) in [(960.0, 660.0), (1280.0, 720.0), (1280.0, 800.0), (1366.0, 768.0), (1600.0, 900.0), (1720.0, 1300.0), (1920.0, 1080.0), (2560.0, 1440.0), (3440.0, 1440.0)] {
+            let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0)));
+            let d = places.pick(66.0, 46.0) * 0.92;
+            for owns in [40, 600, 5_000, 40_000, 1_000_000] {
+                let mut heap = crate::shell::games::full_table::toys::heap::Heap::default();
+                heap.lay(&counts(owns), walls(&places, false), d);
+                let lift = heap.lift();
+                for pile in &heap.piles {
+                    let top = pile.at.y - (pile.chips.len() - 1) as f32 * lift - d * 0.34;
+                    let covers = Rect::from_min_max(pos2(pile.at.x - d * 0.51, top), pos2(pile.at.x + d * 0.51, pile.at.y + d * 0.46));
+                    for place in [Place::Left, Place::Middle, Place::Right] {
+                        for (i, name) in ["Pairs", "21+3", "Bounty"].into_iter().enumerate() {
+                            let said = spot::name_box(&places, places.ring(place), i, name);
+                            if covers.intersects(said) {
+                                found.push(format!("{w}x{h} owning {owns}: {covers:?} on {place:?} {name} {said:?}"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(found.is_empty(), "{}", found.join("\n"));
+    }
+
+    #[test]
+    fn zz_debug_piles() {
+        for (w, h) in [(960.0, 660.0), (1280.0, 800.0), (1366.0, 768.0), (1720.0, 1300.0), (1920.0, 1080.0)] {
+            let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0)));
+            let d = places.pick(66.0, 46.0) * 0.92;
+            let mut heap = crate::shell::games::full_table::toys::heap::Heap::default();
+            heap.lay(&counts(5_000), walls(&places, false), d);
+            eprintln!("PILES {w}x{h}: {}", heap.piles.len());
+        }
     }
 
     #[test]
