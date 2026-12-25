@@ -579,11 +579,20 @@ fn a_view_that_arrives_mid_deal_is_caught_up_with() {
     let me = crate::shell::buddy::key(rig.settings.get());
     // The same hand a street on, while its flop is still coming.
     rig.page.friends.service = Service::fake(fake::new("raise", &keys, &me));
+    // The site answers in its own time; the table has these frames from then on.
+    let heard = |rig: &Rig| rig.page.friends.service.answer().and_then(|a| a.table.clone());
+    for _ in 0..2_000 {
+        if heard(&rig).is_some() {
+            break;
+        }
+        hear(&mut rig, 1);
+    }
     hear(&mut rig, 100);
-    let view = rig.page.friends.service.answer().and_then(|a| a.table.clone()).expect("a table");
+    let view = heard(&rig).expect("a table");
     assert_eq!(view.board.len(), 4);
-    let (board, pot) = rig.page.friends.table.lies();
-    assert_eq!((board, pot), (view.board.as_slice(), view.pots.iter().sum()));
+    // The pots count the bets that still lie before the seats.
+    let (board, chips) = rig.page.friends.table.lies();
+    assert_eq!((board, chips), (view.board.as_slice(), view.pots.iter().sum()));
 }
 
 /// A table whose site counts the moves it is sent.

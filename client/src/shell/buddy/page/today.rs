@@ -123,11 +123,12 @@ fn full(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, settings
 #[allow(clippy::too_many_arguments)]
 fn bare_tiles(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, per: usize, all: &[tiles::Tile], best: Option<usize>) -> (f32, Option<Nav>) {
     let each = (width - tiles::GAP * (per - 1) as f32) / per as f32;
-    let tall = tiles::height(ui, fit, each, all);
+    let common = tiles::common(ui, fit, each, per >= all.len(), all);
+    let tall = common.tall;
     let mut nav = None;
     for (i, one) in all.iter().enumerate() {
         let at = pos2(x + (i % per) as f32 * (each + tiles::GAP), y + (i / per) as f32 * (tall + tiles::GAP));
-        nav = tiles::paint(ui, fit, Rect::from_min_size(at, vec2(each, tall)), one, best == Some(i)).or(nav);
+        nav = tiles::paint(ui, fit, Rect::from_min_size(at, vec2(each, tall)), one, common, best == Some(i)).or(nav);
     }
     let rows = all.len().div_ceil(per);
     (rows as f32 * (tall + tiles::GAP) - tiles::GAP, nav)

@@ -429,10 +429,11 @@ impl Table {
         pressed
     }
 
-    /// The shared cards and the pot as they lie.
+    /// The shared cards as they lie, and all the chips in the pot and before
+    /// the seats.
     #[cfg(test)]
     pub fn lies(&self) -> (&[banada_core::holdem::Card], u32) {
-        (self.show.board(), self.show.pot())
+        (self.show.board(), self.show.pot() + (0..SEATS).map(|i| self.show.bet(i)).sum::<u32>())
     }
 
     /// Your chips in the ring that are not bet.
