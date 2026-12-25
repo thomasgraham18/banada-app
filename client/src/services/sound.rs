@@ -120,11 +120,18 @@ pub fn set_volume(to: f32) {
     }
 }
 
-/// Is all of Banada silent? For Windows' own pop-ups, which know loud and
-/// silent only.
+/// Do Windows' own pop-ups come without their sound? They know loud and silent
+/// only.
 #[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has them"))]
-pub fn muted() -> bool {
-    volume() == 0.0
+pub fn popups_muted() -> bool {
+    volume() == 0.0 || !POPUPS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static POPUPS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// May Windows' pop-ups be heard while Banada is?
+pub fn set_popups(heard: bool) {
+    POPUPS.store(heard, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn scaled(sample: i16, by: f32) -> i16 {
@@ -656,7 +663,7 @@ mod tests {
         set_volume(0.5);
         heard::at(2.0, "x");
         set_volume(0.0);
-        assert!(muted());
+        assert!(popups_muted());
         heard::at(3.0, "x");
         set_volume(1.0);
         heard::at(4.0, "x");

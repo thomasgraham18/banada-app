@@ -42,6 +42,11 @@ macro_rules! files {
 impl Cue {
     const ALL: [Cue; 8] = [Cue::Shuffle, Cue::Deal, Cue::Turn, Cue::Bet, Cue::Sweep, Cue::Win, Cue::Burst, Cue::Land];
 
+    /// A card's own sound; the others are chips and shells.
+    fn is_card(self) -> bool {
+        matches!(self, Cue::Shuffle | Cue::Deal | Cue::Turn)
+    }
+
     /// The takes of this sound, played in turn so that no two in a row are alike.
     fn takes(self) -> &'static [&'static [u8]] {
         match self {
@@ -159,7 +164,7 @@ impl Voices {
                 let gain = if igloo { igloo_gain(cue, notch) } else { level(notch) };
                 song.pcm.iter_mut().for_each(|s| *s = (f32::from(*s) * gain) as i16);
                 let song = Arc::new(song);
-                self.made.retain(|m| m.0 .2 == key.2);
+                self.made.retain(|m| m.0 .0 != cue || m.0 .2 == key.2);
                 self.made.push((key, song.clone()));
                 song
             }
@@ -211,14 +216,14 @@ pub fn play(cue: Cue, at: f64) {
     QUEUE.with_borrow_mut(|q| q.add(cue, at));
 }
 
-/// Every frame: play what is due at `notch` (`None`: switched off), `igloo`
-/// saying that Igloo 21 is on screen.
-pub fn tick(ctx: &egui::Context, notch: Option<u8>, igloo: bool) {
+/// Every frame: play what is due, the cards at the notch `cards` and the chips
+/// at `chips` (`None`: muted), `igloo` saying that Igloo 21 is on screen.
+pub fn tick(ctx: &egui::Context, cards: Option<u8>, chips: Option<u8>, igloo: bool) {
     let now = ctx.input(|i| i.time);
     let (ready, next) = QUEUE.with_borrow_mut(|q| q.take(now));
     let knocks = KNOCKS.take();
     let handled = super::chip_sounds::take();
-    if let Some(notch) = notch {
+    if let Some(notch) = chips {
         PLAYING.with_borrow_mut(|v| {
             for (step, near, soft) in knocks {
                 let turn = KNOCKED.get();
@@ -231,9 +236,13 @@ pub fn tick(ctx: &egui::Context, notch: Option<u8>, igloo: bool) {
             }
         });
     }
-    if let Some(notch) = notch {
-        PLAYING.with_borrow_mut(|v| ready.into_iter().for_each(|cue| v.play(cue, notch, igloo)));
-    }
+    PLAYING.with_borrow_mut(|v| {
+        for cue in ready {
+            if let Some(notch) = if cue.is_card() { cards } else { chips } {
+                v.play(cue, notch, igloo);
+            }
+        }
+    });
     if let Some(next) = next {
         ctx.request_repaint_after(std::time::Duration::from_secs_f64((next - now).max(0.0)));
     }
@@ -282,5 +291,32 @@ mod tests {
         assert_eq!(queue.take(1.0), (vec![Cue::Bet], Some(2.0)));
         // Long past: dropped, not played late.
         assert_eq!(queue.take(9.0), (vec![], None));
+    }
+
+    /// Muting the one leaves the other as it was.
+    #[test]
+    fn cards_and_chips_are_muted_apart() {
+        let heard = |cue, cards, chips| {
+            crate::services::tape::start();
+            let ctx = egui::Context::default();
+            for frame in 0..30 {
+                let now = 1.0 + f64::from(frame) / 60.0;
+                let input = egui::RawInput { time: Some(now), ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| {
+                    if frame == 1 {
+                        play(cue, now);
+                    }
+                    crate::services::tape::at(now, "all");
+                    tick(ui.ctx(), cards, chips, false);
+                });
+                out.textures_delta.clear();
+            }
+            crate::services::tape::at(2.0, "end");
+            crate::services::tape::take().buses.remove("all").is_some_and(|b| b.iter().any(|f| f[0].abs() > 0.001))
+        };
+        for cue in Cue::ALL {
+            let card = matches!(cue, Cue::Shuffle | Cue::Deal | Cue::Turn);
+            assert_eq!((heard(cue, Some(2), None), heard(cue, None, Some(2))), (card, !card), "{cue:?}");
+        }
     }
 }

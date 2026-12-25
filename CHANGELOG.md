@@ -16,6 +16,7 @@ Semantic Versioning.
 - A burst pile stays burst: no chip pulls itself back into a stack.
 - An empty place at Igloo 21 is a neon plus instead of "+ hand".
 - With several split hands at Igloo 21, the cards stay much bigger.
+- **Settings > Sound:** a page of its own with the volume of all of Banada, and a slider and a mute each for music, voices, cards, chips, fire and wind, Plinko and bricks, buttons and Windows pop-ups. What you had chosen stays.
 - **Sound at the tables:** the Sound key at the top of every table drops a small panel with one volume for all of Banada, a mute and the room sound. The same volume is in Settings.
 - **Brick by Brick:** when the ice is full, a loose brick you can't see melts first, not one you just knocked out by the pointer.
 - At Igloo 21 a side bet's win stays up almost two seconds longer, while the hand goes on.

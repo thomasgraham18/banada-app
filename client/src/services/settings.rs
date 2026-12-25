@@ -519,16 +519,32 @@ pub struct Settings {
     pub app_volume: Option<u8>,
     /// All of it is silent; `app_volume` stays for when it isn't.
     pub app_muted: bool,
-    /// No card and chip sounds at the tables (this way round so a missing
-    /// field means they play).
+    /// Every kind of sound has a volume and a mute of its own below
+    /// (`services::volumes`, which reads and sets them). False in settings from
+    /// before that.
+    pub sound_kinds: bool,
+    /// Windows' pop-ups come without a sound.
+    pub mute_popups: bool,
+    /// The cards are silent (this way round so a missing field means they play).
     pub skip_card_sounds: bool,
     /// Their volume's notch (`card_sounds::NOTCHES`). `None`: the usual one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub card_volume: Option<u8>,
-    /// No tap on the buttons. Its volume is `card_volume`.
+    pub skip_chip_sounds: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chip_volume: Option<u8>,
+    /// Plinko, Brick by Brick and the island's blocks are silent.
+    pub skip_game_sounds: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_volume: Option<u8>,
+    /// No tap on the buttons.
     pub skip_clicks: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub click_volume: Option<u8>,
     /// Windows' own mouse pointer, not the mitten.
     pub skip_mitten: bool,
+    /// No music anywhere.
+    pub mute_music: bool,
     /// No music at the card tables.
     pub skip_table_music: bool,
     /// Its volume's notch, as for the cards.
@@ -536,9 +552,12 @@ pub struct Settings {
     pub music_volume: Option<u8>,
     /// The music around Banada is paused (the key in the title bar).
     pub pause_music: bool,
+    /// No wind, fire or steps anywhere.
+    pub mute_fire: bool,
     /// No wind and fire in the igloo, at every game played there. Its volume is `place_volume`.
     pub skip_room_sound: bool,
-    /// Home stays quiet: no wind, fire or steps.
+    /// Home stays quiet: no wind, fire or steps. Only from older settings; now
+    /// it is `mute_fire`.
     pub skip_place_sounds: bool,
     /// Their volume's notch, as for the cards.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -663,7 +682,7 @@ pub fn load(dir: &Path) -> Loaded {
 
 /// Settings from a JSON object, field by field: a field this version can't
 /// read gets its default instead of failing the whole file.
-fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
+pub(super) fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
     fn take<T: serde::de::DeserializeOwned + Default>(
         fields: &mut serde_json::Map<String, serde_json::Value>,
         name: &str,
@@ -719,15 +738,24 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         discord_show_game: take(&mut fields, "discord_show_game"),
         optins_seen: take(&mut fields, "optins_seen"),
         skip_unhinged: take(&mut fields, "skip_unhinged"),
+        sound_kinds: take(&mut fields, "sound_kinds"),
+        mute_popups: take(&mut fields, "mute_popups"),
         skip_card_sounds: take(&mut fields, "skip_card_sounds"),
         card_volume: take(&mut fields, "card_volume"),
+        skip_chip_sounds: take(&mut fields, "skip_chip_sounds"),
+        chip_volume: take(&mut fields, "chip_volume"),
+        skip_game_sounds: take(&mut fields, "skip_game_sounds"),
+        game_volume: take(&mut fields, "game_volume"),
         skip_clicks: take(&mut fields, "skip_clicks"),
+        click_volume: take(&mut fields, "click_volume"),
         skip_mitten: take(&mut fields, "skip_mitten"),
+        mute_music: take(&mut fields, "mute_music"),
         skip_table_music: take(&mut fields, "skip_table_music"),
         music_volume: take(&mut fields, "music_volume"),
         pause_music: take(&mut fields, "pause_music"),
         app_volume: take(&mut fields, "app_volume"),
         app_muted: take(&mut fields, "app_muted"),
+        mute_fire: take(&mut fields, "mute_fire"),
         skip_room_sound: take(&mut fields, "skip_room_sound"),
         skip_place_sounds: take(&mut fields, "skip_place_sounds"),
         place_volume: take(&mut fields, "place_volume"),
@@ -843,12 +871,14 @@ impl SettingsStore {
     pub fn open(dir: Option<PathBuf>) -> (Self, bool) {
         let loaded = dir.as_deref().map(load);
         let leave_alone = loaded == Some(Loaded::LeaveAlone);
-        let (settings, damaged) = match loaded {
+        let (mut settings, damaged) = match loaded {
             Some(Loaded::Ok(s)) => (s, false),
             Some(Loaded::SetAside) => (Settings::default(), true),
             Some(Loaded::Defaults | Loaded::LeaveAlone) | None => (Settings::default(), false),
         };
+        settings.carry_over();
         super::sound::set_volume(settings.loudness());
+        super::sound::set_popups(!settings.mute_popups);
         let (fail_tx, failures) = mpsc::channel();
         // A file we couldn't read or move must not be saved over.
         let saves = dir
@@ -875,6 +905,7 @@ impl SettingsStore {
         change(&mut self.settings);
         if self.settings != before {
             super::sound::set_volume(self.settings.loudness());
+            super::sound::set_popups(!self.settings.mute_popups);
             if let Some((tx, _)) = &self.saves {
                 let _ = tx.send(self.settings.clone());
             }

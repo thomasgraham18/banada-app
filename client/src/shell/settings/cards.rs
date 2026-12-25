@@ -62,7 +62,7 @@ fn card(ui: &mut egui::Ui, size: Size, desk: &mut Desk, form: &mut ReportForm, t
             Tab::Friends => seen_by(ui, size, desk),
             Tab::Updates => newest(ui, size, desk),
             Tab::Help => note(ui, size, desk, form),
-            Tab::Pc | Tab::Credits => {}
+            Tab::Pc | Tab::Credits | Tab::Sound => {}
         }
     });
 }
