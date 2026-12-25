@@ -227,6 +227,36 @@ fn friends_cards_keep_clear_of_your_split_hands() {
     }
 }
 
+/// Of all four friends, their names with a badge and at their longest.
+#[test]
+fn no_buddy_or_name_lies_on_a_bet_ring() {
+    let mut wrong = Vec::new();
+    for w in (960..=3440).step_by(40) {
+        for h in (660..=1920).step_by(40) {
+            let p = Places::friends(Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32 - 36.0)));
+            let rings = [0, 1, 2, 3].map(|i| Rect::from_center_size(p.seat(i).chip, p.friend_ring() * 2.0));
+            for slot in 0..4 {
+                let (foot, size) = (p.seat(slot).buddy, p.pick(96.0, 62.0));
+                let buddy = Rect::from_min_max(foot - vec2(size * 0.36, size * 0.76), foot + vec2(size * 0.36, 0.0));
+                let (top, high) = (foot.y + p.pick(8.0, 4.0), p.pick(18.2, 15.6));
+                let (left, right) = p.name_reach(Some(slot), top + high / 2.0, high);
+                let half = (right - left).min(110.0) / 2.0;
+                if half < 32.0 {
+                    wrong.push(format!("{w}x{h}: name {slot} has only {}", half * 2.0));
+                }
+                let x = foot.x.clamp(left + half, right - half);
+                let name = Rect::from_min_max(pos2(x - half, top), pos2(x + half, top + high));
+                for (what, area) in [("buddy", buddy), ("name", name)] {
+                    if rings.iter().any(|r| r.intersects(area)) {
+                        wrong.push(format!("{w}x{h}: {what} {slot} {area:?} on {rings:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} sizes:\n{}", wrong.len(), wrong.iter().step_by(wrong.len().div_ceil(14)).cloned().collect::<Vec<_>>().join("\n"));
+}
+
 #[test]
 fn long_names_are_cut_short_inside_their_seat() {
     let long = "Bartholomew Snowdrift the Very Long";

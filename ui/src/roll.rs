@@ -81,6 +81,17 @@ pub fn room_for(written: &str) -> String {
     }
 }
 
+/// The longest `n` is ever written, whichever way the total is switched. The
+/// room to keep for the purse, so that nothing beside it moves on a click.
+pub fn widest(n: Shells) -> String {
+    let digits = digits(n);
+    if n < Shells::from(1_000_000u32) {
+        return digits;
+    }
+    let words = room_for(&n.long_steady());
+    if words.len() > digits.len() { words } else { digits }
+}
+
 /// How far the last figure of `n` in words is on its way to the next, 0 to 1.
 fn towards_next(n: Shells) -> f64 {
     let plain = n.to_string();
@@ -277,6 +288,8 @@ pub struct Rolled {
     pub name: Option<String>,
     /// What is painted: `text`, or "46.400 billion".
     face: String,
+    /// `widest` of what is on show.
+    widest: String,
     wheels: Vec<f32>,
 }
 
@@ -288,6 +301,9 @@ pub struct Laid {
     ends: Vec<usize>,
     pub size: Vec2,
     line: f32,
+    /// The width to keep for it: what is painted, or what the other way of
+    /// writing it takes, whichever is wider (never more than the room given).
+    pub keep: f32,
 }
 
 /// This frame of the total called `id`. Asks for the next one while it moves.
@@ -309,7 +325,7 @@ pub fn roll(ctx: &egui::Context, id: egui::Id, value: Shells) -> Rolled {
     let wheels = c.wheels.clone();
     ctx.data_mut(|d| d.insert_temp(id, c));
     let name = shown.name().map(|_| shown.words_steady());
-    Rolled { text: digits(shown), name, face, wheels }
+    Rolled { text: digits(shown), name, face, widest: widest(shown), wheels }
 }
 
 impl Rolled {
@@ -321,6 +337,13 @@ impl Rolled {
     /// to `least`, and past that on more lines. `spacing`: extra between
     /// letters, as a share of the font size. For a font of one width.
     pub fn lay(&self, painter: &Painter, room: f32, font: &FontId, least: f32, spacing: f32) -> Laid {
+        let mut laid = self.lay_face(painter, room, font, least, spacing);
+        let other = painter.layout_job(crate::spaced_job(&self.widest, font.clone(), Color32::WHITE, spacing)).size().x;
+        laid.keep = laid.size.x.max(other.min(room));
+        laid
+    }
+
+    fn lay_face(&self, painter: &Painter, room: f32, font: &FontId, least: f32, spacing: f32) -> Laid {
         if let Some(at) = self.face.find(' ') {
             // In words: the room of the widest number under this name.
             let room_for = room_for(&self.face);
@@ -333,7 +356,7 @@ impl Rolled {
             let size = if full <= room { font.size } else { (font.size * room / full).floor().max(least) };
             let line = measure(&room_for, size).y;
             let ends = if two { vec![at + 1, self.face.len()] } else { vec![self.face.len()] };
-            return Laid { size: vec2(wide(size), line * ends.len() as f32), font: FontId::new(size, font.family.clone()), spacing, ends, line };
+            return Laid { size: vec2(wide(size), line * ends.len() as f32), font: FontId::new(size, font.family.clone()), spacing, ends, line, keep: 0.0 };
         }
         let zero = Self::glyph(painter, '0', font, Color32::WHITE);
         // What one letter takes, for each point of font size.
@@ -354,7 +377,7 @@ impl Rolled {
             Some(n)
         }).max().unwrap_or(0);
         let line = tall * size;
-        Laid { size: vec2(longest as f32 * size * each, line * ends.len() as f32), font, spacing, ends, line }
+        Laid { size: vec2(longest as f32 * size * each, line * ends.len() as f32), font, spacing, ends, line, keep: 0.0 }
     }
 
     /// Paint into `rect`, against its right edge or its left.
@@ -432,6 +455,21 @@ mod tests {
             last = shown;
         }
         assert_eq!(c.shown(3.0).0, Shells::from(131u32));
+    }
+
+    #[test]
+    fn the_total_keeps_one_room_however_it_is_written() {
+        egui::__run_test_ui(|ui| {
+            for n in [999_999u64, 1_500_000, 46_400_000_000] {
+                let n = Shells::from(n);
+                let keep = |face: String| {
+                    let shells = Rolled { text: digits(n), name: None, face, widest: widest(n), wheels: Vec::new() };
+                    shells.lay(ui.painter(), 1000.0, &FontId::monospace(30.0), 12.0, 0.0).keep
+                };
+                let words = if n >= Shells::from(1_000_000u32) { n.long_steady() } else { digits(n) };
+                assert!((keep(digits(n)) - keep(words)).abs() < 0.5, "{n}");
+            }
+        });
     }
 
     #[test]

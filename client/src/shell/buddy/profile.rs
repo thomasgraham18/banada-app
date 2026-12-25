@@ -109,12 +109,18 @@ pub(in crate::shell) struct OwnFoot {
     /// How many the purse buys at once, and what they cost together.
     pub most: u32,
     pub most_price: Shells,
+    /// With too few shells to buy two: how many the dimmed "Buy" key stands
+    /// for, ten or what is left up to the top, and their price.
+    pub short: Option<(u32, Shells)>,
     /// What that leaves, when it takes more than half: ask first.
     pub leaves: Option<Shells>,
     pub prestige_ready: bool,
     /// "First Lieutenant at 25".
     pub next_rank: Option<String>,
 }
+
+/// The levels the dimmed "Buy" key names, as drawn.
+const BUY_SHOWN: u32 = 10;
 
 impl OwnFoot {
     pub fn of(save: &IglooSave, species: banada_core::buddy::Species) -> OwnFoot {
@@ -123,6 +129,8 @@ impl OwnFoot {
         let price = rules::next_price(save);
         let most = rules::most(save);
         let most_price = rules::price_for(save, most).unwrap_or_default();
+        let to_go = if save.rank.is_master() { BUY_SHOWN } else { rules::TOP.saturating_sub(save.rank.level()).min(BUY_SHOWN) };
+        let short = (most <= 1 && to_go > 1).then(|| rules::price_for(save, to_go).map(|p| (to_go, p))).flatten();
         let next_rank = Branch::of(species).next(ranks::level_of(&standing)).filter(|_| !save.rank.is_master()).map(|(name, at)| format!("{name} at {at}"));
         OwnFoot {
             level: if save.rank.is_master() { save.rank.master + 1 } else { save.rank.level() + 1 },
@@ -130,6 +138,7 @@ impl OwnFoot {
             affordable: price.is_some_and(|p| save.shells >= p),
             most,
             most_price,
+            short,
             leaves: rules::left_after_most(save),
             prestige_ready: rules::can_prestige(save),
             next_rank,
@@ -394,6 +403,10 @@ mod tests {
         let one = foot(100);
         assert_eq!((one.most, one.leaves), (1, None));
         assert_eq!(foot(0).leaves, None);
+        // With too few shells the Buy key stays, dimmed, as drawn.
+        assert_eq!(foot(0).short.map(|s| s.0), Some(10));
+        assert!(foot(100).short.is_some_and(|(_, price)| price > Shells::from(100_u32)));
+        assert_eq!(much.short, None);
     }
 
     #[test]

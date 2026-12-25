@@ -17,6 +17,9 @@ use super::{
 use crate::{services::cuts::{cut, Cut}, shell::{games::Desk, Nav}};
 use super::super::{kind_of, GameRoom};
 
+/// How far past the page the scroll bar stands, clear of the shell count.
+const BAR_OUT: f32 = 12.0;
+
 /// The small page: everything in one column that scrolls, over the dock.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, friends: &[Friend], seen: &Seen, did: &mut Did) {
@@ -24,7 +27,7 @@ pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &
     let (width, height) = (sheet.size.x, sheet.size.y);
     let dock = room.lobby.dock.max(HEAD).min(height * 0.7);
     let mut hovered = None;
-    let above = Rect::from_min_size(fit.pos(-GLOW, -10.0), fit.vec(width + 2.0 * GLOW, height - dock + 10.0));
+    let above = Rect::from_min_size(fit.pos(-GLOW, -10.0), fit.vec(width + 2.0 * GLOW + BAR_OUT, height - dock + 10.0));
     let mut content = ui.new_child(UiBuilder::new().max_rect(above));
     content.set_clip_rect(above.expand2(vec2(0.0, 0.0)));
     egui::ScrollArea::vertical().id_salt("room-small").auto_shrink([false, false]).show(&mut content, |ui| {

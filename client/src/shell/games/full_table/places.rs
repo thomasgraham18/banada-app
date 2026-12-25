@@ -731,11 +731,36 @@ impl Places {
             cards: if far { at(-self.pick(18.0, if narrow { -6.0 } else { 0.0 })) } else { at(near.0) },
             chip: if far { at(self.pick(106.0, 72.0)) } else { at(near.1) },
             buddy: if far {
-                pos2(self.cx + side * (self.rx - self.pick(58.0, 38.0)), cards_y + self.pick(106.0, 74.0))
+                // Clear of the ring beside it, and its name under that.
+                let clear = if narrow { vec2(5.0, 22.0) } else { Vec2::ZERO };
+                pos2(self.cx + side * (self.rx - self.pick(58.0, 38.0) + clear.x), cards_y + self.pick(106.0, 74.0) + clear.y)
             } else {
                 pos2(self.cx + side * self.rx * self.pick(0.8, 0.86), self.pick(800.0, 546.0) + self.spot - self.pick(636.0, 425.0))
             },
         }
+    }
+
+    /// The oval a friend's bet lies on: half its width and height.
+    pub fn friend_ring(&self) -> Vec2 {
+        self.pick(vec2(29.4, 25.4), vec2(25.5, 18.6))
+    }
+
+    /// How far a name of this height may reach at the feet of friend `slot`:
+    /// inside the rim, and short of the ring beside them.
+    pub fn name_reach(&self, slot: Option<usize>, middle: f32, high: f32) -> (f32, f32) {
+        let inside = self.rx - self.pick(20.0, 14.0);
+        let (mut left, mut right) = (self.cx - inside, self.cx + inside);
+        if let Some(seat) = slot.map(|i| self.seat(i)) {
+            let ring = self.friend_ring();
+            if (middle - seat.chip.y).abs() < high / 2.0 + ring.y {
+                if seat.chip.x > seat.buddy.x {
+                    right = seat.chip.x - ring.x - 3.0;
+                } else {
+                    left = seat.chip.x + ring.x + 3.0;
+                }
+            }
+        }
+        (left, right)
     }
 
     /// Where `paint_buddy` stands a friend's buddy, and its size.

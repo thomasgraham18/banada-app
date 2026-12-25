@@ -392,7 +392,9 @@ fn no_key_lies_on_the_doorway() {
                     let nodes = out.platform_output.accesskit_update.expect("it is on").nodes;
                     keys = nodes.into_iter().filter_map(|(_, n)| Some((n.label()?.to_owned(), n.bounds()?))).filter(|(l, _)| l.starts_with("Rare hands") || l.starts_with("Room sound") || ["Rules", "Hands of the day"].contains(&l.as_str())).collect();
                 }
-                assert!(keys.len() >= 3, "{state} {w}x{h}: {keys:?}");
+                // (The room's key is only there in a build with its sounds.)
+                let least = 2 + usize::from(crate::services::place_sounds::has_room());
+                assert!(keys.len() >= least, "{state} {w}x{h}: {keys:?}");
                 for (name, key) in keys {
                     let what = format!("{state} {w}x{h}, {} shells: {name} at {} to {}, the doorway {door:?}", shells.words(), key.x0, key.x1);
                     assert!(key.x1 as f32 <= door[0] + 6.0 || key.x0 as f32 >= door[1] - 1.0, "{what}");

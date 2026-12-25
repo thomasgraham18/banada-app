@@ -464,8 +464,8 @@ pub(in crate::shell::games) fn seat_ring(painter: &Painter, places: &Places, at:
 
 /// The quiet ring round a friend's bet at `c` (units).
 pub(in crate::shell::games) fn friend_ring(painter: &Painter, places: &Places, c: Pos2) {
-    let (rx, ry) = places.pick((29.4, 25.4), (25.5, 18.6));
-    let points = draw::ellipse(places.at(c), places.len(rx), places.len(ry));
+    let half = places.friend_ring();
+    let points = draw::ellipse(places.at(c), places.len(half.x), places.len(half.y));
     let fade = |c: Color32| c.gamma_multiply(0.55);
     painter.add(draw::filled(points.clone(), fade(rgb(0x0a1433))));
     painter.add(draw::closed(points, places.len(places.pick(1.2, 1.0)), fade(rgb(0x7482b4))));

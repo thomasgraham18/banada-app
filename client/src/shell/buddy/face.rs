@@ -1007,10 +1007,14 @@ fn mine(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, own: &OwnFoot, s
     let price = own.price.map_or_else(String::new, |p| p.words());
     let up = [Part::Words("Level up"), shell(), Part::Words(&price)];
     let many = [Part::Words(&buy)];
+    let short = own.short.map(|(n, price)| (format!("Buy {n}"), price.count()));
+    let dimmed = short.as_ref().map(|(words, _)| [Part::Words(words.as_str())]);
     let mut all: Vec<Choice> = vec![(Kind::Call, "Level up", &up, own.affordable, own.next_rank.clone().map(|r| (amber, String::new(), r)))];
     // One level to buy is what "Level up" does already.
     if own.most > 1 {
         all.push((Kind::Key(amber), "Buy as many as I can", &many, true, Some((amber, String::new(), own.most_price.count()))));
+    } else if let (Some(parts), Some((_, price))) = (&dimmed, &short) {
+        all.push((Kind::Key(amber), "Buy as many as I can", parts, false, Some((amber, String::new(), price.clone()))));
     }
     match row(ui, fit, x, y, wide, &all) {
         Some(0) => {
