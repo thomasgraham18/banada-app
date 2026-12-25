@@ -12,6 +12,7 @@ Semantic Versioning.
   how you met in little rooms under it. A sleeping friend's buddy really sleeps, and Prestige got a button worth pressing.
   The card's old back with best games and PC details is gone.
 - **Name your buddy anything:** type the name yourself, or take one of three ideas. Mr. Walrus turns down the rude ones.
+- Igloo 21: the Rules list the keys at the solo and friends' tables.
 
 ## [0.130.0] - 2026-12-24
 
