@@ -268,9 +268,10 @@ fn tips_him(places: &Places, p: Pos2) -> bool {
 /// While a chip is in hand the Tip box beside his window lights up, brighter
 /// while the chip would tip him. Nothing is laid over him.
 fn zone(painter: &Painter, places: &Places, over: bool) {
-    let area = places.area(places.tip()).expand(places.len(3.0));
+    // All of it stays in the gap between his window and the table's edge.
+    let area = places.area(places.tip()).expand(places.len(1.0));
     let color = if over { ink::AMBER } else { ink::VIOLET };
-    let round = places.len(places.pick(13.0, 11.0));
-    painter.rect_stroke(area.expand(places.len(3.0)), round, egui::Stroke::new(places.len(if over { 7.0 } else { 4.0 }), color.gamma_multiply(0.35)), egui::StrokeKind::Outside);
-    painter.rect_stroke(area, round, egui::Stroke::new(places.len(if over { 3.0 } else { 2.0 }), color), egui::StrokeKind::Outside);
+    let round = places.len(places.pick(11.0, 9.0));
+    painter.rect_stroke(area.expand(places.len(2.0)), round, egui::Stroke::new(places.len(if over { 4.0 } else { 2.0 }), color.gamma_multiply(0.35)), egui::StrokeKind::Outside);
+    painter.rect_stroke(area, round, egui::Stroke::new(places.len(2.0), color), egui::StrokeKind::Outside);
 }

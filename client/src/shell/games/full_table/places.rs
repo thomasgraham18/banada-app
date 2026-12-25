@@ -623,7 +623,11 @@ impl Places {
 
     /// The cards of a hand of yours.
     pub fn hand_fan(&self, at: HandAt, n: usize) -> Fan {
-        self.fan(n, self.hand_x(at), self.mine_y - self.lift(at.place), self.mine_w, self.hand_room(at), false)
+        let room = self.hand_room(at);
+        // Packed, the whole row has one card size, small enough that five
+        // cards still show each number whole.
+        let w = if self.packed(at) { self.mine_w.min(room / 3.24) } else { self.mine_w };
+        self.fan(n, self.hand_x(at), self.mine_y - self.lift(at.place), w, room, false)
     }
 
     /// Card `i` of the `n` cards of a hand.
