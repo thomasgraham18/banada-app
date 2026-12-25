@@ -294,6 +294,11 @@ impl Scene {
         sweep::pile(painter, places, &self.look, gone.saturating_sub(self.sweep.flying(self.now)));
     }
 
+    /// Are cards still on their way to the discard pile?
+    pub fn sweeping(&self) -> bool {
+        self.sweep.moving(self.now)
+    }
+
     /// How many cards the last sweep took.
     pub fn swept(&self) -> usize {
         self.swept

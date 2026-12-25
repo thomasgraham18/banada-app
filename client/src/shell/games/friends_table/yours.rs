@@ -340,8 +340,13 @@ impl FriendsTable {
         }
         self.anim.put_back(self.bet.main);
         let worth = |chips: u64| rules::in_shells(chips, unit).short();
-        labels::title(ui, &p, "Place your bet");
-        self.betting_clock(ui, &p, answer);
+        // The words wait for the old cards: they would be swept over them.
+        if self.anim.scene.sweeping() {
+            ui.ctx().request_repaint();
+        } else {
+            labels::title(ui, &p, "Place your bet");
+            self.betting_clock(ui, &p, answer);
+        }
 
         let before = (self.bet.main, self.bet.sides);
         let mut press = None;
