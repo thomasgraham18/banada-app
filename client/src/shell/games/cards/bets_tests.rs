@@ -239,3 +239,22 @@ fn the_arrows_walk_the_hands_and_open_one_past_the_last() {
     assert_eq!(bets.press(Press::Quick(MIDDLE, 0, 2), 1000), None);
     assert_eq!((bets.on[MIDDLE].sides[0], bets.picked), (CHIPS[2], 0));
 }
+
+#[test]
+fn what_is_about_to_be_bet_is_said_in_full() {
+    let money = |unit: u32| crate::shell::games::cards::Money { unit: unit.into(), play: false };
+    assert_eq!(money(1_500_000).whole(185), "277.5M");
+    assert_eq!(money(1_500_000).whole(30), "45M");
+    assert_eq!(money(1_000_000).whole(1_275), "1.275B");
+    assert_eq!(money(1).whole(125), "125");
+}
+
+#[test]
+fn the_number_keys_are_back_on_the_middle_hand_next_round() {
+    let mut b = Bets::default();
+    pressed(&mut b, &[Press::Chip(2), Press::Ring(MIDDLE), Press::Ring(2)]);
+    assert_eq!(b.cursor, 2);
+    b.clear_for_next(1u32.into());
+    assert_eq!(b.cursor, MIDDLE);
+}
+

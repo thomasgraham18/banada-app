@@ -376,7 +376,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
 
     // The one button.
     let total = bets.total();
-    let words = if total == 0 { "Deal".to_owned() } else { format!("Deal {}", short(total)) };
+    let words = if total == 0 { "Deal".to_owned() } else { format!("Deal {}", money.whole(total)) };
     let cant = match () {
         _ if bets.mains() == 0 && empty => Some("your purse is empty".to_owned()),
         _ if bets.mains() == 0 => Some(String::new()),
