@@ -4,6 +4,30 @@ The one orientation file. Read it instead of exploring the repo. `progress.md` h
 and what's left, `CHANGELOG.md` the history. Instructions live here only: `CLAUDE.md` just
 points here. (The vision doc and the first brief stayed private, in the owner's archive.)
 
+## The owner's ten rules
+
+From the owner, December 25, 2026, after a build went out with faults they had already named. Where anything
+below, in a skill or in another file differs, these win.
+
+1. **One list.** Everything the owner decides, asks for or complains about goes on the project's notes checklist
+   right away, in their own words, with who has it and its state. The list is private and never in this repo.
+   Lasting design decisions also go into `.claude/skills/banada-page/decisions.md` the same day.
+2. **Exact words.** *Written*: the code exists. *Tested*: automated tests pass. *Seen*: someone who didn't build it
+   compared the real running app with what the owner approved. *Confirmed*: the owner saw, heard or played it.
+   Never blend them. "Done" means at least Seen.
+3. **Approved means saved.** Keep the exact version the owner said yes to. What gets built must match it.
+4. **The builder never checks their own work.** Before any release someone who built none of it follows the skill
+   `banada-release-check`: every item, in the real app, side by side with what was approved, at all six window
+   sizes, in real states, with a written result and a picture for each.
+5. **Sound goes through the owner's ears.** New or changed sound comes with a recording of the app itself before
+   they are asked. Never change a sound they love; fix only what they named.
+6. **Every ask for a release opens with what is not checked**, even if that is nothing. Every release needs the
+   owner's own yes.
+7. **Look rules that can be measured become automatic tests.**
+8. **Many threads at once is fine.** Speed or a promised time never cuts a check. If they clash, the time moves.
+9. **A fault that comes back is a fault in how we work:** find how it slipped, fix that, and show the owner.
+10. **Push back kindly on big new ideas until 1.0,** and offer the after-1.0 list.
+
 ## 1. Vision
 Banada is a Windows desktop hub that lets the owner's non-technical friends get things in one
 click. Each kind of thing is an *experience*, which the app shows as a *feature*:

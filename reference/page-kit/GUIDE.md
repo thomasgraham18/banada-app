@@ -35,8 +35,11 @@ off it is `#a55f58` with dark words.
 
 ## The tables' keyboard letters
 
-W hit, S stand, A split, D double, E ask Mr. Walrus (and insurance), X surrender, Z undo, C clear, F max,
-R repeat, Space deal and "No thanks", 1 to 5 the chips. X is also ×2 on the rack, when no hand is being played.
+W hit, S or Space stand, A split, D double, E ask Mr. Walrus (and take insurance), S "No thanks", X surrender,
+Z undo, C clear, F max, R repeat, Space deal, 1 to 5 the chips. X is also ×2 on the rack, when no hand is being played.
+Space stands only once the cards have landed and it has been let go for half a second. A chip's number a second time
+lays it on the bet; Shift, Ctrl or Alt with a number lays it on the left, middle or right side bet; the left and right
+arrows change hands. The letter sits slightly outside the key's edge, on every key.
 
 ## Tips
 
@@ -53,7 +56,7 @@ Nothing on it scrolls, and the left menu is hidden. `client/src/shell/games/full
 - The surface is real felt: deep blue, a twill weave, the deck's four suits in curved panes, and a very faint "Banada" in outline script
   across the middle. The app paints it with `banada_ui::felt::paint` (`ui/src/felt.rs`), which takes any table's outline, so a new
   table uses that and does not draw its own. In a drawing, `<div class="felt">` shows it. Around it is a rim of pale lines.
-- Cards are dark with big ranks; a total is a warm white pill on the last card's corner. The hand whose turn it is has a mint ring.
+- Cards are dark with big ranks; a total is a warm white pill on the last card's corner. The hand whose turn it is has a purple ring (`ink::VIOLET`), never mint or blue.
 - Keys: the two you always have are large and in the middle, mint Hit and coral Stand. What just became possible (Double, Split,
   Surrender) stands in fixed places in a centred row above them; when splitting is possible it is the only one lit.
   What only tidies up (Undo, Clear, ×2, Max) is small, grey blue and never lit. The letter sits in a little box.
