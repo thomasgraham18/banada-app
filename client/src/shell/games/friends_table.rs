@@ -450,6 +450,7 @@ impl FriendsTable {
             places.purse = ((purse.center() - rect.min) / places.s).to_pos2();
         }
         self.anim.begin(time, desk.moves);
+        self.anim.clearing(bare);
         self.anim.scene.look = desk.card_look();
         // Once the bets show, or he deals again, a count has had its time.
         if bare || !answer.over {
@@ -465,6 +466,11 @@ impl FriendsTable {
         let headed = !bare && answer.over && !cloth.busy(&answer) && self.anim.counted(answer.round) != Some(true);
         full_table::rack::watch_space(ui);
         felt::room(ui, &places, &mut self.anim, !headed);
+        // Between rounds the last one's cards lie in the discard pile; the next
+        // is dealt from a fresh shuffle.
+        if bare {
+            self.anim.scene.discards(ui.painter(), &places, self.anim.scene.swept());
+        }
         {
             let save = desk.igloo.get();
             let owns = rules::chips_in(self.purse.unwrap_or(save.shells), economy::bet_unit(save));

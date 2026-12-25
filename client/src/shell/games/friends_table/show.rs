@@ -147,6 +147,13 @@ impl Show {
         self.looked
     }
 
+    /// The clock has ended the round: the cards leave as the table goes bare.
+    pub fn clearing(&mut self, bare: bool) {
+        if bare && self.looked && !self.bare {
+            self.scene.sweep();
+        }
+    }
+
     /// The frame is drawn: from now on, changes move.
     pub fn done(&mut self, bare: bool) {
         (self.looked, self.bare) = (true, bare);
