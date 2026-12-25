@@ -79,8 +79,18 @@ impl Moment {
         if self.act.lies == 0.0 {
             return Vec2::ZERO;
         }
+        (self.snow() - self.lying().center().to_vec2()) * drawn * self.act.down()
+    }
+
+    fn lying(&self) -> Rect {
         let (angle, back) = potter::LAID;
-        (potter::LAID_AT - banada_ui::buddy3d::lying(&self.dressed, angle, back).center().to_vec2()) * drawn * self.act.down()
+        banada_ui::buddy3d::lying(&self.dressed, angle, back)
+    }
+
+    /// Where the middle of it and of its angel is when it lies in the snow, from
+    /// where it stands, of its size: all of it behind the edge of the path.
+    fn snow(&self) -> Vec2 {
+        vec2(0.42, 0.05 - self.lying().height().max(potter::ANGEL.y) / 2.0)
     }
 
     /// It lies in the snow, or is on its way down or up.
@@ -153,7 +163,7 @@ impl Moment {
         // The angel it made lies under it; the rest is in front.
         let extra = |under: bool| {
             if let Some(extra) = act.extra.filter(|e| matches!(e, potter::Extra::Angel(_)) == under) {
-                let home = if under { home + potter::LAID_AT * drawn } else { home };
+                let home = if under { home + self.snow() * drawn } else { home };
                 potter::paint(painter, extra, home, pos2(x, ground), drawn, act.turned, banada_ui::buddy3d::eyes(&self.dressed));
             }
         };

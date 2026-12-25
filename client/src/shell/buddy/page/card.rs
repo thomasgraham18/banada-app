@@ -93,7 +93,7 @@ fn in_the_snow(d: &Dressed, stands: &face::Stands) -> (Pos2, f32) {
     const THICK: f32 = 0.15;
     let (ground, size) = stands.back();
     let (angle, back) = potter::LAID;
-    let large = buddy3d::lying(d, angle, back).size() + Vec2::splat(2.0 * SPARE);
+    let large = buddy3d::lying(d, angle, back).size().max(potter::ANGEL) + Vec2::splat(2.0 * SPARE);
     let room = stands.room();
     let clear = room.keys.map_or(room.walls, |(clear, _)| clear);
     let floor = stands.floor();
@@ -223,9 +223,15 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, stands: &face::St
         Some(potter::Extra::Block { .. }) => (behind, made),
         _ => (stood, size),
     };
+    // The snow it pokes stays off the button in front of it.
+    let clear = stands.room().keys.map_or(f32::MAX, |(clear, _)| clear.max) - 0.02 * size;
+    let before = match act.extra {
+        Some(potter::Extra::Spray(_)) => (foot.x + potter::SPRAY * size - clear).max(0.0),
+        _ => 0.0,
+    };
     let extra = |under: bool| {
         if let Some(extra) = act.extra.filter(|e| matches!(e, potter::Extra::Angel(_)) == under) {
-            potter::paint(painter, extra, home, pos2(foot.x, ground.y), made, !act.turned, buddy3d::eyes(d));
+            potter::paint(painter, extra, home, pos2(foot.x - before, ground.y), made, !act.turned, buddy3d::eyes(d));
         }
     };
     extra(true);
@@ -342,8 +348,10 @@ mod tests {
                     let said = format!("{species:?} {stage:?} in {size}: {body} on {snow}, {made}");
                     // The wall ends and the floor begins there (`room::big`).
                     let wall = super::super::room::WALL * size.y;
-                    println!("{said} over the wall {:.2} high {:.2} wide {:.2}", (wall - body.top()) / body.height(), body.height() / own, body.width() / own);
                     assert!(body.bottom() < size.y - 8.0 && body.center().y > wall, "in the air: {said}");
+                    let (clear, _) = stands.room().keys.unwrap();
+                    let angel = egui::Rangef::point(snow.x).expand(potter::ANGEL.x / 2.0 * made);
+                    assert!(clear.min + 2.0 < angel.min && angel.max < clear.max - 2.0, "its angel is behind a button: {said}");
                     assert!((body.center() - snow).length() < 0.06 * own && made == own, "beside its angel: {said}");
                 }
             }

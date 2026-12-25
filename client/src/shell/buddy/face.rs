@@ -180,7 +180,7 @@ pub(in crate::shell) fn show(ui: &mut egui::Ui, fit: Fit, at: Rect, lying: bool,
         let corners = if lying { CornerRadius { nw: r, sw: r, ..CornerRadius::ZERO } } else { CornerRadius { nw: r, ne: r, ..CornerRadius::ZERO } };
         room::big(&painter, fit, room_w, if lying { h } else { room_h - 3.0 }, glow, away, corners);
         if lying {
-            painter.vline(fit.pos(room_w, 0.0).x, rect.y_range(), Stroke::new(fit.len(3.0).max(1.0), glow));
+            painter.vline(fit.pos(room_w, 0.0).x, rect.y_range().shrink(fit.len(1.5)), Stroke::new(fit.len(3.0).max(1.0), glow));
         }
         in_the_room(ui, fit, vec2(room_w, room_h), lying, data, &mut how, &mut state, moves, &mut pressed);
 

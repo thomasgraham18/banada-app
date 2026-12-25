@@ -187,12 +187,21 @@ fn dashed(painter: &egui::Painter, rect: Rect, radius: f32, stroke: Stroke) {
 
 /// A tile's picture and its two lines of words, in units.
 const PICTURE: f32 = 92.0;
+/// The picture where the tiles take two rows.
+const PICTURE_LOW: f32 = 80.0;
 const NAME: f32 = 24.0;
+/// How much smaller the names may be written to stay on one line.
+const NAME_LEAST: f32 = 0.88;
 const UNDER: f32 = 21.0;
 /// The least a tile is wide for all of them to stand in one row.
 const LEAST: f32 = 112.0;
-/// What their words keep clear of the ring.
-const INSET: f32 = 14.0;
+/// What their words keep clear of the ring, and the room they have at the
+/// least: the longest word in one piece.
+const INSET: f32 = 28.0;
+const WORD: f32 = 98.0;
+/// Where the picture begins: under the figure at the top right, also while it
+/// is lifted.
+const TOP: f32 = 36.0;
 /// The room between tiles.
 pub(super) const GAP: f32 = 6.0;
 
@@ -207,18 +216,32 @@ pub(super) fn per_row(width: f32, count: usize) -> usize {
     }
 }
 
-/// How tall tiles `width` wide are: all as tall as the one with most words.
-pub(super) fn height(ui: &egui::Ui, fit: Fit, width: f32, tiles: &[Tile]) -> f32 {
-    let room = width - INSET;
-    let words = tiles.iter().map(|one| {
-        fit.second_line(ui.painter(), text_strong, NAME, room, one.title) + fit.second_line(ui.painter(), text, UNDER, room, &one.under)
-    });
-    PICTURE + 82.0 + words.fold(0.0, f32::max)
+/// What all tiles on the page have in common, in units.
+#[derive(Clone, Copy)]
+pub(super) struct Common {
+    picture: f32,
+    /// How large the names are written.
+    name: f32,
+    /// How wide the words may be.
+    room: f32,
+    pub tall: f32,
+}
+
+/// The tiles, each `width` wide, in one row or more: all as tall as the one
+/// with most words, and every name in the same size.
+pub(super) fn common(ui: &egui::Ui, fit: Fit, width: f32, one_row: bool, tiles: &[Tile]) -> Common {
+    let room = (width - INSET).max(WORD);
+    let picture = if one_row { PICTURE } else { PICTURE_LOW };
+    let second = |font: fn(f32) -> egui::FontId, size: f32, words: &str| fit.second_line(ui.painter(), font, size, room, words);
+    let one_line = |size: f32| tiles.iter().all(|one| second(text_strong, size, one.title) == 0.0);
+    let name = if one_line(NAME * NAME_LEAST) && !one_line(NAME) { NAME * NAME_LEAST } else { NAME };
+    let words = tiles.iter().map(|one| second(text_strong, name, one.title) + second(text, UNDER, &one.under));
+    Common { picture, name, room, tall: TOP + picture + 78.0 + words.fold(0.0, f32::max) }
 }
 
 /// One bare tile in `rect` (units): picture, name, a small line, and what it
 /// brings at the top right. Returns where it goes when clicked.
-pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, one: &Tile, best: bool) -> Option<Nav> {
+pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, one: &Tile, all: Common, best: bool) -> Option<Nav> {
     let (x, y, w, h) = (rect.left(), rect.top(), rect.width(), rect.height());
     let at = fit.rect(x, y, w, h);
     let goes = one.goes.filter(|_| !one.done);
@@ -239,17 +262,17 @@ pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, one: &Tile, best: b
     }
     let over = goes.is_some() && response.hovered();
     let alpha = if one.done { 0.45 } else { 1.0 };
-    let lift = if over { 6.0 } else { 0.0 };
-    let picture = fit.rect(x + 4.0, y + 12.0 - lift, w - 8.0, PICTURE);
+    let lift = if over { 4.0 } else { 0.0 };
+    let picture = fit.rect(x + 4.0, y + TOP - lift, w - 8.0, all.picture);
     let pose = kit::sprite::Pose { alpha, ..Default::default() };
     sticker::paint_in(&painter, sticker::fitted(picture, one.sticker, 0.5), one.sticker, pose);
     let name = if over { kit::accent() } else { kit::pal::text().gamma_multiply(alpha) };
     let under = if one.done { mint } else { kit::pal::muted() };
     let middle = x + w / 2.0;
-    let first = y + 12.0 + PICTURE + 21.0;
-    let more = fit.two_lines(&painter, middle, first, Align::Center, text_strong, NAME, name, w - INSET, one.title);
-    fit.two_lines(&painter, middle, first + 30.0 + more, Align::Center, text, UNDER, under, w - INSET, &one.under);
-    figures(fit, &painter, x + w - 8.0, y + 16.0, Align::Max, 21.0, mint.gamma_multiply(alpha), &format!("+{}", one.points));
+    let first = y + TOP + all.picture + 21.0;
+    let more = fit.two_lines(&painter, middle, first, Align::Center, text_strong, all.name, name, all.room, one.title);
+    fit.two_lines(&painter, middle, first + 30.0 + more, Align::Center, text, UNDER, under, all.room, &one.under);
+    figures(fit, &painter, x + w - 16.0, y + 23.0, Align::Max, 21.0, mint.gamma_multiply(alpha), &format!("+{}", one.points));
     let go = goes.filter(|_| response.clicked()).map(Nav::Go);
     let response = match wins {
         Some(wins) => response.tip(wins),
