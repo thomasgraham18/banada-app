@@ -622,4 +622,38 @@ mod corner_tests {
             }
         }
     }
+
+    #[test]
+    fn no_key_letter_lies_under_another_key() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let sizes = [(960.0, 660.0), (1280.0, 720.0), (1302.0, 696.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0), (960.0, 1200.0)];
+        for (w, h) in sizes {
+            let room = Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0));
+            for places in [Places::long(room), Places::friends(room)] {
+                let moves = places.moves(&[Move::Hit, Move::Stand, Move::Double, Move::Split, Move::Surrender]);
+                let mut out = ctx.run_ui(Default::default(), |ui| {
+                    let inset = corner_inset(&places);
+                    // What each key covers, with its lower edge.
+                    let keys: Vec<Rect> = moves.iter().map(|r| {
+                        let a = places.area(*r);
+                        Rect::from_min_max(a.min, a.max + vec2(0.0, places.len(5.0)))
+                    }).collect();
+                    for (i, (rect, letter)) in moves.iter().zip(["W", "S", "D", "A", "X"]).enumerate() {
+                        let a = places.area(*rect);
+                        let mut letters = vec![Rect::from_center_size(a.min + vec2(inset, inset), kbd_size(ui.painter(), &places, letter))];
+                        if i == 1 {
+                            letters.push(Rect::from_center_size(a.right_top() + vec2(-inset, inset), kbd_size(ui.painter(), &places, "Space")));
+                        }
+                        for (j, key) in keys.iter().enumerate().filter(|(j, _)| *j != i) {
+                            for l in &letters {
+                                assert!(!l.intersects(*key), "{w}x{h}: a letter of key {i} {l:?} under key {j} {key:?}");
+                            }
+                        }
+                    }
+                });
+                out.textures_delta.clear();
+            }
+        }
+    }
 }
