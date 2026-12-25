@@ -348,6 +348,12 @@ impl Cast {
                 true => self.run.max(0) + 1,
                 false => self.run.min(0) - 1,
             };
+            // Three losses running: half the time he says so instead of
+            // chuckling or laughing. Never both.
+            if self.run == -3 && self.one_in(2) {
+                self.say(WALRUS, Line::Losing, now);
+                return;
+            }
             let noise = match won {
                 true if how.blackjack => Some(Line::Ha),
                 true if how.big => Some(Line::Grumble),
@@ -365,7 +371,6 @@ impl Cast {
             let line = match self.run {
                 3 => Line::ThreeWins,
                 n if n >= 5 && n % 5 == 0 => Line::Streak,
-                -3 => Line::Losing,
                 -6 => Line::DeepLosing,
                 _ if !chance => return,
                 _ if won => Line::YouWin,
@@ -385,7 +390,9 @@ impl Cast {
         } else if self.one_in(100) {
             self.say(SIBLINGS, Line::Exchange(4), now);
         } else if self.one_in(15) {
-            let which = 1 + (self.dice % 3) as u8;
+            // A roll of its own: the one just taken is a multiple of 15, so it
+            // would always pick the first.
+            let which = if self.one_in(3) { 1 } else if self.one_in(2) { 2 } else { 3 };
             self.say(SIBLINGS, Line::Exchange(which), now);
         } else if self.one_in(10) {
             self.say(ELLIE, Line::CaughtSinging, now);
@@ -751,6 +758,43 @@ mod tests {
         for n in 1..=19 {
             assert!(source.contains(&format!("&[\"{n:02}\"]")), "the tour never says {n:02}");
         }
+    }
+
+    #[test]
+    fn a_third_loss_is_worth_words_or_a_noise_never_both() {
+        for big in [false, true] {
+            let noise = if big { Line::Laugh } else { Line::Chuckle };
+            let mut cast = Cast::default();
+            let mut heard = [0, 0];
+            for n in 0..200 {
+                let now = f64::from(n) * 600.0;
+                cast.run = -2;
+                cast.noise = None;
+                cast.queued = None;
+                cast.round(false, None, Ended::default(), now);
+                cast.round(true, Some(false), Ended { big, ..Ended::default() }, now);
+                match cast.queued {
+                    Some((WALRUS, Line::Losing)) => heard[0] += 1,
+                    Some((WALRUS, said)) if said == noise => heard[1] += 1,
+                    other => panic!("{other:?}"),
+                }
+            }
+            assert!(heard.iter().all(|&n| n > 60), "{heard:?}");
+        }
+    }
+
+    #[test]
+    fn all_four_of_the_siblings_exchanges_come_up_at_home() {
+        let mut cast = Cast::default();
+        let mut heard = [false; 4];
+        for n in 0..5000 {
+            cast.queued = None;
+            cast.home(false, 12, f64::from(n) * 200.0);
+            if let Some((SIBLINGS, Line::Exchange(which))) = cast.queued {
+                heard[usize::from(which - 1)] = true;
+            }
+        }
+        assert_eq!(heard, [true; 4]);
     }
 
     /// Ellie's two that wait for their moment.

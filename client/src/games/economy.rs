@@ -1247,8 +1247,23 @@ mod tests {
         let mut s = odd();
         s.held.as_mut().unwrap().unit = 11u32.into();
         assert!(table_more(&mut s, 7, 12, 1));
-        table_heard(&mut s, &halved(8, 37, 1, 37, 1), true);
+        // As the site sends it: three times 12, and three halves.
+        table_heard(&mut s, &halved(8, 37, 1, 36, 3), true);
         assert_eq!(s.shells.up_to_u32(), 750 + 275, "25 and 12\u{bd} down, the same back");
+    }
+
+    /// Half a shell is never paid: it rounds the player's way.
+    #[test]
+    fn the_friends_table_rounds_half_shells_up() {
+        for (unit, blackjack, surrender) in [(1u32, 63, 13), (11, 688, 138)] {
+            // 25 chips: paid 62 and a half; given up, 12 and a half come back.
+            for (answer, back) in [(halved(8, 25, 0, 62, 1), blackjack), (halved(8, 25, 1, 13, 0), surrender)] {
+                let mut s = odd();
+                s.held.as_mut().unwrap().unit = unit.into();
+                table_heard(&mut s, &answer, true);
+                assert_eq!(s.shells.up_to_u32(), 750 + back, "{unit} a chip");
+            }
+        }
     }
 
     #[test]

@@ -414,7 +414,7 @@ Debug-only environment variables:
 - `BANADA_SCREENSHOT=<file.bmp>`: the client saves one picture of its window after 4 s, then
   closes (`services/screenshot.rs`). With the "last used page" setting it shows any page without
   taking over the screen.
-- `scripts/readme_art.py` draws the README banner and colours (`assets/readme/*.svg`) from the buddies in the code; needs `fonttools`.
+- `scripts/readme_art.py` draws the README banner (`assets/readme/banner.svg`) from the app icon; needs `fonttools`. Building and release notes for the maintainer: `reference/BUILDING.md`; the privacy text: `PRIVACY.md`.
 - `BuddySave::met` holds the answers; only its `Outcome` (who hatched, and the aura) goes with the account (`Keep::met`, the first one stays), never the answers.
 - `BANADA_BUDDY_PREVIEW="update elder fox toque menu"`: shows a buddy mood, stage, species, hat, its card (`menu`), its hello (`talk`), its dance (`jam`), a
   step of the first meeting (`door`, `cracked`, `out`; with `account`), the sharing choices (`optins`; any other word keeps them out of the way), a question before it (`q1`, `q2`, `q3`, `q3-day`, `q4`,
