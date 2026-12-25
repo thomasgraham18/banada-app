@@ -20,9 +20,6 @@ pub(in crate::shell::games) mod ink {
     pub const NEON: Color32 = Color32::from_rgb(0xc4, 0x6b, 0xff);
     pub const NEON_CORE: Color32 = Color32::from_rgb(0xff, 0xfd, 0xf6);
     pub const VIOLET: Color32 = Color32::from_rgb(0xb4, 0x9c, 0xff);
-    /// Thomas's neon purple: the plus for another hand, and the other signs.
-    pub const NEON: Color32 = Color32::from_rgb(0xc4, 0x6b, 0xff);
-    pub const NEON_CORE: Color32 = Color32::from_rgb(0xff, 0xfd, 0xf6);
     pub const LINE: Color32 = Color32::from_rgb(0x5d, 0x67, 0x92);
     pub const WARM: Color32 = Color32::from_rgb(0xff, 0xf3, 0xe0);
     pub const TEXT: Color32 = Color32::from_rgb(0xdf, 0xe8, 0xff);
