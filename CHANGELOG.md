@@ -10,6 +10,7 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- At Igloo 21's friends' table the React key keeps clear of the other keys, friends' names sit under their buddies' paws, and a split of yours no longer hides a friend's total.
 - Igloo 21 in a tall window keeps a big stack on your left: smaller chips and many more piles, among friends along the top of the felt too.
 - **Twelve new name tag frames** in the Snow Market, such as Tactical, Night Ops and Night Drive. Point at one and your buddy's sign wears it.
 - Igloo 21 has things to play with while you think: bend a card's corner, poke Mr. Walrus or your buddy, knock on the felt (each part of the table has its own note), and a flipped chip from your stack now tumbles.

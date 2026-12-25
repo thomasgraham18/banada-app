@@ -694,7 +694,8 @@ impl Places {
         // short of the keys, and narrower if that is all the room.
         let (friend, half) = (self.seat(0).buddy.x, self.pick(50.0, 34.0));
         if !(self.narrow() && self.tall()) && left < friend + half && left + w > friend - half {
-            let keys = self.rack_buttons().iter().map(|k| k.left()).fold(f32::MAX, f32::min);
+            // A key's letter sits out past its corner: short of that too.
+            let keys = self.rack_buttons().iter().map(|k| k.left()).fold(f32::MAX, f32::min) - self.pick(10.0, 8.0);
             let room = keys - 4.0 - (friend + half + 1.0);
             if room >= 49.0 {
                 (left, w) = (friend + half + 1.0, w.min(room));

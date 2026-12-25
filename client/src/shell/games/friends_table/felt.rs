@@ -144,13 +144,30 @@ pub(super) fn friend_cards(places: &Places, slot: Option<usize>, counts: &[usize
     }
     let at = top + vec2(0.0, places.pick(31.0, 21.0));
     let cw = places.pick(27.0_f32, 18.0);
-    let (ch, cell, gap) = (cw * TALL, places.pick(60.0_f32, 40.0), places.pick(4.0, 3.0));
+    let (ch, gap) = (cw * TALL, places.pick(4.0, 3.0));
+    let (mut cell, pad) = (places.pick(60.0_f32, 40.0), places.pick(32.0, 26.0));
+    // Beside you, out from the middle: clear of your own cards after a split
+    // of four.
+    let mut out = places.pick(30.0, 24.0) * match slot { Some(1) => -1.0, Some(2) => 1.0, _ => 0.0 };
+    // A near seat's place can lie under the end of your own split. Its hands
+    // then close up between your cards and the next ring, and move out.
+    if let Some(seat @ (0 | 3)) = slot {
+        let mine = (2..=4).flat_map(|of| (0..of).map(move |h| places.card(super::show::my_hand(h, of), 5, 0).union(places.card(super::show::my_hand(h, of), 5, 4)))).reduce(Rect::union).unwrap_or(Rect::NOTHING);
+        // How far a total reaches past its cards.
+        let past = places.pick(36.0, 30.0);
+        let (near, side) = if seat == 0 { (mine.left(), 1) } else { (mine.right(), 2) };
+        let ring = places.spot_at(crate::shell::games::full_table::Spot::Seat(side)).x + if seat == 0 { 1.0 } else { -1.0 } * places.pick(30.4, 26.5);
+        let meets = top.y - places.pick(12.0, 10.0) < mine.bottom() && if seat == 0 { top.x + cell + pad / 2.0 + past > near } else { top.x - cell - pad / 2.0 < near };
+        if meets {
+            let span = (near - ring).abs() - 2.0;
+            cell = cell.min((span - pad + gap - past) / 2.0).max(cw + gap);
+            let half = (cell + pad) / 2.0 + (cell - gap) / 2.0;
+            out = if seat == 0 { (near - 2.0 - (top.x + half + past)).min(0.0) } else { (near + 2.0 - (top.x - half)).max(0.0) };
+        }
+    }
     // Two hands stand a total apart: the first one's lies between them.
-    let apart = cell + places.pick(32.0, 26.0);
+    let apart = cell + pad;
     let rows = counts.len().div_ceil(2);
-    // Beside you, out from the middle too: clear of your own cards after a
-    // split of four.
-    let out = places.pick(30.0, 24.0) * match slot { Some(1) => -1.0, Some(2) => 1.0, _ => 0.0 };
     // The lowest row ends over the pile. A near seat's rows go down instead,
     // out of the way of the far seat above it.
     let near = matches!(slot, Some(0 | 3));
@@ -374,7 +391,8 @@ impl Felt<'_> {
         let fade = |c: Color32| if dim { c.gamma_multiply(0.55) } else { c };
         // As wide as drawn, or what the page's edge leaves.
         let room = (2.0 * foot.x.min(p.vw - foot.x) - 8.0).min(110.0);
-        let y = foot.y + p.pick(5.0, 2.0);
+        // Under the paws, which reach a little past the feet.
+        let y = foot.y + p.pick(8.0, 4.0);
         let (big, little) = (p.pick(14.0, 12.0), p.pick(13.0, 11.0));
         self.name(ui, face, pos2(foot.x, y + big * 0.65), room, fade(if playing { kit::pal::mint() } else { kit::pal::warm_white() }), i);
         // Buddy and name open the friend's card.
