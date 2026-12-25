@@ -18,7 +18,8 @@ main{max-width:1960px;margin:0 auto;padding:16px 18px 40px}
 .side{position:absolute;top:478px;z-index:1}.side .key{font-size:17px!important;min-width:100px;height:44px}
 .floor{position:absolute;left:0;right:0;top:0;height:505px;pointer-events:none}.bud{position:absolute;bottom:0;left:50%;transform:translateX(-50%);cursor:pointer;pointer-events:auto;transform-origin:50% 100%}
 .bud.breathe{animation:breathe 3.4s ease-in-out infinite}@keyframes breathe{0%,100%{transform:translateX(-50%)}50%{transform:translateX(-50%) scale(1.015,.98)}}.bud.hop{animation:hop .5s ease-out 2}@keyframes hop{0%,100%{transform:translateX(-50%) scale(1.04,.95)}45%{transform:translate(-50%,-22px) scale(.98,1.03)}}
-.win .emb{width:100px;height:84px;flex:none;object-fit:contain;margin-left:-4px}
+/* The badge stands in the left end of the back wall, with the same room left, above and below. */
+.win .cube.level{padding-left:88px}.win .level .emb{position:absolute;left:calc(9.96px + 44px - 38px);top:12.65px;width:76px;height:76px}.level>div{text-align:center}
 /* Under the room. Nothing under 17 units: that is 11 px in the smallest window. */
 .low{margin-top:548px;padding:16px 25px 0}.r1,.r2{display:grid;gap:12px}.r1{grid-template-columns:329px 203px}.r1.half{grid-template-columns:1fr 1fr}.r2{margin-top:12px;gap:9px}.r2.six{grid-template-columns:repeat(6,1fr)}.r2.four{grid-template-columns:148px 104px 104px 1fr;gap:10px}
 .win .cube{position:relative;overflow:hidden;border:2px solid var(--g);border-radius:12px;display:flex;align-items:center;justify-content:center;gap:12px;width:100%}
@@ -43,4 +44,4 @@ main{max-width:1960px;margin:0 auto;padding:16px 18px 40px}
 .kr{display:flex;justify-content:center;align-items:center;gap:14px;padding:18px 0 24px}.kr .go{min-height:56px;font-size:18px!important;padding:0 22px!important}.kr .key{font-size:17px!important;height:52px;min-width:96px;padding:0 14px!important}.go .price img{height:24px;width:32px}.fish{height:27px;width:42px;margin-right:9px}
 .crowd{flex:1;display:flex;align-items:flex-end;justify-content:center;gap:clamp(20px,3%,54px);padding-bottom:90px}.crowd button{display:grid;justify-items:center;gap:14px}.crowd button:hover img{transform:translateY(-6px)}.crowd img{transition:transform .15s}
 </style></head><body><main><div id="controls"></div><div id="frame"><div id="win"></div></div></main>
-<script src="kit.js"></script><script src="frame.js"></script><script src="pages/player-card.js"></script></body></html>
+<script src="kit.js"></script><script src="frame.js"></script><script src="pages/badges.js"></script><script src="pages/player-card.js"></script></body></html>
