@@ -839,13 +839,13 @@ pub fn draw(ui: &egui::Ui, camera: &Camera, over: Rect, stage: &Stage) -> Vec<Re
     glow(&painter, camera.point([0.0, 0.03, -0.4]), points(camera, &floor), light(lit, 0.2));
 
     // Mr. Walrus, behind the table, which is painted over him.
-    let still = crate::shell::games::at_the_table(ui, stage.moves);
     let foot = camera.point(WALRUS);
     let scale = camera.scale(WALRUS) * 3.05 / 13.0;
     // Only standing: his nod still lifts a flipper, which Thomas reads as a salute.
-    // Told that he doesn't move, he keeps breathing with `t` but takes up none of
-    // his pastimes, some of which lift an arm.
-    igloo_art::paint_walrus_move(&painter, foot, scale, 0.0, "idle", t, false);
+    // Held as he stands, and only breathing: his idle and his pastimes lift an
+    // arm now and then, which Thomas reads as a salute.
+    let breath = 1.0 + (t as f32 * 1.6).sin() * 0.004;
+    igloo_art::paint_walrus_move(&painter, foot, scale * breath, 0.0, "idle", 0.0, false);
 
     // The buddy, on a block of ice of its own.
     let perch = [-6.15, HIGH, -1.1];
@@ -853,7 +853,7 @@ pub fn draw(ui: &egui::Ui, camera: &Camera, over: Rect, stage: &Stage) -> Vec<Re
     let ground_at = camera.point(perch);
     let size = camera.scale(perch) * 1.7;
     let stands = buddy::standing(&stage.dressed, ground_at, size);
-    art::paint_buddy(&painter, &stage.dressed, stands, size, still);
+    art::paint_buddy(&painter, &stage.dressed, stands, size, crate::shell::games::at_the_table(ui, stage.moves));
 
     let shaped = if chosen == Kind::Holdem { Shaped::Oval } else { Shaped::Blackjack };
     table(&painter, camera, [0.0, 0.0], WIDE, if shaped == Shaped::Oval { DEEP * 0.92 } else { DEEP }, HIGH, shaped, color, lit, true);

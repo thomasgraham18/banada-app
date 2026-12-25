@@ -396,7 +396,7 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
             y += options_room;
             if let (Some(offer), Some((galleys, _))) = (offer, notes) {
                 if tip.is_none() {
-                    bet::paint_notes(ui, fit, middle - width / 2.0, y, galleys);
+                    bet::paint_notes(ui, fit, middle, y, galleys);
                     y += notes_tall;
                 }
                 let mut pressed = None;
