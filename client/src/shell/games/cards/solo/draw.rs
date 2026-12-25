@@ -58,7 +58,11 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     solo.scene.roomy = {
         let left = &solo.bets.on[0];
         let empty = left.main == 0 && left.sides.iter().all(|&n| n == 0);
-        solo.show.as_ref().map_or(empty, |s| s.hands.iter().all(|h| h.spot != 0) && (empty || s.stage < At::Cleared))
+        solo.show.as_ref().map_or(empty, |s| {
+            // A split row from another place can reach over there too.
+            let at: Vec<_> = (0..s.hands.len()).map(|h| s.at(h)).collect();
+            s.hands.iter().all(|h| h.spot != 0) && (empty || s.stage < At::Cleared) && places.leaves_the_column(&at)
+        })
     };
     full_table::felt_toys(ui, places, &mut solo.scene, false);
     solo.scene.box_look = solo.swap.look(&save.table, betting, time);
