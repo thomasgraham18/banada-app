@@ -32,6 +32,7 @@ Semantic Versioning.
 - **New icons:** a neon block for each app, in its own colour. Banada is blue with an igloo, Banada Admin purple with a lookout tower, Banada Panel orange with a server.
 
 ### Fixed
+- The results line above the Igloo 21 table shows your last five and no longer runs into "You win" or "You lose".
 - E answers Mr. Walrus's insurance question again. "No thanks" is on S, so a Space pressed in a hurry can't answer for you.
 - **Mr. Walrus at Igloo 21 only speaks in words:** his old made-up noises at the table are gone.
 - Someone just starting out bets 5, 10 and 25 shells at Igloo 21: a village's earnings no longer set chips the purse can't pay for, at your own table or in games with friends.
