@@ -114,10 +114,12 @@ impl Sweep {
 }
 
 /// The top card of the discard pile, when it is empty (units).
-fn spot(places: &Places) -> Rect {
+pub(super) fn spot(places: &Places) -> Rect {
     let w = places.dealer_card(2, 0).width() * 0.82;
-    let centre = places.cx - places.pick(292.0, 205.0);
-    Rect::from_min_size(pos2(centre - w / 2.0, places.yb + places.pick(50.0, 34.0)), vec2(w, w * 1.4))
+    // On the narrow, high friends' table the rules stand on the left.
+    let out = if places.crowd && places.narrow() && places.tall() { places.pick(230.0, 145.0) } else { places.pick(292.0, 205.0) };
+    let centre = places.cx - out;
+    Rect::from_min_size(pos2(centre - w / 2.0, places.yb + places.pick(34.0, 16.0)), vec2(w, w * 1.4))
 }
 
 /// The tray, and `count` cards lying in it.
