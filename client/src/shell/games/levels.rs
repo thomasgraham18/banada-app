@@ -122,8 +122,9 @@ pub(in crate::shell) fn rank_tag_width(painter: &Painter, size: f32, standing: &
 pub struct Levels {
     /// The page asks "really?" before a prestige.
     confirming: bool,
-    /// "Buy as many as I can" was pressed, and takes most of the shells.
-    buying: bool,
+    /// A buy that takes most of the shells is being asked about; `Some(true)`
+    /// when "Buy one level" was pressed, `Some(false)` for "as many as I can".
+    buying: Option<bool>,
     /// Mr. Walrus's two envelopes, while a Master is at them.
     scene: scene::Envelopes,
     /// The level the slider looks ahead to, and when it was last moved.
@@ -134,7 +135,7 @@ pub struct Levels {
 
 impl Levels {
     pub fn left(&mut self) {
-        (self.confirming, self.buying) = (false, false);
+        (self.confirming, self.buying) = (false, None);
         self.scene = Default::default();
         self.peek = None;
         self.climb = Default::default();

@@ -90,7 +90,7 @@ struct State {
     fresh: bool,
     /// Which of the names are suggested.
     ideas: usize,
-    /// "Buy many" takes most of the shells: asked first.
+    /// A buy, of one level or many, takes most of the shells: asked first.
     asking: bool,
     burst: Option<f64>,
 }
@@ -981,14 +981,28 @@ fn mine(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, own: &OwnFoot, s
         return;
     }
     let buy = format!("Buy {}", own.most);
+    // Where "Level up" would buy it: only one level can be, so it is the buy.
+    let one = own.most == 1;
     if state.asking && own.leaves.is_some() {
         let price = own.most_price.words();
-        let (yes, no) = ([Part::Words(&buy), shell(), Part::Words(&price)], [Part::Words("Not now")]);
+        let (words, name) = if one { ("Level up", "Yes, level up") } else { (buy.as_str(), "Buy them all") };
+        let (yes, no) = ([Part::Words(words), shell(), Part::Words(&price)], [Part::Words("Not now")]);
         let leaves = own.leaves.map(|l| (kit::pal::coral(), String::new(), format!("Leaves you {}", l.count())));
-        match row(ui, fit, x, y, wide, &[(Kind::Call, "Buy them all", &yes, true, leaves), (Kind::Key(amber), "Not now", &no, true, None)]) {
-            Some(0) => (*pressed, state.asking) = (Some(Pressed::BuyMost), false),
-            Some(_) => state.asking = false,
-            None => {}
+        let mut keys: [Choice; 2] = [(Kind::Call, name, &yes, true, leaves), (Kind::Key(amber), "Not now", &no, true, None)];
+        // "Not now" takes the side that was pressed: pressed twice, nothing is bought.
+        if one {
+            keys.swap(0, 1);
+        }
+        if let Some(hit) = row(ui, fit, x, y, wide, &keys) {
+            state.asking = false;
+            if (hit == 0) != one {
+                if one {
+                    *pressed = Some(Pressed::LevelUp);
+                    state.cheer(ui.input(|i| i.time));
+                } else {
+                    *pressed = Some(Pressed::BuyMost);
+                }
+            }
         }
         return;
     }
@@ -1006,6 +1020,7 @@ fn mine(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, own: &OwnFoot, s
         all.push((Kind::Key(amber), "Buy as many as I can", parts, false, Some((amber, String::new(), price.clone()))));
     }
     match row(ui, fit, x, y, wide, &all) {
+        Some(0) if one && own.leaves.is_some() => state.asking = true,
         Some(0) => {
             *pressed = Some(Pressed::LevelUp);
             state.cheer(ui.input(|i| i.time));
