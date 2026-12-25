@@ -266,6 +266,11 @@ impl CardData {
     }
 }
 
+/// The achievements earned that this build knows.
+fn earned(feats: &[String]) -> Vec<Feat> {
+    Feat::ALL.iter().copied().filter(|f| feats.iter().any(|w| w == f.word())).collect()
+}
+
 fn uncapital(words: &str) -> String {
     let mut chars = words.chars();
     chars.next().map(|c| c.to_lowercase().chain(chars).collect()).unwrap_or_default()

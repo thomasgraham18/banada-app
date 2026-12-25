@@ -5,7 +5,7 @@
 use banada_ui::tip::Tip as _;
 use banada_core::buddy::{Stage, Standing, NAME_CHARS};
 use banada_ui::{
-    badge,
+    badge::{self, Badge},
     buddy::{paint_stage, Dressed},
     buddy3d,
     fit::soft,
@@ -112,8 +112,8 @@ pub fn draw(ui: &mut egui::Ui, s: &Shown, rect: Rect, draft: &mut Draft, state: 
     };
     let rank = look.rank;
     if known {
-        let master = rank.is_master();
-        badge::paint(ui.painter(), badge_at, badge::beast(rank.prestige), badge::tier(rank.top_level(), master), None);
+        let standing = Standing { level: rank.top_level(), prestige: rank.prestige, envelope: rank.envelope, ..Standing::default() };
+        badge::paint(ui.painter(), badge_at, Badge::of(&standing, look.branch()), None);
     }
 
     let dressed = look.dressed(draft.base.natural);
@@ -196,7 +196,7 @@ fn name(ui: &mut egui::Ui, s: &Shown, at: Rect, draft: &mut Draft) {
     // The site would show friends another name in its place (`naming::shown`).
     let refused = banada_core::naming::refused(&look.name);
     if response.has_focus() || response.hovered() {
-        let line = if refused { kit::pal::coral() } else if response.has_focus() { style::CO } else { faint(style::CO, 0.33) };
+        let line = if refused { banada_ui::pal::coral() } else if response.has_focus() { style::CO } else { faint(style::CO, 0.33) };
         ui.painter().hline(at.x_range(), at.top() + k.l(if s.small { 46.0 } else { 80.0 }), Stroke::new(1.5, line));
     }
     // Left empty, or a word friends shouldn't read: its name stays.

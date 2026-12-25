@@ -16,7 +16,7 @@ mod today;
 mod walk;
 mod won;
 
-use banada_core::{buddy::Friend, village::Decor};
+use banada_core::buddy::Friend;
 use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed},

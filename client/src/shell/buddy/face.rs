@@ -360,7 +360,7 @@ fn rooms(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, data: &CardData
         // The badge: the same room left of it, above and below.
         let side = 71.0;
         let gap = (back.height() - side) / 2.0;
-        badge(ui, fit, Rect::from_min_size(back.min + Vec2::splat(gap), Vec2::splat(side)), standing);
+        badge(ui, fit, Rect::from_min_size(back.min + Vec2::splat(gap), Vec2::splat(side)), standing, data.dressed.branch());
         let (title, prestige, rank) = level_words(standing, data);
         let mut lines = vec![Line { words: &title, of: text_strong, units: if title.len() > 9 { 24.0 } else { 30.0 }, color: kit::pal::text(), tall: if title.len() > 9 { 27.0 } else { 33.0 } }];
         if let Some(prestige) = &prestige {
@@ -518,9 +518,9 @@ fn rooms(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, data: &CardData
 }
 
 /// The level's badge, without its number: that stands beside it.
-fn badge(ui: &egui::Ui, fit: Fit, at: Rect, standing: &Standing) {
+fn badge(ui: &egui::Ui, fit: Fit, at: Rect, standing: &Standing, branch: ranks::Branch) {
     let rect = fit.rect(at.left(), at.top(), at.width(), at.height());
-    levels::emblem(ui.painter(), rect, &levels::rank_of(standing));
+    levels::emblem(ui.painter(), rect, standing, branch, false);
 }
 
 /// How you met: four rooms, only for you.

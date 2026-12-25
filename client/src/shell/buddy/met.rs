@@ -8,7 +8,7 @@ use banada_ui::{
     buddy::{self as art, glow_color, Dressed},
     space,
     sprite::Pose,
-    text, text_strong,
+    text,
 };
 use eframe::egui::{self, pos2, vec2, Align, Layout, Rect, RichText, Sense, Stroke, Vec2};
 

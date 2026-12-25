@@ -61,7 +61,7 @@ impl Marks {
     fn paint(self, painter: &Painter, place: &lineup::Place, name: Rect) -> Option<(Rect, &'static str)> {
         let left = pos2(name.left() - self.lead(), name.center().y);
         if let Some(standing) = place.shown().filter(|_| self.tag > 0.0) {
-            levels::rank_tag(painter, left, EMBLEM, &standing);
+            levels::rank_tag(painter, left, EMBLEM, &standing, Some(place.dressed().branch()));
         }
         let bar = self.rank.and_then(|r| r.paint(painter, left + vec2(self.tag, 0.0)));
         let mut x = name.right() + MARK / 2.0;
