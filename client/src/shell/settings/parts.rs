@@ -1,5 +1,7 @@
 //! Small things this page draws that the shared pieces don't.
 
+use std::sync::Arc;
+
 use banada_ui::{
     self as kit,
     pieces::{self, Size},
@@ -15,6 +17,45 @@ pub(super) fn para(ui: &mut egui::Ui, size: Size, words: &str, of: fn(f32) -> eg
 /// The same, centred.
 pub(super) fn centred(ui: &mut egui::Ui, size: Size, words: &str, of: fn(f32) -> egui::FontId, units: f32, color: egui::Color32) -> egui::Response {
     ui.vertical_centered(|ui| para(ui, size, words, of, units, color)).inner
+}
+
+/// Thousands of lines, in letters of one width, in a box `most` high that
+/// scrolls: only the ones in sight are laid out.
+pub(super) fn long(ui: &mut egui::Ui, size: Size, words: &'static str, most: f32) {
+    let font = size.font(banada_ui::mono, 14.5);
+    let (letter, row) = ui.fonts_mut(|f| (f.glyph_width(&font, 'm'), f.row_height(&font)));
+    // Room for the scroll bar.
+    let across = ((ui.available_width() - size.px(16.0)) / letter).floor().max(8.0) as usize;
+    let id = egui::Id::unique(("settings-long", words.as_ptr() as usize, words.len(), across));
+    let lines = ui.data(|d| d.get_temp::<Arc<Vec<&'static str>>>(id)).unwrap_or_else(|| {
+        let lines = Arc::new(words.lines().flat_map(|line| wrapped(line, across)).collect::<Vec<_>>());
+        ui.data_mut(|d| d.insert_temp(id, lines.clone()));
+        lines
+    });
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        egui::ScrollArea::vertical().id_salt(id).max_height(most).min_scrolled_height(most).show_rows(ui, row, lines.len(), |ui, seen| {
+            ui.set_width(ui.available_width());
+            for line in &lines[seen] {
+                ui.add(egui::Label::new(egui::RichText::new(*line).font(font.clone()).color(kit::pal::muted())).extend());
+            }
+        });
+    });
+}
+
+/// `line` in pieces of at most `across` letters, broken at spaces where it can be.
+fn wrapped(line: &str, across: usize) -> Vec<&str> {
+    let (mut out, mut rest) = (Vec::new(), line);
+    while let Some((end, _)) = rest.char_indices().nth(across) {
+        let cut = match rest[..end].rfind(' ') {
+            Some(space) if !rest[..space].trim().is_empty() => space,
+            _ => end,
+        };
+        out.push(&rest[..cut]);
+        rest = rest[cut..].trim_start();
+    }
+    out.push(rest);
+    out
 }
 
 /// An outlined place to type: `rows` lines high, lit while typed in. `name`
@@ -53,4 +94,17 @@ pub(super) fn field(ui: &mut egui::Ui, size: Size, value: &mut String, name: &st
     );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, enabled, name));
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wrapped;
+
+    #[test]
+    fn long_lines_break_at_spaces() {
+        assert_eq!(wrapped("one two three", 8), ["one two", "three"]);
+        assert_eq!(wrapped("https://x.ca/a ok", 8), ["https://", "x.ca/a", "ok"]);
+        assert_eq!(wrapped("", 8), [""]);
+        assert_eq!(wrapped("ł ń", 8), ["ł ń"]);
+    }
 }

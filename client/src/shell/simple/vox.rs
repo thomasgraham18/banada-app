@@ -14,7 +14,14 @@ pub const VIOLET: Color32 = Color32::from_rgb(0xb4, 0x9c, 0xff);
 pub const BLUE: Color32 = Color32::from_rgb(0x6f, 0xb1, 0xff);
 pub const WARM: Color32 = Color32::from_rgb(0xff, 0xf3, 0xe0);
 pub const LINE: Color32 = Color32::from_rgb(0x5d, 0x67, 0x92);
-const GROUND: Color32 = Color32::from_rgb(7, 11, 31);
+/// For drawings in blocks outside this screen.
+pub const CORAL: Color32 = Color32::from_rgb(0xff, 0x8a, 0x7a);
+pub const PINK: Color32 = Color32::from_rgb(0xff, 0x6f, 0xb5);
+pub const GOLD: Color32 = Color32::from_rgb(0xff, 0xd1, 0x66);
+pub const WOOD: Color32 = Color32::from_rgb(0xe0, 0x92, 0x5a);
+pub const ICE: Color32 = Color32::from_rgb(0xa9, 0xe4, 0xff);
+pub const SNOW: Color32 = Color32::from_rgb(0xf2, 0xf7, 0xff);
+pub const GROUND: Color32 = Color32::from_rgb(7, 11, 31);
 
 /// Always the same numbers for the same seed, 0 to 1.
 pub struct Rng(pub u32);
@@ -118,7 +125,8 @@ pub struct Block {
     pub color: Color32,
     /// How full of its colour its sides are.
     pub fill: f32,
-    pub lit: bool,
+    /// How much of its own light its sides give, 0 to 1.
+    pub lit: f32,
 }
 
 /// Same-size blocks on one grid.
@@ -232,7 +240,7 @@ impl Blocks {
     }
 }
 
-fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     let part = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round().clamp(0.0, 255.0) as u8;
     Color32::from_rgb(part(a.r(), b.r()), part(a.g(), b.g()), part(a.b(), b.b()))
 }
@@ -377,8 +385,8 @@ impl Pen {
                 _ => 0.07,
             };
             let mut fill = mix(GROUND, color, (face.block.fill * side).min(1.0));
-            if face.block.lit {
-                fill = mix(fill, color, 0.9);
+            if face.block.lit > 0.0 {
+                fill = mix(fill, color, face.block.lit);
             }
             self.shape(&face.points, look.clear.map_or(fill, |a| fill.gamma_multiply(a)));
             let big = face.points[0].distance(face.points[2]) * self.fit.scale;
