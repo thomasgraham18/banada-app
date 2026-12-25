@@ -13,6 +13,8 @@ const CHARGE: f64 = 1.1;
 const CHARGE_AFTER: f64 = 0.18;
 /// Faster than this many chip widths a second when let go, one chip is thrown.
 const THROWN: f32 = 14.0;
+/// Coming down faster than this many chip widths a second, a chip bounces.
+const BOUNCES: f32 = 3.2;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pile {
@@ -35,6 +37,9 @@ pub struct Loose {
     bounced: bool,
     /// You have hit it up: the count of hits is its own.
     pub counted: bool,
+    /// Burst out of a pile or thrown: nothing pulls it, it lies where it
+    /// falls.
+    stays: bool,
     /// Its share of gravity: less once you have hit it up again.
     float: f32,
 }
@@ -820,6 +825,7 @@ impl Heap {
                 });
             }
             let n = out.len();
+            let mut spots = Vec::new();
             for (k, colour) in out.into_iter().enumerate() {
                 let (a, b) = (self.chance(), self.chance());
                 let height = (start + k) as f32 * lift;
@@ -835,20 +841,19 @@ impl Heap {
                         turns,
                     );
                 } else {
-                    let angle = a * std::f32::consts::TAU;
-                    let far = d * (0.8 + 1.8 * b) * force;
                     let rise =
                         (2.0 * GRAVITY * d * d * (0.25 + 0.65 * b) * (0.6 + k as f32 / n as f32))
                             .sqrt()
                             * force;
-                    self.fly(
-                        colour,
-                        h.from,
-                        height,
-                        vec2(angle.cos() * 1.7, angle.sin()) * far,
-                        rise,
-                        if b > 0.7 { 1.0 } else { 0.0 },
-                    );
+                    let to = self.clear_spot(h.from, k, (a, b), force, &spots);
+                    spots.push(to);
+                    // As long as it is in the air, bounce and all.
+                    let g = d * GRAVITY;
+                    let down = (rise * rise + 2.0 * g * height).sqrt();
+                    let hop = if down > d * BOUNCES { down * 0.24 } else { 0.0 };
+                    let speed = (to - h.from) / ((rise + down + hop) / g);
+                    self.fly(colour, h.from, height, speed, rise, if b > 0.7 { 1.0 } else { 0.0 });
+                    self.air.last_mut().expect("just thrown").stays = true;
                 }
             }
             return true;
@@ -862,6 +867,7 @@ impl Heap {
             let cap = (d * 22.0 / fast.length()).min(1.0);
             let at = self.walls.inside(h.at, d, d * 0.3);
             self.fly(h.chips[0], at, d * 0.3, fast * cap * 0.45, d * 8.5, 1.0);
+            self.air.last_mut().expect("just thrown").stays = true;
             return false;
         }
         self.land(h.chips, h.at);
@@ -884,6 +890,40 @@ impl Heap {
         }
         self.owns.retain(|o| o.1 > 0);
         Some(chips)
+    }
+
+    /// Where the `k`th chip of a pile burst at `from` is to come down: well
+    /// away, on your felt, and on no pile or other chip if there is room.
+    fn clear_spot(&self, from: Pos2, k: usize, chance: (f32, f32), force: f32, taken: &[Pos2]) -> Pos2 {
+        let d = self.d;
+        let mut best = (-1.0, from);
+        for i in 0..80 {
+            // Round and round, further out as it goes on looking.
+            let angle = (k + i) as f32 * 2.399_963 + chance.0;
+            let far = d * (1.2 + 2.8 * chance.1 + (i % 40) as f32 * 0.12) * force.min(1.8);
+            let to = from + vec2(angle.cos() * 1.4, angle.sin()) * far;
+            // The whole way there is over your felt.
+            let open = (1..=8).all(|step| {
+                let p = from + (to - from) * (step as f32 / 8.0);
+                self.walls.inside(p, d, 0.0).distance(p) < 0.5
+            });
+            if !open {
+                continue;
+            }
+            let room = self
+                .piles
+                .iter()
+                .map(|p| p.at.distance(to))
+                .chain(taken.iter().map(|p| p.distance(to)))
+                .fold(f32::MAX, f32::min);
+            if room >= d * 0.8 {
+                return to;
+            }
+            if room > best.0 {
+                best = (room, to);
+            }
+        }
+        best.1
     }
 
     fn take_pile(&mut self, at: Pos2) -> Option<Pile> {
@@ -910,6 +950,7 @@ impl Heap {
             turn_to: turns * 360.0,
             bounced: false,
             counted: false,
+            stays: false,
             float: 1.0,
         });
     }
@@ -988,7 +1029,7 @@ impl Heap {
                 .iter()
                 .map(|p| (p.at, p.chips.len() as f32 * lift))
                 .find(|(at, _)| at.distance(c.at) < d * 1.2);
-            if let Some((at, _)) = near.filter(|_| c.rise < 0.0 && c.float >= 1.0) {
+            if let Some((at, _)) = near.filter(|_| c.rise < 0.0 && c.float >= 1.0 && !c.stays) {
                 c.speed += (at - c.at) * 60.0 * dt;
                 c.speed *= 1.0 - 6.0 * dt;
             }
@@ -1011,7 +1052,7 @@ impl Heap {
             if c.rise < 0.0 && c.h <= floor {
                 let hit = -c.rise;
                 hard = Some(hard.unwrap_or(0.0).max((hit / (d * 9.0)).min(1.0)));
-                if !c.bounced && floor == 0.0 && hit > d * 3.2 {
+                if !c.bounced && floor == 0.0 && hit > d * BOUNCES {
                     (c.h, c.rise, c.bounced) = (0.0, hit * 0.24, true);
                     c.speed *= 0.5;
                 } else {
@@ -1107,6 +1148,32 @@ mod tests {
             let held = parts.iter().any(|r| r.expand(8.0).contains(*p));
             assert!(!inner && held, "{p:?}");
         }
+    }
+
+    #[test]
+    fn a_burst_pile_stays_spread_and_a_chip_put_on_another_stacks() {
+        let mut h = Heap::default();
+        let walls = heap().walls.clone();
+        h.lay(&[(0, 10)], walls, 40.0);
+        let foot = h.piles[0].at + vec2(0.0, h.d * 0.34 - h.lift() / 2.0);
+        assert!(h.grab(foot, 0.0));
+        assert!(!h.release(0.1) || h.piles.iter().all(|p| p.chips.len() < 10));
+        for _ in 0..600 {
+            h.step(1.0 / 60.0);
+        }
+        assert!(h.air.is_empty());
+        assert!(h.piles.len() >= 9 && h.piles.iter().all(|p| p.chips.len() <= 2), "{:?}", h.piles);
+        for p in &h.piles {
+            assert!(h.walls.inside(p.at, h.d, 0.0).distance(p.at) < 0.5, "{p:?}");
+        }
+        // By hand, one set on another still joins it.
+        let (chips, from, to) = (h.chips(), h.piles[0].at, h.piles[1].at);
+        let piles = h.piles.len();
+        assert!(h.grab(from, 20.0));
+        h.drag(to + vec2(h.d * 0.3, 0.0), 21.0);
+        h.drag(to + vec2(h.d * 0.2, 0.0), 22.0);
+        h.release(23.0);
+        assert!(h.piles.len() < piles && h.chips() == chips, "{:?}", h.piles);
     }
 
     #[test]
