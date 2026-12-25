@@ -163,6 +163,34 @@ impl Show {
         Show { started: true, ..Show::default() }
     }
 
+    /// The lesson's made-up hand, as `view` has it at once, with `lit` as its
+    /// best five. `deal`: your cards and the others' are dealt now; `lay`: the
+    /// shared ones are.
+    pub fn teach(&mut self, view: &TableView, mine: &Mine, lit: &[Card], (deal, lay): (bool, bool), time: f64) {
+        self.now = time;
+        self.me = Some(mine.seat);
+        self.snap(view, Some(mine));
+        self.lit = lit.to_vec();
+        // Nobody bet on this street before.
+        for tag in self.tags.iter_mut().flatten().filter(|t| **t == Tag::Raise) {
+            *tag = Tag::Bet;
+        }
+        if deal {
+            self.dealt = Default::default();
+            self.queue.push_back(Do::Wait(0.3));
+            for _ in 0..2 {
+                self.queue.extend((1..=SEATS).map(|k| (view.button + k) % SEATS).filter(|&i| !view.seats[i].out).map(Do::Deal));
+            }
+        }
+        if lay {
+            // Three, then one, then one.
+            for (i, card) in std::mem::take(&mut self.board).into_iter().enumerate() {
+                self.queue.push_back(Do::Wait(if i == 0 || i > 2 { 0.4 } else { 0.0 }));
+                self.queue.push_back(Do::Board(card, 0.17));
+            }
+        }
+    }
+
     /// Follow `view`, which must be one that is saved. True while the table is
     /// still busy showing it.
     pub fn advance(&mut self, view: &TableView, mine: Option<&Mine>, moves: bool, time: f64) -> bool {

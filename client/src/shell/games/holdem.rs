@@ -1,14 +1,10 @@
 //! Igloo Hold'em: the page, with its two sides. Solo against buddies is in
 //! `solo`; the friends' table on the site is in `friends` (the table) and
 //! `lobby` (between games). Both draw a game on `table` (from a `TableView`
-//! and the player's `Mine`); the lesson still uses `felt` and `controls`, and
-//! `words` says what those say. While a game is on, the page is a stage
+//! and the player's `Mine`), and so does the first-time `lesson`. While a game is on, the page is a stage
 //! (`tabletop`): no scrolling and no menu.
 
-mod controls;
-mod felt;
 mod friends;
-mod guide;
 mod lesson;
 mod lines;
 mod lobby;
@@ -97,7 +93,7 @@ impl Holdem {
             let learning = open && solo::SoloTable::learning(desk);
             let at_table = open && solo::SoloTable::at_table(desk);
             let among = side == Side::Friends && self.friends.has_game();
-            if at_table || among {
+            if at_table || among || learning {
                 if self.rules && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                     self.rules = false;
                 }
@@ -105,6 +101,9 @@ impl Holdem {
                 let mut whole = ui.new_child(egui::UiBuilder::new().id_salt("poker").max_rect(page));
                 let go = if among {
                     self.friends.show(&mut whole, desk, friends, self.rules, time)
+                } else if learning {
+                    self.solo.lesson(&mut whole, desk, time);
+                    None
                 } else {
                     self.solo.page(&mut whole, desk, friends, self.rules, time);
                     None
@@ -123,11 +122,8 @@ impl Holdem {
                         nav = Some(go);
                     }
                 }
-                Side::Solo if !opened.solo_holdem() => below(ui, &stage, |ui, page| locked(ui, page, &desk.name())),
-                Side::Solo => {
-                    debug_assert!(learning);
-                    self.solo.lesson(ui, desk, time);
-                }
+                // Once it is open there is a table, or the lesson at it.
+                Side::Solo => below(ui, &stage, |ui, page| locked(ui, page, &desk.name())),
             }
         });
         nav
@@ -162,7 +158,7 @@ impl Holdem {
             note: note.map(|n| (n, kit::pal::muted())),
             book: None,
         };
-        let pressed = if at_table { tt::top_row_bare(ui, stage, &row, desk.moves) } else { tt::top_row(ui, stage, &row, desk.moves) };
+        let pressed = if at_table || learning { tt::top_row_bare(ui, stage, &row, desk.moves) } else { tt::top_row(ui, stage, &row, desk.moves) };
         match pressed {
             Some(Top::AllGames) => return Some(Nav::Go(Page::GameNight)),
             Some(Top::Mode(picked)) => {

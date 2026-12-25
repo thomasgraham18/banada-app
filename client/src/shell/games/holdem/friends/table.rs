@@ -190,6 +190,7 @@ impl FriendsSide {
             tip: None,
             covered,
             card_look: desk.card_look(),
+            lesson: false,
         };
         let pressed = self.table.draw(ui, &places, &input);
         let mut nav = None;

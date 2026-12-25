@@ -136,6 +136,9 @@ pub struct Input<'a> {
     /// Something lies over the table: no key presses it.
     pub covered: bool,
     pub card_look: CardLook,
+    /// The first-time lesson's made-up hand: no chips to bet with, no print,
+    /// and what your cards make only where it is explained.
+    pub lesson: bool,
 }
 
 /// What was pressed.
@@ -230,6 +233,18 @@ impl Table {
         busy
     }
 
+    /// The lesson's hand as it is at one of its steps (`Show::teach`).
+    pub fn teach(&mut self, view: &TableView, mine: &Mine, lit: &[banada_core::holdem::Card], fresh: (bool, bool), time: f64) {
+        if fresh.0 {
+            self.deal_anew();
+        } else {
+            self.settle = true;
+            // New cards for the middle; the others lie there already.
+            self.game += u64::from(fresh.1);
+        }
+        self.show.teach(view, mine, lit, fresh, time);
+    }
+
     /// The hand's end stands on the table.
     pub fn said(&self) -> bool {
         self.show.stage() == Stage::Said && !self.show.busy()
@@ -289,16 +304,22 @@ impl Table {
         self.scene.shoe(ui.painter(), places);
         self.scene.dusk(ui.painter(), places);
         let legal = your_turn(input, &self.show);
-        self.stack(ui, places, input, legal);
-        self.print(ui, places, input);
+        // In the lesson only the big keys answer.
+        let bets = legal.filter(|_| !input.lesson);
+        self.stack(ui, places, input, bets);
+        if !input.lesson {
+            self.print(ui, places, input);
+        }
         self.seats(ui, places, input);
         self.bets(ui, places, input);
         self.board(ui, places, input);
         self.pot(ui, places, input);
-        self.ring(ui, places, input, legal);
+        self.ring(ui, places, input, bets);
         self.cards(ui, places, input);
         self.mine_chips(ui, places, input);
-        self.holding(ui, places, input);
+        if !input.lesson || !self.show.lit().is_empty() {
+            self.holding(ui, places, input);
+        }
         pressed = pressed.or(self.keys(ui, places, input, legal));
         self.words(ui, places, input);
         pressed = pressed.or(self.corner(ui, places, input, legal));
