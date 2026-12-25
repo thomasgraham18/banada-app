@@ -59,6 +59,12 @@ const DRAW={
     if(b){D.shape(.5,.2,1,spade(.32),C.warm);D.stack(.24,h,.3,4,C.cyan);D.stack(.52,h,.22,6,C.gold);D.stack(.2,h,.62,2,C.coral);
       D.back(.54,h,.74,.27,.42);D.back(.84,h,.74,.27,.42);}
     else{D.back(.72,h,.3,.46,.74);D.stack(.3,h,.7,3,C.gold,.2,.18);}},
+  // an upright board: igloo blocks for pegs, a gold chip on its way down, the slots at its foot
+  plinko(D){const c=C.ice,b=D.big;D.box(-.06,1.06,0,.1,.42,.86,c,{f:[.6,.42,.26],glow:1});D.box(0,1,.1,1.3,.5,.66,c,{f:[.6,.16,.26],glow:1});
+    const n=b?5:3,S=b?[C.gold,C.violet,C.mint,C.violet,C.gold]:[C.gold,C.mint,C.gold];for(let i=0;i<n;i++)D.quad([(i+.1)/n,(i+.9)/n],[.14,b?.28:.34],.66,S[i]);
+    const p=b?.05:.085,peg=(u,v)=>D.box(u-p,u+p,v-p,v+p,.66,.66+p,C.snow,{f:[.98,.85,.5],fill:'#d4eeff',k:.5});
+    if(b){for(const u of [.14,.38,.62,.86])peg(u,.46);for(const u of [.26,.5,.74])peg(u,.7);for(const u of [.38,.62])peg(u,.94);D.box(.71,.93,1,1.22,.68,.76,C.gold,{lit:1});}
+    else{for(const u of [.22,.78])peg(u,.56);peg(.36,.98);D.box(.56,.88,.84,1.16,.68,.78,C.gold,{lit:1});}},
   // the stall: a counter, posts, and a stepped awning in stripes with snow on it
   market(D){const c=C.mint,b=D.big,w=C.amber;
     D.box(.06,.16,.0,.98,.06,.16,w,{f:[.6,.45,.3]});
@@ -126,7 +132,7 @@ const DRAW={
 const EMBLEM={
   cards:['..#..','.###.','#####','#.#.#','..#..'],dice:['##.##','##.##','.....','##.##','##.##'],chess:['#.#.#','#####','.###.','.###.','#####'],
   fleet:['..#..','..##.','..#..','#####','.###.'],draw:['...##','..###','.###.','###..','##...'],fourinarow:['....#','...#.','..#..','.#...','#....'],
-  board:['..#..','.###.','#####','.#.#.','.###.']};
+  board:['..#..','.###.','#####','.#.#.','.###.'],plinko:['..#..','.....','.#.#.','.....','#.#.#']};
 const METAL={gold:C.gold,silver:C.silver,bronze:C.bronze};
 for(const m in METAL)for(const g of ['cup',...Object.keys(EMBLEM)])DRAW[`trophy-${g}-${m}`]=D=>DRAW.trophy(D,METAL[m],g);
 
