@@ -36,6 +36,7 @@ pub mod processes;
 pub mod pc;
 pub mod pc_watch;
 pub mod playtime;
+pub mod quit;
 pub mod pretend;
 pub mod report;
 pub mod rooms;
