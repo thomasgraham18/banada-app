@@ -7,8 +7,18 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+<!-- release: big -->
+
+### Changed
+- **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
+- Igloo 21: the Rules list the keys at the solo and friends' tables.
+
 ### Added
 - **Big wins at the friends' table:** your own wins count up and burn there too, Mr. Walrus turns his card slowly when a lot of yours is riding, and rare hands you win with friends go in your book.
+- **A blackjack's cards glow** gold at Igloo 21 while the chips burst.
+
+### Fixed
+- The sharp crack in Igloo 21's room sound and in the campfire on Home is gone. The rest of the fire sounds as it did.
 
 ## [0.130.0] - 2026-12-24
 
