@@ -242,7 +242,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
             // What flies off does so where it stood.
             dust.lying = 0.0;
         }
-        stage.stand_buddy(moment.dressed, scene::PAL, moment.now().1, dust, |painter, _| moment.paint(painter));
+        stage.stand_buddy(moment.dressed, scene::PAL, moment.now().1, dust, !moment.lies(), |painter, _| moment.paint(painter));
     }
     if let Some(me) = places.first().filter(|_| first == 1) {
         let name = stage.home_name(igloo.uses(Item::PaperStar));

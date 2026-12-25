@@ -8,7 +8,7 @@ use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed},
     fit::Fit,
-    sprite::{Play, Pose, Room},
+    sprite::{Play, Pose},
 };
 use eframe::egui::{self, pos2, vec2, Painter, Pos2, Rect, Stroke, Vec2};
 
@@ -76,9 +76,6 @@ pub(super) fn show(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Rect, l
     })
 }
 
-/// How far from its feet its middle is when it lies on its back, of its size.
-const LIES: f32 = 0.45;
-
 /// Room to spare over the buttons for one on its side, of its size.
 const SPARE: f32 = 0.04;
 
@@ -89,10 +86,34 @@ fn steps_back(act: &Act) -> bool {
     act.angle.abs() > 0.3 || act.lift > 0.0 || act.x != 0.0 || matches!(act.extra, Some(potter::Extra::Block { .. }))
 }
 
+/// Where it lies in the snow, its middle, and how large it is then: between
+/// the buttons in the middle of the floor.
+fn in_the_snow(d: &Dressed, stands: &face::Stands) -> (Pos2, f32) {
+    /// It is not flat: this much of it is seen higher than the ground it is on.
+    const THICK: f32 = 0.15;
+    let (ground, size) = stands.back();
+    let (angle, back) = potter::LAID;
+    let large = buddy3d::lying(d, angle, back).size() + Vec2::splat(2.0 * SPARE);
+    let room = stands.room();
+    let clear = room.keys.map_or(room.walls, |(clear, _)| clear);
+    let floor = stands.floor();
+    let size = size.min(clear.span() / large.x).min(floor.span() / (1.0 - THICK) / large.y);
+    (pos2(ground.x, floor.center().min(floor.max - large.y / 2.0 * size)), size)
+}
+
 /// Where its feet are in the middle of `act`, from `ground`: clear of the
 /// walls, the words and the buttons. And its size: turned over it can be too
 /// large to fit between them.
 fn placed(d: &Dressed, act: &Act, stands: &face::Stands, ground: Pos2, size: f32) -> (Pos2, f32) {
+    if act.lies > 0.0 {
+        let (middle, small) = in_the_snow(d, stands);
+        let (angle, back) = potter::LAID;
+        let own = egui::lerp(size..=small, act.down());
+        let to = middle - buddy3d::lying(d, angle, back).center().to_vec2() * small;
+        // It comes down between the buttons once it is narrow enough for that.
+        let down = act.down();
+        return (pos2(egui::lerp(ground.x..=to.x, down), egui::lerp(ground.y..=to.y, down * down)), own);
+    }
     let still = act.angle == 0.0 && act.lift == 0.0 && act.x == 0.0 && act.scale == Vec2::splat(1.0);
     let outline = buddy3d::outline(d);
     // How far it is from standing upright. Leaning a little is nothing.
@@ -116,9 +137,7 @@ fn placed(d: &Dressed, act: &Act, stands: &face::Stands, ground: Pos2, size: f32
     let k = size / stands.rest().1;
     let over = if act.over { -act.angle.sin() * 0.45 * size } else { 0.0 };
     let x = over + (act.x * k - over).clamp(-0.03 * size, 0.03 * size);
-    // On its back it lies to one side of its feet: it keeps to the middle.
-    let down = act.angle.sin().max(0.0).powi(2);
-    let foot = ground + vec2(x, -act.lift * k) - vec2(LIES, 0.06) * size * down;
+    let foot = ground + vec2(x, -act.lift * k);
     if still {
         return (foot, size);
     }
@@ -127,7 +146,7 @@ fn placed(d: &Dressed, act: &Act, stands: &face::Stands, ground: Pos2, size: f32
     by.x = parts.iter().map(|p| stands.off_the_wall(*p)).fold(0.0, |a: f32, b| if b.abs() > a.abs() { b } else { a });
     by.y = parts.iter().map(|p| stands.top() - p.y).fold(0.0, f32::max);
     // With some room to spare on its side, where its ears and its hat still sway.
-    let spare = vec2(0.0, SPARE * size * if act.over { turned } else { down });
+    let spare = vec2(0.0, SPARE * size * if act.over { turned } else { 0.0 });
     by.y -= parts.iter().map(|p| stands.under(*p + by + spare, 0.05 * size)).fold(0.0, f32::max);
     (foot + by, size)
 }
@@ -165,7 +184,7 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, stands: &face::St
         kit::smooth::next(ui.ctx());
     } else if moves && buddy.mood == Mood::UpToDate && !asleep {
         act = buddy.act(time, d, size).on_card();
-        (pose.angle, pose.scale, pose.flip, pose.play) = (act.angle, act.scale, act.turned, act.play);
+        (pose.angle, pose.lies, pose.scale, pose.flip, pose.play) = (act.angle, act.lies, act.scale, act.turned, act.play);
         ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
     } else if moves {
         // It stays on the spot.
@@ -192,20 +211,18 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, stands: &face::St
     let aside = ui.ctx().animate_value_with_time(ui.scope_id().with("aside"), aside / size, 0.25) * size;
     let ground = ground - vec2(aside, 0.0);
     let (foot, size) = placed(d, &act, stands, ground, size);
-    pose.room = Some(Room { busy: act.habit.is_some(), ..stands.room() });
+    (pose.room, pose.busy) = (Some(stands.room()), act.habit.is_some());
     // The ring of its aura stays on the snow.
     pose.up = (ground.y - foot.y).max(0.0);
     // What it made keeps clear of the wall and the buttons, too: it lies
     // where the buddy steps back to, and stays there.
     let (behind, made) = stands.back();
-    let home = match act.extra {
-        // All of it on the floor, not over its front edge.
-        Some(potter::Extra::Angel(_)) => pos2(behind.x - LIES * made, (behind.y - 0.06 * made).min(painter.clip_rect().bottom() - (potter::ANGEL + 0.03) * made)),
-        Some(potter::Extra::Snowball { .. }) => behind - vec2(0.2 * made, 0.0),
-        Some(potter::Extra::Block { .. }) => behind,
-        _ => stood,
+    let (home, made) = match act.extra {
+        Some(potter::Extra::Angel(_)) => in_the_snow(d, stands),
+        Some(potter::Extra::Snowball { .. }) => (behind - vec2(0.2 * made, 0.0), made),
+        Some(potter::Extra::Block { .. }) => (behind, made),
+        _ => (stood, size),
     };
-    let made = if home == stood { size } else { made };
     let extra = |under: bool| {
         if let Some(extra) = act.extra.filter(|e| matches!(e, potter::Extra::Angel(_)) == under) {
             potter::paint(painter, extra, home, pos2(foot.x, ground.y), made, !act.turned, buddy3d::eyes(d));
@@ -273,7 +290,7 @@ mod tests {
                     let full = stands.rest().1;
                     type At = Box<dyn Fn(f32) -> Act>;
                     let habits = (1..=9u8).map(|h| (format!("habit {h}"), Box::new(move |t: f32| BuddyUi::habit(h, t * potter::length(h) * 0.9999, full, 1.0).on_card()) as At));
-                    let tricks = Trick::ALL.into_iter().map(|trick| (format!("{trick:?}"), Box::new(move |t| BuddyUi::does(trick, t, full)) as At));
+                    let tricks = Trick::ALL.into_iter().map(|trick| (format!("{trick:?}"), Box::new(move |t| BuddyUi::does(trick, t, full).on_card()) as At));
                     for (name, at) in habits.chain(tricks) {
                         let mut before: Option<(Pos2, f32)> = None;
                         for i in 0..=60 {
@@ -282,6 +299,11 @@ mod tests {
                             let (ground, own) = if steps_back(&act) { stands.back() } else { stands.rest() };
                             let (foot, own) = placed(&d, &act, &stands, ground, own);
                             let said = format!("{species:?} {stage:?} {name} {t:.2} in {size}");
+                            // Lying down it is another shape: the next two tests.
+                            if act.lies > 0.0 {
+                                before = None;
+                                continue;
+                            }
                             for part in outline.iter() {
                                 let p = part_at(&d, &act, foot, own, *part);
                                 assert!(stands.under(p, 0.0) < 0.5, "button: {said}: {p}");
@@ -302,6 +324,32 @@ mod tests {
         }
     }
 
+    /// In the snow it lies on the floor, in front of the wall, and on top of
+    /// the angel it makes.
+    #[test]
+    fn it_lies_on_the_floor_on_its_own_angel() {
+        for &species in Species::ALL {
+            for stage in Stage::ALL {
+                let d = Dressed { stage, ..Dressed::plain(Buddy { species, ..Buddy::of("x") }) };
+                for (size, lying, line_y) in face::ROOMS {
+                    let stands = face::Stands::new(size, lying, true, line_y, &d);
+                    let act = BuddyUi::habit(8, potter::length(8) * 0.5, 100.0, 1.0).on_card();
+                    let (ground, own) = stands.back();
+                    let (foot, own) = placed(&d, &act, &stands, ground, own);
+                    let body = buddy3d::lying(&d, act.angle, act.lies);
+                    let body = Rect::from_min_max(foot + body.min.to_vec2() * own, foot + body.max.to_vec2() * own);
+                    let (snow, made) = in_the_snow(&d, &stands);
+                    let said = format!("{species:?} {stage:?} in {size}: {body} on {snow}, {made}");
+                    // The wall ends and the floor begins there (`room::big`).
+                    let wall = super::super::room::WALL * size.y;
+                    println!("{said} over the wall {:.2} high {:.2} wide {:.2}", (wall - body.top()) / body.height(), body.height() / own, body.width() / own);
+                    assert!(body.bottom() < size.y - 8.0 && body.center().y > wall, "in the air: {said}");
+                    assert!((body.center() - snow).length() < 0.06 * own && made == own, "beside its angel: {said}");
+                }
+            }
+        }
+    }
+
     /// The tail and the ears swing on after every step and trick, further than
     /// any still picture shows. Nothing of it is ever cut off at the edge.
     #[test]
@@ -312,7 +360,7 @@ mod tests {
         type Does = Box<dyn Fn(f64, f32) -> Act>;
         let acts = || {
             let habits = (1..=9u8).map(|h| (format!("habit {h}"), f64::from(potter::length(h)), Box::new(move |t: f64, size| BuddyUi::habit(h, t as f32, size, 1.0).on_card()) as Does));
-            let tricks = Trick::ALL.into_iter().map(|trick| (format!("{trick:?}"), f64::from(tricks::LENGTH), Box::new(move |t: f64, size| BuddyUi::does(trick, t as f32 / tricks::LENGTH, size)) as Does));
+            let tricks = Trick::ALL.into_iter().map(|trick| (format!("{trick:?}"), f64::from(tricks::LENGTH), Box::new(move |t: f64, size| BuddyUi::does(trick, t as f32 / tricks::LENGTH, size).on_card()) as Does));
             let plays = [Play::Special, Play::Happy, Play::Wave].map(|play| (format!("{play:?}"), 1.2, Box::new(move |t, _| Act { play: Some((play, t)), ..Act::default() }) as Does));
             habits.chain(tricks).chain(plays).collect::<Vec<_>>()
         };
@@ -338,7 +386,7 @@ mod tests {
                                 };
                                 let (ground, own) = stands.now(ui, reach);
                                 let (foot, own) = placed(&d, &act, &stands, ground, own);
-                                let pose = Pose { angle: act.angle, scale: act.scale, flip: act.turned, play: act.play.or(Some((Play::Idle, time))), room: Some(Room { busy: act.habit.is_some(), ..stands.room() }), ..Pose::default() };
+                                let pose = Pose { angle: act.angle, lies: act.lies, scale: act.scale, flip: act.turned, play: act.play.or(Some((Play::Idle, time))), room: Some(stands.room()), busy: act.habit.is_some(), ..Pose::default() };
                                 now = buddy3d::points_now(ui.ctx(), ui.layer_id(), &d, art::square(standing(&d, foot, own), own), pose);
                             });
                             drawn.textures_delta.clear();
@@ -349,7 +397,7 @@ mod tests {
                             assert!(left >= 3.0 && right <= size.x - 3.0, "cut off: {said}");
                             let (clear, key) = stands.room().keys.unwrap();
                             let deep = points.iter().filter(|p| p.x < clear.min || p.x > clear.max).map(|p| p.y - key).fold(0.0, f32::max);
-                            assert!(deep < 0.5, "behind a button: {said}");
+                            assert!(deep < 0.5, "{deep:.1} behind a button: {said}");
                             // Turning round it is the other way round at once.
                             let at = (Pos2::ZERO + by, act.turned);
                             let quick = before.replace(at).filter(|b| b.1 == at.1).map_or(0.0, |b| at.0.distance(b.0));

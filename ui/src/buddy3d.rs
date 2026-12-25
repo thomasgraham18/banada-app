@@ -24,7 +24,7 @@ use crate::{
     gpu::{self, Shot},
     lit, living,
     look::{self, LookAt},
-    model::{Held, Model, Move, Paint, Put, Rgb, Stance, Stroke, BORDER},
+    model::{Held, Lies, Model, Move, Paint, Put, Rgb, Stance, Stroke, BORDER},
     model_files::{self, Figure, Villager},
     smooth::{self, Graphics},
     sprite::{self, Play, Pose, Room},
@@ -242,13 +242,19 @@ fn draw(f: &Figure, d: &Dressed, at: At, px: [usize; 2], scale: f32, foot: [f32;
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, t): At, from: Option<(Held, f32)>, clock: Option<f64>, edge: Option<Edge>, snow: f32, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
+fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, at: At, from: Option<(Held, f32)>, clock: Option<f64>, edge: Option<Edge>, snow: f32, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
+    draw_laid(f, d, paint, at, from, Lies::default(), clock, edge, snow, px, scale, foot)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_laid(f: &Figure, d: &Dressed, paint: &Paint, (play, t): At, from: Option<(Held, f32)>, lies: Lies, clock: Option<f64>, edge: Option<Edge>, snow: f32, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
     #[cfg(test)]
     tests::PROCESSOR.with(|n| n.set(n.get() + 1));
     let w = worn(d, f);
     let things = things(&w);
     let stance = Stance {
         yaw: f.model.turn,
+        lies,
         clip: Some((&f.moves, play.clip(), t as f32)),
         from,
         without: &w.without,
@@ -337,9 +343,9 @@ fn worn_look(ctx: &Context, d: &Dressed) -> Option<LookAt> {
 
 /// What the graphics card draws on a look besides its parts: the third one's
 /// rainbow outline and its stars.
-pub(crate) fn extras(model: &Model, look: Option<LookAt>, yaw: f32, held: &Held, scale: f32, foot: [f32; 2]) -> (Option<f32>, Vec<Stroke>) {
+pub(crate) fn extras(model: &Model, look: Option<LookAt>, yaw: f32, lies: Lies, held: &Held, scale: f32, foot: [f32; 2]) -> (Option<f32>, Vec<Stroke>) {
     match look.filter(|l| l.look == 3) {
-        Some(l) => (Some(l.t), model.stars(&l, yaw, held, scale, foot)),
+        Some(l) => (Some(l.t), model.stars(&l, yaw, lies, held, scale, foot)),
         None => (None, Vec::new()),
     }
 }
@@ -396,11 +402,12 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
     let play = pose.play;
     let pose = Pose { flip: !pose.flip, ..pose };
     let who = who(d);
+    let lies = lies(pose);
     let lights = aura.map(|(time, a)| {
         let mut at = stand(&f, rect);
         let ring = a.tidy().shape.signature() == Signature::GroundMark;
-        // Turned over in its room, its aura stays around its middle.
-        if pose.room.is_some() {
+        // Turned over in its room or lying down, its aura stays around its middle.
+        if pose.room.is_some() || pose.lies > 0.0 {
             let (sin, cos) = pose.angle.sin_cos();
             at.foot += vec2(sin, if ring { 0.0 } else { 1.0 - cos }) * 0.45 * rect.width();
         }
@@ -442,7 +449,7 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
             let held = living::hold(painter.ctx(), &who, px, &f, play.map(|(play, t)| (play.clip(), t)), (Play::Idle.clip(), 0.0), Some(living::Spot { foot: rect.min + vec2(rect.width() / 2.0, rect.height() * FEET), scale: rect.height() / SQUARE / f.model.size * if pose.flip { -1.0 } else { 1.0 }, yaw, layer: painter.layer_id(), lifted: pose.lifted, busy: busy(pose), steady: pose.room.is_some() }), step.as_ref());
             let w = worn(d, &f);
             let look = worn_look(painter.ctx(), d);
-            let stance = Stance { yaw, without: &w.without, scarf: w.scarf, look, ..Stance::default() };
+            let stance = Stance { yaw, lies, without: &w.without, scarf: w.scarf, look, ..Stance::default() };
             let paint = own_paint(d);
             let layers = f.model.layers(&paint, &stance, &held, &things(&w));
             if let Some(room) = pose.room {
@@ -456,14 +463,16 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
             }
             let kind = match lit {
                 Some(lit) => {
-                    thrown = Some((layers.clone(), lit));
+                    // Its shadow is that of how it really lies.
+                    let whole = |lies| f.model.layers(&paint, &Stance { lies, without: &w.without, scarf: w.scarf, look, yaw, ..Stance::default() }, &held, &things(&w));
+                    thrown = Some((if lies.back == 0.0 { layers.clone() } else { whole(Lies { whole: true, ..lies }) }, lit));
                     gpu::Kind::Lit { lit, shadows: (smooth::graphics() == Graphics::HighEnd).then(Vec::new) }
                 }
                 None => gpu::Kind::Plain,
             };
             // A look has its own outline, not its aura's.
             let (border, edge) = if look.is_some() { (LOOK_EDGE, None) } else { (paint.border, edge) };
-            let (rainbow, stars) = extras(&f.model, look, yaw, &held, scale, foot);
+            let (rainbow, stars) = extras(&f.model, look, yaw, lies, &held, scale, foot);
             Shot { layers, px, scale, foot, border, tint: ([0; 3], 0.0), edge, snow, fine: gpu::fineness(px, scale * f.model.size), kind, rainbow, stars }
         });
         // A little smaller where it is too wide for its room.
@@ -518,7 +527,10 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
     // The picture of its idle that it stood in as the emote began.
     let stood = moment(step(&f, Some((Play::Idle, began(play, pose.emote))))).1;
     let doing = emote.as_ref().map_or(String::new(), |(emote, t, _)| format!("{}{t:.2}/{stood:.2}", emote.word()));
-    sprite::paint_moving(painter, key, &format!("{:?}{}{doing}/{clock:?}/{snow}/{}", at.0, at.1, edge.map_or(String::new(), |e| format!("{:?}{:?}{:.0}", e.low, e.high, e.strength * 20.0))), pad, rect, pose, |[wide, high]| {
+    // Lying down it is drawn anew, in steps so a picture is kept a while.
+    let step = |v: f32| (v * 10.0).round() / 10.0;
+    let lies = if lies.back == 0.0 { Lies::default() } else { Lies { turn: step(lies.turn), back: step(lies.back), whole: false } };
+    sprite::paint_moving(painter, key, &format!("{:?}{}{doing}/{}/{}/{clock:?}/{snow}/{}", at.0, at.1, lies.turn, lies.back, edge.map_or(String::new(), |e| format!("{:?}{:?}{:.0}", e.low, e.high, e.strength * 20.0))), pad, rect, pose, |[wide, high]| {
         let point = high as f32 / (rect.height() + 2.0 * pad);
         let foot = [wide as f32 / 2.0, (pad + rect.height() * FEET) * point];
         if let Some((_, _, step)) = &emote {
@@ -531,10 +543,35 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
             let foot = [wide as f32 / 2.0, (rest_pad + rect.height() * FEET) * point + more];
             return Some(draw_step(&f, d, &own_paint(d), step, stood, edge, snow, [wide as usize, high as usize], rect.height() * point / SQUARE, foot));
         }
-        Some(draw_in(&f, d, &own_paint(d), moment(at), None, clock, edge, snow, [wide as usize, high as usize], rect.height() * point / SQUARE, foot))
+        Some(draw_laid(&f, d, &own_paint(d), moment(at), None, lies, clock, edge, snow, [wide as usize, high as usize], rect.height() * point / SQUARE, foot))
     });
     painter.add(front);
     true
+}
+
+/// How it lies in its picture, for `pose` as it is drawn (mirrored or not).
+fn lies(pose: Pose) -> Lies {
+    Lies { turn: if pose.flip { -pose.angle } else { pose.angle }, back: pose.lies, whole: false }
+}
+
+/// Where it is while it lies turned over by `angle` and laid back by `back`
+/// (`Pose::lies`), looking to the right: from the ground under its feet, in
+/// squares, down being more.
+pub fn lying(d: &Dressed, angle: f32, back: f32) -> Rect {
+    static KNOWN: LazyLock<Mutex<HashMap<String, Rect>>> = LazyLock::new(Default::default);
+    let key = format!("{}/{angle}/{back}", who(d));
+    if let Some(at) = KNOWN.lock().get(&key) {
+        return *at;
+    }
+    let at = figure(d).map_or(Rect::NOTHING, |f| {
+        let pose = Pose { flip: true, angle, lies: back, ..Pose::default() };
+        let w = worn(d, &f);
+        let stance = Stance { yaw: f.model.turn, lies: lies(pose), without: &w.without, scarf: w.scarf, clip: Some((&f.moves, Play::Idle.clip(), 0.0)), ..Stance::default() };
+        let layers = f.model.layers(&own_paint(d), &stance, &f.model.hold(&stance), &things(&w));
+        Rect::from_points(&points_of(&f, &layers, Rect::from_min_size(pos2(-0.5, -FEET), Vec2::splat(1.0)), pose))
+    });
+    KNOWN.lock().insert(key, at);
+    at
 }
 
 /// Where its points are on the screen, drawn as `layers` in the square `rect`.
@@ -549,9 +586,9 @@ fn points_of(f: &Figure, layers: &[(Arc<Model>, Vec<[f32; 4]>)], rect: Rect, pos
     points
 }
 
-/// In its room, whether it is in the middle of a habit or a trick.
+/// Whether it is in the middle of a habit or a trick.
 fn busy(pose: Pose) -> bool {
-    pose.room.is_some_and(|room| room.busy || pose.angle != 0.0 || pose.scale != Vec2::splat(1.0))
+    pose.busy || pose.room.is_some_and(|_| pose.angle != 0.0 || pose.scale != Vec2::splat(1.0))
 }
 
 /// How wide its border is on the screen.
@@ -583,7 +620,7 @@ fn kept_in(ctx: &Context, who: (&str, LayerId), room: Room, points: &[Pos2], bor
         let soft = 0.02 * room.walls.span();
         let under = points.iter().map(|p| placed(*p)).filter(|p| p.y + border > key).map(|p| {
             let x = p.x + by.x;
-            let near = (clear.min - (x - border)).max(x + border - clear.max) / soft;
+            let near = (clear.min - (x - border)).max(x + border - clear.max) / soft + 0.4;
             let much = near.clamp(0.0, 1.0);
             (p.y + border - key) * much * much * (3.0 - 2.0 * much)
         });
@@ -603,7 +640,7 @@ pub fn points_now(ctx: &Context, layer: LayerId, d: &Dressed, rect: Rect, pose: 
     let spot = living::Spot { foot: rect.min + vec2(rect.width() / 2.0, rect.height() * FEET), scale: if pose.flip { -unit } else { unit }, yaw, layer, lifted: false, busy: busy(pose), steady: pose.room.is_some() };
     let held = living::hold(ctx, &who(d), [rect.height().round() as u32; 2], &f, pose.play.map(|(play, t)| (play.clip(), t)), (Play::Idle.clip(), 0.0), Some(spot), None);
     let w = worn(d, &f);
-    let stance = Stance { yaw, without: &w.without, scarf: w.scarf, ..Stance::default() };
+    let stance = Stance { yaw, lies: lies(pose), without: &w.without, scarf: w.scarf, ..Stance::default() };
     let mut points = points_of(&f, &f.model.layers(&own_paint(d), &stance, &held, &things(&w)), rect, pose);
     let border = border_of(rect, pose);
     let foot = rect.center_bottom();
@@ -765,7 +802,7 @@ pub(crate) fn paint_fitted(painter: &Painter, key: &str, d: Option<&Dressed>, pa
         let layers = f.model.layers(&paint, &stance, &held, &things(&w));
         let foot = [fit.foot[0] + off[0], fit.foot[1] + off[1]];
         let border = if look.is_some() { LOOK_EDGE } else { fit.rim };
-        let (rainbow, stars) = extras(&f.model, look, yaw, &held, scale, foot);
+        let (rainbow, stars) = extras(&f.model, look, yaw, Lies::default(), &held, scale, foot);
         Shot { layers, px, scale, foot, border, tint: fit.tint, edge: None, snow: 0.0, fine: gpu::fineness(px, scale * f.model.size), kind: gpu::Kind::Plain, rainbow, stars }
     });
     true
