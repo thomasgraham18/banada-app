@@ -57,10 +57,11 @@ fn shell_wide(tall: f32) -> f32 {
     Sticker::Shell.size().x / Sticker::Shell.size().y * tall
 }
 
-/// The least width the purse asks for: the shell and the number at full size.
+/// The least width the purse asks for: the shell and, at full size, the wider
+/// of the number and the words over it.
 pub(super) fn wants(ui: &egui::Ui, sizes: &Sizes, save: &IglooSave) -> f32 {
     let number = ui.painter().layout_no_wrap(kit::roll::room_for(&kit::roll::written(ui.ctx(), save.shown())), sizes.digits.clone(), Color32::WHITE);
-    shell_wide(sizes.shell) + sizes.gap + number.size().x
+    shell_wide(sizes.shell) + sizes.gap + number.size().x.max(line(ui, sizes, f32::INFINITY, "YOUR SHELLS", Color32::WHITE).size().x)
 }
 
 /// One line of the purse's capitals or sentences, no wider than `room`.
