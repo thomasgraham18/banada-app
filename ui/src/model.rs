@@ -23,6 +23,7 @@ use std::{
 
 mod alive;
 mod cloth;
+pub mod solid;
 mod touch;
 
 pub use alive::Mood;

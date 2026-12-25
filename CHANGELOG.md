@@ -12,6 +12,7 @@ Semantic Versioning.
 - **Wins count up** at Igloo 21, a note higher with every chip. A big one trembles, a huge one burns, and Space or a click skips to the end.
 - **A slow turn:** with three top bets riding, Mr. Walrus turns his hidden card slowly.
 - **Rare hands:** twelve ways to win have a name, such as Good Catch for three sevens, and a little book keeps the ones you found. They bring no shells.
+- **Emotes at Igloo 21:** right-click your buddy at the solo table for a wheel of eight moves, from a fist pump to a spin and a bow. Click one, or hold, slide and let go.
 
 ## [0.120.0] - 2026-12-24
 

@@ -16,6 +16,7 @@ mod cards;
 pub(super) mod chips;
 pub(super) mod count;
 mod draw;
+pub(super) mod emotes;
 pub(super) mod drag;
 pub(super) mod flights;
 pub(super) mod ice;

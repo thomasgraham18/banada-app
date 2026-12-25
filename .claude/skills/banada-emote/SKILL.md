@@ -5,7 +5,7 @@ description: Use when Thomas names a move, dance or reaction for the buddies, fo
 
 # A new emote
 
-> **Draft, December 24, 2026.** Written while the first emotes were still being made. The filming and the traps are tried. The wheel doesn't exist in the app yet, and Thomas hasn't approved the first six. Read `banada-buddy-emotes.md` in project memory for how far that is, and correct this page when they are done.
+> **State, December 25, 2026.** The moves are app code (`ui/src/emote.rs`) and the wheel works at the solo Igloo 21 table, on a branch that waits for its build. Read `banada-buddy-emotes.md` in project memory for what Thomas has and hasn't approved.
 
 Thomas names a move. You hand back a film of real buddies doing it, one of each body type. After their yes it goes on the wheel, or plays by itself at the right moment.
 
@@ -43,8 +43,9 @@ One emote is written once, in code, on the joints every buddy shares. No new mod
 
 ## Writing and filming it
 
-- `ui/examples/emotes.rs` is the sketching tool: a name in `long` (seconds) and in `pose`. If it isn't on main, memory names the branch. Turns are in radians: x nods forward, y turns, z tilts. `held` gives an in, a hold and an out. `hop` gives crouch and height.
-- `cargo run --release -p banada-ui --example emotes -- <emote> <pixels> <name:age>...`, age 0 to 3, writes raw rgb24 frames side by side, 60 a second:
+- The moves live in `ui/src/emote.rs`: a variant of `Emote` with its `name` (what the wheel calls it, our own), `word`, `long` (seconds) and `peak` (the moment for its picture on the wheel), and a branch in `pose`. Turns are in radians: x nods forward, y turns, z tilts. `held` gives an in, a hold and an out. `hop` gives crouch and height.
+- A paw that has to be at a place on the buddy (forehead, chin, chest) is never given as angles. Add a line to `reaches` with `find`: the place is in eye distances from the middle between the eyes, plus how far in front.
+- `ui/examples/emotes.rs` films it with the app's own code, raw rgb24 frames side by side, 60 a second, age 0 to 3:
 
 ```
 cargo run --release -p banada-ui --example emotes -- pump 360 yeti:2 fox:2 penguin:2 bear:0 |
@@ -61,11 +62,28 @@ cargo run --release -p banada-ui --example emotes -- pump 360 yeti:2 fox:2 pengu
 - `root` lifts everything. `body` leaves the feet where they are.
 - Scarves, capes, ears and tails swing by themselves. Don't animate cloth.
 
+## Clipping: always on, never by hand
+
+The models have nothing solid in them, so a move written as angles puts arms through bellies and heads. `ui/src/model/solid.rs` fixes that for every buddy and every emote, and `Routine::make` in `emote.rs` always runs it:
+
+- `Solids::of(model)` works out an egg round each body part (wings and tails too) and balls along the forearms, paws, shins and feet. `.wearing(model, worn)` adds an egg round each hat, pair of glasses, crown or scarf the buddy has on.
+- `Solids::calmly` turns arms and legs out of the body, out of each other and out of what is worn in every frame, as little as it takes, and holds each frame close to its neighbours. If a paw still turns much more sharply than the move as written, it tries again more firmly.
+
+Don't tune angles per buddy to dodge a belly. Check after writing or changing an emote (two minutes an age):
+
+    cargo run --release -p banada-ui --example emotes -- check 2
+    cargo run --release -p banada-ui --example emotes -- check 2 dressed
+
+It runs every emote on every kind at that age (0 to 3), plain or in a hat, glasses and a crown, and lists the deepest overlap and the sharpest turn before and after, with TWITCH on a move that still twitches. A buddy is about 20 units tall: under 0.3 can't be seen. On 2026-12-25 eight of 280 stayed between 0.3 and 0.8 at the grown age, mostly the T. rex, whose arms grow out of its chest.
+
+Not covered yet: the upper arm near the shoulder. `raw` after the names in the film command leaves the fix off, for a before-and-after.
+
 ## Into the app
 
-Not built yet. What is decided: the wheel opens with a right click on your own buddy only, because a right click on a chip takes it off the bet. Six is enough. The solo Igloo 21 table first, friends seeing it later. How a move reaches the buddy already exists: `Pose::dance` in `ui/src/buddy3d.rs`.
-
-When you build it, check: it stops cleanly when a card is dealt or the page changes, it stands still with animations off and with Graphics on Potato, it never covers a bet or a button, every one of the kinds in `Species::ALL` does it at all four ages, and hats, glasses and scarves stay on.
+- `Pose::emote = Some((emote, seconds))` makes any buddy drawn with `paint_buddy` do it. It takes a second or two to work an emote out for one buddy in what it wears, on a thread of its own: `buddy3d::emote_warm` starts all of the wheel's, `emote_ready` says when one can play. Until then the buddy just stands.
+- The wheel is `client/src/shell/games/full_table/emotes.rs`: `Emotes::hear` (the right click on your buddy, and what it does now) and `Emotes::wheel`. Solo's table calls both where it draws your buddy (`cards/solo/draw.rs`, `me`). It opens with a right click on your own buddy only, because a right click on a chip takes it off the bet. Friends seeing it comes later.
+- A new emote for the wheel goes into `Emote::WHEEL`, which has eight places.
+- The wheel is off where nothing may move (`Desk::moves`). It never touches a bet, a card or the save: the test in `cards/solo/tests.rs` holds that.
 
 ## Before you show it
 

@@ -66,6 +66,8 @@ pub(super) struct Solo {
     /// A bet was dealt and not yet put back for the next hand.
     owes: bool,
     scene: ft::Scene,
+    /// The emote wheel, and what your buddy does when asked.
+    pub emotes: ft::emotes::Emotes,
     /// The table as last laid out: where a tip flies.
     places: Option<Places>,
     /// The shoe's last swap, or the one going on.
@@ -120,6 +122,7 @@ impl Default for Solo {
             third: super::third_now(),
             owes: false,
             scene: Default::default(),
+            emotes: Default::default(),
             places: None,
             swap: Default::default(),
             show: None,
@@ -801,7 +804,11 @@ impl Cards {
                 self.solo.helped = false;
                 self.solo.dropped(dropped, desk.igloo.get());
             }
-            Pressed::Deal => self.deal_bets(desk, rules::fresh_seed),
+            Pressed::Deal => {
+                // Cards are coming: your buddy stands for them.
+                self.solo.emotes.stop();
+                self.deal_bets(desk, rules::fresh_seed);
+            }
             Pressed::Ask => self.ask(desk),
             Pressed::Tip(chips, from) => self.tip(desk, chips, from, time),
             Pressed::Gift => {

@@ -409,8 +409,8 @@ impl Cards {
             self.rules = false;
         }
         self.book_keys(ui);
-        // While the rules are read, or the book, keys play nothing.
-        crate::shell::games::full_table::rack::keys_off(ui.ctx(), self.rules || self.book);
+        // While the rules, the book or the emote wheel is open, keys play nothing.
+        crate::shell::games::full_table::rack::keys_off(ui.ctx(), self.rules || self.book || self.solo.emotes.is_open());
         let mut nav = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             let page = ui.max_rect();

@@ -195,7 +195,11 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
         pose.scale = vec2(1.03, 0.95);
     }
     let stands = buddy::standing(&d, foot, size);
+    // What it does when asked: the wheel opens with a right click on it.
+    let square = Rect::from_min_size(pos2(stands.x - size / 2.0, stands.y - size), Vec2::splat(size));
+    pose.emote = solo.emotes.hear(ui, square, &d, frame.desk.moves, frame.time);
     art::paint_buddy(ui.painter(), &d, stands, size, pose);
+    solo.emotes.wheel(ui, &d, frame.time);
 }
 
 /// A sentence in the strip under the title.
