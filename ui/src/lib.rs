@@ -9,6 +9,7 @@
 pub mod aura;
 pub mod backdrop;
 pub mod badge;
+pub mod blocks;
 pub mod brick_art;
 pub mod buddy;
 pub mod buddy3d;
