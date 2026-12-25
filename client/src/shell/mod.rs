@@ -31,7 +31,7 @@ mod test_control;
 mod test_village;
 mod wrapped;
 
-use crate::services::{brick_sounds, card_sounds, clicks, igloo_sound, island_sounds, place_sounds, table_music, voices};
+use crate::services::{brick_sounds, card_sounds, clicks, igloo_sound, island_sounds, place_sounds, plinko_sounds, table_music, voices};
 use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews, visit::Treat};
 use banada_ui::{self as kit, space, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
@@ -89,6 +89,8 @@ pub enum Page {
     Igloo21,
     Holdem,
     Bricks,
+    /// Chips falling through igloo blocks (from the game room).
+    Plinko,
     /// Levels and prestige, bought with shells.
     Levels,
     /// The game room: chess, the board game and the small games.
@@ -562,6 +564,7 @@ impl App {
             Page::PolarPulse => "polar-pulse",
             Page::Igloo21 => "igloo-21",
             Page::Bricks => "brick-by-brick",
+            Page::Plinko => "plinko",
             Page::Levels => "levels",
             Page::Holdem => "igloo-holdem",
             Page::GameNight => "game-night",
@@ -585,6 +588,7 @@ impl App {
             "polar-pulse" => Some(Page::PolarPulse),
             "igloo-21" => Some(Page::Igloo21),
             "brick-by-brick" => Some(Page::Bricks),
+            "plinko" => Some(Page::Plinko),
             "levels" => Some(Page::Levels),
             "igloo-holdem" => Some(Page::Holdem),
             "game-night" => Some(Page::GameNight),
@@ -903,7 +907,7 @@ impl App {
         // At a card table, so that its music can step back.
         let has_music = match self.page {
             Page::Igloo21 => table_music::HAVE || igloo_sound::has_song(),
-            Page::Holdem => table_music::HAVE,
+            Page::Holdem | Page::Plinko => table_music::HAVE,
             _ => false,
         };
         let playing_cards = !self.hidden && has_music && !settings.skip_table_music;
@@ -1249,7 +1253,7 @@ impl App {
 
 /// A page of the buddy's games and shops.
 fn is_game(page: Page) -> bool {
-    matches!(page, Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::SnowRun | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket)
+    matches!(page, Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::SnowRun | Page::Bricks | Page::Plinko | Page::Levels | Page::Pantry | Page::SnowMarket)
 }
 
 /// Notes a frame that took so long the window didn't respond (a file dialog
@@ -1333,6 +1337,7 @@ impl eframe::App for App {
         let at_igloo = !self.hidden && self.page == Page::Igloo21;
         card_sounds::tick(ctx, notch, at_igloo);
         brick_sounds::tick(ctx, notch);
+        plinko_sounds::tick(ctx, notch);
         island_sounds::tick(ctx, notch);
         let card_notch = notch;
         let looking = ctx.input(|i| i.focused && i.viewport().minimized != Some(true));
@@ -1342,7 +1347,7 @@ impl eframe::App for App {
         // Igloo 21 has a song of its own, where this build has it.
         let free = looking && !s.skip_table_music && self.media.playing().is_none();
         let music = free.then(|| s.music_volume.unwrap_or(card_sounds::USUAL_NOTCH));
-        let at_table = !self.hidden && (self.page == Page::Holdem || (at_igloo && !igloo_sound::has_song()));
+        let at_table = !self.hidden && (matches!(self.page, Page::Holdem | Page::Plinko) || (at_igloo && !igloo_sound::has_song()));
         table_music::tick(ctx, music.filter(|_| at_table));
         let room = (looking && !s.skip_room_sound).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         let shown = at_igloo && ctx.input(|i| i.viewport().minimized != Some(true));
@@ -1506,17 +1511,21 @@ impl eframe::App for App {
             return;
         }
         // Keys, clicks or the mouse moving on a game is playing with the buddy.
-        if matches!(self.page, Page::GameNight | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels)
+        if matches!(self.page, Page::GameNight | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Plinko | Page::Levels)
             && ui.input(|i| i.focused && !i.events.is_empty())
         {
             self.buddy.at_play(&mut self.settings, &mut self.notes);
         }
-        if matches!(self.page, Page::GameNight | Page::Fair | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
+        if matches!(self.page, Page::GameNight | Page::Fair | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Plinko | Page::Levels | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
             self.go(Page::Home);
         }
         // A game or shop that has not opened yet (the page open last time).
         if !buddy::Opened::of(&self.settings.get().buddy).has(self.page) {
             self.go(Page::Buddy);
+        }
+        // Plinko waits for the owner's tick, also when it was open last time.
+        if self.page == Page::Plinko && !self.games.room.plinko_open() {
+            self.go(Page::GameNight);
         }
 
         self.wrapped.refresh(self.settings.get());
@@ -1672,7 +1681,7 @@ impl eframe::App for App {
                 nav = buddy.page(ui, cx.settings, friends, igloo, shelf, you, content.owner().unwrap_or("the owner")).or(nav);
             }
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
-            Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket => {
+            Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Plinko | Page::Levels | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
                 nav = games.show(page, ui, cx.settings, friends.others(), friends.rides(), cx.notes, moves).or(nav);
             }
