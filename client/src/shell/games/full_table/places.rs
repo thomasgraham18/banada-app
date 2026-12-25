@@ -440,7 +440,7 @@ impl Places {
 
     /// Undo, Clear, ×2, Max.
     pub fn rack_buttons(&self) -> [Rect; 4] {
-        let (bw, bh) = (self.pick(96.0, 62.0), self.pick(42.0, 30.0));
+        let (bw, bh) = (self.pick(96.0, 62.0), self.pick(42.0, 36.0));
         let end = (self.chips as f32 - 1.0) / 2.0 * self.rack_step() + self.rack_d / 2.0 + self.pick(78.0, 30.0);
         let off = self.pick(9.0, 7.0);
         let at = |x: f32, y: f32| Rect::from_min_size(pos2(x, y), vec2(bw, bh));
