@@ -7,6 +7,7 @@
 
 use banada_ui::decks::Look;
 use crate::services::voices;
+use crate::shell::buddy::lineup;
 use std::time::Duration;
 
 use banada_core::holdem::{Card, Emote, Gesture, Mine, Street, TableView, SEATS};
@@ -38,6 +39,8 @@ pub const SAID: f64 = 2.6;
 /// What is known of a taken seat beyond the cards.
 #[derive(Clone, Default)]
 pub struct Seat {
+    /// A friend's lineup key, whose card a click opens; empty: nobody's.
+    pub key: String,
     pub name: String,
     pub look: Option<Dressed>,
     /// Its tell, and since when.
@@ -436,6 +439,12 @@ impl Felt {
         if let Some(d) = &info.look {
             let (cx, foot, tall) = if tight { stage.pick((32.0, 212.0, 56.0), (18.0, 132.0, 32.0)) } else { stage.pick((46.0, 212.0, 72.0), (24.0, 132.0, 46.0)) };
             self.buddy(&faded, ui, stage, scene, info, d, stage.at(x + cx, foot), tall);
+            if !info.key.is_empty() {
+                let ground = stage.at(x + cx, foot);
+                let high = stage.at(x + cx, foot - tall).y;
+                let half = (ground.y - high).abs() * 0.5;
+                lineup::opens_card(ui, Rect::from_min_max(pos2(ground.x - half, high), pos2(ground.x + half, ground.y)), &info.key, &info.name);
+            }
         }
 
         // Two small backs while it is in the hand; open cards over the buddy,
@@ -480,7 +489,7 @@ impl Felt {
         let tag_fits = |tag: f32| tag + painter.layout_no_wrap(info.name.clone(), font.clone(), kit::pal::warm_white()).size().x <= right - at;
         if let Some(standing) = info.standing.as_ref().filter(|s| tag_fits(levels::rank_tag_width(painter, emblem, s) + 3.0)) {
             let tag = levels::rank_tag_width(painter, emblem, standing) + 3.0;
-            levels::rank_tag(painter, pos2(at, name_y), emblem, standing);
+            levels::rank_tag(painter, pos2(at, name_y), emblem, standing, info.look.as_ref().map(Dressed::branch));
             at += tag;
         }
         let color = fade(if turn { kit::pal::cyan() } else { kit::pal::text() });

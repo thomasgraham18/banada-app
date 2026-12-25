@@ -7,6 +7,8 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+<!-- release: big -->
+
 ### Changed
 - **Brick by Brick looks new:** everything fits one window, with keys for every buy and questions as cards over the ice.
   Every click knocks a brick out of the cube, and the loose ones can be stacked, thrown and juggled.
@@ -20,12 +22,20 @@ Semantic Versioning.
 - **Emotes at Igloo 21:** right-click your buddy at the solo table for a wheel of eight moves, from a fist pump to a spin and a bow. Click one, or hold, slide and let go.
 
 ### Changed
+- **New level badges:** a neon face for every prestige, in a square frame that gets richer the further you go and lights up at levels 10, 25 and 50. After the last prestige, what's in the envelope has a badge of its own.
 - The game room is down to Igloo 21, Igloo Hold'em and Brick by Brick. The other games are put away for
   more work; your trophies and saves are kept.
+- **One player card everywhere:** click your buddy on Home and you get the same card as for a friend, with Pet, Shh,
+  Change name, Hats, How we met and All about under it. The old pop-up is gone.
+- The card also opens from the boards, a friend's buddy visiting you, the friends' tables and Game Night.
 - **New icons:** a neon block for each app, in its own colour. Banada is blue with an igloo, Banada Admin purple with a lookout tower, Banada Panel orange with a server.
   It stands in the corner of each window too.
 
 ### Fixed
+- **Mr. Walrus at Igloo 21 only speaks in words:** his old made-up noises at the table are gone.
+- Someone just starting out bets 5, 10 and 25 shells at Igloo 21: a village's earnings no longer set chips the purse can't pay for, at your own table or in games with friends.
+- Mr. Walrus's face-down card is no longer dealt a second time after he peeks at it.
+- Chips flipped off your side stack at Igloo 21 can be kept in the air, the same as your bet, with the count from three.
 - **Nobody talks over anybody:** on the tour Mr. Walrus waits for your buddy to finish, and his words appear when he speaks.
 - **Your chip area at Igloo 21** no longer shows two overlapping boxes. Its edge only glows where a chip runs into it.
 - **Mr. Walrus's long lines** no longer cover the card box in smaller windows.
