@@ -102,6 +102,9 @@ impl Table {
                         if self.scene.moves() {
                             self.ghosts.extend([(a, event.at, -0.5), (b, event.at, 0.7)]);
                         }
+                    }
+                    // His words are to you: only your own fold is remarked on.
+                    if me == Some(seat) {
                         voices::walrus(voices::Line::Folded, 8, now);
                     }
                 }
