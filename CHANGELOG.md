@@ -7,7 +7,11 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+<!-- release: big -->
+
 ### Changed
+- **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
+- Igloo 21: the Rules list the keys at the solo and friends' tables.
 - **Movies & shows looks new:** a title you press gets the whole page, with its poster on the ice, four cubes for how far it has got, a block for each season and a row of others under it.
 - **No more sticker icons:** the signs, the games, the shops, Settings, the PC tools, the treats and every trophy are neon blocks now. Brick by Brick is the Banada cube.
 - **Your buddy by the Windows clock** looks out of an ice cube, so Banada is easier to spot there.

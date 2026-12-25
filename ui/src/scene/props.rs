@@ -25,32 +25,6 @@ fn round_line(painter: &Painter, points: Vec<Pos2>, width: f32, color: Color32) 
 }
 
 impl<'a> Stage<'a> {
-    /// The warm doorway of a lit little igloo standing at `at` (its width the
-    /// igloo's).
-    pub fn door(&mut self, at: Place) {
-        let w = at.width * self.layout.per_unit(at.y);
-        let foot = self.layout.to_screen(at.group, at.x, at.y);
-        let (x, b, a, h) = (foot.x + w * 0.099, foot.y - w * 0.028, w * 0.092, w * 0.215);
-        self.add(at, move |painter| {
-            let arch: Vec<Pos2> = (0..=16)
-                .map(|i| {
-                    let (s, c) = (std::f32::consts::PI * (1.0 + i as f32 / 16.0)).sin_cos();
-                    pos2(x + a * c, b - h + a + a * s)
-                })
-                .collect();
-            let (top, low) = (Color32::from_rgb(0xff, 0x9a, 0x3d), Color32::from_rgb(0xff, 0xe0, 0x8a));
-            let shade = |y: f32| top.lerp_to_gamma(low, ((y - (b - h)) / h).clamp(0.0, 1.0));
-            let upper: Vec<(Pos2, Color32)> = arch.iter().map(|&p| (p, shade(p.y))).collect();
-            let floor: Vec<(Pos2, Color32)> = arch.iter().map(|&p| (pos2(p.x, b), shade(b))).collect();
-            painter.add(mesh::ribbon(&upper, &floor));
-            // The jamb's shade down the left.
-            let mut jamb = vec![pos2(x - a, b)];
-            jamb.extend(&arch[..=8]);
-            jamb.extend([pos2(x - a * 0.5, b - h * 0.7), pos2(x - a * 0.52, b - h * 0.35), pos2(x - a * 0.5, b)]);
-            painter.add(Shape::convex_polygon(jamb, Color32::from_rgb(0xc7, 0x61, 0x2c).gamma_multiply(0.6), Stroke::NONE));
-        });
-    }
-
     /// Smoke rising from `at`, `size` of the usual.
     pub fn smoke(&mut self, at: Place, size: f32) {
         let s = size * self.layout.scale;
@@ -91,7 +65,8 @@ impl<'a> Stage<'a> {
                 let at = screen(at) + vec2(0.0, 7.0 * k);
                 let color = ink::LAMPS[i % ink::LAMPS.len()];
                 painter.circle_filled(at, 14.0 * k, color.gamma_multiply(0.25));
-                painter.circle(at, 6.5 * k, color, Stroke::new(2.0 * layout.scale, ink::WIRE));
+                let lamp = Rect::from_center_size(at, vec2(12.0, 12.0) * k);
+                painter.rect(lamp, 0.0, color, Stroke::new(1.5 * layout.scale, ink::WIRE), eframe::egui::StrokeKind::Outside);
             }
         });
     }
