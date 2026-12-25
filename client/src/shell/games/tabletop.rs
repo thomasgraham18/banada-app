@@ -557,8 +557,10 @@ pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &Top
     let middle = stage.at(0.0, stage.pick(44.0, 23.0)).y;
     let gap = stage.len(stage.pick(18.0, 8.0));
     let painter = ui.painter().clone();
-    let start = stage.frame.left() + margin;
-    let end = stage.frame.right() - margin;
+    // The row goes to the window's edges, also where the small sheet doesn't.
+    let across = if stage.small { ui.max_rect() } else { stage.frame };
+    let start = across.left() + margin;
+    let end = across.right() - margin;
 
     let tall = stage.len(stage.pick(36.0, 30.0)).max(26.0);
     let back_wide = stage.len(stage.pick(136.0, 34.0)).max(stage.pick(112.0, 28.0));

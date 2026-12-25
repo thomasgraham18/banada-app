@@ -136,8 +136,7 @@ mod tests {
 
     #[test]
     fn chip_sets_are_bought_alone_at_their_deck_s_price_and_saved() {
-        let mut save = IglooSave::default();
-        save.shells = chips_price(ChipSet::Tactical).times(2);
+        let mut save = IglooSave { shells: chips_price(ChipSet::Tactical).times(2), ..Default::default() };
         chips_with(&mut save, Some(ChipSet::Tactical));
         assert_eq!(save.chip_set, None, "not one's own");
         assert!(buy_chips(&mut save, ChipSet::Tactical) && !buy_chips(&mut save, ChipSet::Tactical));

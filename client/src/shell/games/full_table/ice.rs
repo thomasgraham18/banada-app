@@ -66,12 +66,15 @@ pub(in crate::shell::games) fn table(painter: &Painter, places: &Places) {
 /// How long a size stands still before the felt is painted for it.
 const SETTLED: f64 = 0.15;
 
+/// A size asked for in pixels, with the cloth it shows.
+type Painted<T> = Option<([u32; 2], Cloth, T)>;
+
 #[derive(Default)]
 struct Surface {
     /// The size asked for last, and since when.
-    wants: Option<([u32; 2], Cloth, f64)>,
-    painting: Option<([u32; 2], Cloth, std::sync::mpsc::Receiver<Option<Vec<u8>>>)>,
-    have: Option<([u32; 2], Cloth, Option<TextureHandle>)>,
+    wants: Painted<f64>,
+    painting: Painted<std::sync::mpsc::Receiver<Option<Vec<u8>>>>,
+    have: Painted<Option<TextureHandle>>,
 }
 
 /// The felt over the cloth: one picture, painted off the frame once the

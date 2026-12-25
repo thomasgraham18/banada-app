@@ -73,12 +73,19 @@ pub(in crate::shell::games) struct RackChip<'a> {
 /// The number keys of the rack's chips.
 const NUMBERS: [Letter; 5] = [Letter::Num1, Letter::Num2, Letter::Num3, Letter::Num4, Letter::Num5];
 
+/// How big `words`' little box is.
+fn kbd_size(painter: &egui::Painter, places: &Places, words: &str) -> Vec2 {
+    let font = kit::mono_bold(places.label(places.pick(10.0, 8.5)));
+    let said = painter.layout_no_wrap(words.to_uppercase(), font, Color32::WHITE).size();
+    let side = places.len(places.pick(15.0, 12.0)).max(said.y);
+    vec2(side.max(said.x + places.len(6.0)), side)
+}
+
 /// A key's letter in its little box, its middle at `c`.
 fn kbd(painter: &egui::Painter, places: &Places, c: Pos2, words: &str, color: Color32, fill: Color32) {
     let size = places.label(places.pick(10.0, 8.5));
     let galley = painter.layout_no_wrap(words.to_uppercase(), kit::mono_bold(size), color);
-    let side = places.len(places.pick(15.0, 12.0)).max(galley.size().y);
-    let area = Rect::from_center_size(c, vec2(side.max(galley.size().x + places.len(6.0)), side));
+    let area = Rect::from_center_size(c, kbd_size(painter, places, words));
     painter.rect(area, places.len(4.0), fill, Stroke::new(1.0, color.gamma_multiply(0.75)), StrokeKind::Inside);
     painter.galley(c - galley.size() / 2.0, galley, color);
 }
@@ -365,7 +372,9 @@ fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, color: Color32, big: b
     }
     if !letter.is_empty() {
         let inset = places.len(places.pick(15.5, 11.0));
-        kbd(painter, places, shown.min + vec2(inset, inset), letter, ink_of, Color32::TRANSPARENT);
+        // A long one ("Space") moves in, so it never hangs over the next button.
+        let across = inset.max(kbd_size(painter, places, letter).x / 2.0 + places.len(3.0));
+        kbd(painter, places, shown.min + vec2(across, inset), letter, ink_of, Color32::TRANSPARENT);
     }
     if response.has_focus() {
         painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);

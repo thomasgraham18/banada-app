@@ -374,7 +374,12 @@ fn repeat_pressed_over_a_result_is_kept() {
     rig.deal(2);
     rig.frames(0.2, false);
     rig.with(|cards, desk, _| cards.act(desk, rules::stand));
-    rig.frames(0.1, false);
+    // Till the result is up (saving takes its own time).
+    for _ in 0..100 {
+        if rig.frames(0.1, false).contains("YOU ") {
+            break;
+        }
+    }
     rig.time += 0.05;
     let input = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1500.0, 900.0))),
@@ -386,7 +391,10 @@ fn repeat_pressed_over_a_result_is_kept() {
     let cards = &mut rig.cards;
     let mut out = rig.ctx.run_ui(input, |ui| drop(cards.show(ui, &mut desk, &[], false)));
     out.textures_delta.clear();
-    rig.frames(4.0, false);
+    // The result stands, the table clears, and only then the chips go down.
+    for _ in 0..8 {
+        rig.frames(0.5, false);
+    }
     assert!(rig.cards.solo.bets.total() > 0, "the bet is back on the table");
 }
 

@@ -275,7 +275,7 @@ impl Cards {
                     rules::stand(s);
                 }
                 "pushed" => {
-                    rules::set_up(s, Stake::Sardine, &[7, 25], &[&[9, 33]]);
+                    rules::set_up(s, Stake::Shells(25), &[7, 25], &[&[9, 33]]);
                     rules::stand(s);
                 }
                 "both" => {
@@ -303,7 +303,7 @@ impl Cards {
                     rules::set_up(s, Stake::Shells(100), &[8, 24], &[&[13, 11]]);
                     rules::stand(s);
                 }
-                "split" => rules::set_up(s, Stake::Salmon, &[5, 24], &[&[7, 28], &[20, 2, 40]]),
+                "split" => rules::set_up(s, Stake::Shells(25), &[5, 24], &[&[7, 28], &[20, 2, 40]]),
                 _ => {}
             });
         }
