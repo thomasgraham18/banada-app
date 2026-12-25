@@ -622,6 +622,73 @@ fn letter_of(which: Move) -> (Letter, &'static str) {
     }
 }
 
+/// How long the keys take to slide aside or close up, in seconds.
+const SLIDE: f64 = 0.18;
+
+/// For this long after they change, a click does not land on a key that has
+/// just come to where another one was.
+const SETTLING: f64 = 0.3;
+
+#[derive(Clone, Default)]
+struct Sliding {
+    shown: Vec<(Move, Rect)>,
+    /// Where they stood before the last change, and when that was.
+    old: Vec<(Move, Rect)>,
+    since: f64,
+    /// The last frame they were on the table.
+    pass: u64,
+}
+
+fn sliding_id() -> egui::Id {
+    egui::Id::unique("the move keys slide")
+}
+
+/// Where the keys of `can` are this frame: on their way from where they stood
+/// to where `Places::moves` has them. Without `moves` (less motion) they are
+/// simply there.
+pub(in crate::shell::games) fn slid_moves(ui: &egui::Ui, places: &Places, can: &[Move], moves: bool) -> Vec<Rect> {
+    let (now, pass) = (ui.input(|i| i.time), ui.ctx().cumulative_pass_nr());
+    let mut s: Sliding = ui.data(|d| d.get_temp(sliding_id())).unwrap_or_default();
+    // Gone and back again, or another size of table: nothing slides.
+    let gone = pass > s.pass + 1;
+    let kinds_changed = can.len() != s.shown.len() || can.iter().any(|m| !s.shown.iter().any(|k| k.0 == *m));
+    if gone {
+        // Coming onto the table with a split: the others make way for it.
+        let pair: Vec<Move> = can.iter().copied().filter(|&m| m != Move::Split).collect();
+        let parts = can.contains(&Move::Split) && pair.iter().any(|m| !m.big());
+        (s.old, s.since) = if parts { (pair.iter().copied().zip(places.moves(&pair)).collect(), now) } else { (Vec::new(), f64::NEG_INFINITY) };
+    } else if kinds_changed {
+        (s.old, s.since) = (s.shown.clone(), now);
+    }
+    let t = if moves { ((now - s.since) / SLIDE).clamp(0.0, 1.0) as f32 } else { 1.0 };
+    let k = 1.0 - (1.0 - t) * (1.0 - t);
+    let rects: Vec<Rect> = can
+        .iter()
+        .zip(places.moves(can))
+        .map(|(&m, to)| match s.old.iter().find(|o| o.0 == m) {
+            // Only sideways: a key at another height is another table.
+            Some((_, from)) if from.top() == to.top() && from.width() == to.width() => to.translate(vec2((from.left() - to.left()) * (1.0 - k), 0.0)),
+            _ if m == Move::Split && !s.old.is_empty() => Rect::from_center_size(to.center(), vec2(to.width() * k.max(0.35), to.height())),
+            _ => to,
+        })
+        .collect();
+    if t < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    s.shown = can.iter().copied().zip(rects.iter().copied()).collect();
+    s.pass = pass;
+    ui.data_mut(|d| d.insert_temp(sliding_id(), s));
+    rects
+}
+
+/// Did this frame's click on `which` land where another key had only just
+/// been? Then it was meant for that one, and nothing happens.
+pub(in crate::shell::games) fn slid_under(ui: &egui::Ui, places: &Places, which: Move) -> bool {
+    let Some(s) = ui.data(|d| d.get_temp::<Sliding>(sliding_id())) else { return false };
+    let at = ui.input(|i| i.pointer.primary_clicked().then(|| i.pointer.interact_pos()).flatten());
+    ui.input(|i| i.time) - s.since < SETTLING && at.is_some_and(|at| s.old.iter().any(|(m, r)| *m != which && places.area(*r).contains(at)))
+}
+
 /// A move of the hand in `rect` (units, from `Places::moves`): its name alone,
 /// which is its accessible name too. Double, Split and Surrender light up as
 /// they come; with a split on offer, it alone does.
@@ -828,6 +895,49 @@ mod corner_tests {
                 out.textures_delta.clear();
             }
         }
+    }
+
+    /// Double and Surrender slide aside for Split in a moment, and a click
+    /// where one of them just was does not land on the key that came there.
+    #[test]
+    fn split_slides_in_between_and_steals_no_click() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 720.0)));
+        let pair = [Move::Double, Move::Surrender];
+        let three = [Move::Double, Move::Split, Move::Surrender];
+        let frame = |time: f64, can: &[Move], moves: bool, events: Vec<egui::Event>| {
+            let input = egui::RawInput { screen_rect: Some(places.rect), time: Some(time), events, ..Default::default() };
+            let mut got = (Vec::new(), false);
+            let mut out = ctx.run_ui(input, |ui| {
+                got.0 = slid_moves(ui, &places, can, moves);
+                got.1 = slid_under(ui, &places, Move::Split);
+            });
+            out.textures_delta.clear();
+            got
+        };
+        let (was, to) = (places.moves(&pair), places.moves(&three));
+        assert_eq!(frame(1.0, &pair, true, vec![]).0, was);
+        let first = frame(1.01, &three, true, vec![]).0;
+        assert_eq!((first[0], first[2]), (was[0], was[1]), "they start where they stood");
+        let mid = frame(1.08, &three, true, vec![]).0;
+        assert!(mid[0].left() < was[0].left() && mid[0].left() > to[0].left(), "{mid:?}");
+        // A click where Double just was, on what is Split's by now.
+        let at = places.area(was[0]).intersect(places.area(to[1]));
+        let at = if at.is_positive() { at.center() } else { places.area(was[0]).center() };
+        let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(1.09, &three, true, vec![egui::Event::PointerMoved(at), press(true)]);
+        assert!(frame(1.1, &three, true, vec![press(false)]).1);
+        assert_eq!(frame(1.25, &three, true, vec![]).0, to);
+        frame(2.0, &three, true, vec![press(true)]);
+        assert!(!frame(2.01, &three, true, vec![press(false)]).1, "once they stand, every click counts");
+        assert_eq!(frame(2.02, &pair, false, vec![]).0, was, "with less motion they switch");
+        // Dealt a pair: the two part and Split comes up between them.
+        ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
+        ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
+        let dealt = frame(3.0, &three, true, vec![]).0;
+        assert!(dealt[0] == was[0] && dealt[2] == was[1] && dealt[1].width() < to[1].width() / 2.0, "{dealt:?}");
+        assert_eq!(frame(3.3, &three, true, vec![]).0, to);
     }
 
     /// Why ×2 and Max are greyed stands inside their keys, at every size.

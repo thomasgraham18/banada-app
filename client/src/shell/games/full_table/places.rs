@@ -675,22 +675,22 @@ impl Places {
         Rect::from_min_size(pos2(x, self.act), vec2(w, self.pick(52.0, 40.0)))
     }
 
-    /// Where the moves stand, one rectangle for each of `can`. None of them
-    /// ever moves: Double, Split and Surrender each have their own place over
-    /// Hit and Stand, left empty while it can't be used.
+    /// Where the moves stand, one rectangle for each of `can`. Hit and Stand
+    /// never move. Of Double, Split and Surrender those in `can` stand joined
+    /// over them, in that order, in the middle: no hole for one that can't be
+    /// used.
     pub fn moves(&self, can: &[Move]) -> Vec<Rect> {
         let (w, gap) = (self.pick(136.0, 112.0), self.pick(11.0, 9.0));
-        let from = self.cx - (3.0 * w + 2.0 * gap) / 2.0;
+        let small: Vec<Move> = [Move::Double, Move::Split, Move::Surrender].into_iter().filter(|m| can.contains(m)).collect();
+        let n = small.len() as f32;
+        let from = self.cx - (n * w + (n - 1.0) * gap) / 2.0;
         can.iter()
             .map(|&m| {
-                let slot = match m {
-                    Move::Hit => return self.big_key(0),
-                    Move::Stand => return self.big_key(1),
-                    Move::Double => 0.0,
-                    Move::Split => 1.0,
-                    Move::Surrender => 2.0,
-                };
-                Rect::from_min_size(pos2(from + slot * (w + gap), self.up()), vec2(w, self.pick(42.0, 34.0)))
+                if let Some(slot) = small.iter().position(|&s| s == m) {
+                    Rect::from_min_size(pos2(from + slot as f32 * (w + gap), self.up()), vec2(w, self.pick(42.0, 34.0)))
+                } else {
+                    self.big_key(usize::from(m == Move::Stand))
+                }
             })
             .collect()
     }
