@@ -280,6 +280,12 @@ impl Heap {
         self.alike()
     }
 
+    /// Short piles behind a tall one (none after a restack).
+    #[cfg(test)]
+    pub fn hidden_piles(&self) -> usize {
+        self.hiding().len()
+    }
+
     pub fn chips(&self) -> usize {
         self.piles.iter().map(|p| p.chips.len()).sum::<usize>()
             + self.air.len()

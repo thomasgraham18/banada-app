@@ -557,7 +557,7 @@ mod tests {
                     }
                     if n % 6 == 5 {
                         heap.restack();
-                        if heap.rows_of_one_colour() > 0 {
+                        if heap.rows_of_one_colour() + heap.hidden_piles() > 0 {
                             found.push(format!("{w}x{h} {table}, restacked at {chips}: {:?}", heap.piles));
                         }
                     }
