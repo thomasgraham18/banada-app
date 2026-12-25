@@ -142,6 +142,7 @@ Semantic Versioning.
 - Igloo 21 friends' table: your buddy, its words and the React button keep clear of the rim and of the friend beside you.
 - Igloo 21: in some window sizes the discard pile, the card box, the rules and the friends' totals no longer lie over each other, and Bounty stays inside its arc.
 - Igloo 21: your buddy and the friends' words stay off the table's rim, the room's lines no longer cross the friends' felt, and a huge purse stays on one line in a narrow window.
+- A speech bubble's pointer is no longer crossed by the bubble's own edge, and never runs across the words.
 
 ## [0.130.0] - 2026-12-24
 
