@@ -47,7 +47,7 @@ fn the_layout_is_the_drawings() {
     close("middle", &[o.board, o.bw, o.bgap, o.pot, o.pot_d, o.head], &[188.2857, 56.0, 7.0, 368.2286, 44.0, 304.0857]);
     close("yours", &[o.mine, o.cw, o.cgap, o.ring.x, o.ring.y, o.r, p.rack, o.d, o.gap, o.lo, o.lo_h], &[464.8571, 72.0, 6.0, 158.0, 516.8571, 33.0, 766.3714, 47.0, 60.0, 837.6571, 40.0]);
     // "Hands" is ours: the drawing has it in the top row, which is full here.
-    close("round", &[o.hands.x, o.hands.y, o.print.x, o.print.y, o.me.x, o.me.y, o.side[0], o.side[1]], &[79.0, 517.2, 350.0, 629.2857, 518.0, 705.5714, 408.5714, 561.5143]);
+    close("round", &[o.hands.x, o.hands.y, o.print.x, o.print.y, o.me.x, o.me.y, o.side[0], o.side[1]], &[76.0, 517.2, 350.0, 629.2857, 518.0, 705.5714, 408.5714, 561.5143]);
     let felt: Vec<f32> = o.felt.into_iter().flatten().flat_map(|r| [r.min.x, r.max.x, r.min.y, r.max.y]).collect();
     close("felt", &felt, &[36.0, 100.0, 539.2, 632.3714, 36.0, 200.0, 632.3714, 672.3714, 36.0, 264.0, 672.3714, 714.3714]);
     close("felt chip", &[o.felt_d], &[38.0]);

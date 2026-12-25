@@ -144,7 +144,7 @@ impl Places {
         let top = q(522.0, 352.0, 516.0) + row(0.3, 0.3, 0.28);
         // A tall table's top row is full once Leave game is in it, so the key
         // for the list stands in your column, over "Restack".
-        let hands = if tall { pos2(left + 4.0 + 39.0, top - 22.0) } else { pos2(cx + p(196.0, 126.0), p(554.0, 351.0) + row(0.47, 0.47, 0.0)) };
+        let hands = if tall { pos2(left + 4.0 + 36.0, top - 22.0) } else { pos2(cx + p(196.0, 126.0), p(554.0, 351.0) + row(0.47, 0.47, 0.0)) };
         let step = rack - p(74.0, 52.0);
         let part = |right: f32, from: f32, to: f32| Some(Rect::from_min_max(pos2(left, from), pos2(right, to)));
         let (felt, felt_d) = if tall {
@@ -436,8 +436,10 @@ impl Places {
 
     /// The "Hands" key.
     pub fn hands_key(&self) -> Rect {
-        let min = self.own().hands - vec2(self.pick(54.0, 39.0), self.pick(20.0, 15.0));
-        Rect::from_min_size(min, vec2(self.pick(108.0, 78.0), self.pick(38.0, 29.0)))
+        // Narrower in a tall window, where your ring is right beside it.
+        let own = self.own();
+        let w = if own.tall { 72.0 } else { self.pick(108.0, 78.0) };
+        Rect::from_min_size(own.hands - vec2(w / 2.0, self.pick(20.0, 15.0)), vec2(w, self.pick(38.0, 29.0)))
     }
 
     /// An empty chair's figure.

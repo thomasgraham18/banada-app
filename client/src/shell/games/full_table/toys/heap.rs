@@ -272,6 +272,11 @@ impl Heap {
         }
     }
 
+    #[cfg(test)]
+    pub fn rows_of_one_colour(&self) -> usize {
+        self.alike()
+    }
+
     pub fn chips(&self) -> usize {
         self.piles.iter().map(|p| p.chips.len()).sum::<usize>()
             + self.air.len()
@@ -318,6 +323,7 @@ impl Heap {
         if let Some(h) = self.held.take() {
             self.land(h.chips, h.at);
         }
+        let yours = self.alike();
         let mut short: Vec<(usize, u64)> = self.owns.clone();
         for pile in self.piles.iter_mut().rev() {
             for level in (0..pile.chips.len()).rev() {
@@ -365,6 +371,77 @@ impl Heap {
                 n -= 1;
             }
         }
+        self.mix(yours);
+    }
+
+    /// How many times three piles side by side in a row look the same: by
+    /// the chip on top, or by the colour most of each pile has.
+    fn alike(&self) -> usize {
+        let most = |p: &Pile| p.chips.iter().copied().max_by_key(|c| (p.chips.iter().filter(|o| *o == c).count(), *c));
+        let looks: Vec<_> = self.piles.iter().map(|p| (p.at, p.chips.last().copied(), most(p))).collect();
+        let next = |i: usize| {
+            let a = looks[i].0;
+            (0..looks.len())
+                .filter(|&j| (looks[j].0.y - a.y).abs() < self.d * 0.3 && looks[j].0.x > a.x && looks[j].0.x - a.x < self.d * 1.8)
+                .min_by(|&j, &k| looks[j].0.x.total_cmp(&looks[k].0.x))
+        };
+        (0..looks.len())
+            .filter(|&i| {
+                let Some(j) = next(i) else { return false };
+                let Some(k) = next(j) else { return false };
+                let (a, b, c) = (looks[i], looks[j], looks[k]);
+                (a.1 == b.1 && b.1 == c.1) || (a.2 == b.2 && b.2 == c.2)
+            })
+            .count()
+    }
+
+    /// No row of one colour: piles change places till there are no more than
+    /// `yours`, the ones you have laid that way yourself.
+    fn mix(&mut self, yours: usize) {
+        let mut now = self.alike();
+        while now > yours {
+            let mut best = (now, 0, 0);
+            for i in 0..self.piles.len() {
+                for j in i + 1..self.piles.len() {
+                    self.trade(i, j);
+                    best = best.min((self.alike(), i, j));
+                    self.trade(i, j);
+                }
+            }
+            if best.0 >= now {
+                break;
+            }
+            self.trade(best.1, best.2);
+            now = best.0;
+        }
+        // Where there is no room for all you have, and what lies there can't
+        // be mixed, a pile makes way for one of a colour that lies off the felt.
+        while now > yours {
+            let mut best = (now, 0, Vec::new());
+            for i in 0..self.piles.len() {
+                let was = std::mem::take(&mut self.piles[i].chips);
+                for (colour, n) in self.owns.clone() {
+                    let lie = self.piles.iter().flat_map(|p| &p.chips).filter(|c| **c == colour).count();
+                    if n as usize >= lie + was.len() {
+                        self.piles[i].chips = vec![colour; was.len()];
+                        best = best.min((self.alike(), i, self.piles[i].chips.clone()));
+                    }
+                }
+                self.piles[i].chips = was;
+            }
+            if best.0 >= now {
+                break;
+            }
+            now = best.0;
+            self.piles[best.1].chips = best.2;
+        }
+    }
+
+    /// Two piles change places.
+    fn trade(&mut self, i: usize, j: usize) {
+        let (a, b) = (self.piles[i].at, self.piles[j].at);
+        (self.piles[i].at, self.piles[j].at) = (b, a);
+        self.piles.swap(i, j);
     }
 
     /// Where winnings go: the top of your first pile.
@@ -421,6 +498,7 @@ impl Heap {
             let chips = piles.remove(i);
             self.piles.push(Pile { at, chips });
         }
+        self.mix(0);
     }
 
     /// Restack by the key: every chip that has strayed hops home from where
