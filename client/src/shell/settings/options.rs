@@ -4,7 +4,7 @@
 use crate::services::{
     cuts::{cut, Cut},
     optins::{self, OptIn, Seen},
-    clicks, place_sounds, table_music, voices,
+    clicks, igloo_sound, place_sounds, table_music, voices,
     settings::Settings,
 };
 
@@ -153,8 +153,10 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
     if place_sounds::HAVE_ROOM {
         add(RoomSound, Tab::Open, "Sound", "Igloo room sound", "Faint wind and a crackling fire at Igloo 21, at the village sound volume.", "", "sound audio mute ambience fire wind igloo 21 room");
     }
-    if table_music::HAVE {
-        add(TableMusic, Tab::Open, "Sound", "Table music", "Quiet music at Igloo 21 and Hold'em. It stops while anything else plays on this PC.", "", "sound audio mute music background casino poker holdem igloo 21");
+    if table_music::HAVE || igloo_sound::has_song() {
+        let tables = if table_music::HAVE { "Igloo 21 and Hold'em" } else { "Igloo 21" };
+        let words = format!("Quiet music at {tables}. It stops while anything else plays on this PC.");
+        add(TableMusic, Tab::Open, "Sound", "Table music", &words, "", "sound audio mute music background casino poker holdem igloo 21");
         add(MusicVolume, Tab::Open, "Sound", "Table music volume", "", "", "sound audio loud quiet louder music");
     }
     if clicks::HAVE {
