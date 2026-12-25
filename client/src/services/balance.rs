@@ -40,6 +40,27 @@ fn nothing_clips_when_things_pile_up() {
     }
 }
 
+/// The knock on the felt is as loud as the take the owner picked, and
+/// knocking fast never adds up to more than one knock (1 dB is barely heard).
+#[test]
+fn knocking_fast_is_no_louder_than_knocking_once() {
+    use super::felt_knock::{knock, soft};
+    let both = |mono: Vec<f32>| mono.into_iter().map(|s| [s; 2]).collect::<meter::Frames>();
+    let single: Vec<f64> = (0..36).map(|i| loudest(&both(knock(i % 9, i % 2 == 0, i as u32)))).collect();
+    let one = single.iter().copied().fold(f64::MIN, f64::max);
+    assert!((-23.5..=-20.5).contains(&one), "one knock is {one:.1}");
+    for gap in [0.34, 0.26, 0.2, 0.16, 0.1] {
+        let mut run = vec![0.0f32; 4 * 44_100];
+        for i in 0..11 {
+            let how = soft(if i == 0 { 9.0 } else { gap }, i as f64 * gap);
+            let from = (i as f64 * gap * 44_100.0) as usize;
+            run[from..].iter_mut().zip(knock(3 + i % 2, true, i as u32)).for_each(|(o, s)| *o += s * how);
+        }
+        let fast = loudest(&both(run));
+        assert!(fast <= one + 1.0, "knocks {gap} s apart come to {fast:.1}, one is {one:.1}");
+    }
+}
+
 /// At the volumes a new friend starts with: the wind and the fire under the
 /// music, the music under voices and what you do, and no page far from another.
 #[test]

@@ -3,11 +3,11 @@
 
 use eframe::egui::{Painter, Pos2, Shape, Stroke};
 
-use crate::shell::games::full_table::{draw, Places};
+use crate::{services::felt_knock, shell::games::full_table::{draw, Places}};
 
-/// The table is tuned: a five note scale runs left to right, so any mix of
-/// spots sounds right together, and the near half is an octave under the far.
-const SCALE: [i32; 9] = [0, 2, 4, 7, 9, 12, 14, 16, 19];
+/// The table is tuned: nine parts from left to right, and the near half is
+/// deeper than the far.
+const PARTS: usize = 9;
 const RIPPLE: f64 = 0.48;
 
 #[derive(Default)]
@@ -15,25 +15,32 @@ pub struct Knocks {
     /// How fast you are knocking: bigger rings, a little louder.
     drum: f32,
     drummed: f64,
+    /// When the last knock at full strength was.
+    full: f64,
     rings: Vec<(Pos2, f64, f32)>,
 }
 
-/// The note at `p` (units), in hertz.
-pub fn note_at(places: &Places, p: Pos2) -> f32 {
+/// The part of the table `p` (units) is on: which of the nine from the left,
+/// and whether in the near half.
+pub fn part_at(places: &Places, p: Pos2) -> (usize, bool) {
     let across = ((p.x - (places.cx - places.rx)) / (2.0 * places.rx)).clamp(0.0, 0.999);
     let near = p.y > (places.yb + places.cy + places.ry) / 2.0;
-    let step = SCALE[(across * SCALE.len() as f32) as usize];
-    (if near { 110.0 } else { 220.0 }) * 2f32.powf(step as f32 / 12.0)
+    ((across * PARTS as f32) as usize, near)
 }
 
 impl Knocks {
-    /// A knock at `p`: how loud it is to be.
+    /// A knock at `p`: how hard it is to sound.
     pub fn knock(&mut self, p: Pos2, now: f64) -> f32 {
-        let slack = ((now - self.drummed) / 0.18) as f32;
+        let gap = now - self.drummed;
+        let slack = (gap / 0.18) as f32;
         self.drum = (self.drum - slack).clamp(0.0, 9.0) + 1.0;
         self.drummed = now;
         self.rings.push((p, now, self.drum));
-        0.35 + self.drum * 0.025
+        let soft = felt_knock::soft(gap, now - self.full);
+        if soft >= 1.0 {
+            self.full = now;
+        }
+        soft
     }
 
     pub fn moving(&self) -> bool {
@@ -59,13 +66,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_part_of_the_table_has_its_own_note() {
+    fn each_part_of_the_table_has_its_own_knock_and_a_fast_run_is_softer() {
         let places = Places::new(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0)));
-        let note = |across: f32, y: f32| note_at(&places, pos2(places.cx + places.rx * across, y));
-        let far: Vec<f32> = (0..9).map(|i| note((i as f32 + 0.5) / 4.5 - 1.0, places.yb + 10.0)).collect();
-        assert!(far.windows(2).all(|w| w[1] > w[0]), "{far:?}");
-        assert!((note(-0.9, places.cy + places.ry - 40.0) * 2.0 - far[0]).abs() < 0.01, "near is an octave down");
-        // Nothing higher than the owner finds pleasant.
-        assert!(far.iter().all(|&n| n * 1.8 < 1800.0));
+        let part = |across: f32, y: f32| part_at(&places, pos2(places.cx + places.rx * across, y));
+        let far: Vec<_> = (0..9).map(|i| part((i as f32 + 0.5) / 4.5 - 1.0, places.yb + 10.0)).collect();
+        assert_eq!(far, (0..9).map(|i| (i, false)).collect::<Vec<_>>());
+        assert_eq!(part(-0.9, places.cy + places.ry - 40.0), (0, true));
+        let mut k = Knocks::default();
+        let at = pos2(places.cx, places.cy);
+        assert_eq!(k.knock(at, 10.0), 1.0);
+        assert!(k.knock(at, 10.1) < 0.5);
+        assert_eq!(k.knock(at, 12.0), 1.0);
     }
 }
