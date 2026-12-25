@@ -8,6 +8,7 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Changed
+- Igloo 21: the Rules list the keys at the solo and friends' tables.
 - **The tour points in neon cubes:** two hopping chevrons of little blocks and a thin mint outline in place of the big green arrow. They settle down after a few seconds.
 
 ### Added
