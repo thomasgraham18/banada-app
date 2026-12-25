@@ -190,6 +190,13 @@ fn table(state: &str, friends: &[String], my_key: &str) -> Answer {
                     table.turn = Some(0);
                 }
             }
+            if state == "six" {
+                // Everybody says something, for how it all fits.
+                for (i, chair) in chairs.iter_mut().enumerate() {
+                    let what = [Emote::SlowClap, Emote::Cheer, Emote::Laugh][i % 3];
+                    chair.reaction = Some(Reaction { what, n: 1 });
+                }
+            }
             if state == "turn" {
                 chairs[1].reaction = Some(Reaction { what: Emote::Laugh, n: 1 });
                 chairs[3].tell = Some(Gesture::Tap);
