@@ -598,6 +598,13 @@ pub fn paint_hat(painter: &Painter, rect: Rect, hat: Hat, earned: bool) {
     crate::sticker::paint_in(painter, crate::sticker::fitted(rect, what, 0.5), what, pose);
 }
 
+/// Only its shape: a hat still to be won.
+pub fn paint_hat_shape(painter: &Painter, rect: Rect, hat: Hat, color: Color32) {
+    let what = hat.sticker();
+    let rect = rect.shrink2(rect.size() * 0.06);
+    crate::sticker::paint_shape(painter, crate::sticker::fitted(rect, what, 0.5), what, color);
+}
+
 /// Each achievement's picture, as the Collection's drawing has them.
 fn feat_sticker(feat: Feat) -> Sticker {
     match feat {
