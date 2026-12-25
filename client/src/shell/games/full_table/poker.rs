@@ -261,8 +261,10 @@ impl Places {
                 cards: pos2(x2, y - p(70.0, 47.0)),
                 bet: pos2(x2, low),
                 puck: pos2(x2 - p(52.0, 37.0), low),
-                chat: if tall { pos2(x2 + d * 22.0, y - 83.0) } else { pos2(x2, low + p(38.0, 27.0)) },
-                above: tall,
+                // Words go where nothing else lies: beside the cards, as the
+                // print is under the ring, or in a tall window under the name.
+                chat: if tall { pos2(x, y + 36.0) } else { pos2(x2, y - p(54.0, 40.0)) },
+                above: false,
                 lift: p(12.0, 8.0),
             };
         }
@@ -295,6 +297,30 @@ impl Places {
         // that no paw or tail lies on the name.
         let lift = if seat.name.y - seat.buddy.y < wide / 4.0 { self.pick(10.0, 7.0) } else { 0.0 };
         picture(seat.buddy - vec2(0.0, lift), wide)
+    }
+
+    /// How far left and right a buddy's words may go. On a wide table the last
+    /// one along the top (and the one before, for it) stops short of the buddy at the side, and that one's
+    /// end beside its cards.
+    pub fn chat_sides(&self, at: usize) -> (f32, f32) {
+        let right = match at {
+            2 if !self.own().tall => self.seat_picture(4).left() - self.pick(118.0, 90.0),
+            3 if !self.own().tall => self.seat_picture(4).left(),
+            4 if !self.own().tall => self.seat_cards(4, false)[0].left() - self.pick(12.0, 8.0),
+            _ => self.cx + self.rx,
+        };
+        (self.cx - self.rx, right)
+    }
+
+    /// Your own buddy's words: where they start and where they end at most.
+    /// Beside it, or in a tall window under the print.
+    pub fn my_words(&self) -> (Pos2, (f32, f32)) {
+        let right = if self.own().tall { self.small_keys()[3].left() - 4.0 } else { self.my_picture().left() - 4.0 };
+        // Off the Raise key: in a narrow window a long one starts there and
+        // ends in the air round the picture.
+        let left = if self.own().tall { self.cx - self.rx } else { self.move_keys()[2].right() + 3.0 };
+        let y = if self.own().tall { self.print_box().bottom() + 4.0 } else { self.my_picture().center().y - 16.0 };
+        (pos2(right, y), (left, right))
     }
 
     /// Your own buddy's picture (it looks to the left).

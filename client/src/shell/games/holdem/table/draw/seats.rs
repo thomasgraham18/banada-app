@@ -81,18 +81,11 @@ impl Table {
         }
         self.own_buddy(ui, places, input, &mut chats);
         for (at, words, until) in chats {
-            let mut right = places.cx + places.rx;
-            let (mid, above) = match at {
-                Some(at) => (places.poker_seat(at).chat, places.poker_seat(at).above),
-                // On a wide table the print lies over your buddy: yours stands
-                // beside it.
-                None if places.poker.is_some_and(|p| !p.tall) => {
-                    right = places.my_picture().left() - 4.0;
-                    (pos2(right, places.my_picture().center().y - 16.0), false)
-                }
-                None => (places.my_picture().center_top(), true),
+            let (mid, above, sides) = match at {
+                Some(at) => (places.poker_seat(at).chat, places.poker_seat(at).above, places.chat_sides(at)),
+                None => (places.my_words().0, false, places.my_words().1),
             };
-            labels::chat_bubble(ui, places, &mut self.scene, mid, above, (places.cx - places.rx, right), &words);
+            labels::chat_bubble(ui, places, &mut self.scene, mid, above, sides, &words);
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((until - self.scene.now()).max(0.0)));
         }
     }
