@@ -203,6 +203,8 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     let quiet = calm && !aside && !poker;
     let size = match () {
         _ if poker => places.pick(27.0, 17.0),
+        // (Thomas: "make it a little bit smaller".)
+        _ if head.beside_keys => places.pick(24.0, 16.0),
         _ if aside => places.pick(30.0, 19.0),
         _ if quiet => places.pick(15.0, 12.0),
         _ if tone == Tone::Win => places.pick(32.0, 21.0),
@@ -219,13 +221,16 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     let clear = (head.beside_keys && !poker).then(|| places.area(places.ask()).left() - places.len(14.0));
     let mut most = places.len(places.pick(560.0, 380.0));
     if let Some(clear) = clear {
-        let room = clear - places.rect.left() - places.len(places.pick(28.0 + 2.0 * 30.0, 8.0 + 2.0 * 10.0));
+        let room = clear - places.rect.left() - places.len(places.pick(8.0 + 2.0 * 18.0, 8.0 + 2.0 * 10.0));
         most = most.min(room);
     }
     // Poker's lines are made smaller rather than broken in two.
     let lay = |words: &str, size: f32, font: &dyn Fn(f32) -> FontId, spacing: f32, color: Color32| {
         let mut job = kit::spaced_job(words, font(size), color, spacing);
         job.wrap.max_width = if poker { f32::INFINITY } else { most };
+        if head.beside_keys {
+            job.wrap.max_rows = 3;
+        }
         let galley = painter.layout_job(job);
         if !poker || galley.size().x <= most {
             return galley;
@@ -259,7 +264,7 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     let under_gap = places.len(if poker { places.pick(3.0, 1.0) } else { places.pick(7.0, 4.0) });
     let (pad_x, pad_y) = match () {
         _ if poker => places.pick((26.0, 6.0), (14.0, 4.0)),
-        _ if head.beside_keys => places.pick((30.0, 14.0), (10.0, 8.0)),
+        _ if head.beside_keys => places.pick((18.0, 12.0), (10.0, 8.0)),
         _ if aside => places.pick((30.0, 14.0), (16.0, 8.0)),
         _ if quiet => places.pick((14.0, 7.0), (9.0, 4.0)),
         _ if tone == Tone::Win => places.pick((32.0, 13.0), (18.0, 7.0)),
@@ -272,7 +277,7 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     // Wholly on the page.
     let margin = places.len(match () {
         _ if poker => 8.0,
-        _ if clear.is_some() => places.pick(28.0, 8.0),
+        _ if clear.is_some() => 8.0,
         _ => places.pick(28.0, 18.0),
     });
     let left = places.rect.left() + margin + wide / 2.0;
@@ -576,6 +581,11 @@ mod tests {
                     scene.begin(1.0, false, &[5]);
                     let head = Head { beside_keys: true, ..Head::new(title.to_owned(), "Any other pair".to_owned(), Tone::Win) };
                     let area = headline(ui, &places, &mut scene, i as u64, places.headline(), &head, true);
+                    // Two lines of the title fit in what it was given.
+                    let size = places.label(places.pick(24.0, 16.0));
+                    let mut job = kit::spaced_job(&title.to_uppercase(), kit::mono_bold(size), ink::MINT, 0.06);
+                    (job.wrap.max_width, job.wrap.max_rows) = (area.width() - 2.0 * places.len(places.pick(18.0, 10.0)) + 0.5, 3);
+                    assert!(!ui.painter().layout_job(job).elided, "{w}x{h} {title} is cut: {area:?}");
                     let ask = places.area(places.ask());
                     assert!(area.right() + places.len(12.0) <= ask.left(), "{w}x{h} {title}: {area:?} {ask:?}");
                     assert!(area.left() >= places.rect.left(), "{w}x{h} {title}: {area:?}");
