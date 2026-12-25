@@ -194,6 +194,20 @@ impl Bets {
                 }
             }
         }
+        // An empty left place lies left of them all: Left reaches it from the
+        // first, and Right comes back.
+        if !row.contains(&0) && self.on[0].main == 0 {
+            if self.cursor == 0 {
+                if right {
+                    self.cursor = row[0];
+                }
+                return;
+            }
+            if !right && self.cursor == row[0] {
+                self.cursor = 0;
+                return;
+            }
+        }
         let at = row.iter().position(|&i| i == self.cursor).or_else(|| row.iter().position(|&i| i == MIDDLE)).unwrap_or(0);
         let next = if right { (at + 1).min(row.len() - 1) } else { at.saturating_sub(1) };
         self.cursor = row[next];

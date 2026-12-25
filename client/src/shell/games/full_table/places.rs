@@ -839,6 +839,8 @@ impl Places {
     pub fn log(&self) -> Rect {
         let tall = self.poker.is_some_and(|p| p.tall);
         let x = self.cx - if tall { 292.0 } else { self.pick(500.0, 412.0) };
+        // It ends short of the tip button, which would lie over "last".
+        let x = if self.poker.is_none() { x.min(self.tip().left() - 8.0 - 300.0) } else { x };
         Rect::from_min_size(pos2(x, self.line()), vec2(if tall { 180.0 } else { 300.0 }, self.pick(36.0, 27.0)))
     }
 
