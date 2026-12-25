@@ -20,10 +20,10 @@ use super::{
 };
 use crate::{
     buddy::Dressed,
-    finish, igloo_art,
+    finish,
     sticker::{self, Sticker},
     tokens::{look, Look},
-    Item,
+    wares, Item,
 };
 
 /// What a project looks like: the thing itself, and the bell that hangs in
@@ -82,25 +82,19 @@ pub struct SecondIgloo {
 /// A spot thing a friend shows: its picture, and how wide it stands. `None`:
 /// it is on their igloo, or nowhere on the ground.
 pub fn keepsake_of(thing: Decor, glow: Glow) -> Option<(Sticker, f32)> {
-    Some(match thing {
-        Decor::Flag => (
-            match glow {
-                Glow::Cyan => Sticker::FlagCyan,
-                Glow::Amber => Sticker::FlagAmber,
-                Glow::Violet => Sticker::FlagViolet,
-                Glow::Mint => Sticker::FlagMint,
-            },
-            120.0,
-        ),
-        Decor::Spruce => (Sticker::Spruce, 150.0),
-        Decor::SnowLantern => (Sticker::SnowLantern, 130.0),
-        Decor::Stones => (Sticker::StoneStack, 120.0),
-        Decor::Chair => (Sticker::DeckChair, 135.0),
-        Decor::FishRack => (Sticker::FishRack, 170.0),
-        Decor::Fort => (Sticker::SnowFort, 180.0),
+    let wide = match thing {
+        Decor::Flag => 120.0,
+        Decor::Spruce => 150.0,
+        Decor::SnowLantern => 130.0,
+        Decor::Stones => 120.0,
+        Decor::Chair => 135.0,
+        Decor::FishRack => 170.0,
+        Decor::Fort => 180.0,
         _ => return None,
-    })
+    };
+    Some((wares::decor(thing, glow), wide))
 }
+
 
 fn glow_of(look: &Look, glow: Glow) -> Color32 {
     match glow {
@@ -136,16 +130,25 @@ impl<'a> Stage<'a> {
     /// on top, under it.
     pub fn home_name(&self, star: bool) -> Pos2 {
         let top = self.home_top();
-        self.layout.to_screen(Group::Yard, places::HOME.x, top - if star { 32.0 } else { 8.0 })
+        self.layout.to_screen(Group::Yard, places::HOME.x, top - if star { 42.0 } else { 8.0 })
     }
 
     /// A set of the Snow Market's lights over the dome, in the finish `coat`.
     pub fn dome_lights(&mut self, item: Item, coat: u8) {
-        let dome = crate::buddy::igloo_box(self.home_rect());
+        let dome = self.home_rect();
         let time = self.time;
         self.add(places::HOME.moved(0.0, 1.0), move |painter| {
-            finish::paint(painter, coat, time, |painter| igloo_art::paint_lights(painter, item, dome));
+            finish::paint(painter, coat, time, |painter| wares::paint_dome_lights(painter, item, dome));
         });
+    }
+
+    /// The two lamps by the player's door, in the finish `coat`.
+    pub fn path_lamps(&mut self, coat: u8) {
+        let at = places::PATH_LAMPS;
+        self.sticker(Sticker::PathLamps, at, Shown { away: false, finish: coat });
+        for aside in [-0.36, 0.36] {
+            self.glow(at.moved(at.width * aside, -at.width * 0.3), 110.0, ink::WARM, 0.65, 0.9);
+        }
     }
 
     /// The paper star on the dome.
@@ -172,14 +175,9 @@ impl<'a> Stage<'a> {
             self.smoke(pipe, 0.7);
         }
         if let Some((coat, turned)) = bought.vane {
-            let s = self.layout.scale;
-            let [a, b] = [1.1, 0.85].map(|k| self.layout.to_screen(at.group, 352.0, at.y - high * k));
-            self.add(at.moved(0.0, -1.0), move |painter| {
-                painter.line_segment([a, b], (7.0 * s, Color32::from_rgb(0xb9, 0x84, 0x52)));
-            });
-            let fish = Place::new(at.group, 352.0, at.y - high * 1.3, width * 0.25);
+            let vane = Place::new(at.group, 352.0, at.y - high * 1.42, width * 0.34);
             // The wind turns it round.
-            self.hung_turned(Sticker::VaneFish, fish, 0.0, at.y, coat, turned);
+            self.hung_turned(Sticker::Vane, vane, 0.0, at.y, coat, turned);
         }
     }
 

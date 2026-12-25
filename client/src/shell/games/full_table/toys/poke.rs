@@ -23,6 +23,7 @@ const CLOSE: f64 = 1.5;
 const HOP: f64 = 0.42;
 const HIGH: f32 = 16.0;
 const HAPPY: f64 = 1.6;
+const SETTLE: f64 = 0.6;
 
 #[derive(Default)]
 pub struct Pokes {
@@ -70,11 +71,19 @@ impl Pokes {
         rested
     }
 
-    /// How high it is off the felt (units), and how long its happy move has run.
+    /// Once your buddy has been poked: how high it is off the felt (units),
+    /// and how far into its happy move. After the move it is that move's first
+    /// pose, standing: a buddy that is given no move keeps the last one it
+    /// was in.
     pub fn hop(&self, now: f64) -> Option<(f32, f64)> {
         let since = now - self.buddy?;
         let up = if since < HOP { (since / HOP * std::f64::consts::PI).sin() as f32 * HIGH } else { 0.0 };
-        (since < HAPPY).then_some((up, since))
+        Some((up, if since < HAPPY { since } else { 0.0 }))
+    }
+
+    /// Still moving, or settling back to stand.
+    pub fn hopping(&self, now: f64) -> bool {
+        self.buddy.is_some_and(|t| now - t < HAPPY + SETTLE)
     }
 }
 

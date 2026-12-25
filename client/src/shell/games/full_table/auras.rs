@@ -117,6 +117,9 @@ struct Body {
     thick: f32,
 }
 
+/// How near a thing the flames start to shrink from it, in chips across.
+const SHY: f32 = 1.6;
+
 /// What a pile is to the fire.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Kind {
@@ -193,6 +196,7 @@ pub(in crate::shell::games) struct Auras {
     own: Vec<Body>,
     bets: Vec<(Kind, Body)>,
     clear: Vec<(Pos2, Vec2)>,
+    shy: Vec<Rect>,
     /// The tops of the piles, and the middle of your own chips.
     tops: Vec<Body>,
     middle: Pos2,
@@ -262,6 +266,7 @@ impl Auras {
         self.own.clear();
         self.bets.clear();
         self.clear.clear();
+        self.shy.clear();
         self.number = Arc::from([]);
     }
 
@@ -323,6 +328,12 @@ impl Auras {
     /// Words no flame may cover: their middle and half their size, in points.
     pub fn keep_clear(&mut self, at: Pos2, half: Vec2) {
         self.clear.push((at, half));
+    }
+
+    /// Something no flame may reach, in points: they burn shorter under it and
+    /// beside it, and still end in points.
+    pub fn shy_of(&mut self, area: Rect) {
+        self.shy.push(area);
     }
 
     fn roll(&mut self) -> f32 {
@@ -533,6 +544,9 @@ impl Auras {
         for (at, half) in &self.clear {
             [at.x, at.y, half.x, half.y].map(whole).hash(&mut hash);
         }
+        for r in &self.shy {
+            [r.min.x, r.min.y, r.max.x, r.max.y].map(whole).hash(&mut hash);
+        }
         if let Some(first) = self.number.first() {
             [first.min.x, first.min.y, first.width()].map(whole).hash(&mut hash);
         }
@@ -593,6 +607,25 @@ impl Auras {
         for (at, half) in &self.clear {
             for (wide, keeps) in [(1.4, 60), (1.3, 120), (1.2, 185), (1.1, 235), (1.0, 255)] {
                 oval(*at, *half * wide, 0.0, [0, 0, keeps, 0]);
+            }
+        }
+        // How much quicker the heat cools here, by how near the thing is:
+        // so quick close by that nothing gets there, however hot it was.
+        for area in &self.shy {
+            // Your stack and your bet both burn.
+            let mut fires = self.own.iter().chain(self.bets.iter().filter(|b| b.0 != Kind::Theirs).map(|b| &b.1));
+            let Some(d) = fires.find(|b| area.distance_to_pos(b.at) < b.d * 5.0).map(|b| b.d) else { continue };
+            let (a, b) = ((area.min - places.rect.min) * k, (area.max - places.rect.min) * k);
+            let far = d * k.y * SHY;
+            let across = |v: f32, most: usize| (v.max(0.0) as usize).min(most);
+            for y in across(a.y - far, size[1])..across(b.y + far + 1.0, size[1]) {
+                for x in across(a.x - far, size[0])..across(b.x + far + 1.0, size[0]) {
+                    let p = pos2(x as f32 + 0.5, y as f32 + 0.5);
+                    let near = vec2(p.x - p.x.clamp(a.x, b.x), p.y - p.y.clamp(a.y, b.y)).length().max(1.0);
+                    let much = (1.0 / near - 1.0 / far).max(0.0);
+                    let cell = &mut mask.cells[y * size[0] + x][3];
+                    *cell = (*cell).max((much * 255.0) as u8);
+                }
             }
         }
         // The burning number's own shape.

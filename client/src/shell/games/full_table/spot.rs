@@ -342,6 +342,126 @@ pub(in crate::shell::games) fn still_tabs(ui: &egui::Ui, places: &Places, at: Ha
     }
 }
 
+/// The time left for a move, running round a bet ring.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(in crate::shell::games) struct Clock {
+    /// Of the whole turn, 1 to 0.
+    pub left: f32,
+    /// The last five seconds: coral.
+    pub low: bool,
+}
+
+/// What is written in your ring at poker.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::shell::games) enum Inside<'a> {
+    /// Chips lie there.
+    Nothing,
+    YourBet,
+    /// What you put in that is in the pot by now.
+    InPot(&'a str),
+}
+
+/// Your ring at poker.
+#[derive(Clone, Copy)]
+pub(in crate::shell::games) struct YourRing<'a> {
+    /// Its accessible name ("Your bet: 40").
+    pub name: &'a str,
+    pub inside: Inside<'a>,
+    /// You are to play.
+    pub turn: bool,
+    /// Chips are laid that aren't bet yet.
+    pub building: bool,
+    /// It takes a chip.
+    pub enabled: bool,
+    pub clock: Option<Clock>,
+}
+
+fn time_left(painter: &Painter, places: &Places, c: Pos2, r: f32, clock: Clock) {
+    let k = places.len(r) / 50.0;
+    let to = std::f32::consts::TAU * clock.left.clamp(0.0, 1.0);
+    if to > 0.0 {
+        let color = if clock.low { ink::CORAL } else { ink::MINT };
+        painter.add(egui::Shape::line(draw::arc(c, 49.0 * k, 42.5 * k, 0.0, to, 60), egui::Stroke::new(7.0 * k, color)));
+    }
+}
+
+/// Draw your ring. True: pressed. Shake it with `Nudge::Ring(Place::Middle)`;
+/// its chips are `Pile::Bet(Place::Middle)` at `Spot::Bet(Place::Middle)`.
+pub(in crate::shell::games) fn your_ring(ui: &mut egui::Ui, places: &Places, scene: &mut Scene, look: &YourRing) -> bool {
+    let shape = shape_of(places, Place::Middle, At::Ring);
+    let response = press(ui, motion::key("your-ring", 0), Rect::from_points(&shape), look.name, look.enabled);
+    let on_it = |p: Option<Pos2>| p.is_none_or(|p| inside(&shape, p));
+    // Under the pointer, or under a chip of your stack.
+    let carried = scene.heap.held.as_ref().is_some_and(|h| inside(&shape, places.at(h.at)));
+    let hot = look.enabled && (response.hovered() && on_it(response.hover_pos()) || response.has_focus() || carried);
+    let warm = warmth(scene, motion::key("your-ring", 1), hot);
+    let shake = scene.motion.shake(Nudge::Ring(Place::Middle).key());
+    let c = places.at(places.ring(Place::Middle) + vec2(shake, 0.0));
+    let k = places.len(places.r) / 50.0;
+    let painter = ui.painter();
+    let outer = oval(places, c, 1.0, 49.0, 42.5);
+    let lit = if look.turn { 1.0 } else { warm };
+    let edge = if look.building { ink::AMBER } else { mix(rgb(0x7482b4), ink::VIOLET, lit) };
+    painter.add(draw::filled(outer.clone(), rgb(0x0a1433)));
+    if look.building {
+        for (wide, a) in [(13.0, 0.08), (8.0, 0.16), (5.0, 0.25)] {
+            painter.add(draw::closed(outer.clone(), places.len(wide), ink::AMBER.gamma_multiply(a)));
+        }
+    } else if lit > 0.0 {
+        glow(painter, places, &outer, lit);
+    }
+    painter.add(draw::closed(outer, (2.0 + lit.max(f32::from(u8::from(look.building)))) * k, edge));
+    painter.add(draw::closed(oval(places, c, 1.0, 43.0, 37.0), k, rgba(0x5d67_9250)));
+    // `y` of the drawing's box of 100 by 87.
+    let write = |y: f32, size: f32, words: &str, color| {
+        let style = mono(places, size * places.r / 50.0, 0.04, true);
+        top::words(painter, c + vec2(0.0, (y - 43.5) * k), Align2::CENTER_CENTER, 86.0 * k, words, &style, color);
+    };
+    match look.inside {
+        Inside::Nothing => {}
+        Inside::YourBet if places.small => {
+            write(33.0, 19.0, "Your", ink::MUTED);
+            write(56.0, 19.0, "bet", ink::MUTED);
+        }
+        Inside::YourBet => write(45.0, 13.0, "Your bet", ink::MUTED),
+        Inside::InPot(amount) => {
+            let (y, under, big, little) = places.pick((36.0, 57.0, 21.0, 13.0), (33.0, 59.0, 25.0, 18.0));
+            write(y, big, amount, ink::WARM);
+            write(under, little, "in pot", ink::MUTED);
+        }
+    }
+    if let Some(clock) = look.clock {
+        time_left(painter, places, c, places.r, clock);
+    }
+    if response.has_focus() {
+        let off = places.len(4.0);
+        painter.add(draw::closed(draw::ellipse(c, places.len(places.r) + off, places.len(places.r * 0.87) + off), places.len(2.0), FOCUS));
+    }
+    look.enabled && response.clicked() && on_it(response.interact_pointer_pos())
+}
+
+/// The ring round a buddy's bet at poker (`at`: 0 to 4), faint until it is to
+/// play.
+pub(in crate::shell::games) fn seat_ring(painter: &Painter, places: &Places, at: usize, turn: bool, clock: Option<Clock>) {
+    let c = places.at(places.poker_seat(at).bet);
+    let r = places.seat_ring_box(at).width() / 2.0;
+    let k = places.len(r) / 50.0;
+    let mut painter = painter.clone();
+    if !turn {
+        painter.multiply_opacity(0.5);
+    }
+    let outer = draw::ellipse(c, 49.0 * k, 42.5 * k);
+    painter.add(draw::filled(outer.clone(), rgb(0x0a1433)));
+    if turn {
+        glow(&painter, places, &outer, 1.0);
+    }
+    let (width, edge) = if turn { (3.0, ink::VIOLET) } else { (2.0, rgb(0x7482b4)) };
+    painter.add(draw::closed(outer, width * k, edge));
+    if let Some(clock) = clock {
+        time_left(&painter, places, c, r, clock);
+    }
+}
+
 /// The quiet ring round a friend's bet at `c` (units).
 pub(in crate::shell::games) fn friend_ring(painter: &Painter, places: &Places, c: Pos2) {
     let (rx, ry) = places.pick((29.4, 25.4), (25.5, 18.6));

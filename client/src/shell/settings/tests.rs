@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use super::*;
+use crate::shell::credits::Read;
 use crate::services::{account::somebody, notify::Notifications, settings::SettingsStore, tasks::Tasks, updates::Status};
 
 fn a_player() -> SettingsStore {
@@ -80,7 +81,7 @@ fn the_questions_fit() {
     let mut rig = Rig::new();
     let mut tasks = Tasks::new(Arc::new(|| {}));
     let mut notes = Notifications::default();
-    for ask in [Ask::Useful, Ask::SignOut, Ask::Sent, Ask::WithNote, Ask::Font(2)] {
+    for ask in [Ask::Useful, Ask::SignOut, Ask::Sent, Ask::WithNote, Ask::Licence(Read::Font(2)), Ask::Licence(Read::All)] {
         rig.state.ask = Some(ask);
         crate::shell::sizes::fits(&format!("Settings, asking {ask:?}"), |ui| {
             let ctx = ui.ctx().clone();

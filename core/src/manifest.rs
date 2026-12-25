@@ -461,6 +461,32 @@ pub struct Manifest {
     /// Minecraft packs only: the game version, mod loader and server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minecraft: Option<crate::minecraft::MinecraftInfo>,
+    /// Download packs only: a look at a file before it is fetched, by path.
+    /// Made at publish; older apps ignore it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub previews: BTreeMap<String, Preview>,
+    /// Download packs only: when each top file or folder was put up (seconds
+    /// since 1970), by its name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub added: BTreeMap<String, u64>,
+}
+
+/// What can be seen of a file without fetching it. Its words and picture come
+/// from someone's file: whoever shows them treats them as untrusted.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct Preview {
+    /// The first lines of a text file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// A small JPEG of a picture, in base64.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
+}
+
+/// Something only for looks that can't be read is left out, never refused.
+fn lenient<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(d: D) -> std::result::Result<T, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 impl Manifest {
@@ -649,6 +675,10 @@ struct RawManifest {
     files: Vec<FileEntry>,
     #[serde(default)]
     minecraft: Option<crate::minecraft::MinecraftInfo>,
+    #[serde(default, deserialize_with = "lenient")]
+    previews: BTreeMap<String, Preview>,
+    #[serde(default, deserialize_with = "lenient")]
+    added: BTreeMap<String, u64>,
 }
 
 impl TryFrom<RawManifest> for Manifest {
@@ -687,6 +717,8 @@ impl TryFrom<RawManifest> for Manifest {
             locations,
             files: raw.files,
             minecraft: raw.minecraft,
+            previews: raw.previews,
+            added: raw.added,
         })
     }
 }

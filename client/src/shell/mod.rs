@@ -2361,6 +2361,7 @@ mod tests {
         assert_eq!(music_here(Page::Igloo21, true), Music::Own);
         assert_eq!(music_here(Page::Igloo21, false), Music::Table);
         assert_eq!(music_here(Page::Holdem, true), Music::Table);
+        assert_eq!(music_here(Page::Plinko, true), Music::Table);
         assert_eq!(music_here(Page::PolarPulse, true), Music::Own);
         // The fire under every game of the igloo, and between them.
         assert!([Page::Igloo21, Page::Holdem, Page::Plinko, Page::Bricks, Page::GameNight].into_iter().all(in_the_igloo));

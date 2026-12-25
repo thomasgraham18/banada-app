@@ -89,6 +89,8 @@ struct Pending {
     ask: Ask,
     /// Shells it moved to `held`.
     more: u32,
+    /// Half chips with them.
+    halves: u32,
 }
 
 pub struct FriendsTable {
@@ -307,8 +309,8 @@ impl FriendsTable {
                     self.service.send(waiting.ask);
                 } else {
                     // Not on disk, so not on the table either.
-                    let (more, bet) = (waiting.more, matches!(waiting.ask, Ask::Bet { .. }));
-                    igloo.update(|i| economy::table_undo(i, more, bet));
+                    let (more, halves, bet) = (waiting.more, waiting.halves, matches!(waiting.ask, Ask::Bet { .. }));
+                    igloo.update(|i| economy::table_undo(i, more, halves, bet));
                     if bet {
                         self.promise = None;
                     }
@@ -592,7 +594,7 @@ impl FriendsTable {
         };
         igloo.update(|i| {
             i.shells = i.shells.max(Shells::from(if state == "split" { 940u32 } else { 1140 }));
-            (i.held, i.last_paid, i.today.table_bonuses) = (held.map(|round| Held { round, shells: fake::BET, unit: Shells::from(1u32) }), 0, 0);
+            (i.held, i.last_paid, i.today.table_bonuses) = (held.map(|round| Held { round, shells: fake::BET, unit: Shells::from(1u32), halves: 0 }), 0, 0);
             // A big win is counted into the book each time it is shown.
             if state.starts_with("win-") {
                 i.counted.table = 0;

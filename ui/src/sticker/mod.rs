@@ -192,15 +192,10 @@ fn ice_mask(what: Sticker) -> Option<&'static [u8]> {
         Sticker::IceBlock1 => mask!("ice-block-1"),
         Sticker::IceBlock2 => mask!("ice-block-2"),
         Sticker::IceChips => mask!("ice-chips"),
-        Sticker::IceRink => mask!("ice-rink"),
-        Sticker::IceWindow => mask!("ice-window"),
-        Sticker::IceWindowDark => mask!("ice-window-dark"),
         Sticker::Plinth => mask!("plinth"),
         Sticker::PolarPulse => mask!("polar-pulse"),
-        Sticker::SnowFort => mask!("snow-fort"),
         Sticker::SnowGlobe => mask!("snow-globe"),
         Sticker::SnowRun => mask!("snow-run"),
-        Sticker::SnowWalrus => mask!("snow-walrus"),
         _ => return None,
     })
 }

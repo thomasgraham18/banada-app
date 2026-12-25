@@ -48,13 +48,13 @@ const FRIENDS: [Friend; 16] = [
 
 /// The yard in the order the drawings fill it; `None` is one of the path's lamps.
 #[rustfmt::skip]
-const YARD: [(Option<Spot>, Sticker); 17] = [
-    (Some(Spot::Spruce), Sticker::Spruce), (Some(Spot::Sled), Sticker::Sled), (Some(Spot::Snowman), Sticker::Snowman),
-    (Some(Spot::FishingHole), Sticker::FishingHole), (Some(Spot::FishRack), Sticker::FishRack), (Some(Spot::Flag), Sticker::FlagCyan),
-    (None, Sticker::Lantern), (Some(Spot::Fort), Sticker::SnowFort), (Some(Spot::Stones), Sticker::StoneStack),
-    (Some(Spot::Mailbox), Sticker::Mailbox), (Some(Spot::SnowLantern), Sticker::SnowLantern), (Some(Spot::Snowdrops), Sticker::Snowdrops),
-    (Some(Spot::Campfire), Sticker::CampfireA), (Some(Spot::Chair), Sticker::DeckChair), (None, Sticker::Lantern),
-    (Some(Spot::IceRink), Sticker::IceRink), (Some(Spot::Free1), Sticker::Spyglass),
+const YARD: [(Spot, Sticker); 15] = [
+    (Spot::Spruce, Sticker::Spruce), (Spot::Sled, Sticker::Sled), (Spot::Snowman, Sticker::Snowman),
+    (Spot::FishingHole, Sticker::FishingHole), (Spot::FishRack, Sticker::FishRack), (Spot::Flag, Sticker::FlagCyan),
+    (Spot::Fort, Sticker::SnowFort), (Spot::Stones, Sticker::StoneStack),
+    (Spot::Mailbox, Sticker::Mailbox), (Spot::SnowLantern, Sticker::SnowLantern), (Spot::Snowdrops, Sticker::Snowdrops),
+    (Spot::Campfire, Sticker::CampfireA), (Spot::Chair, Sticker::DeckChair),
+    (Spot::IceRink, Sticker::IceRink), (Spot::Free1, Sticker::Spyglass),
 ];
 
 struct Want {
@@ -83,6 +83,7 @@ fn dress(stage: &mut Stage, want: &Want) {
     if full {
         stage.dome_lights(Item::StringLights, 0);
         stage.paper_star(0);
+        stage.path_lamps(0);
     }
     let name = stage.home_name(full);
     stage.plate(name, scene::Plate::new("Your place", line, banada_ui::look().cyan));
@@ -91,12 +92,8 @@ fn dress(stage: &mut Stage, want: &Want) {
         Growth::Half => 7,
         Growth::Full => YARD.len(),
     };
-    let mut lamps = scene::PATH_LAMPS.iter().rev();
     for &(spot, what) in &YARD[..yard] {
-        match spot {
-            Some(spot) => stage.thing(what, scene::spot(spot), Shown::default()),
-            None => stage.thing(what, *lamps.next().expect("two lamps"), Shown::default()),
-        }
+        stage.thing(what, scene::spot(spot), Shown::default());
     }
     if full {
         stage.second_igloo(SecondIgloo { chimney: Some(0), vane: Some((0, false)), window: None });

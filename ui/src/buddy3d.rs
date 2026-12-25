@@ -727,10 +727,65 @@ pub fn paint_head(painter: &Painter, d: &Dressed, rect: Rect, alpha: f32) {
     // Room for a hat, and so the face stays the same size with one.
     let pad = rect.width() * 0.3;
     sprite::paint_pixels(painter, &format!("{}/head", who(d)), pad, rect, Pose { flip: true, alpha, ..Pose::default() }, |[side, _]| {
-        let mut pixels = head_in(d, side, 1.6)?;
-        round_off(&mut pixels, side, shades(d.buddy.glow).0);
-        Some(pixels)
+        head_whole(d, side)
     });
+}
+
+/// Its head for a sign: rounded off below, and all of what stands above it,
+/// wings and hat too, inside the picture. Where that takes more height than
+/// there is, the head moves down, and then is drawn smaller.
+fn head_whole(d: &Dressed, side: u32) -> Option<Vec<u8>> {
+    let f = figure(d)?;
+    let stance = Stance { yaw: f.model.turn, clip: Some((&f.moves, Play::Idle.clip(), 0.0)), ..Stance::default() };
+    let (side, pad) = (side as usize, side as usize / 2);
+    let big = side + 2 * pad;
+    let margin = (side / 24).max(1);
+    let mut room = 1.6;
+    loop {
+        // Drawn with room all round, to see how far it reaches.
+        let (scale, foot) = head_place(&f, &stance, side as u32, room)?;
+        let mut all = draw(&f, d, (Play::Idle, 0.0), [big; 2], scale * f.model.size, [foot[0] + pad as f32, foot[1] + pad as f32]);
+        // The round edge keeps to the head, however small that is drawn.
+        round_off_in(&mut all, big as u32, side as u32, side as f32 / 3.2 * 1.12 * 1.6 / room, shades(d.buddy.glow).0);
+        let [left, top, right, bottom] = solid(&all, big)?;
+        if (right - left).max(bottom - top) > side - 2 * margin && room < 4.0 {
+            room *= 1.12;
+            continue;
+        }
+        // Where the picture is cut from it: as near the middle as holds it all.
+        let from = |low: usize, high: usize| pad.min(low.saturating_sub(margin)).max((high + margin).saturating_sub(side)).min(2 * pad);
+        let (x, y) = (from(left, right), from(top, bottom));
+        return Some((y..y + side).flat_map(|row| all[(row * big + x) * 4..(row * big + x + side) * 4].iter().copied()).collect());
+    }
+}
+
+/// The first and one past the last column and row with anything solid in them,
+/// of a picture `wide` pixels across: left, top, right, bottom.
+fn solid(rgba: &[u8], wide: usize) -> Option<[usize; 4]> {
+    rgba.as_chunks::<4>().0.iter().enumerate().filter(|(_, p)| p[3] > 64).fold(None, |found, (i, _)| {
+        let (x, y) = (i % wide, i / wide);
+        let [l, t, r, b] = found.unwrap_or([x, y, x + 1, y + 1]);
+        Some([l.min(x), t.min(y), r.max(x + 1), b.max(y + 1)])
+    })
+}
+
+/// How far its whole drawing reaches from its feet, wings and hat too, in
+/// squares: to either side (the wider one, as it may face either way) and up.
+pub fn reach(d: &Dressed) -> [f32; 2] {
+    static KNOWN: LazyLock<Mutex<HashMap<String, [f32; 2]>>> = LazyLock::new(Default::default);
+    let who = who(d);
+    if let Some(reach) = KNOWN.lock().get(&who) {
+        return *reach;
+    }
+    const SIDE: u32 = 72;
+    let reach = picture(d, SIDE, true, None).and_then(|(rgba, square)| {
+        let [left, top, right, _] = solid(&rgba, SIDE as usize)?;
+        let middle = SIDE as f32 / 2.0;
+        Some([(middle - left as f32).max(right as f32 - middle) / square, square_foot(d, square) / square - top as f32 / square])
+    });
+    let reach = reach.unwrap_or([0.5, 1.0]);
+    KNOWN.lock().insert(who, reach);
+    reach
 }
 
 /// Its head filling `side` pixels square: for Discord.
@@ -785,10 +840,16 @@ pub(crate) fn paint_villager_head(painter: &Painter, who: Villager, rect: Rect, 
 /// What is under a head ends in a round edge of colour `edge`, and what the
 /// picture's sides would cut is left out.
 fn round_off(pixels: &mut [u8], side: u32, edge: Rgb) {
-    let (middle, reach) = (side as f32 / 2.0, side as f32 / 3.2 * 1.12);
-    let cut = [0, side - 1].map(|x| (0..side / 2).any(|y| pixels[((y * side + x) * 4 + 3) as usize] > 0));
+    round_off_in(pixels, side, side, side as f32 / 3.2 * 1.12, edge);
+}
+
+/// `round_off` for a head in the middle of `pixels`, `big` across, whose own
+/// picture is the middle `side` of it, ending `reach` from the middle.
+fn round_off_in(pixels: &mut [u8], big: u32, side: u32, reach: f32, edge: Rgb) {
+    let (middle, pad) = (big as f32 / 2.0, (big - side) / 2);
+    let cut = [pad, pad + side - 1].map(|x| (pad..pad + side / 2).any(|y| pixels[((y * big + x) * 4 + 3) as usize] > 0));
     for (i, p) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let (x, y) = ((i as u32 % side) as f32 + 0.5 - middle, (i as u32 / side) as f32 + 0.5 - middle);
+        let (x, y) = ((i as u32 % big) as f32 + 0.5 - middle, (i as u32 / big) as f32 + 0.5 - middle);
         if p[3] == 0 {
             continue;
         }

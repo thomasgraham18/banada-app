@@ -33,6 +33,8 @@ pub struct Loose {
     pub turn: f32,
     turn_to: f32,
     bounced: bool,
+    /// You have hit it up: the count of hits is its own.
+    pub counted: bool,
     /// Its share of gravity: less once you have hit it up again.
     float: f32,
 }
@@ -52,6 +54,8 @@ pub struct Held {
     pub moved: bool,
     speed: eframe::egui::Vec2,
     last: f64,
+    /// It is being pushed against the edge.
+    against: bool,
 }
 
 /// Your part of the felt: a few rectangles that overlap.
@@ -62,6 +66,9 @@ pub struct Walls {
     pub tidy: f32,
     /// What neat piles stand clear of: friends and their buttons.
     pub off: Vec<Rect>,
+    /// Rows close up round what is in the way, for a narrow column (solo).
+    /// Among friends the piles stand in their old places, together.
+    pub close: bool,
     /// The felt's own edge, clockwise on screen and convex. No chip crosses
     /// it. Empty: only the rectangles hold.
     pub edge: Vec<Pos2>,
@@ -73,6 +80,47 @@ impl Walls {
     pub fn inside(&self, p: Pos2, d: f32, high: f32) -> Pos2 {
         let held = self.boxed(p, d);
         self.on_felt(held, d, high)
+    }
+
+    /// Where what is held at `from` heads for, the pointer at `p`: under it
+    /// wherever that is in your area, else along the arm it is already in.
+    fn heading(&self, from: Pos2, p: Pos2, d: f32, high: f32) -> Pos2 {
+        let near = self.inside(p, d, high);
+        if near.distance(p) < 0.5 {
+            return near;
+        }
+        self.parts
+            .iter()
+            .map(|r| Self::room(*r, d))
+            .filter(|r| r.expand(1.0).contains(from))
+            .map(|r| p.clamp(r.min, r.max.max(r.min)))
+            .min_by(|a, b| a.distance_sq(p).total_cmp(&b.distance_sq(p)))
+            .map_or(near, |q| self.on_felt(q, d, high))
+    }
+
+    /// From `from` towards `to`, `reach` at most. The nearest place to the
+    /// pointer can flip from one arm of the L to the other: what is held then
+    /// slides there round the corner and does not jump.
+    fn slide(&self, from: Pos2, to: Pos2, d: f32, reach: f32) -> Pos2 {
+        if from.distance(to) <= reach {
+            return to;
+        }
+        let parts = || self.parts.iter().map(|r| Self::room(*r, d));
+        let one_arm = parts().any(|r| {
+            let r = r.expand(d * 0.5);
+            r.contains(from) && r.contains(to)
+        });
+        // The inner corner, where the arms meet.
+        let via = parts()
+            .reduce(|a, b| a.intersect(b))
+            .filter(|_| !one_arm)
+            .map_or(to, |both| both.max);
+        let first = from.distance(via);
+        if reach < first {
+            from + (via - from) * (reach / first)
+        } else {
+            via + (to - via).normalized() * (reach - first)
+        }
     }
 
     /// `p`, moved as little as it takes for all of the pile there, its sides,
@@ -104,15 +152,20 @@ impl Walls {
         p
     }
 
+    /// Where the middle of a chip `d` across may be in `r`.
+    fn room(r: Rect, d: f32) -> Rect {
+        Rect::from_min_max(
+            r.min + vec2(d * 0.5, d * 0.38),
+            r.max - vec2(d * 0.5, d * 0.4),
+        )
+    }
+
     /// The same by the rectangles alone.
     fn boxed(&self, p: Pos2, d: f32) -> Pos2 {
         self.parts
             .iter()
             .map(|r| {
-                let r = Rect::from_min_max(
-                    r.min + vec2(d * 0.5, d * 0.38),
-                    r.max - vec2(d * 0.5, d * 0.4),
-                );
+                let r = Self::room(*r, d);
                 pos2(
                     p.x.clamp(r.min.x, r.max.x.max(r.min.x)),
                     p.y.clamp(r.min.y, r.max.y.max(r.min.y)),
@@ -121,6 +174,17 @@ impl Walls {
             .min_by(|a, b| a.distance_sq(p).total_cmp(&b.distance_sq(p)))
             .unwrap_or(p)
     }
+}
+
+/// Chip widths a second that what is held can gain on a pointer.
+const CATCH_UP: f32 = 20.0;
+
+/// Slower than this (chip widths a second) an edge is only leant on.
+const SOFTEST: f32 = 1.2;
+
+/// Is `p` within `wide` times the ring's own size? It is seen at a slant.
+fn over_ring((middle, r): (Pos2, f32), p: Pos2, wide: f32) -> bool {
+    (p.x - middle.x).hypot((p.y - middle.y) * 1.15) < r * wide
 }
 
 impl Held {
@@ -137,12 +201,18 @@ pub struct Heap {
     pub air: Vec<Loose>,
     pub held: Option<Held>,
     walls: Walls,
-    /// Where a chip last ran into the edge of your felt, till it is shown.
-    bumped: Option<Pos2>,
-    /// The same, and when: the edge glows there for a moment.
-    pub glow: Option<(Pos2, f64)>,
+    /// Where chips have run into the edge of your felt and how fast (chip
+    /// widths a second), till it is shown.
+    bumps: Vec<(Pos2, f32)>,
+    /// The spots of the edge that are lit: where, how hard, and since when.
+    pub glows: Vec<(Pos2, f32, f64)>,
     /// A chip's width.
     pub d: f32,
+    /// Poker's bet ring while chips may be laid in it: its middle and its
+    /// radius. What you hold may leave your felt for it, and for nothing else.
+    pub ring: Option<(Pos2, f32)>,
+    /// A pile's height where it is not `TALL`: 0 for the usual.
+    pub high: u64,
     /// What was last laid out.
     owns: Vec<(usize, u64)>,
     seed: u32,
@@ -150,7 +220,24 @@ pub struct Heap {
     messed: bool,
     /// Hits in a row on chips in the air.
     pub streak: u32,
+    /// Which of its places the count of them stands in.
+    pub side: usize,
+    /// Chips on their way back to their place in a neat pile.
+    pub homing: Vec<Homing>,
 }
+
+/// A chip going home: which one, from where, and how far along (below 0 it
+/// is still waiting its turn).
+#[derive(Clone, Copy, Debug)]
+pub struct Homing {
+    pub pile: usize,
+    pub level: usize,
+    from: Pos2,
+    pub t: f32,
+}
+
+/// How much of the way home a second covers.
+const HOME_RATE: f32 = 2.6;
 
 impl Heap {
     fn chance(&mut self) -> f32 {
@@ -166,13 +253,37 @@ impl Heap {
         self.d * LIFT
     }
 
+    fn tall(&self) -> u64 {
+        if self.high == 0 { TALL } else { self.high }
+    }
+
     pub fn walls(&self) -> &Walls {
         &self.walls
     }
 
     /// Where a chip has just run into the edge, if one has.
-    pub fn take_bump(&mut self) -> Option<Pos2> {
-        self.bumped.take()
+    pub fn take_bumps(&mut self) -> Vec<(Pos2, f32)> {
+        std::mem::take(&mut self.bumps)
+    }
+
+    /// A chip at `at` was stopped going `into` the edge (units a second).
+    fn bump(&mut self, at: Pos2, into: f32) {
+        let fast = into / self.d.max(1.0);
+        // Leaning on it or settling against it is no hit.
+        if fast > SOFTEST {
+            self.bumps.push((at, fast));
+        }
+    }
+
+    #[cfg(test)]
+    pub fn rows_of_one_colour(&self) -> usize {
+        self.alike()
+    }
+
+    /// Short piles behind a tall one (none after a restack).
+    #[cfg(test)]
+    pub fn hidden_piles(&self) -> usize {
+        self.hiding().len()
     }
 
     pub fn chips(&self) -> usize {
@@ -202,6 +313,8 @@ impl Heap {
 
     /// Every pile back within the edge, as tall as it now is.
     fn hold_piles(&mut self) {
+        // The piles may move or change: nothing is still on its way to one.
+        self.homing.clear();
         let lift = self.lift();
         for pile in &mut self.piles {
             let high = pile.chips.len().saturating_sub(1) as f32 * lift;
@@ -219,6 +332,7 @@ impl Heap {
         if let Some(h) = self.held.take() {
             self.land(h.chips, h.at);
         }
+        let yours = self.alike();
         let mut short: Vec<(usize, u64)> = self.owns.clone();
         for pile in self.piles.iter_mut().rev() {
             for level in (0..pile.chips.len()).rev() {
@@ -233,12 +347,13 @@ impl Heap {
         }
         self.piles.retain(|p| !p.chips.is_empty());
         let mut slots = self.slots(self.piles.len() + 8).into_iter();
+        let tall = self.tall();
         for (colour, mut n) in short {
             while n > 0 {
                 if let Some(pile) = self
                     .piles
                     .iter_mut()
-                    .find(|p| p.chips.last() == Some(&colour) && (p.chips.len() as u64) < TALL)
+                    .find(|p| p.chips.last() == Some(&colour) && (p.chips.len() as u64) < tall)
                 {
                     pile.chips.push(colour);
                 } else {
@@ -254,7 +369,7 @@ impl Heap {
                             if let Some(pile) = self
                                 .piles
                                 .iter_mut()
-                                .filter(|p| (p.chips.len() as u64) < TALL)
+                                .filter(|p| (p.chips.len() as u64) < tall)
                                 .min_by_key(|p| p.chips.len())
                             {
                                 pile.chips.push(colour);
@@ -265,6 +380,81 @@ impl Heap {
                 n -= 1;
             }
         }
+        self.mix(yours);
+    }
+
+    /// How many times three piles side by side in a row look the same: by
+    /// the chip on top, or by the colour most of each pile has.
+    fn alike(&self) -> usize {
+        let most = |p: &Pile| p.chips.iter().copied().max_by_key(|c| (p.chips.iter().filter(|o| *o == c).count(), *c));
+        let looks: Vec<_> = self.piles.iter().map(|p| (p.at, p.chips.last().copied(), most(p))).collect();
+        let next = |i: usize| {
+            let a = looks[i].0;
+            (0..looks.len())
+                .filter(|&j| (looks[j].0.y - a.y).abs() < self.d * 0.3 && looks[j].0.x > a.x && looks[j].0.x - a.x < self.d * 1.8)
+                .min_by(|&j, &k| looks[j].0.x.total_cmp(&looks[k].0.x))
+        };
+        (0..looks.len())
+            .filter(|&i| {
+                let Some(j) = next(i) else { return false };
+                let Some(k) = next(j) else { return false };
+                let (a, b, c) = (looks[i], looks[j], looks[k]);
+                (a.1 == b.1 && b.1 == c.1) || (a.2 == b.2 && b.2 == c.2)
+            })
+            .count()
+    }
+
+    /// No row of one colour: piles change places till there are no more than
+    /// `yours`, the ones you have laid that way yourself. No change of places
+    /// puts a tall pile in front of a short one.
+    fn mix(&mut self, yours: usize) {
+        let mut now = self.alike();
+        let hidden = self.hiding().len();
+        while now > yours {
+            let mut best = (now, 0, 0);
+            for i in 0..self.piles.len() {
+                for j in i + 1..self.piles.len() {
+                    self.trade(i, j);
+                    if self.hiding().len() <= hidden {
+                        best = best.min((self.alike(), i, j));
+                    }
+                    self.trade(i, j);
+                }
+            }
+            if best.0 >= now {
+                break;
+            }
+            self.trade(best.1, best.2);
+            now = best.0;
+        }
+        // Where there is no room for all you have, and what lies there can't
+        // be mixed, a pile makes way for one of a colour that lies off the felt.
+        while now > yours {
+            let mut best = (now, 0, Vec::new());
+            for i in 0..self.piles.len() {
+                let was = std::mem::take(&mut self.piles[i].chips);
+                for (colour, n) in self.owns.clone() {
+                    let lie = self.piles.iter().flat_map(|p| &p.chips).filter(|c| **c == colour).count();
+                    if n as usize >= lie + was.len() {
+                        self.piles[i].chips = vec![colour; was.len()];
+                        best = best.min((self.alike(), i, self.piles[i].chips.clone()));
+                    }
+                }
+                self.piles[i].chips = was;
+            }
+            if best.0 >= now {
+                break;
+            }
+            now = best.0;
+            self.piles[best.1].chips = best.2;
+        }
+    }
+
+    /// Two piles change places.
+    fn trade(&mut self, i: usize, j: usize) {
+        let (a, b) = (self.piles[i].at, self.piles[j].at);
+        (self.piles[i].at, self.piles[j].at) = (b, a);
+        self.piles.swap(i, j);
     }
 
     /// Where winnings go: the top of your first pile.
@@ -277,6 +467,8 @@ impl Heap {
     /// Neat again: piles of one colour, ten high at most, the colours scattered,
     /// in rows from the near edge.
     pub fn restack(&mut self) {
+        self.homing.clear();
+        self.streak = 0;
         self.air.clear();
         self.held = None;
         self.messed = false;
@@ -284,7 +476,7 @@ impl Heap {
         for &(colour, n) in &self.owns {
             let mut left = n;
             while left > 0 {
-                let take = left.min(TALL);
+                let take = left.min(self.tall());
                 piles.push(vec![colour; take as usize]);
                 left -= take;
             }
@@ -319,13 +511,83 @@ impl Heap {
             let chips = piles.remove(i);
             self.piles.push(Pile { at, chips });
         }
+        self.tall_behind();
+        self.mix(0);
+    }
+
+    /// A short pile is never left behind a tall one: they change places, the
+    /// taller going back. (Each change moves chips up the felt, so it ends.)
+    fn tall_behind(&mut self) {
+        while let Some((a, b)) = self.hiding().first().copied() {
+            let chips = std::mem::take(&mut self.piles[a].chips);
+            self.piles[a].chips = std::mem::replace(&mut self.piles[b].chips, chips);
+        }
+    }
+
+    /// The tall piles in front of a short one, each with the pile it hides.
+    fn hiding(&self) -> Vec<(usize, usize)> {
+        let all = 0..self.piles.len();
+        all.clone().flat_map(|a| all.clone().map(move |b| (a, b))).filter(|&(a, b)| {
+            let (front, back) = (&self.piles[a], &self.piles[b]);
+            let below = front.at.y - back.at.y;
+            (front.at.x - back.at.x).abs() < self.d * 0.8 && below > 1.0 && below < self.d * 1.6 && front.chips.len() > back.chips.len() + 2
+        }).collect()
+    }
+
+    /// Restack by the key: every chip that has strayed hops home from where
+    /// it is, one after another.
+    pub fn send_home(&mut self) {
+        let mut was: Vec<(usize, Pos2)> = Vec::new();
+        for i in 0..self.piles.len() {
+            for level in 0..self.piles[i].chips.len() {
+                was.push((self.piles[i].chips[level], self.drawn(i, level)));
+            }
+        }
+        if let Some(h) = &self.held {
+            let lift = self.lift();
+            was.extend(h.chips.iter().enumerate().map(|(i, &c)| (c, h.at - vec2(0.0, i as f32 * lift))));
+        }
+        was.extend(self.air.iter().map(|c| (c.colour, c.at - vec2(0.0, c.h))));
+        self.restack();
+        let mut waiting = Vec::new();
+        for (i, pile) in self.piles.iter().enumerate() {
+            for (level, &colour) in pile.chips.iter().enumerate() {
+                // A chip already lying there stays there.
+                let at = self.drawn(i, level);
+                match was.iter().position(|w| w.0 == colour && w.1.distance(at) < 1.0) {
+                    Some(n) => drop(was.swap_remove(n)),
+                    None => waiting.push((i, level, colour, at)),
+                }
+            }
+        }
+        for (pile, level, colour, at) in waiting {
+            let nearest = (0..was.len())
+                .filter(|&n| was[n].0 == colour)
+                .min_by(|&a, &b| was[a].1.distance_sq(at).total_cmp(&was[b].1.distance_sq(at)));
+            if let Some(n) = nearest {
+                let from = was.swap_remove(n).1;
+                let t = -(self.homing.len() as f32) * 0.012;
+                self.homing.push(Homing { pile, level, from, t });
+            }
+        }
+    }
+
+    /// Where the face of a chip in a pile is drawn: its place, or on the way.
+    pub fn drawn(&self, pile: usize, level: usize) -> Pos2 {
+        let to = self.piles[pile].at - vec2(0.0, level as f32 * self.lift());
+        let Some(c) = self.homing.iter().find(|c| c.pile == pile && c.level == level) else {
+            return to;
+        };
+        let t = c.t.clamp(0.0, 1.0);
+        let k = t * t * (3.0 - 2.0 * t);
+        c.from + (to - c.from) * k - vec2(0.0, (std::f32::consts::PI * t).sin() * self.d * 0.7)
     }
 
     /// Up to `want` places for neat piles, rows from the near edge.
     fn slots(&self, want: usize) -> Vec<Pos2> {
         let d = self.d;
         let mut slots = Vec::new();
-        let full = (TALL - 1) as f32 * self.lift();
+        let full = (self.tall() - 1) as f32 * self.lift();
         let low = self.walls.parts.iter().map(|r| r.max.y).fold(0.0, f32::max);
         let high = self.walls.parts.iter().map(|r| r.min.y).fold(low, f32::min);
         let left = self
@@ -346,6 +608,7 @@ impl Heap {
                 .fold(left, f32::max)
                 .min(self.walls.tidy);
             let mut x = left + d * 0.55 + if row % 2 == 1 { d * 0.2 } else { 0.0 };
+            let mut laid = false;
             while x <= right - d * 0.5 && slots.len() < want {
                 // By a round corner the row starts further in.
                 let at = pos2(x, y);
@@ -358,12 +621,25 @@ impl Heap {
                     pos2(x - d * 0.5, y - d * 1.3),
                     pos2(x + d * 0.5, y + d * 0.4),
                 );
-                if !self.walls.off.iter().any(|r| r.intersects(covers)) {
-                    slots.push(pos2(x, y));
+                if self.walls.off.iter().any(|r| r.intersects(covers)) {
+                    // Past what is in the way, not a whole pile further on.
+                    x += if self.walls.close { 2.0 } else { d * 1.3 };
+                    continue;
                 }
+                slots.push(pos2(x, y));
+                laid = true;
                 x += d * 1.3;
             }
-            (y, row) = (y - d * 1.16, row + 1);
+            // A row that found no room closes up to the next height that does.
+            (y, row) = if laid || !self.walls.close { (y - d * 1.16, row + 1) } else { (y - 4.0, row) };
+        }
+        // Among friends the room comes in scraps: none holds a pile alone,
+        // far from all the others.
+        if !self.walls.close && slots.len() > 1 {
+            let all = slots.clone();
+            slots.retain(|at| all.iter().any(|b| b != at && b.distance(*at) < d * 2.2));
+            // All far apart: the first is as good as any.
+            slots.extend(all.first().filter(|_| slots.is_empty()));
         }
         if slots.is_empty() {
             slots.push(self.walls.inside(pos2(left, low), d, full));
@@ -393,6 +669,7 @@ impl Heap {
         let Some((i, level)) = self.pick(p) else {
             return false;
         };
+        self.homing.clear();
         let lift = self.lift();
         let from = self.piles[i].at;
         let top = level + 1 == self.piles[i].chips.len();
@@ -410,6 +687,7 @@ impl Heap {
             top,
             since: now,
             moved: false,
+            against: false,
             speed: vec2(0.0, 0.0),
             last: now,
         });
@@ -438,10 +716,25 @@ impl Heap {
             h.speed = vec2(0.0, 0.0);
         }
         let high = h.chips.len().saturating_sub(1) as f32 * lift;
-        let held_in = self.walls.inside(at, d, high);
-        (h.at, h.aim, h.moved, h.last) = (held_in, at, true, now);
-        if held_in.distance(at) > 0.5 {
-            self.bumped = Some(held_in);
+        let to_ring = self.ring.is_some_and(|ring| over_ring(ring, at, 1.7));
+        let held_in = if to_ring { at } else { self.walls.heading(h.at, at, d, high) };
+        // No further than the pointer went, and a quick slide besides.
+        let reach = at.distance(h.aim) + CATCH_UP * d * dt.min(0.05);
+        let away = to_ring || self.walls.inside(h.at, d, high).distance(h.at) > 0.5;
+        let next = if away {
+            // To the ring and back it goes straight.
+            let left = held_in - h.at;
+            h.at + left * (reach / left.length().max(0.01)).min(1.0)
+        } else {
+            self.walls.slide(h.at, held_in, d, reach)
+        };
+        // Only as it first meets the edge: held against it, it stays dark.
+        let met = held_in.distance(at) > 0.5 && !h.against;
+        h.against = held_in.distance(at) > 0.5;
+        let into = h.speed.dot((at - held_in).normalized());
+        (h.at, h.aim, h.moved, h.last) = (next, at, true, now);
+        if met {
+            self.bump(held_in, into);
         }
     }
 
@@ -517,6 +810,24 @@ impl Heap {
         true
     }
 
+    /// What you hold is let go over your ring: it leaves the stack. A thrown chip never does. If what you have turns out
+    /// unchanged at the next `lay`, the chips come back.
+    pub fn give(&mut self, now: f64) -> Option<Vec<usize>> {
+        let h = self.held.as_ref()?;
+        let thrown = now - h.last < 0.08 && h.speed.length() >= self.d * THROWN;
+        if !h.moved || thrown || !self.ring.is_some_and(|ring| over_ring(ring, h.at, 1.05)) {
+            return None;
+        }
+        let chips = self.held.take()?.chips;
+        for colour in &chips {
+            if let Some(own) = self.owns.iter_mut().find(|o| o.0 == *colour) {
+                own.1 = own.1.saturating_sub(1);
+            }
+        }
+        self.owns.retain(|o| o.1 > 0);
+        Some(chips)
+    }
+
     fn take_pile(&mut self, at: Pos2) -> Option<Pile> {
         let i = self.piles.iter().position(|p| p.at == at)?;
         Some(self.piles.remove(i))
@@ -540,6 +851,7 @@ impl Heap {
             turn: 0.0,
             turn_to: turns * 360.0,
             bounced: false,
+            counted: false,
             float: 1.0,
         });
     }
@@ -595,6 +907,7 @@ impl Heap {
         c.speed = vec2(way * wide / long, (a - 0.5) * d * 0.6 / long);
         (c.float, c.bounced) = (float, false);
         c.turn_to = ((c.turn + 200.0) / 360.0).ceil() * 360.0;
+        c.counted = true;
         self.streak += 1;
         true
     }
@@ -624,7 +937,8 @@ impl Heap {
             let next = c.at + c.speed * dt;
             let held_in = self.walls.inside(next, d, c.h.max(0.0));
             if held_in.distance(next) > 0.5 {
-                self.bumped = Some(held_in);
+                let into = c.speed.dot((next - held_in).normalized());
+                self.bump(held_in, into);
             }
             if (held_in.x - next.x).abs() > 0.01 {
                 c.speed.x *= -0.6;
@@ -651,9 +965,14 @@ impl Heap {
             self.air[i] = c;
             i += 1;
         }
-        if self.air.is_empty() {
+        // It ends where the chip it counts lands, whatever else is falling.
+        if !self.air.iter().any(|c| c.counted) {
             self.streak = 0;
         }
+        for c in &mut self.homing {
+            c.t += dt * HOME_RATE;
+        }
+        self.homing.retain(|c| c.t < 1.0);
         hard
     }
 }
@@ -708,6 +1027,7 @@ mod tests {
     fn heap() -> Heap {
         let mut h = Heap::default();
         let walls = Walls {
+            close: false,
             parts: vec![Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 600.0))],
             tidy: 400.0,
             off: Vec::new(),
@@ -732,14 +1052,125 @@ mod tests {
     }
 
     #[test]
+    fn what_is_held_slides_round_the_l_and_never_jumps() {
+        let mut h = heap();
+        h.walls.parts = vec![
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(200.0, 600.0)),
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 200.0)),
+        ];
+        let top = h.piles[0].at - vec2(0.0, (h.piles[0].chips.len() - 1) as f32 * h.lift());
+        assert!(h.grab(top, 0.0));
+        h.drag(pos2(150.0, 500.0), 0.1);
+        h.drag(pos2(500.0, 600.0), 0.15);
+        // Up past the notch of the L, a little at a time.
+        let mut last = h.held.as_ref().unwrap().at;
+        for i in 0..=100 {
+            let p = pos2(500.0, 600.0 - 4.0 * i as f32);
+            h.drag(p, 0.2 + 0.016 * i as f64);
+            let at = h.held.as_ref().unwrap().at;
+            assert!(at.distance(last) < 40.0, "{last:?} to {at:?} at {p:?}");
+            last = at;
+        }
+        // Past the end of the other arm's side, it stays on its own.
+        let at = h.held.as_ref().unwrap().at;
+        assert!(at.x < 200.0, "it stays in its arm: {at:?}");
+        // Level with the other arm, it rounds the corner into it.
+        for i in 0..40 {
+            h.drag(pos2(500.0, 100.0), 2.0 + 0.016 * i as f64);
+        }
+        let at = h.held.as_ref().unwrap().at;
+        assert!(at.x > 300.0, "it ends up along the other arm: {at:?}");
+        // And one great leap of the pointer lands where it is.
+        h.drag(pos2(100.0, 500.0), 3.0);
+        let at = h.held.as_ref().unwrap().at;
+        assert!((at.x - 100.0).abs() < 1.0 && at.y > 400.0, "{at:?}");
+    }
+
+    #[test]
+    fn restack_hops_the_chips_home_and_none_jumps() {
+        let mut h = heap();
+        let top = h.drawn(0, h.piles[0].chips.len() - 1);
+        assert!(h.grab(top, 0.0));
+        h.drag(pos2(300.0, 100.0), 0.1);
+        h.release(0.2);
+        for _ in 0..200 {
+            h.step(1.0 / 60.0);
+        }
+        let strayed = h.piles.last().unwrap().at;
+        h.send_home();
+        assert!(!h.homing.is_empty());
+        let c = h.homing[0];
+        let mut last = h.drawn(c.pile, c.level);
+        assert!(last.distance(strayed) < 30.0, "it starts where it lay: {last:?} {strayed:?}");
+        while !h.homing.is_empty() {
+            h.step(1.0 / 60.0);
+            let at = h.drawn(c.pile, c.level);
+            assert!(at.distance(last) < 40.0, "{last:?} to {at:?}");
+            last = at;
+        }
+    }
+
+    #[test]
+    fn the_count_ends_with_the_chip_it_counts() {
+        let mut h = heap();
+        let top = h.drawn(0, h.piles[0].chips.len() - 1);
+        assert!(h.grab(top, 0.0));
+        h.release(0.1);
+        for _ in 0..12 {
+            h.step(1.0 / 60.0);
+        }
+        let c = h.air[0];
+        assert!(h.hit(c.at - vec2(0.0, c.h)));
+        // Other chips fall while it flies, and after it has landed.
+        let mut other = c;
+        (other.h, other.counted) = (900.0, false);
+        h.air.push(other);
+        for _ in 0..200 {
+            h.step(1.0 / 60.0);
+            if !h.air.iter().any(|c| c.counted) {
+                break;
+            }
+        }
+        assert!(!h.air.is_empty(), "the other is still falling");
+        assert_eq!(h.streak, 0);
+    }
+
+    #[test]
+    fn what_you_hold_goes_into_the_open_ring_and_only_there() {
+        let carry = |ring: Option<(Pos2, f32)>, to: Pos2| {
+            let mut h = heap();
+            h.ring = ring;
+            let (all, top) = (h.chips(), h.drawn(0, h.piles[0].chips.len() - 1));
+            assert!(h.grab(top, 0.0));
+            let mut last = top;
+            for i in 0..=60 {
+                h.drag(top + (to - top) * (i as f32 / 30.0).min(1.0), 0.016 * f64::from(i) + 0.1);
+                let at = h.held.as_ref().unwrap().at;
+                assert!(at.distance(last) < 90.0, "{last:?} to {at:?}");
+                last = at;
+            }
+            let given = h.give(3.0).map(|c| c.len());
+            h.release(3.0);
+            (given, all - h.chips())
+        };
+        let ring = pos2(620.0, 300.0);
+        assert_eq!(carry(Some((ring, 40.0)), ring), (Some(1), 1), "laid in the ring");
+        assert_eq!(carry(None, ring), (None, 0), "not your turn");
+        assert_eq!(carry(Some((ring, 40.0)), ring + vec2(0.0, 60.0)), (None, 0), "beside it: it goes home");
+    }
+
+    #[test]
     fn only_a_chip_at_the_edge_bumps_it() {
         let mut h = heap();
         let top = h.piles[0].at - vec2(0.0, (h.piles[0].chips.len() - 1) as f32 * h.lift());
         assert!(h.grab(top, 0.0));
         h.drag(pos2(200.0, 300.0), 0.1);
-        assert_eq!(h.take_bump(), None);
+        assert_eq!(h.take_bumps(), []);
         h.drag(pos2(900.0, 300.0), 0.2);
-        assert!(h.take_bump().is_some_and(|p| p.x < 400.0));
+        let hits = h.take_bumps();
+        assert!(hits.len() == 1 && hits[0].0.x < 400.0, "{hits:?}");
+        h.drag(pos2(905.0, 300.0), 0.3);
+        assert_eq!(h.take_bumps(), [], "held against it, it stays dark");
     }
 
     fn settle(h: &mut Heap) {
@@ -827,6 +1258,7 @@ mod tests {
     fn the_colours_are_mixed_not_laid_in_rows() {
         let mut h = Heap::default();
         let walls = Walls {
+            close: false,
             parts: vec![Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 600.0))],
             tidy: 400.0,
             off: Vec::new(),

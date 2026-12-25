@@ -28,11 +28,12 @@ use serde_json::{json, Value};
 use banada_core::account::APPLICATION;
 use crate::shell::presence::Art;
 
-/// The big pictures. Discord fetches them itself, from the public repository.
+/// The big pictures. Discord fetches them itself, from the public `banada-downloads` repository, which
+/// `scripts/publish-github.ps1` fills from `assets/`.
 /// (`banada-256.png` and `banada-walrus-256.png` beside the cube are for older versions, which still ask for them.)
 macro_rules! assets {
     ($file:literal) => {
-        concat!("https://raw.githubusercontent.com/thomasgraham18/banada-app/main/assets/", $file)
+        concat!("https://raw.githubusercontent.com/thomasgraham18/banada-downloads/main/assets/", $file)
     };
 }
 
@@ -51,7 +52,7 @@ fn picture(art: Art) -> (&'static str, &'static str) {
 }
 
 /// Where the buddies' pictures are (`assets/buddies/3d/`), likewise.
-pub const BUDDY_PICTURES: &str = "https://raw.githubusercontent.com/thomasgraham18/banada-app/main/assets/buddies/3d/";
+pub const BUDDY_PICTURES: &str = "https://raw.githubusercontent.com/thomasgraham18/banada-downloads/main/assets/buddies/3d/";
 
 /// Discord takes about 5 changes per 20 seconds.
 const BETWEEN: Duration = Duration::from_secs(5);
