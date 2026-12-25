@@ -32,10 +32,14 @@ fn walls(places: &Places, friends: bool) -> Walls {
     let foot = places.cy + places.ry - places.rim - 8.0;
     let top = places.yb + p(18.0, 14.0);
     let wide = places.cx - p(422.0, 264.0);
-    // A thin window has no column beside the bets: then the strip of felt under
-    // the big button is yours, all the way across.
+    // A very tall, narrow window has felt for one pile beside the bets: the
+    // column stands there all the way up, two wide below the chips and keys,
+    // as the drawing has it (#113).
     let under = places.rack + p(130.0, 92.0);
-    if wide - left < p(150.0, 110.0) && foot - under > p(90.0, 70.0) {
+    let thin = wide - left < p(150.0, 110.0) && foot - under > p(90.0, 70.0);
+    // A thin window that isn't very tall has no such column: then the strip of
+    // felt under the big button is yours, all the way across.
+    if thin && !places.tall() {
         let strip = Rect::from_min_max(pos2(left, under), pos2(places.cx + places.rx - 8.0, foot));
         return Walls {
             tidy: strip.max.x,
@@ -45,14 +49,19 @@ fn walls(places: &Places, friends: bool) -> Walls {
             edge: edge(places),
         };
     }
-    let mut parts = vec![Rect::from_min_max(
-        pos2(left, top),
-        pos2(wide.max(left + 80.0), foot),
-    )];
-    parts.push(Rect::from_min_max(
-        pos2(left, top),
-        pos2(places.cx - p(180.0, 130.0), places.spot - p(100.0, 80.0)),
-    ));
+    let mut parts = if thin {
+        vec![Rect::from_min_max(pos2(left, top), pos2(left + p(120.0, 90.0), foot)), Rect::from_min_max(pos2(left, under), pos2(left + p(200.0, 150.0), foot))]
+    } else {
+        vec![
+            Rect::from_min_max(pos2(left, top), pos2(wide.max(left + 80.0), foot)),
+            Rect::from_min_max(pos2(left, top), pos2(places.cx - p(180.0, 130.0), places.spot - p(100.0, 80.0))),
+        ]
+    };
+    // Among friends the rules stand top left there: the column, and Restack on
+    // it, start under them.
+    if thin && friends {
+        parts[0].min.y = places.board_rect(true).bottom() + 6.0;
+    }
     let mut off = Vec::new();
     if friends {
         // The two friends on your side of the table, with their names, and
@@ -93,11 +102,11 @@ fn walls(places: &Places, friends: bool) -> Walls {
         let word = super::super::spot::name_box(places, ring, 0, "Pairs");
         off.push(word.expand2(vec2(places.pick(12.0, 8.0), places.pick(6.0, 4.0))));
     }
-    let mut tidy = wide.max(left + 80.0);
+    let mut tidy = if thin { parts[1].max.x } else { wide.max(left + 80.0) };
     // A tall window leaves a column one pile wide beside the bets, and most of
     // it under the left hand's cards. Under the bets, the felt as far as the
     // chips and keys is yours too.
-    if !friends && tidy - left < p(200.0, 150.0) {
+    if !thin && !friends && tidy - left < p(200.0, 150.0) {
         let keys = places.rack_buttons().iter().map(|k| k.left()).chain((0..places.chips).map(|i| places.rack_chip(i).x - places.rack_d / 2.0)).fold(f32::MAX, f32::min);
         let under = Rect::from_min_max(pos2(left, places.spot + places.r), pos2((keys - p(14.0, 10.0)).max(tidy), foot));
         tidy = under.max.x;
@@ -105,7 +114,7 @@ fn walls(places: &Places, friends: bool) -> Walls {
     }
     // Among friends at a tall window the column is all but full of friends:
     // the top of the felt is yours too, as far as your own cards after a split.
-    if friends && tidy - left < p(200.0, 190.0) {
+    if !thin && friends && tidy - left < p(200.0, 190.0) {
         // No further in than the drawing lets them lie: never out in the
         // middle of the felt.
         parts[1].max.x = places.cx - p(300.0, 196.0);
@@ -1120,6 +1129,20 @@ mod tests {
             assert!(up == 0 || up == heap.piles.len(), "{w}x{h}: {up} of {} up beside Restack", heap.piles.len());
             let edge = places.cx - places.pick(300.0, 196.0);
             assert!(heap.piles.iter().all(|p| p.at.x < edge), "{w}x{h}");
+        }
+    }
+
+    /// A very tall, narrow window: the stack stands up the left, not in a strip
+    /// along the bottom (#113).
+    #[test]
+    fn a_tall_narrow_window_stacks_up_the_left() {
+        let rect = Rect::from_min_size(Pos2::ZERO, vec2(960.0, 1265.0));
+        for (places, friends) in [(Places::long(rect), false), (Places::friends(rect), true)] {
+            let room = walls(&places, friends);
+            let mut heap = Heap::default();
+            heap.lay(&counts(4_635), room.clone(), chip_size(&places, &room));
+            assert!(heap.piles.len() >= 10, "{friends}: {} piles", heap.piles.len());
+            assert!(heap.piles.iter().all(|p| p.at.x < places.cx - places.rx * 0.4), "{friends}: {:?}", heap.piles.iter().map(|p| p.at).collect::<Vec<_>>());
         }
     }
 }

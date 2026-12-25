@@ -10,6 +10,8 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- In very tall, narrow windows your chip stack stands up the left, not along the bottom.
+- Your chip stack no longer stands under the left hand's bets.
 - A bought deck shows on the card box, and its covered cards keep a whole suit.
 - The standard chips' big one is matte black with red.
 - At Igloo 21's friends' table your chip stack is a proper stack up the left again.
