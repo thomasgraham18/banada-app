@@ -51,6 +51,8 @@ If Thomas only asked for a drawing, stop at 5. Take the intent of what they say,
 - Everything is centred by eye: words in buttons, pictures in rings, the row on one line. A button in a card stands alone on the card's middle. A size or price goes with the thing's name, not next to the button.
 - The pieces of a row share one centre line and one height.
 
+**The game room's games** are a board, not a grid of icons (Thomas, December 25): one row a game, its block at the left, its name, and why to play now. A line says only what real data says and is left out otherwise. The row's block plays while pointed at.
+
 **One thing calls**
 - One coral `go` a page, at most one `card`, and glow only on that card, the chosen place and lit keys. Too much neon reads as busy.
 - What needs attention gets a different colour, not more glow. Cyan blends in, so "your turn" and "ready" are mint.
