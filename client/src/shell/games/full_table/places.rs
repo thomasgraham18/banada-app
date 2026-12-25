@@ -661,9 +661,16 @@ impl Places {
         };
         let x = self.cx + side * out;
         let at = |dy: f32| pos2(x, cards_y + dy);
+        // A window too tall for its width: the near friend's cards would lie
+        // on the far one's ring, so they and their chip sit lower.
+        let low = !narrow && (self.rx - self.pick(180.0, 116.0)).min(self.pick(545.0, 352.0)) - self.pick(320.0, 208.0) < self.pick(106.0, 82.0);
+        let near = match () {
+            _ if low => (self.pick(142.0, 98.0), self.pick(256.0, 180.0)),
+            _ => (self.pick(70.0, if narrow { 56.0 } else { 32.0 }), self.pick(210.0, 126.0)),
+        };
         Seat {
-            cards: if far { at(-self.pick(18.0, if narrow { -6.0 } else { 0.0 })) } else { at(self.pick(70.0, if narrow { 56.0 } else { 32.0 })) },
-            chip: if far { at(self.pick(106.0, 72.0)) } else { at(self.pick(210.0, 126.0)) },
+            cards: if far { at(-self.pick(18.0, if narrow { -6.0 } else { 0.0 })) } else { at(near.0) },
+            chip: if far { at(self.pick(106.0, 72.0)) } else { at(near.1) },
             buddy: if far {
                 pos2(self.cx + side * (self.rx - self.pick(58.0, 38.0)), cards_y + self.pick(106.0, 74.0))
             } else {

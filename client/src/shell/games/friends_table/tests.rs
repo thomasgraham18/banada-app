@@ -703,3 +703,25 @@ fn a_win_counts_to_the_sites_gain_whatever_comes_between() {
     }
     assert!(counted > 5 && slowed > 1 && cut > 3, "{counted} {slowed} {cut}");
 }
+
+#[test]
+fn no_friends_cards_lie_on_a_betting_ring_or_each_other() {
+    use crate::shell::games::full_table::Spot;
+    // The table's room in the nine windows the checker looks at.
+    for (w, h) in [(960.0, 560.0), (1000.0, 900.0), (1280.0, 620.0), (1280.0, 860.0), (1366.0, 668.0), (1600.0, 900.0), (1720.0, 1200.0), (1920.0, 980.0), (2560.0, 1340.0)] {
+        let p = Places::friends(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
+        let (rx, ry) = p.pick((29.4, 25.4), (25.5, 18.6));
+        let rings: Vec<Rect> = (0..4).map(|i| Rect::from_center_size(p.spot_at(Spot::Seat(i)), vec2(rx, ry) * 2.0)).collect();
+        for counts in [vec![2], vec![3], vec![5], vec![7], vec![3, 2], vec![2, 2, 2, 2]] {
+            let seats: Vec<Vec<Rect>> = (0..4).map(|i| felt::friend_cards(&p, Some(i), &counts).into_iter().flatten().collect()).collect();
+            for (i, cards) in seats.iter().enumerate() {
+                for card in cards {
+                    for (j, ring) in rings.iter().enumerate() {
+                        assert!(!card.intersects(*ring), "{w}x{h} {counts:?}: seat {i}'s card {card:?} on seat {j}'s ring {ring:?}, rx {}", p.rx);
+                    }
+                    assert!(seats.iter().enumerate().all(|(j, o)| i == j || o.iter().all(|o| !o.intersects(*card))), "{w}x{h} {counts:?}: seats' cards meet");
+                }
+            }
+        }
+    }
+}
