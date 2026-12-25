@@ -348,6 +348,11 @@ impl Scene {
     /// 1), tilted as his flipper has it.
     pub fn peeked(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, lift: f32) {
         let at = self.motion.slide(motion::key("card-at", id), rest.min, 0.28);
+        // What it remembers of having arrived, face down. A thing not asked
+        // about for one frame is forgotten, and the card would be dealt again.
+        let middle = Rect::from_min_size(at, rest.size()).center();
+        let _ = self.motion.deal(motion::key("card-in", id), middle, shoe::mouth(places));
+        let _ = self.motion.flip(motion::key("card-turn", id), middle, true);
         let rect = places.area(Rect::from_min_size(at, rest.size()));
         let xf = Xf { about: rect.center(), shift: vec2(0.0, -places.len(7.0) * lift), angle: -5f32.to_radians() * lift, ..Xf::about(rect.center()) };
         self.laid.push(sweep::Laid { rest, face: None, cover: Cover::No });

@@ -102,7 +102,7 @@ fn oval(places: &Places, c: Pos2, grow: f32, rx: f32, ry: f32) -> Vec<Pos2> {
 }
 
 /// The shape of the ring or an arc while betting, in points.
-pub(super) fn shape_of(places: &Places, place: Place, at: At) -> Vec<Pos2> {
+pub(in crate::shell::games) fn shape_of(places: &Places, place: Place, at: At) -> Vec<Pos2> {
     let c = places.ring(place);
     match at {
         At::Ring => oval(places, places.at(c), 1.0, 49.0, 42.5),
@@ -193,7 +193,7 @@ pub(in crate::shell::games) fn place(ui: &mut egui::Ui, places: &Places, scene: 
 }
 
 /// The purple glow round a line.
-pub(super) fn glow(painter: &Painter, places: &Places, shape: &[Pos2], strength: f32) {
+pub(in crate::shell::games) fn glow(painter: &Painter, places: &Places, shape: &[Pos2], strength: f32) {
     for (wide, a) in [(13.0, 0.08), (8.0, 0.16), (5.0, 0.25)] {
         painter.add(draw::closed(shape.to_vec(), places.len(wide), ink::VIOLET.gamma_multiply(a * strength)));
     }

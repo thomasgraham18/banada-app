@@ -9,8 +9,7 @@
 # Mr. Walrus and Sleepy Bear were Banada's icon before. Older versions still show
 # assets/icon/banada-walrus-256.png and banada-256.png on Discord from main, so those
 # two files stay as they are.
-# The title bar's mark, one per theme (assets/icon/banada-mark-<theme>-64.rgba), is
-# still Neon Script B, drawn by the media kit's generator, not here.
+# The title bars show the same small cube as the tray, each app its own.
 import os
 import shutil
 
@@ -59,6 +58,8 @@ def main():
     ico("mc", os.path.join(CUBES, "mc.ico"))
     shutil.copyfile(os.path.join(CUBES, "banada-1024.png"), os.path.join(ICONS, "banada-icon-1024.png"))
     rgba(load("banada-small-64"), "banada-tray-64.rgba")
+    for app in ("admin", "panel"):
+        rgba(load(f"{app}-small-64"), f"banada-{app}-mark-64.rgba")
     wizard((410, 797), load("banada-512"), "banada-wizard.bmp")
     wizard((138, 140), load("banada-512"), "banada-wizard-small.bmp")
 

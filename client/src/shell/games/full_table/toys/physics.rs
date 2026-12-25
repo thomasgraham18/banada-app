@@ -11,9 +11,9 @@ pub(super) const LIFT: f32 = 0.09;
 const HEAT_MAX: f32 = 6.0;
 const GRAVITY: f32 = 30.0;
 /// The highest a toss carries a chip.
-const CEILING: f32 = 2.4;
+pub(super) const CEILING: f32 = 2.4;
 /// A juggled chip falls at this share of gravity, a little faster each hit.
-const FLOAT: f32 = 0.42;
+pub(super) const FLOAT: f32 = 0.42;
 /// How near a chip's middle a press counts, in its widths.
 pub(super) const REACH: f32 = 1.05;
 

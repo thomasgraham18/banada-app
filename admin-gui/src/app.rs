@@ -495,7 +495,7 @@ impl eframe::App for App {
         egui::Panel::top("admin-title-bar")
             .exact_size(kit::TITLE_BAR_HEIGHT)
             .frame(egui::Frame::new().fill(BG))
-            .show(ui, |ui| kit::window::title_bar(ui, |_| ()));
+            .show(ui, |ui| kit::window::title_bar(ui, kit::window::Mark::Admin, |_| ()));
         // The menu stands beside everything else, the banners included.
         if self.screen != Screen::FirstRun {
             crate::nav::draw(self, ui);

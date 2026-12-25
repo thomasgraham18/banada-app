@@ -13,7 +13,6 @@ use banada_core::{
     pc_card::{PackNews, PcCard},
     village::{clean_spot, Decor, Once},
     song::Song,
-    visit::Treat,
 };
 use banada_ui::{self as kit, buddy3d, buddy::Dressed, text_strong};
 use eframe::egui::{self, vec2, Rect, RichText, Sense, Stroke};
@@ -255,35 +254,37 @@ pub(super) fn people<'a>(mine: Option<&'a You>, others: &'a [Friend], save: &Vil
     places
 }
 
-/// The whole card over the page. `clicked`: whose was asked for just now (a
-/// key). Returns the key of the friend the player sends their buddy to, and
-/// the treat to go with it.
-pub(super) fn cards(ui: &egui::Ui, places: &[Place], mine: Option<&You>, clicked: Option<String>, moves: bool, outing: &Outing) -> Option<(String, Option<Treat>)> {
-    // Whose card is open.
-    let id = egui::Id::unique("friend-card");
-    let open: Option<String> = clicked.or_else(|| ui.data(|d| d.get_temp(id)));
-    let mut send = None;
-    let shown = open.as_deref().and_then(|key| places.iter().find(|p| p.key == key));
-    let keep = shown.is_some_and(|place| {
-        let people: Vec<(Option<Standing>, u32)> = places.iter().map(|p| (p.standing, p.card.best)).collect();
-        let me = places.iter().position(|p| p.key == place.key).unwrap_or_default();
-        let tags = profile::best_in_group(&people, me);
-        let (keep, sent) = profile::card(ui.ctx(), place, mine.filter(|_| place.key.is_empty()), &tags, moves, outing);
-        send = sent.map(|treat| (place.key.to_owned(), treat));
-        keep
-    });
-    if !keep {
-        profile::forget(ui.ctx());
+fn open_card() -> egui::Id {
+    egui::Id::unique("friend-card")
+}
+
+/// Open the player card for whoever has `key` (empty: the player), from any
+/// page. It is drawn over the page by `BuddyUi::card_over`.
+pub(in crate::shell) fn ask_card(ctx: &egui::Context, key: &str) {
+    ctx.data_mut(|d| d.insert_temp(open_card(), key.to_owned()));
+}
+
+/// A buddy drawn in `rect` (a seat at a table, a guest) is a button: it
+/// opens its card. `whose`: who it belongs to, for the tip.
+pub(in crate::shell) fn opens_card(ui: &egui::Ui, rect: Rect, key: &str, whose: &str) {
+    use banada_ui::tip::Tip as _;
+    let response = ui.interact(rect, ui.scope_id().with(("whose-card", key)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{whose}'s card")));
+    if response.clicked() {
+        ask_card(ui.ctx(), key);
     }
-    ui.data_mut(|d| match open.filter(|_| keep) {
-        Some(key) => {
-            d.insert_temp(id, key);
-        }
-        None => {
-            d.remove::<String>(id);
-        }
-    });
-    send
+    response.tip(whose);
+}
+
+/// Whose card is open.
+pub(in crate::shell) fn asked_card(ctx: &egui::Context) -> Option<String> {
+    ctx.data(|d| d.get_temp(open_card()))
+}
+
+/// Put the card away: the next one starts afresh, front up.
+pub(in crate::shell) fn close_card(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<String>(open_card()));
+    profile::forget(ctx);
 }
 
 /// Whose, where there is little room. A friend who goes by someone else's
