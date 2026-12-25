@@ -104,6 +104,16 @@ impl Camera {
         Seen { at: pos2(self.origin.x + x * q, self.origin.y - (y * cp - z * sp) * q), deep, q }
     }
 
+    /// How high a new cube starts to fall: as high as it can without lying
+    /// behind the income.
+    pub fn drop(&self) -> f32 {
+        let mut high = 9.0;
+        while high > 2.0 && self.see(0.0, 3.0 + high, CZ - 2.1).at.y < self.area.top() + self.head {
+            high -= 0.1;
+        }
+        high
+    }
+
     pub fn at(&self, p: Vector) -> Seen {
         self.see(p.x, p.y, p.z)
     }

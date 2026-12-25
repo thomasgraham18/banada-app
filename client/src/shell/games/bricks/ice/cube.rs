@@ -286,7 +286,7 @@ impl Ice {
             c.color = self.dice.pick(&mixed);
         }
         if self.moves {
-            (self.cube.fall, self.cube.fall_speed) = (9.0, -4.0);
+            (self.cube.fall, self.cube.fall_speed) = (self.cam.drop(), -4.0);
         }
         let c = &mut self.cube;
         (c.rx, c.rz, c.vx, c.vz) = (0.0, 0.0, 0.0, 0.0);

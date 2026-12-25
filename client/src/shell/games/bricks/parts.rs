@@ -32,7 +32,7 @@ pub(super) fn thin(painter: &Painter, fit: Fit, x: f32, y: f32, width: f32, full
 
 /// The fill of what is chosen.
 pub(super) fn chosen() -> Color32 {
-    kit::look().ground.lerp_to_gamma(kit::accent(), 0.17)
+    kit::look().selected.lerp_to_gamma(kit::accent(), 0.1)
 }
 
 /// The small spaced capitals that name a part.
