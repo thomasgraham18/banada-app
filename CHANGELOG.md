@@ -7,6 +7,10 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- Your buddy's About page is shorter: the picture of its icon by the clock is gone.
+- Igloo 21: the Rules list the keys at the solo and friends' tables.
+
 ## [0.130.0] - 2026-12-24
 
 <!-- release: big -->

@@ -205,7 +205,8 @@ impl Dressed {
 
     /// What people read for its age: "Grown fox", "Elder fox", "Starborn fox".
     pub fn age_name(&self) -> String {
-        if self.night {
+        // A special skin is a secret: it never names itself.
+        if self.night && self.look == 0 {
             self.stage_name(Stage::Elder).replacen("Elder", "Starborn", 1)
         } else {
             self.stage_name(self.stage).to_owned()

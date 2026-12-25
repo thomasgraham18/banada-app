@@ -1,4 +1,4 @@
-//! The About tab: the moods it has, its face by the Windows clock, and the one
+//! The About tab: the moods it has, the skins it has opened, and the one
 //! reroll.
 
 use banada_core::{
@@ -35,7 +35,7 @@ const CARD: f32 = 324.0;
 const SMALL_CARD: f32 = 230.0;
 /// How long a clicked mood plays.
 const PLAYS: f64 = 4.0;
-/// The most the notes under the moods take.
+/// The most room that the note under the moods goes by.
 const UNDER: f32 = 2000.0;
 
 const MOODS: [Mood; 6] = [Mood::UpToDate, Mood::Update(1), Mood::Installing(Some(0.43)), Mood::ServerAsleep, Mood::FriendIn, Mood::Broke];
@@ -67,27 +67,19 @@ pub(super) fn show(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &M
     let sleeps = "It sleeps when it's late, or when you've been away from the window a while.";
     y += fit.two_lines(&painter, width / 2.0, y, Align::Center, text, 23.0, kit::pal::text(), width, sleeps) + 56.0;
 
-    y = wardrobe(buddy, ui, fit, y, width, small, me, settings) + 56.0;
+    if skins_open(&settings.get().buddy) > 0 {
+        y = wardrobe(buddy, ui, fit, y, width, small, me, settings) + 56.0;
+    }
 
     let save = &settings.get().buddy;
     let other = !save.chosen && reroll_shows(buddy, settings.get(), taken);
-    let all = width.min(UNDER);
-    let left = (width - all) / 2.0;
-    if small {
-        let end = clock(ui, fit, left, y, all, me);
-        if other {
-            return reroll(buddy, ui, fit, 0.0, end + 34.0, width, me, settings, taken) + 10.0;
-        }
-        return end + 10.0;
+    if !other {
+        return y - 46.0;
     }
-    let column = (all - 70.0) / 2.0;
-    // Alone it stands in the middle.
-    let x = if other { left } else { (width - column) / 2.0 };
-    let mut end = clock(ui, fit, x, y, column, me);
-    if other {
-        end = end.max(reroll(buddy, ui, fit, left + column + 70.0, y, column, me, settings, taken));
-    }
-    end + 10.0
+    let all = if small { width } else { width.min(UNDER) };
+    // In the middle, its words no wider than they read well.
+    let wide = if small { all } else { (all - 70.0) / 2.0 };
+    reroll(buddy, ui, fit, (width - wide) / 2.0, y, wide, me, settings, taken) + 10.0
 }
 
 fn mood(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Rect, i: usize, small: bool, me: &Me) {
@@ -185,38 +177,53 @@ fn mood(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Rect, i: usize, sm
 /// A skin card's height.
 const SKIN_CARD: f32 = 330.0;
 
-/// Its own colours and the three special skins, each shown on this buddy as an
-/// elder, open or not yet. Returns its foot.
+/// The cards of the skins when `open` of them are, each with its name. The
+/// special ones are a secret until they are open: one that isn't has no name,
+/// picture or hint, and with none open there are no cards. Only the second,
+/// which is bought, stands as a plain block of ice with its price once the
+/// first is open, or nobody would ever find it.
+pub(super) fn skin_cards(open: u8) -> Vec<(u8, &'static str)> {
+    if open == 0 {
+        return Vec::new();
+    }
+    let mut cards = vec![(0, "Own colours")];
+    cards.extend((1..=open).zip(skins::NAMES));
+    if open == 1 {
+        cards.push((2, "Something in the ice"));
+    }
+    cards
+}
+
+/// The skins, each shown on this buddy as an elder. Returns their foot.
 #[allow(clippy::too_many_arguments)]
 fn wardrobe(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, small: bool, me: &Me, settings: &mut SettingsStore) -> f32 {
+    let save = &settings.get().buddy;
+    let (open, chosen) = (skins_open(save), save.skin);
     heading(ui, fit, 0.0, y, kit::accent(), "Skins");
     let (columns, gap) = if small { (2, 16.0) } else { (4, 24.0) };
     let each = (width - gap * (columns - 1) as f32) / columns as f32;
     let top = y + 30.0;
 
-    let save = &settings.get().buddy;
-    let (open, chosen, guests) = (skins_open(save), save.skin, save.skin_guests);
     let elder = me.dressed.stage == Stage::Elder;
     let worn = if elder && chosen <= open { chosen } else { 0 };
     let price = skin_price(me.igloo);
     let mut picked = None;
-    for skin in 0..=skins::NAMES.len() as u8 {
-        let i = usize::from(skin);
+    let cards = skin_cards(open);
+    let count = cards.len();
+    for (i, (skin, name)) in cards.into_iter().enumerate() {
         let at = Rect::from_min_size(pos2((i % columns) as f32 * (each + gap), top + (i / columns) as f32 * (SKIN_CARD + gap)), vec2(each, SKIN_CARD));
         let rect = fit.rect(at.left(), at.top(), at.width(), at.height());
         let owned = skin == 0 || (elder && skin <= open);
         let wearing = worn == skin;
-        // The second is for sale once the first is open.
-        let buyable = skin == 2 && elder && open == 1;
+        let sealed = skin > open;
+        let buyable = sealed && elder;
         let usable = (owned && !wearing) || (buyable && me.igloo.shells >= price);
-        let name = i.checked_sub(1).map_or("Own colours", |n| skins::NAMES[n]);
-        let what = match skin {
-            _ if wearing => "Wearing it".to_owned(),
-            _ if owned => "Click to wear".to_owned(),
-            1 => format!("Opens after {} days as an Elder", skins::FIRST_AFTER_DAYS),
-            2 if buyable && buddy.buying_skin => format!("Click again to spend {} shells", price.words()),
-            2 => format!("{} shells, after the first", price.words()),
-            _ => format!("Visits from {} friends, after the second ({} so far)", skins::GUESTS, guests.min(skins::GUESTS)),
+        let what = match () {
+            () if wearing => "Wearing it".to_owned(),
+            () if owned => "Click to wear".to_owned(),
+            () if sealed && buddy.buying_skin => format!("Click again to spend {} shells", price.words()),
+            () if sealed => format!("{} shells", price.words()),
+            () => String::new(),
         };
         let response = ui.interact(rect, ui.scope_id().with(("skin", skin)), if usable { Sense::click() } else { Sense::hover() });
         let said = format!("{name}: {what}");
@@ -231,7 +238,11 @@ fn wardrobe(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, y: f32, width: f32
         let shown = Dressed { stage: Stage::Elder, look: skin, hat: None, wear: None, crown: false, ..me.dressed };
         let size = fit.len((each * 0.7).min(170.0));
         let middle = at.center().x;
-        art::paint_buddy(&painter.with_clip_rect(rect.intersect(painter.clip_rect())), &shown, standing(&shown, fit.pos(middle, at.top() + 200.0), size), size, Pose::default());
+        if sealed {
+            kit::sealed::paint_frozen(&painter, me.dressed.buddy, Rect::from_center_size(fit.pos(middle, at.top() + 116.0), vec2(size, size)), kit::sealed::Signal::still(0), 0.0, 0.0);
+        } else {
+            art::paint_buddy(&painter.with_clip_rect(rect.intersect(painter.clip_rect())), &shown, standing(&shown, fit.pos(middle, at.top() + 200.0), size), size, Pose::default());
+        }
         let room = each - 24.0;
         fit.words(&painter, middle, at.top() + 234.0, Align::Center, text_strong, 26.0, 0.0, kit::pal::text(), room, name);
         let mut job = egui::text::LayoutJob::simple(what, text(fit.size(21.0)), kit::pal::muted(), fit.len(room));
@@ -251,53 +262,8 @@ fn wardrobe(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, y: f32, width: f32
         settings.update(|s| s.buddy.style(|b| b.skin = skin));
         ui.ctx().request_repaint();
     }
-    let rows = (skins::NAMES.len() + 1).div_ceil(columns) as f32;
+    let rows = count.div_ceil(columns) as f32;
     top + rows * (SKIN_CARD + gap) - gap
-}
-
-/// Its face by the Windows clock, as a picture and in words. Returns its foot.
-fn clock(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, me: &Me) -> f32 {
-    let painter = ui.painter().clone();
-    let name = &me.save.name;
-    heading(ui, fit, x, y, kit::accent(), "Icon by the clock");
-    let top = y + 30.0;
-    let line = |w: f32| Stroke::new(fit.len(w).max(1.0), kit::look().line);
-    let ink = kit::pal::text();
-    painter.rect_stroke(fit.rect(x, top, 354.0, 84.0), fit.len(14.0), line(1.5), egui::StrokeKind::Inside);
-    let mid = top + 42.0;
-    fit.text(&painter, x + 34.0, mid, Align::Center, mono_bold, 24.0, ink, "^");
-    let icon = fit.rect(x + 66.0, mid - 30.0, 60.0, 60.0);
-    painter.rect_stroke(icon.expand(fit.len(7.0)), fit.len(9.0), Stroke::new(fit.len(2.0).max(1.0), kit::pal::cyan()), egui::StrokeKind::Inside);
-    kit::buddy3d::paint_head(&painter, &me.dressed, icon, 1.0);
-    painter.circle_filled(fit.pos(x + 126.0, mid + 28.0), fit.len(10.0), kit::pal::amber());
-    // The wifi mark beside it.
-    let base = fit.pos(x + 172.0, mid + 10.0);
-    painter.circle_filled(base, fit.len(3.0), ink);
-    for r in [11.0, 20.0] {
-        let arc: Vec<_> = (0..=12).map(|i| base + egui::Vec2::angled((-135.0 + 90.0 * i as f32 / 12.0_f32).to_radians()) * fit.len(r)).collect();
-        painter.add(Shape::line(arc, Stroke::new(fit.len(3.0).max(1.0), ink)));
-    }
-    let now = services::local_time_hm();
-    let day = super::day_words(&services::local_date()).unwrap_or_default();
-    fit.text(&painter, x + 330.0, mid - 13.0, Align::Max, mono_bold, 20.0, ink, &now);
-    fit.text(&painter, x + 330.0, mid + 15.0, Align::Max, mono_bold, 20.0, ink, &day);
-    ui.ctx().request_repaint_after(std::time::Duration::from_secs(60));
-
-    let mut job = egui::text::LayoutJob::default();
-    job.wrap.max_width = fit.len(width);
-    let font = text(fit.size(25.0));
-    let mut add = |words: &str, color: Color32| job.append(words, 0.0, egui::TextFormat::simple(font.clone(), color));
-    add(&format!("{name}'s face is by the Windows clock. "), kit::pal::text());
-    add("An amber dot", kit::pal::amber());
-    add(&format!(" on it means an update is waiting.\nCan't see it? Click the ^ arrow by the clock, then drag {name} out."), kit::pal::text());
-    let said = job.text.clone();
-    let galley = painter.layout_job(job);
-    let below = top + 106.0;
-    let tall = galley.size().y / fit.k;
-    let at = fit.pos(x, below);
-    ui.interact(Rect::from_min_size(at, galley.size()), ui.scope_id().with("clock-words"), Sense::hover()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
-    painter.galley(at, galley, kit::pal::text());
-    below + tall
 }
 
 /// Is there anything to say about another animal? Somebody who picked from
