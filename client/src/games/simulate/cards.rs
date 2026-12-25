@@ -49,7 +49,7 @@ fn average(bet: u32) -> f64 {
     let chunk = 10_000;
     let sums = shared(HANDS / chunk, 21, |rng| {
         let mut save = purse(100_000_000);
-        (0..chunk).filter_map(|_| hand(&mut save, bet, rng)).sum::<i64>()
+        (0..chunk).filter_map(|_| hand(&mut save, bet, rng)).map(|g| g.shells).sum::<i64>()
     });
     sums.iter().sum::<i64>() as f64 / f64::from(HANDS)
 }
@@ -112,7 +112,7 @@ fn living_on_help(double: bool, rng: &mut Rng) -> (f64, u32) {
             let bet = if double { next.min(have).min(MAX_BET) } else { have.min(MAX_BET) };
             let Some(gain) = hand(&mut save, bet.max(MIN_BET), rng) else { break };
             if double {
-                next = match gain {
+                next = match gain.shells {
                     ..0 => (next * 2).min(MAX_BET),
                     0 => next,
                     _ => MIN_BET,

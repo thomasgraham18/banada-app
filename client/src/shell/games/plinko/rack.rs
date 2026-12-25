@@ -381,7 +381,7 @@ impl Rack {
         let lay = &brush.lay;
         let size = brush.font(kit::walrus::units(words, 17.0));
         let galley = brush.painter.layout_no_wrap(words.to_owned(), kit::walrus::font(size), kit::walrus::ink().gamma_multiply(alpha));
-        let at = brush.at(lay.cx + 200.0, lay.top - 108.0);
+        let at = brush.at(lay.cx + 178.0, lay.top - 130.0);
         let rect = Rect::from_min_size(at, galley.size() + vec2(brush.len(30.0), brush.len(16.0)));
         brush.painter.rect_filled(rect, brush.len(12.0), faded(0x070b1f, 0.9 * alpha));
         brush.painter.rect_stroke(rect, brush.len(12.0), Stroke::new(1.0, faded(LINE, alpha)), egui::StrokeKind::Inside);

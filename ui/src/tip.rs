@@ -219,14 +219,21 @@ fn line(ui: &Ui, words: String, font: egui::FontId, color: Color32, spacing: f32
 /// Wrapped under `widest`, then narrowed while it takes no more lines, so no
 /// word is left alone on the last one. Centred.
 fn balanced(ui: &Ui, words: &str, font: egui::FontId, color: Color32, widest: f32) -> Arc<Galley> {
+    balanced_lines(ui, words, font, color, widest, None)
+}
+
+/// `balanced` with lines `line` high.
+pub fn balanced_lines(ui: &Ui, words: &str, font: egui::FontId, color: Color32, widest: f32, line: Option<f32>) -> Arc<Galley> {
     let at = |wide: f32| {
         let mut job = LayoutJob::simple(words.to_owned(), font.clone(), color, wide);
         job.halign = Align::Center;
+        job.sections.iter_mut().for_each(|s| s.format.line_height = line);
         ui.painter().layout_job(job)
     };
     let first = at(widest);
     let rows = first.rows.len();
-    let (mut low, mut high) = (first.size().x / 2.0, first.size().x.ceil() + 1.0);
+    // From the room there is: the words' own width can be just too narrow for them.
+    let (mut low, mut high) = (first.size().x / 2.0, widest);
     while high - low > 2.0 {
         let middle = (low + high) / 2.0;
         if at(middle).rows.len() > rows {

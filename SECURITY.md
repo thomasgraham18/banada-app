@@ -3,7 +3,8 @@
 ## Reporting a problem
 
 Please don't open a public issue for a security problem. Use GitHub's private report instead:
-the **Security** tab of this repository, then **Report a vulnerability**. Say what you found,
+the **Security** tab of [banada-downloads](https://github.com/thomasgraham18/banada-downloads/security),
+then **Report a vulnerability**. Say what you found,
 how to reproduce it and which version you used. You'll get an answer as soon as possible; this
 is a one-person hobby project, so please allow a few days.
 

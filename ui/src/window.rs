@@ -25,6 +25,12 @@ fn maximized(ctx: &egui::Context) -> bool {
 /// draws what sits beside the app's cube. The rest of the bar moves
 /// the window.
 pub fn title_bar(ui: &mut Ui, app: Mark, left: impl FnOnce(&mut Ui)) {
+    title_bar_with(ui, app, left, |_| {});
+}
+
+/// `title_bar` with something of the app's left of the window's buttons
+/// (`right`, laid out from the right).
+pub fn title_bar_with(ui: &mut Ui, app: Mark, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {
     let rect = ui.max_rect();
     // Registered first, so the buttons drawn later get their own clicks.
     let bar = ui.interact(rect, ui.scope_id().with("title-bar"), Sense::click_and_drag());
@@ -53,6 +59,8 @@ pub fn title_bar(ui: &mut Ui, app: Mark, left: impl FnOnce(&mut Ui)) {
             if window_button(ui, paint::Icon::Minimize, false, "Minimize").clicked() {
                 ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
             }
+            ui.add_space(8.0);
+            right(ui);
         });
     });
 }

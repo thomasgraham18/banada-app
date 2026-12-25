@@ -15,8 +15,7 @@ use banada_ui::{
     scene::{self, spots::Spot, Layout, SecondIgloo, Shown, Stage},
     sprite::Pose,
     sticker::{self, Sticker},
-    village_art::{self, Piece},
-    Item,
+    wares, Item,
 };
 use eframe::egui::{self, pos2, vec2, Painter, Pos2, Rect, Sense};
 
@@ -35,19 +34,10 @@ use crate::{
 /// The picture of a thing from the Snow Market or the village that stands in
 /// the yard. `glow`: the buddy's, for the flag.
 fn picture(thing: finishes::Thing, glow: Glow) -> Option<Sticker> {
-    Some(match thing {
-        finishes::Thing::Item(item) => match item {
-            Item::Sled => Sticker::Sled,
-            Item::Snowman => Sticker::Snowman,
-            Item::FishingHole => Sticker::FishingHole,
-            Item::IceRink => Sticker::IceRink,
-            Item::Mailbox => Sticker::Mailbox,
-            Item::Snowdrops => Sticker::Snowdrops,
-            Item::Campfire => Sticker::CampfireA,
-            _ => return None,
-        },
-        finishes::Thing::Decor(decor) => scene::keepsake_of(decor, glow)?.0,
-    })
+    match thing {
+        finishes::Thing::Item(item) => wares::item(item).filter(|_| item.on_the_ground()),
+        finishes::Thing::Decor(decor) => scene::keepsake_of(decor, glow).map(|(what, _)| what),
+    }
 }
 
 /// How a thing in the yard looks.
@@ -124,9 +114,7 @@ impl<'a> Yard<'a> {
             stage.paper_star(item(Item::PaperStar));
         }
         if igloo.uses(Item::PathLamps) {
-            for at in scene::PATH_LAMPS {
-                stage.thing(Sticker::Lantern, at, Shown { away: false, finish: item(Item::PathLamps) });
-            }
+            stage.path_lamps(item(Item::PathLamps));
         }
         if igloo.uses(Item::Kite) {
             stage.kite(item(Item::Kite));
@@ -207,7 +195,7 @@ impl<'a> Yard<'a> {
             let size = at.width * stage.layout.per_unit(at.y) / 0.92;
             let angle = self.time.map_or(0.0, |time| wave(time, n).0);
             let dust = stage.dust(&dressed);
-            stage.stand_buddy(dressed, at, size, dust, move |painter, ground| {
+            stage.stand_buddy(dressed, at, size, dust, true, move |painter, ground| {
                 art::paint_buddy(painter, &dressed, ground + vec2(0.0, art::feet(size)), size, Pose { angle, ..Pose::default() });
             });
         }
@@ -281,7 +269,7 @@ impl<'a> Yard<'a> {
                 Decor::Paws => {
                     for (i, at) in steps.iter().enumerate() {
                         let aside = if i % 2 == 0 { -12.0 } else { 12.0 };
-                        village_art::paint_small(painter, Piece::Paw, *at + vec2(0.0, aside * s), 40.0 * s, Pose::default());
+                        wares::paint_around(painter, Sticker::Paw, *at + vec2(0.0, aside * s), 32.0 * s, 1.0);
                     }
                 }
                 _ => {
@@ -310,7 +298,7 @@ impl<'a> Yard<'a> {
                     let x = area.left() + (i as f32 + 0.5 + 0.4 * (n * 2.3).sin() as f32) / 36.0 * area.width() + sway;
                     let size = (22.0 + 8.0 * (i % 3) as f32) * s;
                     let at = pos2(x, area.top() + fall as f32 * area.height());
-                    village_art::paint_small(painter, Piece::Flake { violet: i % 2 == 1 }, at, size, Pose { alpha: 0.8, ..Pose::default() });
+                    wares::paint_around(painter, if i % 2 == 1 { Sticker::FlakeViolet } else { Sticker::FlakeCyan }, at, size, 0.9);
                 }
             });
         }

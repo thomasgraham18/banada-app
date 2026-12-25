@@ -247,7 +247,7 @@ fn counting(hands: usize, top: u32) -> f64 {
             while save.table.asking() {
                 if good >= 3.0 && rules::can_insure(&save) { rules::insure(&mut save) } else { rules::decline(&mut save) }
             }
-            sum += play_out(&mut save).unwrap_or(0);
+            sum += play_out(&mut save).map_or(0, |g| g.shells);
             let dealer = save.table.round.iter().flat_map(|r| &r.dealer);
             for card in dealer.chain(save.table.rounds().flat_map(|r| &r.hands).flat_map(|h| &h.cards)) {
                 seen += 1;
@@ -264,7 +264,7 @@ fn by_the_book(hands: usize, side: u32) -> f64 {
     let chunk = 5_000;
     let sums = shared(ROUNDS / chunk, 62, |rng| {
         let mut save = IglooSave { shells: Shells::pow10(12), ..IglooSave::default() };
-        (0..chunk).filter_map(|_| round(&mut save, &vec![(MAX_BET, [side; 3]); hands], rng)).sum::<i64>()
+        (0..chunk).filter_map(|_| round(&mut save, &vec![(MAX_BET, [side; 3]); hands], rng)).map(|g| g.shells).sum::<i64>()
     });
     sums.iter().sum::<i64>() as f64 / f64::from(ROUNDS)
 }
@@ -327,7 +327,8 @@ fn purse_holds() -> Result<(i64, i64), String> {
                 }
             }
             let gain = save.table.gain().shells;
-            let should = if gain >= 0 { had + Shells::from(gain.unsigned_abs() as u32) } else { had.checked_sub(Shells::from(gain.unsigned_abs() as u32)).ok_or(format!("lost {gain} of {had}"))? };
+            let (up, by) = save.table.gain().at(save.table_unit);
+            let should = if up { had + by } else { had.checked_sub(by).ok_or(format!("lost {gain} of {had}"))? };
             if should != save.shells {
                 return Err(format!("{places:?} from {had}: the round says {gain}, the purse {}", save.shells));
             }

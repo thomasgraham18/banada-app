@@ -55,7 +55,14 @@ fn figure(name: &'static str, age: usize) -> Option<Arc<Figure>> {
     static READ: LazyLock<Mutex<Read>> = LazyLock::new(Mutex::default);
     let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
     read.entry((name, age))
-        .or_insert_with(|| Figure::read(&glb(name, age)?).map(Arc::new))
+        .or_insert_with(|| {
+            let mut figure = Figure::read(&glb(name, age)?)?;
+            // The village's own keep their moves as they were made.
+            if !["walrus", "muskox", "lemming", "tern", "ellie", "hunter"].contains(&name) {
+                figure.moves = figure.moves.firm();
+            }
+            Some(Arc::new(figure))
+        })
         .clone()
 }
 

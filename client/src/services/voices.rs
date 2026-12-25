@@ -548,7 +548,7 @@ pub fn talking(now: f64) -> bool {
 
 /// The recordings that came out much louder or softer than the rest, brought
 /// near them: the whispers are the loudest of all, and Mr. Walrus's noises were
-/// lost under the song.
+/// lost under the song (`balance` measures them).
 fn trim(name: &str) -> f32 {
     match name {
         n if n.starts_with("a11-") => 0.66,
@@ -556,6 +556,8 @@ fn trim(name: &str) -> f32 {
         "react-hmm" | "react-hum" => 1.8,
         "react-chuckle" | "react-grumble" => 1.5,
         "react-ohh" => 1.25,
+        // Their loudest instant came a hair over the voices' ceiling.
+        "18-very-late" | "20-hatch" => 0.97,
         _ => 1.0,
     }
 }
@@ -568,6 +570,12 @@ fn levelled(take: &[u8]) -> Option<Song> {
         song.pcm.iter_mut().for_each(|s| *s = (f32::from(*s) * gain) as i16);
     }
     Some(song)
+}
+
+/// Every packed clip as it is played, for `balance`.
+#[cfg(test)]
+pub fn levelled_clips() -> impl Iterator<Item = (&'static str, &'static str, Song)> {
+    CLIPS.iter().filter_map(|c| Some((c.0, c.1, levelled(c.2)?)))
 }
 
 /// Every frame: play what waits, at `notch` (`None`: switched off, or nobody

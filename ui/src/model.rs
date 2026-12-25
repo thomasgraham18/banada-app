@@ -93,11 +93,23 @@ pub struct Put {
     pub higher: f32,
 }
 
+/// On the ground: turned over in the picture by `turn` (clockwise, radians), it
+/// is laid back `back` around its feet, its top away from you. The picture is
+/// drawn before it is turned over, so only the laying is in it, unless `whole`.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Lies {
+    pub turn: f32,
+    pub back: f32,
+    pub whole: bool,
+}
+
 /// How it stands: which way it faces and what its joints do.
 #[derive(Clone, Default)]
 pub struct Stance<'a> {
     /// Turned to its left (radians); 0 looks straight at you.
     pub yaw: f32,
+    /// It lies down, seen from above (`Lies`).
+    pub lies: Lies,
     /// A clip and how many seconds into it. One the moves don't have is left out.
     pub clip: Option<(&'a Moves, &'a str, f32)>,
     /// On top of the clip.
@@ -119,6 +131,8 @@ pub struct Stance<'a> {
     pub edge: Option<Edge>,
     /// Snow settled on what faces the sky, 0 (none) to 1.
     pub snow: f32,
+    /// Only its head and what is on it. In `render` alone.
+    pub head_only: bool,
 }
 
 /// Columns, as in glTF.
@@ -322,6 +336,9 @@ struct Clip {
     joints: HashMap<String, Change>,
 }
 
+/// The most a buddy's body and head get longer or flatter in a move.
+const FIRM: f32 = 0.03;
+
 /// A species' clips, by name.
 #[derive(Default)]
 pub struct Moves(HashMap<String, Clip>);
@@ -379,6 +396,22 @@ impl Moves {
             clips.insert(name, clip);
         }
         Some(Moves(clips))
+    }
+
+    /// With hardly any squash and stretch of the body and the head: a buddy hops,
+    /// it doesn't go up and down like an accordion. All of it growing or
+    /// shrinking stays, and so does how it settles down to sleep.
+    pub(crate) fn firm(mut self) -> Moves {
+        let clips = self.0.iter_mut().filter(|(name, _)| !matches!(name.as_str(), "sleep" | "wake"));
+        for (joint, change) in clips.flat_map(|(_, clip)| clip.joints.iter_mut()) {
+            if matches!(joint.as_str(), "root" | "body" | "head") {
+                for by in change.stretch.iter_mut().flat_map(|t| t.values.iter_mut()) {
+                    let whole = by.iter().product::<f32>().max(1e-6).cbrt();
+                    *by = by.map(|v| whole * (v / whole).clamp(1.0 - FIRM, 1.0 + FIRM));
+                }
+            }
+        }
+        self
     }
 
     /// Has it this clip?
@@ -797,15 +830,20 @@ impl Model {
         }
     }
 
-    fn view(yaw: f32) -> Mat {
-        mul(&turned([TILT, 0.0, 0.0]), &turned([0.0, yaw, 0.0]))
+    fn view(yaw: f32, lies: Lies) -> Mat {
+        let view = mul(&turned([TILT, 0.0, 0.0]), &turned([0.0, yaw, 0.0]));
+        if lies.back == 0.0 {
+            return view;
+        }
+        let laid = mul(&turned([-lies.back, 0.0, 0.0]), &mul(&turned([0.0, 0.0, -lies.turn]), &view));
+        if lies.whole { laid } else { mul(&turned([0.0, 0.0, lies.turn]), &laid) }
     }
 
     /// Where a joint or place of this name is, in the model's units from its
     /// feet: right and up, as seen.
     pub fn spot(&self, name: &str, stance: &Stance) -> Option<[f32; 2]> {
         let i = self.nodes.iter().position(|n| n.name == name)?;
-        let [x, y, _] = at(&Self::view(stance.yaw), {
+        let [x, y, _] = at(&Self::view(stance.yaw, stance.lies), {
             let m = self.places(stance)[i];
             [m[3][0], m[3][1], m[3][2]]
         });
@@ -818,10 +856,10 @@ impl Model {
         let fine = fineness(scale);
         let (w, h) = (wide * fine, high * fine);
         let mut canvas = Canvas { fine, w, h, depth: vec![f32::MIN; w * h], colour: vec![[0; 4]; w * h], border: vec![false; w * h] };
-        let (view, places) = (Self::view(stance.yaw), self.places(stance));
+        let (view, places) = (Self::view(stance.yaw, stance.lies), self.places(stance));
         let screen = Screen { k: scale * fine as f32, foot: foot.map(|v| v * fine as f32), fat: self.size };
         self.draw(&mut canvas, paint, &screen, &view, &places, stance);
-        for (thing, put) in &stance.worn {
+        for (thing, put) in stance.worn.iter().filter(|(_, put)| !stance.head_only || matches!(put.place, "at_head" | "at_eyes")) {
             let Some(m) = self.wearing(&places, *put) else { continue };
             thing.draw(&mut canvas, paint, &screen, &mul(&view, &m), &thing.places(&Stance::default()), &Stance { snow: stance.snow, ..Stance::default() });
         }
@@ -847,9 +885,9 @@ impl Model {
 
     /// `points` for the graphics card: in the picture's own pixels, for it in
     /// `held`, `scale` pixels to a unit, its feet at `foot`.
-    pub(crate) fn stars(&self, look: &LookAt, yaw: f32, held: &Held, scale: f32, foot: [f32; 2]) -> Vec<Stroke> {
+    pub(crate) fn stars(&self, look: &LookAt, yaw: f32, lies: Lies, held: &Held, scale: f32, foot: [f32; 2]) -> Vec<Stroke> {
         let screen = Screen { k: scale, foot, fat: self.size };
-        self.strokes(look, &screen, 1.0, &Self::view(yaw), &self.placed(held))
+        self.strokes(look, &screen, 1.0, &Self::view(yaw, lies), &self.placed(held))
     }
 
     /// Which vertex (of which part and mesh) each point goes with: the nearest
@@ -1024,7 +1062,7 @@ impl Model {
     /// All of `render`'s picture for the graphics card: it and what it wears,
     /// each with its numbers, for `held` (from `hold`).
     pub(crate) fn layers(self: &Arc<Self>, paint: &Paint, stance: &Stance, held: &Held, worn: &[(Arc<Model>, Put)]) -> Vec<(Arc<Model>, Vec<[f32; 4]>)> {
-        let (view, places) = (Self::view(stance.yaw), self.placed(held));
+        let (view, places) = (Self::view(stance.yaw, stance.lies), self.placed(held));
         let mut out = vec![(self.clone(), self.numbers(paint, &view, &places, stance))];
         for (thing, put) in worn {
             if let Some(m) = self.wearing(&places, *put) {
@@ -1035,7 +1073,27 @@ impl Model {
         out
     }
 
-
+    /// Each point of a picture made of these `layers`: how far right of and up
+    /// from its feet it is, in the model's units.
+    pub(crate) fn each_point(layers: &[(Arc<Model>, Vec<[f32; 4]>)], mut each: impl FnMut([f32; 2])) {
+        for (model, numbers) in layers {
+            let baked = model.baked();
+            let coats = &numbers[baked.slots.len() * 3..];
+            for corner in &baked.corners {
+                // Left out: a hat's place without the hat.
+                if coats[corner.coat as usize * COAT][3] < 0.0 {
+                    continue;
+                }
+                let mut at = [0.0f32; 2];
+                for (joint, weight) in corner.joints.iter().zip(corner.weights).filter(|(_, w)| *w > 0.0) {
+                    for (at, m) in at.iter_mut().zip(&numbers[*joint as usize * 3..]) {
+                        *at += weight * (m[0] * corner.at[0] + m[1] * corner.at[1] + m[2] * corner.at[2] + m[3]);
+                    }
+                }
+                each(at);
+            }
+        }
+    }
 
     /// A material's colours, on a part worn at `base`.
     fn ramp(&self, material: usize, base: Option<&str>, trim: bool, paint: &Paint, stance: &Stance) -> Vec<(f32, Rgb)> {
@@ -1045,6 +1103,17 @@ impl Model {
         }
     }
 
+    /// Does part `i` hang on the head, by the joint that pulls most of it?
+    fn on_head(&self, i: usize) -> bool {
+        let node = &self.nodes[i];
+        let mut pulls = vec![0.0; node.skin.len()];
+        for (joints, weights) in node.meshes.iter().flat_map(|m| &m.pulls) {
+            joints.iter().zip(weights).for_each(|(j, w)| if *w > 0.0 { pulls[usize::from(*j)] += w });
+        }
+        let most = (0..pulls.len()).max_by(|a, b| pulls[*a].total_cmp(&pulls[*b])).map_or(i, |j| node.skin[j].0);
+        std::iter::successors(Some(most), |at| self.nodes[*at].parent).any(|at| self.nodes[at].name == "head")
+    }
+
     fn draw(&self, canvas: &mut Canvas, paint: &Paint, to: &Screen, view: &Mat, places: &[Mat], stance: &Stance) {
         let (k, fine) = (to.k, canvas.fine as f32);
         let screen = |p: V3| [to.foot[0] + p[0] * k, to.foot[1] - p[1] * k, p[2] * k];
@@ -1052,7 +1121,7 @@ impl Model {
         let mut facings: Vec<V3> = Vec::new();
         let mut shades: Vec<f32> = Vec::new();
         for (i, node) in self.nodes.iter().enumerate() {
-            if node.base.as_deref().is_some_and(|b| stance.without.contains(&b)) {
+            if node.base.as_deref().is_some_and(|b| stance.without.contains(&b)) || stance.head_only && !self.on_head(i) {
                 continue;
             }
             let pulled = self.pulled(i, places, view);
@@ -1447,6 +1516,29 @@ mod tests {
             for x in 0..7i32 {
                 let want = (((x - 3).pow(2) + (y - 2).pow(2)) as f32).sqrt();
                 assert!((d[(y * 7 + x) as usize] - want).abs() < 1e-3);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod firm_tests {
+    use banada_core::buddy::{Species, Stage};
+
+    /// No buddy's body goes up and down like an accordion in any move of it.
+    #[test]
+    fn no_buddy_squashes_or_stretches_much() {
+        for &species in Species::ALL {
+            for stage in Stage::ALL {
+                let Some(f) = crate::model_files::of(species, false, stage) else { continue };
+                for (clip, joints) in f.moves.0.iter().map(|(name, c)| (name.as_str(), &c.joints)).filter(|(name, _)| !matches!(*name, "sleep" | "wake")) {
+                    for joint in ["root", "body", "head"] {
+                        for [x, y, z] in joints.get(joint).and_then(|c| c.stretch.as_ref()).iter().flat_map(|t| &t.values) {
+                            let longer = y / (x * z).sqrt();
+                            assert!((0.93..1.07).contains(&longer), "{species:?} {stage:?} {clip} {joint}: {longer}");
+                        }
+                    }
+                }
             }
         }
     }

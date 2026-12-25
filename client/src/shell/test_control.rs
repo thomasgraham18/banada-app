@@ -197,6 +197,12 @@ impl App {
                 });
                 self.test_state()
             }
+            // What the buddy says on Home, whatever its news.
+            "say" => {
+                let words = std::iter::once(first.unwrap_or_default()).chain(words).collect::<Vec<_>>().join(" ");
+                self.buddy.test_words = (!words.is_empty()).then_some(words);
+                Ok(json!(true))
+            }
             // Holding a block of ice takes a real hand: this is one.
             "thaw" => {
                 self.buddy.test_thaw();
@@ -691,7 +697,7 @@ impl App {
     /// Made-up wins and crowns, keepsakes, and a while of playing, fishing
     /// and sliding behind it.
     fn test_trophies(&mut self) {
-        self.test_talk(&["night_crown", "fourinarow", "fourinarow_gold", "board", "fourinarow_silver", "chess_bronze", "dice_bronze", "every_friend"]);
+        self.test_talk(&["night_crown", "tusk", "fourinarow", "fourinarow_gold", "board", "fourinarow_silver", "chess_bronze", "dice_bronze", "every_friend"]);
         self.settings.update(|s| {
             let save = &mut s.buddy;
             (save.days, save.played, save.best, save.fish, save.brought) = (41, 15_600, 1_840, 212, 9);
