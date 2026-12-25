@@ -128,8 +128,8 @@ impl Line {
             Line::FriendIn => &["a15", "a16"],
             Line::Fed => &["a21", "a22"],
             Line::Deal => &["01"],
-            Line::YouWin => &["05"],
-            Line::YouLose => &["07", "02"],
+            Line::YouWin => &["05", "06"],
+            Line::YouLose => &["07", "02", "08"],
             Line::ThreeWins => &["14"],
             Line::Streak => &["13"],
             Line::Losing => &["15"],
@@ -696,11 +696,7 @@ mod tests {
 
     /// Recorded with every voice's set, and asked for by nothing (Mr. Walrus
     /// and Ellie have their own lines: their sets of made-up words stay quiet).
-    /// Two of Mr. Walrus's wait to be recorded again in his own accent.
     fn spare(voice: &str, name: &str) -> bool {
-        if voice == WALRUS && ["06-win-friends", "08-lose-big"].contains(&name) {
-            return true;
-        }
         let id = name.split('-').next().unwrap_or_default();
         let of_the_set = id.starts_with('a') || id.starts_with('b');
         ["a10", "a17", "a18", "a19", "a20", "a23", "a24", "a25", "a28", "a29"].contains(&id) || (of_the_set && (voice == WALRUS || voice == ELLIE))
