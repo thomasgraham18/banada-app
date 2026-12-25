@@ -387,6 +387,38 @@ fn his_long_lines_end_above_the_card_box_and_clear_of_the_purse() {
     }
 }
 
+/// The dealer button lies on nothing, at your place or a buddy's.
+#[test]
+fn the_dealer_button_lies_on_nothing() {
+    let mut wrong = Vec::new();
+    for (w, h) in pages().chain([(830.0, 660.0), (1000.0, 1400.0), (1720.0, 1300.0)]) {
+        let p = at(w, h);
+        for seat in [None, Some(0), Some(1), Some(2), Some(3), Some(4)] {
+            let puck = p.puck(seat);
+            let mut all = things(&p, &[0, 1, 2, 3, 4], false);
+            all.push(("seconds".into(), p.my_seconds()));
+            for (name, thing) in all {
+                // A ring is round: its box's corners are free.
+                let on = if name == "ring" {
+                    let (off, half) = (puck.center() - thing.center(), thing.size() / 2.0 + Vec2::splat(puck.width() / 2.0 + 2.0));
+                    vec2(off.x / half.x, off.y / half.y).length() < 1.0
+                } else if name.ends_with("name") {
+                    // The chips under a name are a short number.
+                    let line = thing.top() + p.pick(18.0, 15.0);
+                    let chips = Rect::from_min_max(pos2(thing.center().x - p.pick(26.0, 22.0), line), pos2(thing.center().x + p.pick(26.0, 22.0), thing.bottom()));
+                    puck.intersects(thing.with_max_y(line)) || puck.intersects(chips)
+                } else {
+                    puck.expand(2.0).intersects(thing)
+                };
+                if on {
+                    wrong.push(format!("{w}x{h} place {seat:?}: {puck:?} on {name} {thing:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// Beside a buddy the open cards leave room for a tail, and what is said over
 /// it stays on the felt.
 #[test]

@@ -907,6 +907,9 @@ impl Scene {
             ui.painter().add(fire::shape(places.rect, frame));
         }
         self.auras.paint_lines(ui.painter(), dt);
+        if self.auras.hot() {
+            super::toys::restack_over(ui.painter(), places, self.heap.walls());
+        }
         // A fire that makes the table stutter is worth less than the table.
         // (The screens' own test draws without a graphics card.)
         if !cfg!(feature = "ui-testing") && self.auras.tall > 0.1 && kit::smooth::watched(ui.ctx()) && preview().is_none() {

@@ -375,6 +375,12 @@ impl Places {
     pub fn puck(&self, seat: Option<usize>) -> Rect {
         let c = match seat {
             Some(at) => self.poker_seat(at).puck,
+            // In a tall window the "Hands" key is beside your ring: then it
+            // lies over the ring's right shoulder, clear of your seconds.
+            None if self.own().tall => {
+                let (own, out) = (self.own(), self.pick(13.0, 9.5) + 6.0);
+                own.ring + vec2(0.7 * (own.r + out), -0.7 * (0.87 * own.r + out))
+            }
             None => self.own().ring - vec2(self.pick(76.0, 52.0), 0.0),
         };
         Rect::from_center_size(c, Vec2::splat(self.pick(26.0, 19.0)))

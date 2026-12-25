@@ -13,3 +13,4 @@ pub(super) use heap::Heap;
 pub(super) use juggle::Juggles;
 pub(in crate::shell::games) use show::{poker_stack, stack};
 pub(super) use show::loose;
+pub(super) use show::restack_over;

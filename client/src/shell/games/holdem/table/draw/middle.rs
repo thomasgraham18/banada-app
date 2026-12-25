@@ -10,7 +10,7 @@ use super::{
     super::{says, show::Stage, Raise},
     flow::MINE,
     seats::card_name,
-    Chair, Input, Phase, Table,
+    your_turn, Chair, Input, Phase, Table,
 };
 use crate::shell::games::{
     full_table::{self as ft, ink, labels, places::Places, rack, spot, spot::At, Draggable, Dropped, Pile, Place, Spot, Width},
@@ -269,6 +269,22 @@ impl Table {
         }
     }
 
+    /// What is painted before the fire and must stay readable in it: your
+    /// chips' number, the words in your ring, and the names and cards of the
+    /// seats. In a tall window they stand right over your stack.
+    pub(super) fn under_the_fire(&self, places: &Places, input: &Input, me: usize) -> Vec<Rect> {
+        let mut all = vec![Rect::from_min_size(places.my_chips() - vec2(places.pick(66.0, 50.0), 0.0), places.pick(vec2(132.0, 22.0), vec2(100.0, 17.0)))];
+        let laid = your_turn(input, &self.show).map_or(0, |l| self.laid(input, &l, me));
+        if self.show.bet(me) + self.show.sent() + laid == 0 {
+            all.push(Rect::from_center_size(places.spot_at(MINE.1), places.pick(vec2(78.0, 40.0), vec2(62.0, 34.0))));
+        }
+        for at in 0..SEATS - 1 {
+            let [a, b] = places.seat_cards(at, false);
+            all.extend([places.seat_name(at), a.union(b)]);
+        }
+        all
+    }
+
     /// Fire on your chips: by how much of the hand's start is in this pot.
     fn burn(&mut self, ui: &egui::Ui, places: &Places, input: &Input, me: usize) {
         let (put, start) = (u64::from(self.show.put_in(me)), u64::from(self.show.start(me).unwrap_or(START)));
@@ -286,6 +302,10 @@ impl Table {
         };
         let net = self.show.net().filter(|_| self.show.stage() == Stage::Said).unwrap_or(0);
         let round = self.game * 1000 + u64::from(input.view.map_or(0, |v| v.hand));
+        for area in self.under_the_fire(places, input, me) {
+            let area = places.area(area);
+            self.scene.auras.keep_clear(area.center(), area.size() * 0.62);
+        }
         let read = ft::Read { phase, round, riding, top: 1, drawn: self.show.board().len(), net, wins: Some(0) };
         self.scene.burn(ui, places, &read);
     }
