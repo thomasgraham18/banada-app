@@ -66,6 +66,11 @@ pub enum Line {
     /// Mr. Walrus at his tables.
     Deal,
     YouWin,
+    /// "Well played. Now tip the dealer."; what he says when nobody does, and
+    /// when somebody does.
+    TipAsk,
+    NoTip,
+    TipThanks,
     YouLose,
     ThreeWins,
     Streak,
@@ -128,7 +133,10 @@ impl Line {
             Line::FriendIn => &["a15", "a16"],
             Line::Fed => &["a21", "a22"],
             Line::Deal => &["01"],
-            Line::YouWin => &["05", "06"],
+            Line::YouWin => &["06"],
+            Line::TipAsk => &["21"],
+            Line::NoTip => &["22"],
+            Line::TipThanks => &["23"],
             Line::YouLose => &["07", "02", "08"],
             Line::ThreeWins => &["14"],
             Line::Streak => &["13"],
@@ -178,6 +186,28 @@ const REPEAT: f64 = 120.0;
 const RISKY: u32 = 15;
 /// Seconds over one decision before he hums.
 const PATIENCE: f64 = 20.0;
+/// How long he waits for a tip once he has asked, in seconds, drawn anew each
+/// time between these.
+const TIP_WAIT: (f64, f64) = (5.0, 10.0);
+/// A wait with no tip ends in his grumble one time in this many (otherwise in
+/// nothing), and never twice in `GRUMBLE_APART` seconds.
+const GRUMBLE_ONE_IN: u64 = 4;
+const GRUMBLE_APART: f64 = 900.0;
+/// His table unseen this long: the player has left it.
+const GONE: f64 = 1.0;
+/// How often frames are asked for while he waits, so that leaving is noticed.
+const LOOK: f64 = 0.25;
+
+/// He has asked for a tip, and the next hand isn't dealt yet.
+#[derive(Clone, Copy, Debug)]
+struct TipWait {
+    /// What he says at `due`.
+    line: Line,
+    /// `None`: nothing more, unless a tip comes.
+    due: Option<f64>,
+    /// When his table was last on screen.
+    seen: f64,
+}
 
 /// How a round ended, beyond won or lost.
 #[derive(Clone, Copy, Default)]
@@ -226,18 +256,26 @@ struct Cast {
     pantry_seen: f64,
     /// When Ellie answers Hunter's "hooah".
     answer_at: Option<f64>,
+    tip: Option<TipWait>,
+    grumbled_at: Option<f64>,
+    /// The last word about a win was the ask.
+    asked_last: bool,
 }
 
 impl Cast {
     /// One time in `n`.
     fn one_in(&mut self, n: u64) -> bool {
+        self.roll().is_multiple_of(n)
+    }
+
+    fn roll(&mut self) -> u64 {
         // xorshift: nothing here needs better.
         let mut x = self.dice | 1;
         x ^= x << 13;
         x ^= x >> 7;
         x ^= x << 17;
         self.dice = x;
-        x.is_multiple_of(n)
+        x
     }
 
     fn say(&mut self, voice: &'static str, line: Line, now: f64) {
@@ -285,7 +323,11 @@ impl Cast {
     }
 
     /// The recording to play for `line`, the takes in turn.
-    fn pick<'a>(&mut self, clips: &[(&str, &str, &'a [u8])], voice: &'static str, line: Line) -> Option<&'a [u8]> {
+    fn pick<'a>(&mut self, clips: &[(&str, &str, &'a [u8])], voice: &'static str, mut line: Line) -> Option<&'a [u8]> {
+        // Until his spoken thanks are recorded and approved, a chuckle.
+        if line == Line::TipThanks && !clips.iter().any(|c| c.0 == voice && c.1.starts_with("23-")) {
+            line = Line::Chuckle;
+        }
         let named = |name: &str| line.names().iter().position(|n| name == *n || name.strip_prefix(n).is_some_and(|r| r.starts_with('-')));
         let mut takes: Vec<_> = clips.iter().filter(|c| c.0 == voice).filter_map(|c| named(c.1).map(|at| (at, c.2))).collect();
         takes.sort_by_key(|t| t.0);
@@ -339,9 +381,49 @@ impl Cast {
         }
     }
 
+    /// A new hand is dealt: too late for a tip, or for a word about one.
+    fn dealt(&mut self) {
+        self.tip = None;
+    }
+
+    /// A tip was given. True when he thanks for it aloud: he had asked.
+    fn tipped(&mut self, now: f64) -> bool {
+        let Some(tip) = self.tip.filter(|t| t.line != Line::TipThanks && now - t.seen <= GONE) else { return false };
+        // An ask that hasn't begun is left unsaid.
+        if self.queued == Some((WALRUS, Line::TipAsk)) {
+            self.queued = None;
+        }
+        // Right after what he is saying, never over it.
+        self.tip = Some(TipWait { line: Line::TipThanks, due: Some(now.max(self.busy_until + PAUSE)), ..tip });
+        true
+    }
+
+    /// The wait after his ask is over: what he says now, if anything.
+    fn tip_due(&mut self, now: f64) -> Option<Line> {
+        let tip = self.tip.as_mut()?;
+        if now - tip.seen > GONE {
+            self.tip = None;
+            return None;
+        }
+        tip.due.filter(|&at| now >= at)?;
+        tip.due = None;
+        let line = tip.line;
+        // Somebody else has the floor: left unsaid rather than said late.
+        if now < self.busy_until || self.queued.is_some() {
+            return None;
+        }
+        if line == Line::NoTip {
+            self.grumbled_at = Some(now);
+        }
+        Some(line)
+    }
+
     /// A round of Igloo 21 lies on the table. `over`: it has ended, `won` or
     /// lost (`None`: neither).
     fn round(&mut self, over: bool, won: Option<bool>, how: Ended, now: f64) {
+        if let Some(tip) = &mut self.tip {
+            tip.seen = now;
+        }
         if !std::mem::replace(&mut self.round_over, over) && over {
             let Some(won) = won else { return };
             self.run = match won {
@@ -373,10 +455,17 @@ impl Cast {
                 n if n >= 5 && n % 5 == 0 => Line::Streak,
                 -6 => Line::DeepLosing,
                 _ if !chance => return,
-                _ if won => Line::YouWin,
+                _ if won && self.asked_last => Line::YouWin,
+                _ if won => Line::TipAsk,
                 _ => Line::YouLose,
             };
             self.say(WALRUS, line, now);
+            if won && self.queued == Some((WALRUS, line)) {
+                self.asked_last = line == Line::TipAsk;
+                if line == Line::TipAsk {
+                    self.tip = Some(TipWait { line: Line::NoTip, due: None, seen: now });
+                }
+            }
         }
     }
 
@@ -414,6 +503,18 @@ impl Cast {
     fn began(&mut self, voice: &str, line: Line, until: f64) {
         (self.busy_until, self.free_at) = (until, until + BREATH);
         self.answer_at = None;
+        if voice == WALRUS && line == Line::TipAsk {
+            // Whether this one ends in a grumble, and after how long.
+            let rested = self.grumbled_at.is_none_or(|at| until - at >= GRUMBLE_APART);
+            let grumbles = self.one_in(GRUMBLE_ONE_IN) && rested;
+            let wait = TIP_WAIT.0 + (self.roll() % 1001) as f64 / 1000.0 * (TIP_WAIT.1 - TIP_WAIT.0);
+            if let Some(tip) = self.tip.as_mut().filter(|t| t.line == Line::NoTip) {
+                tip.due = grumbles.then_some(until + wait);
+            }
+        } else if let Some(tip) = self.tip.as_mut().filter(|t| t.line == Line::NoTip) {
+            // Something else was said since he asked: no grumble after it.
+            tip.due = None;
+        }
         // Now and then she has had enough of it. Rare, so it stays funny.
         if voice == HUNTER && line == Line::Hooah && self.one_in(3) {
             self.answer_at = Some(until + 1.2);
@@ -434,6 +535,9 @@ impl Cast {
             return Some((ELLIE, Line::HooahAgain));
         }
         self.waiting = None;
+        if let Some(line) = self.tip_due(now) {
+            return Some((WALRUS, line));
+        }
         self.queued.take()
     }
 
@@ -497,6 +601,16 @@ pub fn hand(hand: Option<(usize, usize, u32)>, now: f64) {
 
 pub fn pantry(now: f64) {
     cast(|c| c.pantry(now));
+}
+
+/// A new hand is dealt at a card table.
+pub fn dealt() {
+    cast(Cast::dealt);
+}
+
+/// Mr. Walrus was tipped. True when he says his thanks aloud.
+pub fn tipped(now: f64) -> bool {
+    HAVE && CAST.with_borrow_mut(|c| c.tipped(now))
 }
 
 /// Mr. Walrus says it one time in `n`.
@@ -611,7 +725,8 @@ pub fn levelled_clips() -> impl Iterator<Item = (&'static str, &'static str, Son
 pub fn tick(ctx: &egui::Context, notch: Option<u8>, rude: bool) {
     let now = ctx.input(|i| i.time);
     let next = CAST.with_borrow(|c| if c.held(now) { Some(c.busy_until + PAUSE) } else { c.answer_at });
-    if let Some(at) = next {
+    let tip = CAST.with_borrow(|c| c.tip.and_then(|t| t.due)).map(|at| at.min(now + LOOK));
+    if let Some(at) = next.into_iter().chain(tip).reduce(f64::min) {
         ctx.request_repaint_after(Duration::from_secs_f64((at - now).max(0.0)));
     }
     let Some((voice, line, takes)) = CAST.with_borrow_mut(|c| {
@@ -670,7 +785,8 @@ mod tests {
     #[test]
     fn every_line_has_its_recording() {
         use Line::*;
-        let walrus = [Deal, YouWin, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore];
+        // (His spoken thanks, 23, waits for a yes: a chuckle until then.)
+        let walrus = [Deal, YouWin, TipAsk, NoTip, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore];
         // 07 and 14 are words only until a take keeps his accent.
         let tour = ["01", "02", "03", "04", "05", "06", "08", "09", "10", "11", "12", "13", "15", "16", "17", "18", "19"];
         let mut wanted: Vec<(&str, &str)> = walrus.iter().flat_map(|l| l.names().iter().map(|n| (WALRUS, *n))).collect();
@@ -690,7 +806,7 @@ mod tests {
     fn asked() -> Vec<(&'static str, Line)> {
         use Line::*;
         let buddy = [Hello, Packs, Installing, Chatter, Asleep, Broke, FriendIn, Fed];
-        let walrus = [Deal, YouWin, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore];
+        let walrus = [Deal, YouWin, TipAsk, NoTip, TipThanks, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore];
         let noises = [Chuckle, Laugh, Hmm, Ohh, Hum, Ha, Grumble];
         let mut all: Vec<(&str, Line)> = Species::ALL.iter().flat_map(|&s| buddy.map(|l| (of(s), l))).collect();
         all.extend(walrus.into_iter().chain(noises).map(|l| (WALRUS, l)));
@@ -710,6 +826,94 @@ mod tests {
     }
 
     /// Every recording the list packs has a line that asks for it.
+    /// A cast whose table is on screen, having just asked for a tip.
+    fn asked_for_a_tip(dice: u64) -> Cast {
+        let mut c = Cast { dice, ..Cast::default() };
+        c.run = 0;
+        c.tip = Some(TipWait { line: Line::NoTip, due: None, seen: 0.0 });
+        c.began(WALRUS, Line::TipAsk, 3.0);
+        c
+    }
+
+    /// Frames at the table from `from` to `to`; what he says, and when.
+    fn watched(c: &mut Cast, from: f64, to: f64) -> Vec<(f64, Line)> {
+        let mut heard = Vec::new();
+        let mut now = from;
+        while now <= to {
+            c.round(true, Some(true), Ended::default(), now);
+            if let Some((_, line)) = c.due(now) {
+                heard.push((now, line));
+                c.began(WALRUS, line, now + 2.0);
+            }
+            now += 0.1;
+        }
+        heard
+    }
+
+    #[test]
+    fn no_tip_is_grumbled_about_late_and_seldom() {
+        let mut waits = Vec::new();
+        for dice in 1..=400u64 {
+            let mut c = asked_for_a_tip(dice * 7919);
+            c.round_over = true;
+            if let [(at, Line::NoTip)] = watched(&mut c, 3.0, 20.0)[..] {
+                waits.push(at - 3.0);
+            }
+        }
+        // One ask in four, more or less, and never sooner than five seconds or
+        // later than ten.
+        assert!((60..=140).contains(&waits.len()), "{}", waits.len());
+        assert!(waits.iter().all(|&w| (4.9..=10.2).contains(&w)), "{waits:?}");
+        assert!(waits.iter().any(|&w| w < 6.5) && waits.iter().any(|&w| w > 8.5), "the wait varies");
+    }
+
+    /// The first dice whose ask ends in a grumble.
+    fn grumbling() -> Cast {
+        let mut c = (1..).map(|d| asked_for_a_tip(d * 7919)).find(|c| c.tip.unwrap().due.is_some()).unwrap();
+        c.round_over = true;
+        c
+    }
+
+    #[test]
+    fn a_tip_is_thanked_for_once_and_stops_the_grumble() {
+        // While he is still asking: the thanks wait for him to finish.
+        let mut c = grumbling();
+        c.tip.as_mut().unwrap().seen = 2.0;
+        c.busy_until = 3.0;
+        assert!(c.tipped(2.0));
+        assert!(!c.tipped(2.0), "once");
+        let heard = watched(&mut c, 2.0, 30.0);
+        assert!(matches!(heard[..], [(at, Line::TipThanks)] if (3.0..4.0).contains(&at)), "{heard:?}");
+        // With no ask, a tip gets no words.
+        assert!(!Cast::default().tipped(1.0));
+    }
+
+    #[test]
+    fn a_new_hand_leaving_or_another_line_stops_the_grumble() {
+        let mut c = grumbling();
+        c.dealt();
+        assert!(watched(&mut c, 3.0, 30.0).is_empty());
+        // Away from the table, then back.
+        let mut c = grumbling();
+        assert!(c.due(30.0).is_none() && c.tip.is_none());
+        // Somebody else has spoken since he asked.
+        let mut c = grumbling();
+        c.began(NANA, Line::Cawfee, 4.0);
+        assert!(watched(&mut c, 4.0, 30.0).is_empty());
+    }
+
+    #[test]
+    fn two_grumbles_are_far_apart() {
+        let mut c = grumbling();
+        assert_eq!(watched(&mut c, 3.0, 20.0).len(), 1);
+        for n in 0..100 {
+            let at = 100.0 + f64::from(n);
+            c.tip = Some(TipWait { line: Line::NoTip, due: None, seen: at });
+            c.began(WALRUS, Line::TipAsk, at);
+            assert!(c.tip.unwrap().due.is_none());
+        }
+    }
+
     #[test]
     fn every_packed_line_can_be_reached() {
         let asked = asked();

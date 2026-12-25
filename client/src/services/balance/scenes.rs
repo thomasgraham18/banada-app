@@ -208,7 +208,7 @@ pub fn all() -> Vec<Scene> {
     scenes.push(Scene { name: "Hold'em", secs: 16.0, under: Under::Game(0, LOUD[0]), plan, crowd: 0 });
 
     // Igloo 21, a calm round: betting, dealing, chips to play with, his voice.
-    let mut plan = vec![(8.0, Do::Say(voices::WALRUS, Line::YouWin)), (7.6, Do::Card(Cue::Win)), (7.8, Do::Card(Cue::Land)), (12.0, Do::Chips(Handling::Spill, 20, 1.0)), (13.5, Do::Knock)];
+    let mut plan = vec![(8.0, Do::Say(voices::WALRUS, Line::TipAsk)), (7.6, Do::Card(Cue::Win)), (7.8, Do::Card(Cue::Land)), (12.0, Do::Chips(Handling::Spill, 20, 1.0)), (13.5, Do::Knock)];
     plan.extend(every(0.5, 0.25, 6, |_| Do::Card(Cue::Bet)));
     plan.extend(every(2.5, 0.25, 6, |_| Do::Card(Cue::Deal)));
     plan.extend(every(5.0, 0.7, 3, |_| Do::Card(Cue::Turn)));

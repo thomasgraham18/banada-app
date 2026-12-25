@@ -656,7 +656,13 @@ impl FriendsTable {
         self.anim.scene.flights.fly(crate::shell::games::full_table::Flight::new(chips.into(), at, to, now).widths(Width::both(d * 0.7), Width::both(d * 0.55)).ms(520.0));
         self.anim.scene.play(Clip::Pleased);
         // A chuckle, a bigger one for a big tip.
-        self.thanks = Some(if chips >= 50 { ("Ho ho ho! Too kind.", time + 2.7) } else { ("Heh heh.", time + 1.9) });
+        self.thanks = Some(if voices::tipped(time) {
+            ("Oh, thank you.", time + 2.7)
+        } else if chips >= 50 {
+            ("Ho ho ho! Too kind.", time + 2.7)
+        } else {
+            ("Heh heh.", time + 1.9)
+        });
         ui.ctx().request_repaint();
     }
 
