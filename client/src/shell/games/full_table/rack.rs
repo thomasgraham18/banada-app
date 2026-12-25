@@ -272,7 +272,7 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
             let mut painter = ui.painter().clone();
             painter.multiply_opacity(alpha);
             let c = centre + vec2(places.len(shaken), 0.0);
-            lock::Shut { set: scene.look.chips, chip: i, words: chip.label, c, d, near: chip.near, free, peek }.paint(&painter);
+            lock::Shut { set: scene.look.chips, chip: i, words: chip.label, c, d, near: chip.near, free, peek, timed: scene.timed }.paint(&painter);
         } else {
             shapes.extend(chips::face(ui.painter(), scene.look.chips, centre, d, i, chip.label));
         }
