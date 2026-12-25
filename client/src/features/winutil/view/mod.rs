@@ -100,10 +100,10 @@ impl WinUtil {
         let loading = self.loader.is_some();
         pieces::middle(ui, size, "winutil-not-here", 620.0, |ui| {
             if !loading {
-                pieces::nothing(ui, size, Sticker::HatGoggles, "WinUtil isn't here", "Refresh tries to get it again.");
+                pieces::nothing(ui, size, Sticker::IconWinutil, "WinUtil isn't here", "Refresh tries to get it again.");
                 return;
             }
-            pieces::nothing(ui, size, Sticker::HatGoggles, "Getting WinUtil…", "The first time takes a moment.");
+            pieces::nothing(ui, size, Sticker::IconWinutil, "Getting WinUtil…", "The first time takes a moment.");
             let width = size.px(300.0).min(ui.available_width());
             let got = self.got.load(Ordering::Relaxed) as f32 / winutil::checked().size.max(1) as f32;
             ui.vertical_centered(|ui| {
@@ -126,7 +126,7 @@ impl WinUtil {
             // Each part keeps its own ids, so nothing carries over.
             ui.push_id(self.part as u8, |ui| {
                 if !self.draw_part(ui, size, &saved.lists, &search, action) {
-                    pieces::nothing(ui, size, Sticker::Spyglass, "Nothing here matches", "Try another part, or another word.");
+                    pieces::nothing(ui, size, Sticker::IconCheck, "Nothing here matches", "Try another part, or another word.");
                 }
             });
         });

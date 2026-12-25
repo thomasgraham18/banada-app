@@ -7,6 +7,7 @@
 //! from the same picture (`finish::recolor_sticker`).
 
 mod files;
+mod small;
 
 use eframe::egui::{
     emath::Rot2,
@@ -82,12 +83,17 @@ fn ghost(rgba: &mut [u8]) {
     }
 }
 
-fn texture(ctx: &Context, what: Sticker, coat: u8) -> TextureHandle {
-    let id = Id::unique(("sticker", what, coat));
+/// Narrower than this, a neon icon is its simpler drawing (`small.rs`).
+const SMALL: f32 = 64.0;
+
+/// `wide`: how wide it is drawn, in points.
+fn texture(ctx: &Context, what: Sticker, coat: u8, wide: f32) -> TextureHandle {
+    let small = small::small(what).filter(|_| wide < SMALL);
+    let id = Id::unique(("sticker", what, coat, small.is_some()));
     if let Some(texture) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return texture;
     }
-    let mut picture = eframe::icon_data::from_png_bytes(what.made().png).expect("a sticker is a PNG");
+    let mut picture = eframe::icon_data::from_png_bytes(small.unwrap_or(what.made().png)).expect("a sticker is a PNG");
     if coat == GHOST {
         ghost(&mut picture.rgba);
     } else if coat > 0 {
@@ -95,7 +101,7 @@ fn texture(ctx: &Context, what: Sticker, coat: u8) -> TextureHandle {
     }
     let image = ColorImage::from_rgba_unmultiplied([picture.width as usize, picture.height as usize], &picture.rgba);
     let options = TextureOptions { mipmap_mode: Some(TextureFilter::Linear), ..TextureOptions::LINEAR };
-    let texture = ctx.load_texture(format!("sticker-{what:?}-{coat}"), image, options);
+    let texture = ctx.load_texture(format!("sticker-{what:?}-{coat}-{}", small.is_some()), image, options);
     ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
     texture
 }
@@ -142,7 +148,7 @@ pub fn paint_in(painter: &Painter, rect: Rect, what: Sticker, pose: Pose) {
 /// ground, a reflection), its pixels multiplied by `tint`.
 pub(crate) fn paint_warped(painter: &Painter, rect: Rect, what: Sticker, tint: Color32, warp: impl Fn(Pos2) -> Pos2) {
     let coat = finish::current(painter.ctx());
-    let texture = texture(painter.ctx(), what, coat.map_or(0, |c| c.n));
+    let texture = texture(painter.ctx(), what, coat.map_or(0, |c| c.n), rect.width());
     painter.add(quad(&texture, rect, tint, &warp));
     // Banadium's light doesn't show on what is only its shadow.
     let lit = tint.r() > 0 || tint.g() > 0 || tint.b() > 0;
@@ -214,7 +220,7 @@ fn ice_light(painter: &Painter, rect: Rect, what: Sticker, tint: Color32, warp: 
 
 /// The faint blue plan of a thing over `rect`.
 pub(crate) fn paint_ghost(painter: &Painter, rect: Rect, what: Sticker, alpha: f32) {
-    let texture = texture(painter.ctx(), what, GHOST);
+    let texture = texture(painter.ctx(), what, GHOST, rect.width());
     painter.add(quad(&texture, rect, Color32::WHITE.gamma_multiply(alpha), &|p| p));
 }
 

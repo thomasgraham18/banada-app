@@ -169,7 +169,7 @@ fn list<'a>(ui: &mut egui::Ui, size: Size, label: &str, notes: impl Iterator<Ite
     let art = size.fit(egui::Pos2::ZERO).vec(50.0, 46.0);
     for note in notes {
         let (what, color) = match note.level {
-            Level::Success => (Sticker::Gate, kit::pal::muted()),
+            Level::Success => (Sticker::IconOpen, kit::pal::muted()),
             Level::Info => (Sticker::Bell, kit::pal::muted()),
             Level::Error => (Sticker::IceBlock2, Tone::Error.color()),
         };
@@ -201,7 +201,7 @@ fn past(ui: &mut egui::Ui, size: Size, cx: &Cx, past_help: &[HelpSession], owner
         // The player's own buddy for a visit that happened, a lamp left on else.
         let paint = |painter: &Painter, rect: Rect| match &mine {
             Some(d) if helped => kit::buddy::paint_buddy(painter, d, rect.center_bottom(), rect.height(), Default::default()),
-            _ => picture(if helped { Sticker::Spyglass } else { Sticker::Lantern })(painter, rect),
+            _ => picture(if helped { Sticker::IconCheck } else { Sticker::Lantern })(painter, rect),
         };
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
