@@ -117,7 +117,7 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, stands: &face::St
     act.x = act.x.clamp(-0.03 * size, 0.03 * size);
     // What it holds stays where it is; the buddy steps back for a big move.
     let (stood, full_size) = (ground, size);
-    let big = act.angle.abs() > 0.3 || act.lift > 0.0 || pose.dance.is_some() || pose.play.is_some_and(|(play, _)| face::is_big(play));
+    let big = act.angle.abs() > 0.3 || act.lift > 0.0 || pose.dance.is_some() || face::reaches(ui, d, pose.play);
     let (ground, size) = stands.now(ui, big);
     // On its back it lies to one side of its feet: it keeps to the middle.
     let lies = vec2(LIES, 0.06);

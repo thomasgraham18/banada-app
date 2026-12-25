@@ -24,6 +24,8 @@ use crate::{
 const BLEND: f64 = 0.25;
 /// What one that just stands does now and then instead, where its file has it.
 pub(crate) const PASTIMES: [&str; 5] = ["idle_look", "idle_stretch", "idle_scratch", "idle_shift", "idle_sniff"];
+/// Those that take its head or a leg past where it stands.
+pub(crate) const REACHES: [&str; 4] = ["idle_stretch", "idle_scratch", "idle_shift", "idle_sniff"];
 /// Seconds in which it does at most one of them, and how often it does.
 const EVERY: f64 = 14.0;
 const OFTEN: f32 = 0.6;
@@ -54,8 +56,9 @@ struct Lives {
     pass: u64,
     drawn: HashMap<(String, [u32; 2]), u32>,
     all: HashMap<(String, [u32; 2], u32), Life>,
-    /// Who did one of the `PASTIMES`: when the last one began and was last seen.
-    stirred: HashMap<String, (f64, f64)>,
+    /// Who did one of the `PASTIMES`: when the last one began and was last seen,
+    /// and which it is.
+    stirred: HashMap<String, (f64, f64, &'static str)>,
 }
 
 fn all_lives(ctx: &Context) -> Arc<Mutex<Lives>> {
@@ -66,7 +69,14 @@ fn all_lives(ctx: &Context) -> Arc<Mutex<Lives>> {
 /// about, and was last seen at it.
 pub(crate) fn stirred(ctx: &Context, who: &str) -> Option<[f32; 2]> {
     let now = ctx.input(|i| i.time);
-    all_lives(ctx).lock().stirred.get(who).map(|&(began, last)| [(now - began) as f32, (now - last) as f32])
+    all_lives(ctx).lock().stirred.get(who).map(|&(began, last, _)| [(now - began) as f32, (now - last) as f32])
+}
+
+/// Whether `who`, just standing there, is at a pastime that reaches past where
+/// it stands.
+pub(crate) fn reaches(ctx: &Context, who: &str) -> bool {
+    let now = ctx.input(|i| i.time);
+    all_lives(ctx).lock().stirred.get(who).is_some_and(|(_, last, clip)| now - last < 0.2 && REACHES.contains(clip))
 }
 
 /// Where one is on the screen, for its eyes: its feet, points to a unit of its
@@ -86,6 +96,9 @@ pub(crate) struct Spot {
 /// just somewhere else now. And the fastest it counts for, in a second.
 const JUMP: f32 = 30.0;
 const DASH: f32 = 110.0;
+
+/// Points between where it stood and stands, when it is drawn at another size.
+const NEAR: f32 = 40.0;
 
 /// Seconds the mouse keeps its eyes after it stops, and until it gets drowsy.
 const NOTICE: f32 = 4.0;
@@ -123,7 +136,7 @@ pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: O
         lives.drawn.clear();
         if lives.all.len() > 40 {
             lives.all.retain(|_, l| now - l.at < FORGET);
-            lives.stirred.retain(|_, (_, last)| now - *last < 2.0 * FORGET);
+            lives.stirred.retain(|_, (_, last, _)| now - *last < 2.0 * FORGET);
         }
     }
     let n = lives.drawn.entry((who.to_owned(), size)).or_default();
@@ -146,8 +159,9 @@ pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: O
     let rests = matches!(clip, "idle" | "sleep");
     let t = if rests { t + f64::from(chance(seed, 0)) * 60.0 } else { t };
     let own = (clip == "idle" && dance.is_none()).then(|| pastime(seed, now, &|clip| f.moves.length(clip))).flatten();
-    if own.is_some() {
-        let (began, last) = lives.stirred.entry(who.to_owned()).or_insert((now, now));
+    if let Some((doing, _)) = own {
+        let (began, last, which) = lives.stirred.entry(who.to_owned()).or_insert((now, now, doing));
+        *which = doing;
         if now - *last > 1.0 {
             *began = now;
         }
@@ -158,6 +172,15 @@ pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: O
     let mut from = None;
     let mut spirit = Spirit::default();
     let mut stood = None;
+    // While it grows or shrinks each picture has another size: it is still the
+    // same one, in the middle of the same move.
+    if let Some(foot) = spot.map(|s| s.foot).filter(|_| lives.all.get(&key).is_none_or(|l| now - l.at > 0.1)) {
+        let here = |l: &Life| l.at < now && now - l.at < 0.5 && l.foot.is_some_and(|f| f.distance(foot) < NEAR);
+        let was = lives.all.iter().filter(|(k, l)| **k != key && k.0 == key.0 && k.2 == key.2 && here(l)).max_by(|a, b| a.1.at.total_cmp(&b.1.at)).map(|(k, _)| k.clone());
+        if let Some(life) = was.and_then(|k| lives.all.remove(&k)) {
+            lives.all.insert(key.clone(), life);
+        }
+    }
     if let Some(life) = lives.all.get_mut(&key) {
         from = life.from.take();
         spirit = std::mem::take(&mut life.spirit);
@@ -495,5 +518,30 @@ mod tests {
         assert!(most < 0.45, "no joint turns {most} in a hundredth of a second");
         // Nothing moves any more: it stays as it was, but for rounding.
         assert!(frame(19.1, None).apart(&before) < 0.005);
+    }
+
+    #[test]
+    fn growing_and_shrinking_it_stays_the_same_one() {
+        let ctx = Context::default();
+        let f = crate::model_files::of(banada_core::buddy::Species::Fox, false, banada_core::buddy::Stage::Grown).unwrap();
+        let mut before: Option<Held> = None;
+        // Down to 40 and back to 64, asleep and then standing.
+        for n in 0..96u32 {
+            let side = 40 + (n % 48).abs_diff(24);
+            let play = if n < 40 { "sleep" } else { "idle" };
+            let mut out = None;
+            let input = eframe::egui::RawInput { time: Some(10.0 + f64::from(n) / 100.0), ..Default::default() };
+            ctx.run_ui(input, |ui| {
+                let spot = Spot { foot: Pos2::new(100.0, 100.0 + side as f32 * 0.3), scale: side as f32 / 64.0, yaw: 0.0, layer: ui.layer_id(), lifted: false };
+                out = Some(hold(ui.ctx(), "fox", [side; 2], &f, Some((play, f64::from(n) / 100.0)), ("idle", 0.0), Some(spot), None));
+            })
+            .textures_delta
+            .clear();
+            let is = out.unwrap();
+            if let Some(before) = &before {
+                assert!(is.apart(before) < 0.45, "{n}: a joint turns {}", is.apart(before));
+            }
+            before = Some(is);
+        }
     }
 }

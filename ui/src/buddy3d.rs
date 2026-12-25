@@ -708,6 +708,32 @@ pub fn picture_from(d: &Dressed, side: u32, flip: bool, (play, t): (Play, f64), 
     Some((pixels, square))
 }
 
+/// `picture` of each of the things it does now and then while it stands, at
+/// `parts` moments, with its name and whether it reaches past where it stands:
+/// for checks.
+pub fn pastimes(d: &Dressed, side: u32, parts: u32) -> Vec<(&'static str, bool, Vec<u8>)> {
+    let Some(f) = figure(d) else { return Vec::new() };
+    let square = side as f32 / (1.0 + 2.0 * room(d));
+    let foot = [side as f32 / 2.0, square_foot(d, square)];
+    let mut all = Vec::new();
+    for clip in living::PASTIMES {
+        let Some(length) = f.moves.length(clip) else { continue };
+        for part in 0..parts {
+            let t = length * (part as f32 + 0.5) / parts as f32;
+            let held = f.model.hold(&Stance { clip: Some((&f.moves, clip, t)), ..Stance::default() });
+            let pixels = draw_in(&f, d, &own_paint(d), (Play::Idle, 0.0), Some((held, 1.0)), None, None, 0.0, [side as usize; 2], square / SQUARE, foot);
+            all.push((clip, living::REACHES.contains(&clip), pixels));
+        }
+    }
+    all
+}
+
+/// Whether it is at something that reaches past where it stands, of what it
+/// does by itself now and then.
+pub fn reaches(ctx: &eframe::egui::Context, d: &Dressed) -> bool {
+    living::reaches(ctx, &who(d))
+}
+
 /// Only its shape in the square `rect`, all in one colour: who it is stays a
 /// guess.
 pub fn paint_shape(painter: &Painter, d: &Dressed, rect: Rect, color: Color32, pose: Pose) {

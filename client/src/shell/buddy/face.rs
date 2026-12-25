@@ -300,8 +300,13 @@ fn step(t: f32) -> f32 {
 }
 
 /// A move that reaches past where it stands. It walks on the spot.
-pub(super) fn is_big(play: Play) -> bool {
+fn is_big(play: Play) -> bool {
     !matches!(play, Play::Idle | Play::Sleep | Play::Walk)
+}
+
+/// Whether it is at a big move, or at something of its own like a stretch.
+pub(super) fn reaches(ui: &egui::Ui, d: &art::Dressed, play: Option<(Play, f64)>) -> bool {
+    play.is_some_and(|(play, _)| is_big(play)) || buddy3d::reaches(ui.ctx(), d)
 }
 
 /// The neon name, the buddy, and what is pressed in the big room.
@@ -347,7 +352,7 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
         None => {
             // Asleep, it sleeps on: nobody is there to wave back.
             let play = if asleep { Some((Play::Sleep, time.unwrap_or(0.0))) } else { play };
-            let (foot, own) = stands.now(ui, play.is_some_and(|(play, _)| is_big(play)));
+            let (foot, own) = stands.now(ui, reaches(ui, dressed, play));
             art::paint_stage(&inside, dressed, super::standing(dressed, foot, own), own / relative, Pose { play, ..Pose::default() }, time);
         }
     }
@@ -978,9 +983,22 @@ mod tests {
             for stage in Stage::ALL {
                 let d = banada_ui::buddy::Dressed { stage, ..banada_ui::buddy::Dressed::plain(Buddy { species, ..Buddy::of("test") }) };
                 let stands = rooms.map(|(size, lying, line_y)| Stands::new(size, lying, true, line_y, &d).rest());
-                for ((size, lying, line_y), (foot, own)) in rooms.into_iter().zip(stands) {
-                    let was = Stands::new(size, lying, false, line_y, &d).rest();
-                    if was.1 > own || was.0.y > foot.y { println!("MOVED {species:?} {stage:?} {size} {:.0}% up {:.0}", own / was.1 * 100.0, was.0.y - foot.y); }
+                // What it does by itself while it stands, where it then is.
+                for (clip, back, pixels) in buddy3d::pastimes(&d, SIDE, 4) {
+                    let (_, square) = buddy3d::picture(&d, SIDE, false, None).unwrap();
+                    let feet = buddy3d::square_foot(&d, square);
+                    for (size, lying, line_y) in rooms {
+                        let stands = Stands::new(size, lying, true, line_y, &d);
+                        let (foot, own) = if back { stands.back() } else { stands.rest() };
+                        let k = own / square;
+                        let key = size.y - if lying { KEY_UP_LYING } else { KEY_UP };
+                        for (i, _) in pixels.as_chunks::<4>().0.iter().enumerate().filter(|(_, p)| p[3] > 127) {
+                            let x = (((i as u32 % SIDE) as f32 + 0.5 - SIDE as f32 / 2.0) * k).abs();
+                            let y = foot.y + ((i as u32 / SIDE) as f32 + 0.5 - feet) * k;
+                            let beside = size.x / 2.0 - if y < key { 0.0 } else { KEY_IN + KEY.x };
+                            assert!(x < beside, "{species:?} {stage:?} {clip} in {size}: {x} {y}");
+                        }
+                    }
                 }
                 for play in [Play::Idle, Play::Sleep, Play::Walk] {
                     for part in 0..5 {
