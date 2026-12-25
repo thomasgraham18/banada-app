@@ -375,3 +375,18 @@ fn the_tip_button_keeps_clear_of_the_arch() {
         }
     }
 }
+
+/// #8 (Thomas; it came back once): three dealt hands, or even three cards in
+/// each, don't put the printed rules away.
+#[test]
+fn three_ordinary_hands_leave_the_rules_board_up() {
+    for (w, h) in [(960.0, 625.0), (960.0, 1265.0), (1280.0, 765.0), (1366.0, 733.0), (1720.0, 1265.0), (1920.0, 1045.0), (3440.0, 1405.0)] {
+        let p = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
+        for n in [2, 3] {
+            let hands: Vec<Rect> = (0..3).map(|i| p.hand_fan(HandAt::of(&[2, 1, 0], i), n).rect_all()).collect();
+            let board = p.board_clear(&hands).unwrap_or_else(|| panic!("{w}x{h}, {n} cards: no rules"));
+            assert!(hands.iter().all(|h| !h.intersects(board)), "{w}x{h}");
+            assert!(board.width() >= 125.0 && board.right() <= p.cx + p.rx, "{w}x{h}: {board:?}");
+        }
+    }
+}
