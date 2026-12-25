@@ -18,6 +18,7 @@ const MANY: [u64; 7] = [10, 25, 50, 100, 250, 500, 1000];
 /// What Mr. Walrus says.
 pub const HOUSE: &str = "On the house.";
 pub const SMALLER: &str = "Try a smaller chip.";
+pub const EMPTY: &str = "Your purse is empty.";
 pub const FLOOR: &str = "That is your floor.";
 pub const HEADS_UP: &str = "Heads up!";
 pub const NEVER: &str = "Well. I never.";
@@ -88,7 +89,7 @@ impl Table<'_> {
             if self.board.air() == 0 && economy::walrus(self.save) {
                 self.says.push(HOUSE);
             } else {
-                self.says.push(SMALLER);
+                self.says.push(if shown(self.save, self.board.held()).is_zero() { EMPTY } else { SMALLER });
             }
             self.stop();
             return false;

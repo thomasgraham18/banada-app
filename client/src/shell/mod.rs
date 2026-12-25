@@ -1383,7 +1383,7 @@ impl eframe::App for App {
         // All of it on disk before the window and the graphics are torn down,
         // which then gets only a few seconds.
         self.settings.flush();
-        self.games.igloo.flush();
+        self.games.igloo.quit();
         self.year.flush();
         crate::services::quit::saved();
     }

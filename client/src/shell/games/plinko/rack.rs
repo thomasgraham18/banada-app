@@ -59,6 +59,13 @@ fn press(ui: &egui::Ui, id: &str, rect: Rect, name: &str, enabled: bool) -> Resp
     if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
 }
 
+/// How large Dropped, Best and Tonight are written, and the name under a
+/// large one.
+pub fn stat_size(lay: &Layout) -> f32 {
+    if lay.wide { 34.0 } else { 26.0 }
+}
+pub const STAT_NAME: f32 = 17.0;
+
 impl Rack {
     /// The chips at the side wake up as the room darkens, the one being
     /// dropped first.
@@ -146,7 +153,8 @@ impl Rack {
 
     /// The wheel over `response` turns into nudges, one a notch.
     fn wheel(&self, ui: &egui::Ui, response: &Response, acts: &mut Vec<Act>, act: fn(bool) -> Act) {
-        if !response.hovered() {
+        // Also over the number and the keys that lie on it.
+        if !ui.rect_contains_pointer(response.rect) {
             return;
         }
         let turned = ui.input(|i| i.events.iter().find_map(|e| match e {
@@ -342,22 +350,25 @@ impl Rack {
     #[allow(clippy::too_many_arguments)]
     pub fn stats(&self, ui: &egui::Ui, brush: &Brush, dropped: u64, best: Shells, won: Shells, lost: Shells, alpha: f32) {
         let lay = &brush.lay;
-        let big = if lay.wide { 34.0 } else { 26.0 };
+        let big = stat_size(lay);
         let (net, ink) = match won.cmp(&lost) {
             std::cmp::Ordering::Greater => (format!("+{}", won.saturating_sub(lost).words()), MINT),
             std::cmp::Ordering::Less => (format!("\u{2212}{}", lost.saturating_sub(won).words()), CORAL),
             std::cmp::Ordering::Equal => ("0".to_owned(), 0xfff3e0),
         };
-        let all = [("Dropped", logic::commas(Shells::from(dropped)), 0xfff3e0), ("Best", best.words(), 0xfff3e0), ("Tonight", net, ink)];
+        let all = [("Dropped", Shells::from(dropped).words(), 0xfff3e0), ("Best", best.words(), 0xfff3e0), ("Tonight", net, ink)];
         for (rect, (name, value, ink)) in lay.stats().into_iter().zip(all) {
             let label = brush.painter.layout_job(kit::spaced_job(&name.to_uppercase(), mono(brush.font(15.0)), faded(MUTED, alpha), 0.12));
             let top = brush.at(rect.center().x, rect.top());
             let under = top.y + brush.len(19.5 + 7.0);
             brush.painter.galley(top - vec2(label.size().x / 2.0, 0.0), label, faded(MUTED, alpha));
-            let number = brush.painter.layout_no_wrap(value.clone(), mono(brush.font(big)), faded(ink, alpha));
-            let at = pos2(top.x - number.size().x / 2.0, under);
-            let place = Rect::from_min_size(at, number.size());
-            brush.painter.galley(at, number, faded(ink, alpha));
+            let mut place = Rect::from_min_size(pos2(top.x, under), vec2(0.0, 0.0));
+            for (part, size) in value.split(' ').zip([big, STAT_NAME]) {
+                let part = brush.painter.layout_no_wrap(part.to_owned(), mono(brush.font(size)), faded(ink, alpha));
+                let at = pos2(top.x - part.size().x / 2.0, place.bottom());
+                place = place.union(Rect::from_min_size(at, part.size()));
+                brush.painter.galley(at, part, faded(ink, alpha));
+            }
             crate::shell::games::tabletop::named(ui, place, &format!("{name}: {value}"));
         }
     }

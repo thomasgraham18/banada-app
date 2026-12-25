@@ -140,10 +140,12 @@ impl Layout {
         std::array::from_fn(|i| pos2(x + [-0.5, 0.5, -0.5, 0.5, 0.0][i] * across, top + (i / 2) as f32 * step))
     }
 
-    /// Dropped, Best and Tonight: each a label over its number.
+    /// Dropped, Best and Tonight: each a label over its number, and under it
+    /// the name of a large one ("million"). As far from the rim as "−999,999"
+    /// needs, so nothing moves when a number grows.
     pub fn stats(&self) -> [Rect; 3] {
-        let x = self.cx + self.side();
-        let (top, gap, tall) = if self.wide { ((self.top + self.bottom) / 2.0 - 128.0, 34.0, 64.0) } else { (self.top + 30.0, 16.0, 56.0) };
+        let x = self.cx + if self.wide { self.side().min(self.half - 118.0) } else { self.side() };
+        let (top, gap, tall) = if self.wide { ((self.top + self.bottom) / 2.0 - 150.0, 21.0, 95.0) } else { (self.top + 30.0, 20.0, 84.0) };
         std::array::from_fn(|i| Rect::from_min_size(pos2(x - 90.0, top + i as f32 * (tall + gap)), vec2(180.0, tall)))
     }
 
