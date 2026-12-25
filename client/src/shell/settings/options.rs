@@ -152,7 +152,7 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
         add(CardVolume, Tab::Open, "Sound", "Card sound volume", "", "", "sound audio loud quiet louder effects");
     }
     if place_sounds::HAVE_ROOM {
-        add(RoomSound, Tab::Open, "Sound", "Igloo room sound", "Faint wind and a crackling fire in the game room, at Igloo 21, Hold'em and Brick by Brick, at the village sound volume.", "", "sound audio mute ambience fire wind igloo 21 room");
+        add(RoomSound, Tab::Open, "Sound", "Igloo room sound", "Faint wind and a crackling fire in the game room, at Igloo 21, Hold'em, Brick by Brick and Plinko, at the village sound volume.", "", "sound audio mute ambience fire wind igloo 21 plinko room");
     }
     if table_music::HAVE || igloo_sound::has_song() {
         let tables = if table_music::HAVE { "Igloo 21 and Hold'em" } else { "Igloo 21" };

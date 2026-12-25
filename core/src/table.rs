@@ -31,6 +31,9 @@ pub const PICK_SECS: u64 = 20;
 pub const CARD_MS: u64 = 450;
 /// ...and this long for each of the Walrus's at the end.
 pub const WALRUS_MS: u64 = 700;
+/// ...and the next betting clock for the apps to show how the last round came
+/// out and sweep its cards away, so a quick friend takes nobody's time.
+pub const RESULT_MS: u64 = 9500;
 /// Rounds in a row without a bet, and the seat is free.
 pub const SIT_OUT: u8 = 3;
 /// Nothing heard from someone for this long: they are away.

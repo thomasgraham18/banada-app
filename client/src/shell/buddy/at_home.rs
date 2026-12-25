@@ -386,7 +386,7 @@ impl BuddyUi {
         let (time, species) = (ui.input(|i| i.time), dressed.buddy.species);
         let voice = voices::of(species);
         let guest_penguin = moment.guest.as_ref().is_some_and(|g| Dressed::from_card(&g.card).buddy.species == Species::Penguin);
-        voices::home(species == Species::Penguin || guest_penguin, time);
+        voices::home(species == Species::Penguin || guest_penguin, crate::services::local_hour(), time);
         let small_talk = moment.small_talk.clone();
         #[cfg(any(test, feature = "ui-testing"))]
         let small_talk = self.test_words.clone().or(small_talk);

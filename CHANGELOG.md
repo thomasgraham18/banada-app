@@ -11,6 +11,7 @@ Semantic Versioning.
 
 ### Added
 - **While you were out:** come home and what your crew cut counts up, each job says what it brought, and Collect (or Space) sends the shells flying into your purse.
+- At Igloo 21's friends' table you get your full time to bet, even when a friend bets the moment a round ends.
 - At Igloo 21's friends' table, Place your bet waits until the last round's cards are swept away.
 - Playing Igloo 21 by the book now says what it paid, quietly under your shells.
 - Your chip stack no longer turns all one colour at some purse sizes.
@@ -68,6 +69,7 @@ Semantic Versioning.
 - Downloads: the "Downloaded before" list and the "Use Downloads folder" button. What you have now says "Downloaded" where it stands.
 
 ### Fixed
+- Brick by Brick writes every large price the same short way, such as 13M, and says it right when one friend lives in the Guest igloo.
 - Each pair of Mittens in Brick by Brick adds at least one shell a tap, for a young buddy too.
 - Mr. Walrus's tour points more clearly: the Pantry keeps its tabs and your shells on screen, and no pointer lies over a key's letter or the bricks.
 - The questions before your egg hatches: the sun and moon no longer cover an hour's name, and the tilted cards keep apart.
@@ -80,6 +82,7 @@ Semantic Versioning.
 - A buddy's ribbon aura no longer ends in a straight edge beside its face.
 - On Home, what your buddy says no longer lies over a name, a sign or a face.
 - On Home, names no longer cover the weather vane, the chimney or the star on a roof.
+- **Voices that had nowhere to play now do:** Ellie Mae pipes up at treat time and over a spring she has found, and Mr. Walrus has a few more things to say at his tables and when your buddy levels up.
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
 - The sharp crack in Igloo 21's room sound and in the campfire on Home is gone. The rest of the fire sounds as it did.
 - The chips that burst out on a blackjack at Igloo 21 fly every way now, not in two clumps.
