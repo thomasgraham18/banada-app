@@ -10,6 +10,7 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Changed
+- The game room's list of games is now a board: each game says who is there or waiting when someone is, and its block moves when you point at it.
 - Thaw & Order is put away for now: its card in the game room, its line on Home and its switch in Settings. Nothing you have is lost.
 - **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
 - Igloo 21: the Rules list the keys at the solo and friends' tables.
