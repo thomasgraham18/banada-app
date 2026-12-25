@@ -33,6 +33,7 @@ Semantic Versioning.
 - Your buddy's About page is shorter: the picture of its icon by the clock is gone.
 - **Brick by Brick:** the brick you click is always the one that goes, also from the middle of the cube and when you click fast.
 - Brick by Brick sounds new: a deep thock for every tap with a note that climbs toward the burst, softer when you click fast, and a matching sound for everything else on the page.
+- **Mods looks new:** every game is on one wall, each with its own shelf of crates, and the mod you pick has a card with its buttons beside them. Drag a crate onto the card to install it.
 
 ### Fixed
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
