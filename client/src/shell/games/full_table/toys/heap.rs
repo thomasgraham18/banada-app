@@ -213,6 +213,10 @@ pub struct Heap {
     pub ring: Option<(Pos2, f32)>,
     /// A pile's height where it is not `TALL`: 0 for the usual.
     pub high: u64,
+    /// Laid out as the tall column.
+    pub column: bool,
+    /// The room left last time, and the piles as they lay in it.
+    aside: Option<(Walls, Vec<Pile>)>,
     /// What was last laid out.
     owns: Vec<(usize, u64)>,
     seed: u32,
@@ -295,7 +299,7 @@ impl Heap {
     /// Lay out `owns` (colour, how many) in `walls`. Piles stay where they lie
     /// unless the room or what you have has changed.
     pub fn lay(&mut self, owns: &[(usize, u64)], walls: Walls, d: f32) {
-        let anew = self.piles.is_empty() || self.d != d || !self.messed;
+        let anew = self.piles.is_empty() || self.d != d || !self.messed && self.homing.is_empty();
         if self.owns == owns && self.walls == walls && self.d == d {
             return;
         }
@@ -309,6 +313,47 @@ impl Heap {
             self.match_owns();
         }
         self.hold_piles();
+    }
+
+    /// The room changes because cards come to lie, or go: every pile keeps its
+    /// colour, only those in the way move, and they glide there.
+    pub fn shift(&mut self, owns: &[(usize, u64)], walls: Walls, d: f32) {
+        let mut old: Vec<(usize, Pos2)> = self.piles.iter().map(|p| (p.chips[0], p.at)).collect();
+        let back = self.aside.take().filter(|a| a.0 == walls);
+        if back.is_none() {
+            self.aside = Some((self.walls.clone(), self.piles.clone()));
+        }
+        (self.owns, self.walls, self.d) = (owns.to_vec(), walls, d);
+        match back {
+            Some((_, piles)) => self.piles = piles,
+            None => {
+                let lift = self.lift();
+                let fits = |p: &Pile, walls: &Walls| walls.inside(p.at, d, p.chips.len().saturating_sub(1) as f32 * lift).distance(p.at) < 1.0;
+                let (mut lie, mut go): (Vec<Pile>, Vec<Pile>) = std::mem::take(&mut self.piles).into_iter().partition(|p| fits(p, &self.walls));
+                let mut slots = self.slots(16);
+                go.sort_by(|a, b| a.at.x.total_cmp(&b.at.x));
+                for mut pile in go {
+                    slots.retain(|&s| lie.iter().all(|p| p.at.distance(s) > d * 0.9));
+                    let near = slots.iter().copied().min_by(|a, b| a.distance_sq(pile.at).total_cmp(&b.distance_sq(pile.at)));
+                    // With no place left its chips go where `match_owns` puts them.
+                    if let Some(at) = near {
+                        pile.at = at;
+                        lie.push(pile);
+                    }
+                }
+                self.piles = lie;
+            }
+        }
+        self.match_owns();
+        self.homing.clear();
+        let lift = self.lift();
+        for (i, pile) in self.piles.iter().enumerate() {
+            let same = (0..old.len()).filter(|&n| old[n].0 == pile.chips[0]).min_by(|&a, &b| old[a].1.distance_sq(pile.at).total_cmp(&old[b].1.distance_sq(pile.at)));
+            let Some(from) = same.map(|n| old.swap_remove(n).1) else { continue };
+            if from.distance(pile.at) > 1.0 {
+                self.homing.extend((0..pile.chips.len()).map(|level| Homing { pile: i, level, from: from - vec2(0.0, level as f32 * lift), t: 0.0 }));
+            }
+        }
     }
 
     /// Every pile back within the edge, as tall as it now is.
