@@ -39,7 +39,8 @@ const BATCH: u64 = 500;
 const ALL_INS: u64 = 30;
 /// The chart starts here; fewer hands jump about too much to mean anything.
 const CHART_FROM: u64 = 10;
-const SOURCE: &str = "https://github.com/thomasgraham18/banada-app/blob/main/core/src/";
+/// The files that deal, for anyone to read: `scripts/publish-github.ps1` copies them there.
+const SOURCE: &str = "https://github.com/thomasgraham18/banada-downloads/blob/main/dealing/";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 enum Game {
