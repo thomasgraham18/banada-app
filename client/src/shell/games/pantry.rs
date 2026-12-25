@@ -66,7 +66,10 @@ struct Kitchen {
 }
 
 /// Over Nana Moss's head, for what she says.
-const BUBBLE: f32 = 150.0;
+const BUBBLE: f32 = 172.0;
+/// Between Nana Moss's middle and the buddy's there must be this much, at the
+/// usual size, or a long tail lies across her.
+const ROOM: f32 = 510.0;
 /// A figure's height at its usual size.
 const FIGURE: f32 = 450.0;
 
@@ -75,19 +78,19 @@ impl Kitchen {
         let (size, small) = (sheet.size, sheet.arrangement == Arrangement::Small);
         let width = size.x;
         if small {
-            let stall = stall::Stall { small, width, line: 680.0, sign: (106.0, 124.0) };
-            let grown = ((stall.line - stall.roof() - BUBBLE) / FIGURE).min(0.75);
-            return Kitchen { stall, grown, nana: width * 0.17, buddy: width * 0.48, jar: width * 0.79, board: None };
+            let stall = stall::Stall { small, width, line: 610.0, sign: (98.0, 108.0) };
+            let grown = ((stall.line - stall.roof() - BUBBLE) / FIGURE).min(width * 0.36 / ROOM).min(0.75);
+            return Kitchen { stall, grown, nana: width * 0.17, buddy: width * 0.53, jar: width * 0.84, board: None };
         }
         // Room under the line for the counter and the words under it.
         let line = size.y - 340.0;
         // The stall is only as tall as what is in it: a tall window has more sky.
-        let top = (line - FIGURE - BUBBLE - 290.0).max(112.0);
+        let top = (line - 1000.0).max(112.0);
         let stall = stall::Stall { small, width, line, sign: (top, 176.0) };
-        let grown = ((line - stall.roof() - BUBBLE) / FIGURE).clamp(0.6, 1.0);
         let wide = (width * 0.23).min(600.0);
         let board = width - stall.post() - 24.0 - wide;
-        Kitchen { stall, grown, nana: board * 0.18, buddy: board * 0.45, jar: board * 0.77, board: Some((board, wide)) }
+        let grown = ((line - stall.roof() - BUBBLE) / FIGURE).min(board * 0.39 / ROOM).clamp(0.55, 1.2);
+        Kitchen { stall, grown, nana: board * 0.16, buddy: board * 0.55, jar: board * 0.85, board: Some((board, wide)) }
     }
 }
 
@@ -124,7 +127,7 @@ impl Pantry {
         painter.extend(stall.frame(fit));
         // The title on the sign, and what it has to say.
         let (sign, high) = stall.sign;
-        let (title, words_at, size, said) = if small { (sign + 44.0, sign + 100.0, 52.0, 23.0) } else { (sign + 66.0, sign + 142.0, 82.0, 29.0) };
+        let (title, words_at, size, said) = if small { (sign + 38.0, sign + 88.0, 48.0, 22.0) } else { (sign + 66.0, sign + 142.0, 82.0, 29.0) };
         debug_assert!(words_at < sign + high);
         title_of(ui, fit, width / 2.0, title, size, width - 40.0, "What's for dinner?");
         let words = self.says.clone().unwrap_or_else(|| format!("{} watches your hands.", desk.name()));
@@ -145,10 +148,12 @@ impl Pantry {
             kit::smooth::next(ui.ctx());
         }
         let foot = line - 4.0;
-        igloo_art::paint_nana(&painter, time, moves, fit.pos(at.nana, foot), fit.len(23.0 * grown));
-        let (bubble_w, words_size) = if small { ((width * 0.36).min(380.0), 22.0) } else { (440.0, 26.0) };
+        // Her model reaches a little under its feet.
+        let nana_foot = line - 20.0;
+        igloo_art::paint_nana(&painter, time, moves, fit.pos(at.nana, nana_foot), fit.len(23.0 * grown));
+        let (bubble_w, words_size) = if small { ((width * 0.36).min(380.0), 19.0) } else { (440.0, 26.0) };
         let tall = fit.bubble_height(&painter, bubble_w, words_size, "Nana Moss", &nana);
-        let top = (foot - FIGURE * grown - 30.0 - tall).max(roof - 20.0);
+        let top = (nana_foot - FIGURE * grown - 30.0 - tall).max(roof - 4.0);
         let left = (at.nana - bubble_w * 0.44).max(stall.post());
         let bubble = fit.bubble(&painter, left, top, bubble_w, words_size, kit::pal::amber(), Tail::Down(((at.nana - left) / bubble_w).clamp(0.1, 0.9)), "Nana Moss", &nana);
         let heard = ui.interact(bubble, ui.scope_id().with("nana-says"), Sense::hover());
@@ -168,7 +173,7 @@ impl Pantry {
         // The buddy, on its own feet on the counter.
         let half = width * 0.14;
         let stand = Rect::from_min_max(fit.pos(at.buddy - half, roof), fit.pos(at.buddy + half, line + 16.0));
-        self.buddy(ui, fit, desk, stand, fit.pos(at.buddy, foot), fit.len(FIGURE * 1.08 * grown));
+        self.buddy(ui, fit, desk, stand, fit.pos(at.buddy, foot), fit.len(FIGURE * 1.22 * grown));
 
         // The board: the tricks and the week.
         if let Some((x, wide)) = at.board {

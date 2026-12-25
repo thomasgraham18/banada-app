@@ -68,9 +68,11 @@ impl Stall {
         let mut out = Vec::new();
         let (post, (top, high)) = (self.post(), self.sign);
         let tall = if self.small { 52.0 } else { 75.0 };
-        let (violet, pink) = (kit::pal::violet(), kit::pal::coral());
+        let violet = kit::pal::violet();
+        // Pink, from the theme's own colours: coral is kept for the one button.
+        let pink = kit::pal::error().lerp_to_gamma(violet, 0.3);
         // Block on block, from the counter up.
-        for x in [0.0, self.width - post] {
+        for x in [0.0, self.width - post - 8.0] {
             let mut y = self.line - tall;
             while y > top + high - tall {
                 block(&mut out, fit, at(x, y, post - 6.0, tall), violet, post * 0.3, 0.0, 0.16);

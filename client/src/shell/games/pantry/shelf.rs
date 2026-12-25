@@ -120,7 +120,8 @@ impl Pantry {
 
         // Level with each other where the words allow.
         // Small: the buttons take the bay's whole width, under the picture too.
-        let buttons = top + 42.0 + more.max(30.0) + 34.0;
+        // Small: the words run to three lines in some bays, so all keep that room.
+        let buttons = top + 42.0 + more.max(if small { 56.0 } else { 30.0 }) + if small { 22.0 } else { 34.0 };
         let (left, wide) = if small { (x, place.width()) } else { (left, wide) };
         let mut own = ui.new_child(egui::UiBuilder::new().id_salt(treat.label()).max_rect(ui.max_rect()));
         let tall = 58.0;
