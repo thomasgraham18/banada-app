@@ -72,22 +72,22 @@ impl Moment {
         (pos2(foot.x + self.act.x * k, foot.y - self.act.lift * k), SIZE_AT_HOME * self.dressed.relative_size() * k)
     }
 
-    /// The faces of those who stand with it, and what is written under a visitor.
-    fn faces(&self) -> Vec<Rect> {
+    /// The drawings of those who stand with it, and what is written under a visitor.
+    fn drawings(&self) -> Vec<Rect> {
         let Stand { foot, k } = self.stand;
-        let mut faces = Vec::new();
+        let mut all = Vec::new();
         if let Some((x, own)) = self.company.arrival {
             let pal = arrived(self.visitor.as_ref());
-            faces.push(face(&pal, pos2(self.stand.left() + x * k, foot.y), own * k));
+            all.push(drawing(&pal, pos2(self.stand.left() + x * k, foot.y), own * k));
         }
         if let Some(guest) = &self.guest {
             let dressed = Dressed::from_card(&guest.card);
             let at = pos2(self.stand.left() + self.company.guest * k, foot.y);
-            faces.push(face(&dressed, at, visit::SIZE * dressed.relative_size() * k));
+            all.push(drawing(&dressed, at, visit::SIZE * dressed.relative_size() * k));
             // Its words and the button to wave, under it.
-            faces.push(Rect::from_min_max(pos2(at.x - 110.0, foot.y + 8.0), pos2(at.x + 50.0, foot.y + visit::WAVE_DOWN + 16.0)));
+            all.push(Rect::from_min_max(pos2(at.x - 110.0, foot.y + 8.0), pos2(at.x + 50.0, foot.y + visit::WAVE_DOWN + 16.0)));
         }
-        faces
+        all
     }
 
     /// It is doing more than standing there.
@@ -345,9 +345,10 @@ impl BuddyUi {
         // Its pointer ends at the speaker's face, and its box stands clear of
         // every sign and face, whoever's: `placed_tag`.
         let mut off = signs.to_vec();
-        let own = face(&dressed, pos2(foot.x, feet), drawn);
+        let own = drawing(&dressed, pos2(foot.x, feet), drawn);
         off.push(own);
-        off.extend(moment.faces());
+        off.push(igloo);
+        off.extend(moment.drawings());
         off.extend(self.keeper.seen());
         let bounds = bounds.intersect(ui.clip_rect());
         let mood = moment.mood;
@@ -425,11 +426,11 @@ impl BuddyUi {
     }
 }
 
-/// Where a buddy's face is: the top half of it, standing at `foot` in a
-/// picture `drawn` points square.
-fn face(dressed: &Dressed, foot: Pos2, drawn: f32) -> Rect {
-    let tall = kit::buddy3d::tall(dressed).min(0.92) * drawn;
-    Rect::from_min_max(pos2(foot.x - drawn * 0.28, foot.y - tall), pos2(foot.x + drawn * 0.28, foot.y - tall * 0.5))
+/// Everything a buddy's drawing covers, wings and hat too, standing at `foot`
+/// in a picture `drawn` points square.
+fn drawing(dressed: &Dressed, foot: Pos2, drawn: f32) -> Rect {
+    let [half, tall] = kit::buddy3d::reach(dressed);
+    Rect::from_min_max(pos2(foot.x - half * drawn, foot.y - tall * drawn), pos2(foot.x + half * drawn, foot.y))
 }
 
 /// The room a speech tag takes, and where its pointer ends: beside `speaker`,
@@ -468,7 +469,9 @@ fn tag_area(bounds: Rect, off: &[Rect], speaker: Rect, size: Vec2, last: Option<
         let beside = area.bottom() > speaker.top();
         // A short pointer, over the head before beside it.
         let far = (area.distance_to_pos(tip) - POINTER).abs() + 0.3 * (area.center().x - speaker.center().x).abs();
-        covered * 10.0 + far + if beside { 40.0 } else { 0.0 }
+        // The pointer must come down on it, not beside it.
+        let astray = if beside { 0.0 } else { ((tip.x - speaker.center().x).abs() - speaker.width() * 0.15).max(0.0) };
+        covered * 10.0 + far + 4.0 * astray + if beside { 40.0 } else { 0.0 }
     };
     let held = |area: Rect| {
         let x = area.left().min(bounds.right() - size.x).max(bounds.left());
@@ -489,7 +492,7 @@ fn tag_area(bounds: Rect, off: &[Rect], speaker: Rect, size: Vec2, last: Option<
         }
     }
     match last.map(|by| held(Rect::from_min_size(speaker.min + by, size))) {
-        Some(kept) if cost(kept) <= least + 40.0 => kept,
+        Some(kept) if cost(kept) <= least + 20.0 => kept,
         _ => best,
     }
 }
