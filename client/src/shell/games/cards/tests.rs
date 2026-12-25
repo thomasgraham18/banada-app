@@ -452,3 +452,30 @@ fn last_is_the_purse_after_less_the_purse_before() {
     }
     assert!(insured > 0);
 }
+
+#[test]
+fn a_rare_hand_goes_into_the_book_with_the_round_that_made_it() {
+    let dir = std::env::temp_dir().join(format!("banada-rare-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rig = Rig {
+        ctx: egui::Context::default(),
+        cards: Cards::default(),
+        igloo: Igloo::open(Some(dir.clone()), "x"),
+        settings: super::super::tests::settings(),
+        notes: Notifications::default(),
+        time: 1.0,
+    };
+    rig.with(|cards, desk, _| {
+        desk.igloo.update(|s| {
+            s.shells = 1000u32.into();
+            // Three sevens against nineteen.
+            rules::set_up(s, Stake::Shells(25), &[9, 8], &[&[6, 19, 45]]);
+        });
+        cards.act(desk, rules::stand);
+        cards.act(desk, rules::stand);
+    });
+    drop(rig);
+    let again = Igloo::open(Some(dir.clone()), "x");
+    assert_eq!(again.get().found(banada_core::rare::Rare::GoodCatch), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}

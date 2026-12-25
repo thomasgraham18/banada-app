@@ -450,6 +450,8 @@ pub(in crate::shell) enum Top {
     Right,
     /// The one left of it.
     Also,
+    /// Igloo 21's little book of rare hands.
+    Book,
 }
 
 pub(in crate::shell) struct TopRow<'a> {
@@ -467,6 +469,8 @@ pub(in crate::shell) struct TopRow<'a> {
     pub save: &'a IglooSave,
     /// Something about the purse: what was just won, or that it isn't used.
     pub note: Option<(&'a str, Color32)>,
+    /// How many rare hands the little book has, where the table keeps one.
+    pub book: Option<usize>,
 }
 
 /// Where the right-hand button starts and how much room the purse has after
@@ -541,6 +545,15 @@ fn switch(ui: &mut egui::Ui, stage: &Stage, at: Pos2, faces: &[&str], names: &[&
 /// Where the purse lay in the last top row drawn.
 const PURSE: &str = "tabletop purse";
 
+/// The little book's key: its words, the count in mint.
+fn book_job(stage: &Stage, words: &str, have: usize) -> LayoutJob {
+    let style = Type::name(stage, stage.pick(15.0, 12.0));
+    let mut both = job(words, &style, style.font.size, kit::pal::text());
+    let count = format!(" {have}/{}", banada_core::rare::Rare::ALL.len());
+    both.append(&count, 0.0, job(&count, &style, style.font.size, kit::pal::mint()).sections[0].format.clone());
+    both
+}
+
 /// "All games", the title, the switch, the right-hand button and the purse.
 /// Returns what was pressed.
 pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool) -> Option<Top> {
@@ -579,13 +592,17 @@ pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &Top
         (painter.layout_job(job(name, &style, style.font.size, kit::pal::text())).size().x + 20.0).max(stage.len(stage.pick(86.0, 70.0)))
     };
     let right = row.right.map_or(0.0, wide);
-    let also = row.also.map_or(0.0, |name| wide(name) + gap);
-    let button = right + also;
+    let also_wide = |face: Option<&str>| face.map_or(0.0, |face| wide(face) + gap);
+    // In a narrow window the book's key and the room's sound say less.
+    let brief = row.also.map(|name| if row.book.is_some() { name.strip_prefix("Room ").unwrap_or(name) } else { name });
+    let booked = |words: &str| row.book.map_or(0.0, |have| painter.layout_job(book_job(stage, words, have)).size().x + 20.0 + gap);
+    let (long, short) = (booked("Rare hands"), booked("Hands"));
+    let button = right + also_wide(brief);
     let button_gap = if row.right.is_some() { gap } else { 0.0 };
 
     // The title is written smaller before anything is crowded out.
     let title_size = stage.len(stage.pick(44.0, 29.0)).max(20.0);
-    let title_room = end - back.right() - 3.0 * gap - switch_wide - button - 180.0;
+    let title_room = end - back.right() - 3.0 * gap - switch_wide - button - short - 180.0;
     let (title_size, _) = fit::shrink(title_size, 18.0, title_room, |size| painter.layout_no_wrap(row.title.to_owned(), kit::script(size), kit::pal::warm_white()).size().x);
     let galley = painter.layout_no_wrap(row.title.to_owned(), kit::script(title_size), kit::pal::warm_white());
     let at = pos2(back.right() + gap, middle - galley.size().y / 2.0);
@@ -606,10 +623,35 @@ pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &Top
     let sizes = purse_sizes(stage);
     let wants = purse::wants(ui, &sizes, row.save);
     let drawn = if stage.small { stage.at(456.0, 0.0).x } else { stage.at(stage.w - 420.0, 0.0).x };
-    let (left, room) = right_side(end, drawn, x, button, button_gap, wants);
-    if let Some(name) = row.also {
+    // With the book's key the row is full: the purse may then stand further
+    // out than the stage, up to the page's own edge.
+    let edge = if row.book.is_some() { end.max(ui.max_rect().right() - margin) } else { end };
+    // Room for the three keys beside the whole purse.
+    let space = edge - x - button_gap - wants - right;
+    let (book, book_words, face) = if long + also_wide(row.also) <= space {
+        (long, "Rare hands", row.also)
+    } else if short + also_wide(row.also) <= space {
+        (short, "Hands", row.also)
+    } else {
+        (short, "Hands", brief)
+    };
+    let also = also_wide(face);
+    let end = (x + book + right + also + button_gap + wants).clamp(end, edge);
+    // The book stands before the other two, which stay where they were.
+    let (left, room) = right_side(end, drawn - book, x, book + right + also, button_gap, wants);
+    if let Some(have) = row.book {
+        let rect = Rect::from_min_size(pos2(left, middle - tall / 2.0), vec2(book - gap, tall));
+        let name = "Rare hands, your little book";
+        if action_button(ui, stage, rect, &Action::new(name, "", kit::pal::cyan()).quiet().shows(""), moves) {
+            pressed = Some(Top::Book);
+        }
+        let galley = painter.layout_job(book_job(stage, book_words, have));
+        painter.galley(rect.center() - galley.size() / 2.0, galley, kit::pal::text());
+    }
+    let left = left + book;
+    if let (Some(name), Some(face)) = (row.also, face) {
         let rect = Rect::from_min_size(pos2(left, middle - tall / 2.0), vec2(also - gap, tall));
-        if action_button(ui, stage, rect, &Action::new(name, "", kit::pal::cyan()).quiet(), moves) {
+        if action_button(ui, stage, rect, &Action::new(name, "", kit::pal::cyan()).quiet().shows(face), moves) {
             pressed = Some(Top::Also);
         }
     }
@@ -887,7 +929,7 @@ mod tests {
                 let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                 ctx.run_ui(input, |ui| {
                     let s = Stage::new(ui.ctx(), ui.max_rect());
-                    let row = TopRow { title: "Igloo Hold'em", modes: &[("Solo", "Solo"), ("Friends' table", "Friends")], chosen: 0, right: Some("Leave game"), also: None, save: &save, note: Some(("not used here, this table has its own chips", kit::pal::muted())) };
+                    let row = TopRow { title: "Igloo Hold'em", modes: &[("Solo", "Solo"), ("Friends' table", "Friends")], chosen: 0, right: Some("Leave game"), also: None, save: &save, note: Some(("not used here, this table has its own chips", kit::pal::muted())), book: None };
                     assert_eq!(top_row(ui, &s, &row, true), None);
                     ledge(ui, &s, &Ledge::beside(&s), Walrus::Calm, Some("Evening. How much are you in for?"), false);
                     assert!(!action_button(ui, &s, s.mid_area(-100.0, 300.0, 200.0, 80.0), &Action::new("Hit", "take a card", kit::pal::mint()), true));

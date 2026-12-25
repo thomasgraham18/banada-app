@@ -295,6 +295,9 @@ impl Solo {
     /// bets go down, and without what comes back until it has flown home.
     pub fn purse(&self, save: &IglooSave) -> IglooSave {
         let mut shown = save.clone();
+        if self.show.as_ref().is_some_and(|s| s.stage < show::Stage::Result) {
+            rare::unsaid(&mut shown, &save.table);
+        }
         let (mut more, mut less) = (0u64, 0u64);
         if let Some(s) = self.show.as_ref().filter(|s| s.started) {
             more = show::chips_taken(&save.table).saturating_sub(s.taken);
@@ -920,6 +923,7 @@ impl Cards {
         desk.igloo.update(|s| {
             change(s);
             stats::solo21(s, &table);
+            rare::solo(s, &table);
         });
         let now = &desk.igloo.get().table;
         if *now != table {
