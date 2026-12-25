@@ -200,7 +200,8 @@ pub(in crate::shell::games) fn stack(
     // throws a shadow.
     let (set, small) = (scene.look.chips, places.small);
     let auras = &mut scene.auras;
-    let mut chip = |colour: usize, face: egui::Pos2, shadow: bool| {
+    // `turn`: how far over it is, in degrees. It tumbles end over end.
+    let mut chip = |colour: usize, face: egui::Pos2, shadow: bool, turn: f32| {
         let face = places.at(face);
         let face = face - vec2(0.0, auras.hop(face, size));
         auras.chip(face, size, chips::lift(1) * size / 100.0);
@@ -209,7 +210,8 @@ pub(in crate::shell::games) fn stack(
         if !shadow {
             let _ = shapes.remove(0);
         }
-        painter.extend(shapes);
+        let flip = turn.to_radians().cos().abs().max(0.25);
+        draw::paint(&painter, shapes, draw::Xf { scale: vec2(1.0, flip), ..draw::Xf::about(face) });
     };
     let mut order: Vec<usize> = (0..heap.piles.len()).collect();
     order.sort_by(|&a, &b| heap.piles[a].at.y.total_cmp(&heap.piles[b].at.y));
@@ -225,6 +227,7 @@ pub(in crate::shell::games) fn stack(
                 colour,
                 pile.at - vec2(0.0, level as f32 * lift + hop * (level > 0) as u8 as f32),
                 level == 0,
+                0.0,
             );
         }
     }
@@ -232,11 +235,11 @@ pub(in crate::shell::games) fn stack(
         // Held still, it shivers, harder the longer you hold.
         let shake = (now * 45.0).sin() as f32 * wound * d * 0.07;
         for (level, &colour) in held.chips.iter().enumerate() {
-            chip(colour, held.at + vec2(shake, -(level as f32) * lift), false);
+            chip(colour, held.at + vec2(shake, -(level as f32) * lift), false, 0.0);
         }
     }
     for c in &heap.air {
-        chip(c.colour, c.at - vec2(0.0, c.h), false);
+        chip(c.colour, c.at - vec2(0.0, c.h), false, c.turn);
     }
 
     // The count, from three in a row, beside the chip that is highest up.

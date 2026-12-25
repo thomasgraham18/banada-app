@@ -40,7 +40,7 @@ impl FriendsTable {
         let ended = !felt.bare && answer.over && !busy;
         let won = ended && chair.gain.is_some_and(|g| g > 0);
         let happy = if won { self.anim.won_since(answer.round) } else { None };
-        felt.my_buddy(ui, answer, faces[seat].as_ref(), happy);
+        felt.my_buddy(ui, answer, faces[seat].as_ref(), happy, self.anim.scene.hop());
         if felt.bare {
             if chair.bet == 0 {
                 self.bets(ui, felt, desk, answer, time);

@@ -61,6 +61,11 @@ impl Juggles {
         toss.bodies.iter().map(|b| base + vec2(b.x * d, -(b.h + b.rest * LIFT) * d)).collect()
     }
 
+    /// Is any tossed bet still in the air?
+    pub fn up(&self) -> bool {
+        self.tosses.values().any(Toss::aloft)
+    }
+
     /// Presses, flight and drawing, at the end of the frame.
     pub fn finish(
         &mut self,
