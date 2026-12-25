@@ -320,6 +320,11 @@ impl Auras {
         }
     }
 
+    /// The rings that have just gone out are not wanted.
+    pub(super) fn drop_rings(&mut self) {
+        self.rings.clear();
+    }
+
     /// Do the bets burn?
     pub fn hot(&self) -> bool {
         self.live && self.tall > 0.1 && (self.was.money >= 2 || self.was.run >= 2)

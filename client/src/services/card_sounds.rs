@@ -25,7 +25,7 @@ pub enum Cue {
     Sweep,
     /// Winnings.
     Win,
-    /// Chips bursting out: a blackjack.
+    /// The sound of a blackjack.
     Burst,
     /// Won chips landing on your stack.
     Land,

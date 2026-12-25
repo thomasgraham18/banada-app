@@ -625,8 +625,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         let fan = places.hand_fan(at, count);
         let mut here = Vec::new();
         for (i, (serial, card)) in hand.cards.iter().enumerate().filter(|_| !swept) {
-            solo.scene.glow(ui.painter(), places, Spot::Hand(at), places.card(at, count, i));
-            if solo.scene.card_covered(ui.painter(), places, (id, *serial, 9usize), places.card(at, count, i), Some(*card), dim, Cover::of(&fan, i)) {
+            if solo.scene.hand_card(ui.painter(), places, Spot::Hand(at), i, (id, *serial, 9usize), places.card(at, count, i), Some(*card), dim, Cover::of(&fan, i)) {
                 here.push(*card);
             }
         }
@@ -634,7 +633,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         if count > 0 && !swept {
             let live = show.stage == At::Play && ends.is_some_and(|h| !h.done);
             let name = if of == 1 { "You have".to_owned() } else { format!("Hand {}", h + 1) };
-            labels::total_badge(ui, places, &fan, &here, live, dim, &name);
+            labels::total_badge(ui, places, &solo.scene.leaning(Spot::Hand(at), &fan), &here, live, dim, &name);
         }
         if let Some(treat) = treat.filter(|_| show.stage < At::Home) {
             let d = places.len(places.width(Width::BET)) * 0.8;
