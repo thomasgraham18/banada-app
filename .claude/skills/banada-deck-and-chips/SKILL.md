@@ -30,7 +30,7 @@ People play for shells with these, so reading them comes before the theme.
 
 **Chips**
 - Five values, always the same colours in the same order: mint, sky, amber, pink, violet. A set changes the drawing, never which colour is which. The five are the same in Igloo 21, Hold'em, Plinko and every game after them. A quiet set may dull them, but they must stay five different colours in a stack.
-- Each set has its own special chip, worth ten of the largest: the one thing that theme is about. Only Tactical's is black and red. Plinko drops it on a free pour, and it lies in your own pile.
+- Each set has its own special chip, worth ten of the largest: the one thing that theme is about, on matte black in every set (Thomas: "make it black, but like make it fit each design"). The set's own light is the only colour on it. No number is written on it and no glint crosses it. Plinko drops it on a free pour, and it lies in your own pile.
 - The table writes the number, the set doesn't. Leave its place calm, and check it at the smallest size it is played at (44 pixels across).
 - A chip a friend can't afford shows as an empty spot with a ring that fills, "Classified" for Tactical. Check that the new set works with it: `client/src/shell/games/full_table/lock.rs` (on `claude/project-thread-bk9bq8` until it is merged).
 - Your pile mixes all colours, spread out. Look at the set like that too.
