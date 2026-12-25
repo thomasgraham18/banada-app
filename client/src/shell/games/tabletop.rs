@@ -611,14 +611,6 @@ pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &Top
     named(ui, Rect::from_min_size(at, galley.size()), row.title);
     painter.galley(at, galley, kit::pal::warm_white());
 
-    let mut x = title_end + gap;
-    if switch_wide > 0.0 {
-        if let Some(i) = switch(ui, stage, pos2(x, middle), &faces, &names, row.chosen) {
-            pressed = Some(Top::Mode(i));
-        }
-        x += switch_wide + gap;
-    }
-
     // The purse as it would be written with all the room there is.
     let sizes = purse_sizes(stage);
     let wants = purse::wants(ui, &sizes, row.save);
@@ -626,6 +618,22 @@ pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &Top
     // With the book's key the row is full: the purse may then stand further
     // out than the stage, up to the page's own edge.
     let edge = if row.book.is_some() { end.max(ui.max_rect().right() - margin) } else { end };
+
+    // Beside a long purse the switch says its short names, so that the
+    // number stays on one line.
+    let mut x = title_end + gap;
+    let (mut faces, mut switch_wide) = (faces, switch_wide);
+    if switch_wide > 0.0 {
+        if x + switch_wide + gap + short + also_wide(brief) + right + button_gap + wants > edge {
+            faces = row.modes.iter().map(|(_, short)| *short).collect();
+            switch_wide = switch_widths(&painter, stage, &faces).iter().sum();
+        }
+        if let Some(i) = switch(ui, stage, pos2(x, middle), &faces, &names, row.chosen) {
+            pressed = Some(Top::Mode(i));
+        }
+        x += switch_wide + gap;
+    }
+
     // Room for the three keys beside the whole purse.
     let space = edge - x - button_gap - wants - right;
     let (book, book_words, face) = if long + also_wide(row.also) <= space {
