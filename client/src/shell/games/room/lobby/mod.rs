@@ -30,12 +30,9 @@ use serde_json::Value;
 
 use self::games::{Choice, Filter, Known, Marks, Shelf, Tile, Why};
 use super::{kind_of, now_ms, screens::screen, GameRoom, ME};
-use crate::services::{
-    cuts::{cut, Cut},
-    rooms::Problem,
-};
+use crate::services::cuts::{cut, Cut};
 use crate::shell::{
-    buddy::{self, lineup, unlocks::Opened},
+    buddy::{self, lineup},
     games::{top_bar, Desk, Page, Purse, Who},
     Nav,
 };
@@ -77,7 +74,6 @@ struct Seen {
     night: Option<NightState>,
     boards: cards::Boards,
     thaw: cards::Thaw,
-    no_holdem: bool,
 }
 
 /// What was pressed, to be done once the page is drawn.
@@ -101,9 +97,6 @@ fn stand_buddy(painter: &Painter, d: &Dressed, ground: Pos2, wide: f32, flip: bo
 pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) -> Option<Nav> {
     let sheet = Fit::page_whole(ui);
     let seen = look(room, ui.ctx(), desk, friends);
-    if seen.no_holdem && room.lobby.chosen == Some(Choice::Page(Page::Holdem)) {
-        room.lobby.chosen = None;
-    }
     let now = ui.input(|i| i.time);
     if room.lobby.laid.0 != room.lobby.chosen {
         room.lobby.laid = (room.lobby.chosen, now);
@@ -139,15 +132,7 @@ fn look(room: &mut GameRoom, ctx: &egui::Context, desk: &Desk, friends: &[Friend
     let tickets = waiting::tickets(room, &rooms, desk, friends);
     let (boards, thaw) = (boards(room, ctx, desk, friends), thaw(room, desk, friends));
     let why = why(&tiles, &rooms, &waits, &tickets, room.lobby.today.as_deref(), friends);
-    let no_holdem = no_holdem(Opened::of(&desk.settings.get().buddy), room.service.as_ref().and_then(|s| s.problem()));
-    Seen { tiles, tickets, why, night, boards, thaw, no_holdem }
-}
-
-/// Neither of Hold'em's tables is there for this player: solo hasn't thawed,
-/// and the site hasn't let them in to the friends'. Signed out, its page has
-/// the way in.
-fn no_holdem(opened: Opened, problem: Option<Problem>) -> bool {
-    !opened.solo_holdem() && problem == Some(Problem::NotLetIn)
+    Seen { tiles, tickets, why, night, boards, thaw }
 }
 
 /// Each tile's row lines, from the tables, the lineup and the site.
@@ -276,7 +261,7 @@ fn picker(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, picker: &Picker, des
         }
     }
     let who = Who::of(desk.settings.get());
-    let marks = Marks { opened: who.opened, no_holdem: seen.no_holdem, buddy: &who.name, on_table: room.lobby.chosen, why: &seen.why, moves: desk.moves };
+    let marks = Marks { opened: who.opened, buddy: &who.name, on_table: room.lobby.chosen, why: &seen.why, moves: desk.moves };
     let pointed = games::draw(ui, fit, picker.top, picker.width, &picker.how, &seen.tiles, &marks);
     did.shelf = pointed.clicked.or(did.shelf);
     pointed.hovered
@@ -490,7 +475,7 @@ fn table(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, place: Table, desk: &
         Some(Choice::Table(game)) => game,
         Some(choice @ Choice::Page(page)) => {
             let wide = width.min(MOST_BET) * OPEN;
-            if bet::play(ui, fit, fit.rect(middle - wide / 2.0, bottom - 190.0, wide, 112.0), 25.0, choice, Opened::of(&desk.settings.get().buddy)) {
+            if bet::play(ui, fit, fit.rect(middle - wide / 2.0, bottom - 190.0, wide, 112.0), 25.0, choice) {
                 did.nav = Some(Nav::Go(page));
             }
             return;

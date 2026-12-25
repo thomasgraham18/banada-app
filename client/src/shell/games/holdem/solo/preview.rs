@@ -9,15 +9,7 @@ pub fn set_up(state: &str, igloo: &mut Igloo, settings: &mut SettingsStore, frie
     if friends.others().len() < 5 {
         friends.make_up(5);
     }
-    let locked = state == "locked";
     let lesson = state.starts_with("lesson");
-    settings.update(|s| {
-        s.buddy.gradual = Some(locked);
-        if locked {
-            // A new buddy on its first day, whatever it was made before.
-            (s.buddy.days, s.buddy.extra, s.buddy.made.stage) = (1, 0, None);
-        }
-    });
     let pals = pals_of(friends.others());
     let solo = (1u64..3000).find_map(|seed| preview_game(state, seed, seated(myself(settings.get()), cast(&pals, &settings.get().buddy.name, seed, 5))));
     igloo.update(|s| {

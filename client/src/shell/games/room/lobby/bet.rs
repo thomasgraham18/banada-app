@@ -12,7 +12,6 @@ use eframe::egui::{self, vec2, Align, CursorIcon, Galley, Rect, Sense, Shape, St
 use serde_json::Value;
 
 use super::{super::{pot, GameRoom}, games::Choice};
-use crate::shell::{buddy::unlocks::Opened, games::Page};
 use crate::games::{
     economy::{pot as money, stake_time},
     save::IglooSave,
@@ -225,12 +224,8 @@ pub fn buttons(ui: &mut egui::Ui, fit: Fit, open: Rect, buddies: Rect, look: &Lo
 }
 
 /// The way into a game with a page of its own. Whether it was pressed.
-pub fn play(ui: &mut egui::Ui, fit: Fit, at: Rect, size: f32, game: Choice, opened: Opened) -> bool {
-    let under = match game {
-        _ if game.alone() => "starts when you're ready",
-        Choice::Page(Page::Holdem) if !opened.solo_holdem() => "with friends; alone in a few days",
-        _ => "alone or with friends",
-    };
+pub fn play(ui: &mut egui::Ui, fit: Fit, at: Rect, size: f32, game: Choice) -> bool {
+    let under = if game.alone() { "starts when you're ready" } else { "alone or with friends" };
     let parts = [Part::Words("Play")];
     let lit = Button { under: Some(Under::Words(under.to_owned())), size, border: 3.0, radius: 20.0, ..Button::lit("Play", &parts) };
     fit.button(ui, at, &lit).clicked()
