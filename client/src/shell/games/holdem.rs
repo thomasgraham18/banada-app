@@ -1,8 +1,9 @@
 //! Igloo Hold'em: the page, with its two sides. Solo against buddies is in
 //! `solo`; the friends' table on the site is in `friends` (the table) and
-//! `lobby` (between games); `felt` and `controls` draw any Hold'em table, from
-//! a `TableView` and the player's `Mine`, and `words` says what it says. While
-//! a game is on, the page is a stage (`tabletop`): no scrolling and no menu.
+//! `lobby` (between games). Both draw a game on `table` (from a `TableView`
+//! and the player's `Mine`); the lesson still uses `felt` and `controls`, and
+//! `words` says what those say. While a game is on, the page is a stage
+//! (`tabletop`): no scrolling and no menu.
 
 mod controls;
 mod felt;
@@ -12,13 +13,17 @@ mod lesson;
 mod lines;
 mod lobby;
 mod solo;
+mod table;
 mod words;
 
+use banada_core::holdem::{Kind, HANDS_A_LEVEL};
 use crate::shell::presence::Scene;
 use super::{
+    rules_sheet,
     tabletop::{self as tt, Top, TopRow},
     *,
 };
+use crate::games::economy::holdem::solo_worth;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Side {
@@ -33,6 +38,8 @@ pub struct Holdem {
     /// The list of hands is open: as it was left while the page is open.
     list: bool,
     solo: solo::SoloTable,
+    /// A table's rules are open.
+    rules: bool,
     /// Its shells are settled on every page (`poll`).
     friends: friends::FriendsSide,
 }
@@ -48,8 +55,10 @@ impl Holdem {
     }
 
     pub fn left(&mut self) {
-        self.list = false;
+        (self.list, self.rules) = (false, false);
         self.solo = Default::default();
+        // A game that is over gives way to the choice of the next.
+        self.solo.choose_again();
         self.friends.left();
     }
 
@@ -82,61 +91,109 @@ impl Holdem {
         }
         let mut nav = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
-            let stage = tt::Stage::new(ui.ctx(), ui.max_rect());
-            let playing = side == Side::Solo && opened.solo_holdem() && self.solo.playing(desk);
-            let learning = side == Side::Solo && opened.solo_holdem() && solo::SoloTable::learning(desk);
-            // What the purse has to do with this table.
-            let note = match side {
-                Side::Solo if playing => Some("not used here, this table has its own chips".to_owned()),
-                Side::Solo => None,
-                Side::Friends => self.friends.purse_note(desk.igloo.get(), stage.small),
-            };
-            let note = note.as_deref().map(|n| if n.starts_with(super::purse::UNUSED) { super::purse::UNUSED } else { n });
-            let row = TopRow {
-                title: "Igloo Hold'em",
-                modes: if offered { &[("Solo", "Solo"), ("Friends' table", "Friends")] } else { &[] },
-                chosen: usize::from(side == Side::Friends),
-                right: if learning { Some("Skip") } else { (playing && !self.solo.leaving()).then_some("Leave game") },
-                also: tt::room_sound(desk.settings),
-                save: desk.igloo.get(),
-                note: note.map(|n| (n, kit::pal::muted())),
-                book: None,
-            };
-            match tt::top_row(ui, &stage, &row, desk.moves) {
-                Some(Top::AllGames) => nav = Some(Nav::Go(Page::GameNight)),
-                Some(Top::Mode(picked)) => {
-                    self.side = Some([Side::Solo, Side::Friends][picked]);
-                    if picked == 0 {
-                        self.friends.left();
-                    }
-                    ui.ctx().request_repaint();
+            let page = ui.max_rect();
+            let stage = tt::Stage::new(ui.ctx(), page);
+            let open = side == Side::Solo && opened.solo_holdem();
+            let learning = open && solo::SoloTable::learning(desk);
+            let at_table = open && solo::SoloTable::at_table(desk);
+            let among = side == Side::Friends && self.friends.has_game();
+            if at_table || among {
+                if self.rules && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                    self.rules = false;
                 }
-                Some(Top::Right) if learning => solo::SoloTable::learned(ui, desk),
-                Some(Top::Right) => {
-                    self.solo.ask_to_leave();
-                    ui.ctx().request_repaint();
+                // The table first, the top row over it.
+                let mut whole = ui.new_child(egui::UiBuilder::new().id_salt("poker").max_rect(page));
+                let go = if among {
+                    self.friends.show(&mut whole, desk, friends, self.rules, time)
+                } else {
+                    self.solo.page(&mut whole, desk, friends, self.rules, time);
+                    None
+                };
+                nav = self.top(ui, &stage, desk, side, offered, &opened).or(go);
+                let rules = if among { friends_rules(self.friends.kind()) } else { solo_rules(desk.igloo.get()) };
+                if self.rules && rules_sheet::show(ui, page, "Igloo Hold\u{2019}em", &rules, desk.settings.get(), &mut self.rules) {
+                    nav = Some(Nav::Go(Page::Fair));
                 }
-                Some(Top::Also(_)) => {
-                    tt::turn_room_sound(desk.settings);
-                    ui.ctx().request_repaint();
-                }
-                Some(Top::Book) | None => {}
+                return;
             }
+            nav = self.top(ui, &stage, desk, side, offered, &opened);
             match side {
                 Side::Friends => {
-                    if let Some(go) = self.friends.show(ui, desk, friends, &mut self.list, time) {
+                    if let Some(go) = self.friends.show(ui, desk, friends, false, time) {
                         nav = Some(go);
                     }
                 }
                 Side::Solo if !opened.solo_holdem() => below(ui, &stage, |ui, page| locked(ui, page, &desk.name())),
                 Side::Solo => {
-                    if let Some(go) = self.solo.show(ui, desk, friends, &mut self.list, time) {
-                        nav = Some(go);
-                    }
+                    debug_assert!(learning);
+                    self.solo.lesson(ui, desk, time);
                 }
             }
         });
         nav
+    }
+
+    /// The top row. A table has Igloo 21's, over its own room.
+    fn top(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, side: Side, offered: bool, opened: &Opened) -> Option<Nav> {
+        let open = side == Side::Solo && opened.solo_holdem();
+        let learning = open && solo::SoloTable::learning(desk);
+        let among = side == Side::Friends && self.friends.has_game();
+        let at_table = open && !learning || among;
+        let playing = if among { self.friends.playing_here() } else { at_table && self.solo.playing(desk) };
+        // What the purse has to do with this table.
+        let note = match side {
+            Side::Solo if playing => Some("not used here, this table has its own chips".to_owned()),
+            Side::Solo => None,
+            Side::Friends => self.friends.purse_note(desk.igloo.get(), stage.small),
+        };
+        let note = note.as_deref().map(|n| if n.starts_with(super::purse::UNUSED) { super::purse::UNUSED } else { n });
+        let shown = if at_table && !among { self.solo.purse(desk.igloo.get()) } else { desk.igloo.get().clone() };
+        // A narrow window has no room for the switch beside a game's own keys;
+        // "Leave game" is the way out of one.
+        let tight = playing && ui.max_rect().width() < 800.0;
+        let row = TopRow {
+            title: "Igloo Hold'em",
+            modes: if offered && !tight { &[("Solo", "Solo"), ("Friends' table", "Friends")] } else { &[] },
+            chosen: usize::from(side == Side::Friends),
+            right: if at_table { Some("Rules") } else if learning { Some("Skip") } else { None },
+            also: tt::room_sound(desk.settings),
+            extra: (playing && (among || !self.solo.leaving())).then_some("Leave game"),
+            save: &shown,
+            note: note.map(|n| (n, kit::pal::muted())),
+            book: None,
+        };
+        let pressed = if at_table { tt::top_row_bare(ui, stage, &row, desk.moves) } else { tt::top_row(ui, stage, &row, desk.moves) };
+        match pressed {
+            Some(Top::AllGames) => return Some(Nav::Go(Page::GameNight)),
+            Some(Top::Mode(picked)) => {
+                (self.side, self.rules) = (Some([Side::Solo, Side::Friends][picked]), false);
+                if picked == 0 {
+                    self.friends.left();
+                } else {
+                    self.solo.choose_again();
+                }
+                ui.ctx().request_repaint();
+            }
+            Some(Top::Right) if learning => solo::SoloTable::learned(ui, desk),
+            Some(Top::Right) => {
+                self.rules = !self.rules;
+                ui.ctx().request_repaint();
+            }
+            Some(Top::Also(_)) => {
+                tt::turn_room_sound(desk.settings);
+                ui.ctx().request_repaint();
+            }
+            Some(Top::Extra) => {
+                if among {
+                    self.friends.ask_to_leave();
+                } else {
+                    self.solo.ask_to_leave();
+                }
+                ui.ctx().request_repaint();
+            }
+            Some(Top::Book) | None => {}
+        }
+        None
     }
 
     /// Debug builds and UI testing: a solo state (`new`, `turn`, `showdown`,
@@ -161,9 +218,45 @@ impl Holdem {
     }
 }
 
+/// The rules of both tables.
+fn rules_with(turn: Option<&str>, prizes: String) -> Vec<(String, String)> {
+    let mut all = vec![
+        ("The idea", "Best five cards out of seven: your two and the five shared ones. Or be the last one still in.".to_owned()),
+        ("A hand", "You bet when your cards arrive, then after three, four and five shared cards.".to_owned()),
+        ("Your bet", "Drop chips in your ring to size a raise. Nothing is bet until you press Raise. Right-click takes a chip back.".to_owned()),
+    ];
+    all.extend(turn.map(|t| ("Your turn", t.to_owned())));
+    all.extend([
+        ("Blinds", format!("The two after the dealer button put chips in first. They rise every {HANDS_A_LEVEL} hands.")),
+        ("The game", table::says::start()),
+        ("Prizes", prizes),
+    ]);
+    all.into_iter().map(|(name, what)| (name.to_owned(), what)).collect()
+}
+
+/// What the Rules say at the friends' table.
+fn friends_rules(kind: Kind) -> Vec<(String, String)> {
+    let prizes = match kind {
+        Kind::Chips => "A chips game is free, and Mr. Walrus pays the places.".to_owned(),
+        Kind::Shells(_) => "A shell game: everyone bets the same. With four or more, first gets 65% of the pot and second 35%; with fewer, the winner takes all.".to_owned(),
+    };
+    rules_with(Some("You have 20 seconds. After that you check, or fold."), prizes)
+}
+
+/// What the Rules say at solo's table.
+fn solo_rules(save: &IglooSave) -> Vec<(String, String)> {
+    let prize = if save.today.poker_solo {
+        "Just for fun today: today\u{2019}s prize has been played for.".to_owned()
+    } else {
+        let [first, second] = [1, 2].map(|place| solo_worth(save, place).words());
+        format!("{first} shells for 1st, {second} for 2nd, in today\u{2019}s first game.")
+    };
+    rules_with(None, prize)
+}
+
 /// The states `do poker` knows.
 #[cfg(feature = "ui-testing")]
-pub const STATES: [&str; 7] = ["new", "turn", "showdown", "won", "lost", "locked", "lesson"];
+pub const STATES: [&str; 10] = ["new", "turn", "showdown", "won", "lost", "locked", "lesson", "folded", "allin", "rich"];
 
 /// The page under the top row, where no table is being played on: it grows
 /// with the window, and scrolls.

@@ -9,7 +9,7 @@ mod layout;
 mod reveal;
 #[cfg(test)]
 mod tests;
-mod vox;
+pub mod vox;
 pub mod words;
 mod world;
 

@@ -83,7 +83,7 @@ fn plan() -> Vec<Block> {
     };
     let pond = |x: i32, z: i32| (1..=4).contains(&x) && (8..=10).contains(&z) && (x, z) != (1, 8) && (x, z) != (4, 10);
     let mut world = Blocks::new(BLOCK, [0.0; 3]);
-    let block = |x, y, z, color, fill| Block { cell: [x, y, z], color, fill, lit: false };
+    let block = |x, y, z, color, fill| Block { cell: [x, y, z], color, fill, lit: 0.0 };
     for x in 0..SIDE {
         for z in 0..SIDE {
             let h = high(x, z);
@@ -127,7 +127,7 @@ fn plan() -> Vec<Block> {
     }
     for up in 0..2 {
         if let Some(door) = world.get_mut([x + 2, y + up, z + 4]) {
-            (door.color, door.lit) = (AMBER, true);
+            (door.color, door.lit) = (AMBER, 0.9);
         }
     }
     let mut all: Vec<Block> = world.all().copied().collect();
@@ -220,13 +220,13 @@ impl Default for World {
         let gone = [[0, 5, 5], [0, 4, 5], [1, 5, 5], [5, 5, 0], [5, 0, 5]];
         for (x, y, z) in (0..ICE).flat_map(|x| (0..ICE).flat_map(move |y| (0..ICE).map(move |z| (x, y, z)))) {
             if !gone.contains(&[x, y, z]) {
-                ice.0.put(Block { cell: [x, y, z], color: CYAN, fill: 1.7, lit: false });
+                ice.0.put(Block { cell: [x, y, z], color: CYAN, fill: 1.7, lit: 0.0 });
             }
         }
         // Snow on it: from the first to the last block of each row.
         for (x, from, to) in [(0, 1, 3), (1, 0, 4), (2, 0, 5), (3, 0, 5), (4, 1, 3), (5, 2, 2)] {
             for z in from..=to {
-                ice.1.put(Block { cell: [x, ICE, z], color: WARM, fill: 4.3, lit: false });
+                ice.1.put(Block { cell: [x, ICE, z], color: WARM, fill: 4.3, lit: 0.0 });
             }
         }
         World {
@@ -300,7 +300,7 @@ impl World {
                 let mut all = standing(&self.plan, 0.0);
                 for block in &self.plan {
                     if let Some(b) = all.get_mut(block.cell) {
-                        (b.color, b.fill, b.lit) = (LINE, 0.25, false);
+                        (b.color, b.fill, b.lit) = (LINE, 0.25, 0.0);
                     }
                 }
                 pen.blocks(&all.faces(&seen), Look { line: line * 0.75, grid: 0.22, glow: 0.0, clear: None, faded: 0.4 });
@@ -308,7 +308,7 @@ impl World {
             self.faces = self.here.faces(&seen);
             pen.blocks(&self.faces, look);
             // The light from the igloo's door.
-            if self.faces.iter().any(|f| f.block.lit && f.side == [0, 0, 1]) {
+            if self.faces.iter().any(|f| f.block.lit > 0.0 && f.side == [0, 0, 1]) {
                 let door = seen.at([8.5 * BLOCK - HALF, 7.0 * BLOCK, 10.2 * BLOCK - HALF]);
                 pen.blob(door, Vec2::splat(120.0), light(AMBER, 0.36), 0.3);
             }
@@ -631,7 +631,7 @@ mod tests {
         let plan = plan();
         assert!(plan.len() > 1000);
         assert!(plan.windows(2).all(|p| p[0].cell[1] <= p[1].cell[1]));
-        assert_eq!(plan.iter().filter(|b| b.lit).count(), 2, "the igloo's door");
+        assert_eq!(plan.iter().filter(|b| b.lit > 0.0).count(), 2, "the igloo's door");
     }
 
     fn after(world: &mut World, share: f32, moves: bool, frames: usize) {

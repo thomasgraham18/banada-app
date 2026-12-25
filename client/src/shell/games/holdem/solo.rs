@@ -4,34 +4,48 @@
 
 use std::time::Duration;
 
-use eframe::egui::UiBuilder;
-
-use banada_core::holdem::{
-    advice, decide, mine, table, Game, Gesture, Mine, Move, Rng, Shown, Style, TableView, Emote, REGULARS, SEATS,
+use banada_core::{
+    blackjack::in_shells,
+    buddy::Temper,
+    holdem::{
+        advice, decide, mine, table, Game, Gesture, Mine, Move, Rng, Shown, Style, TableView, Emote, SEATS, START,
+    },
 };
 
 use super::{
     super::{
         cards::REST,
-        tabletop::{self as tt, Action},
+        full_table::places::Places,
         *,
     },
-    below,
-    controls::{self, Controls},
-    felt::{Felt, Scene, Seat},
-    guide,
     lesson::Lesson,
     lines::{self, Event},
-    words,
+    table::{says, Chair, Input, Phase, Pressed, Table, Who},
 };
 use crate::games::{
     blackjack::fresh_seed,
     economy,
-    holdem::{self as rules, Pal, Solo, ME, PALS},
+    holdem::{self as rules, Pal, Solo, ME},
 };
+
+mod cast;
+#[cfg(any(test, debug_assertions, feature = "ui-testing"))]
+mod preview;
+
+use cast::{cast, game_head, myself, pals, pals_of, seated, won_alone};
+#[cfg(any(debug_assertions, feature = "ui-testing"))]
+pub use preview::set_up;
+#[cfg(test)]
+pub use preview::test_seats;
 
 /// The seats the buddies take, by how many there are (3 to 5).
 const CHAIRS: [&[usize]; 3] = [&[2, 3, 5], &[1, 2, 3, 4], &[1, 2, 3, 4, 5]];
+/// How long a hand's end stands before the next comes by itself: all folded,
+/// and after a showdown.
+const HOLD: (f64, f64) = (2.5, 4.5);
+const CHOICES: [&str; 3] = ["3 buddies", "4 buddies", "5 buddies"];
+/// A tip, in the table's bet units: as Igloo 21's smallest chip.
+const TIP: u32 = 5;
 
 /// The game in memory, and what of the save it was made from.
 struct Live {
@@ -47,29 +61,42 @@ impl Live {
     }
 }
 
+/// A buddy's tell, emote and words, and since when.
+#[derive(Clone, Default)]
+struct Manner {
+    gesture: Option<(Gesture, f64)>,
+    reaction: Option<(Emote, f64)>,
+    said: Option<(String, f64)>,
+}
+
 pub struct SoloTable {
     live: Option<Live>,
     /// What is on screen: the table as it was when last saved.
     drawn: Option<(TableView, Mine)>,
-    felt: Felt,
-    controls: Controls,
-    /// Cards are still being laid.
+    table: Table,
+    /// The table is still showing what happened.
     busy: bool,
     /// When a buddy moves, or the next street comes.
     due: Option<f64>,
-    /// When the hand ended, or the last button was pressed.
+    /// When the game was last started, or a key pressed.
     since: f64,
-    seats: [Seat; SEATS],
-    /// The hand whose end was remarked on.
-    remarked: u32,
+    manners: [Manner; SEATS],
+    /// The hand whose end stands on the table, and since when.
+    ended: Option<(u32, f64)>,
     /// For pauses and chatter. Never for cards.
     dice: Rng,
     /// For the next new game.
     seed: u64,
     opponents: usize,
-    /// The last hand stays on screen until this is pressed.
+    /// The game is over and its last hand stays on the table a while.
     ending: bool,
-    /// The list of hands between games.
+    /// What your last hands came to.
+    log: Vec<i64>,
+    /// What Mr. Walrus would do, at which decision (hand, step).
+    advice: Option<((u32, u32), &'static str)>,
+    /// His thanks for a tip, until when.
+    thanks: Option<(&'static str, f64)>,
+    /// The list of hands beside the lesson.
     hands: bool,
     /// The first-time explanation.
     lesson: Lesson,
@@ -84,80 +111,25 @@ impl Default for SoloTable {
         SoloTable {
             live: None,
             drawn: None,
-            felt: Felt::default(),
-            controls: Controls::default(),
+            table: Table::default(),
             busy: false,
             due: None,
             since: -REST,
-            seats: Default::default(),
-            remarked: 0,
+            manners: Default::default(),
+            ended: None,
             dice: Rng::new(seed.rotate_left(17)),
             seed,
             opponents: 4,
             ending: false,
+            log: Vec::new(),
+            advice: None,
+            thanks: None,
             hands: false,
             lesson: Lesson::default(),
             leaving: false,
             choosing: false,
         }
     }
-}
-
-/// The friends' buddies of the lineup, as buddies to play.
-fn pals_of(friends: &[Friend]) -> Vec<Pal> {
-    friends
-        .iter()
-        .take(PALS)
-        .map(|f| {
-            let looks = Dressed::from_card(&f.card);
-            Pal { key: f.key.clone(), name: f.card.name.clone(), buddy: f.card.buddy, stage: f.card.stage(), hat: looks.hat, skill: rules::skill(f.card.stage()), worn: f.card.worn }
-        })
-        .collect()
-}
-
-fn regulars() -> Vec<Pal> {
-    REGULARS
-        .iter()
-        .map(|r| Pal { key: r.key.to_owned(), name: r.name.to_owned(), buddy: r.buddy(), stage: Stage::ALL[usize::from(r.skill.min(3))], hat: None, skill: r.skill, worn: None })
-        .collect()
-}
-
-fn shuffle<T>(list: &mut [T], dice: &mut Rng) {
-    for i in (1..list.len()).rev() {
-        list.swap(i, dice.below(i as u32 + 1) as usize);
-    }
-}
-
-/// Who sits down against the player: friends' buddies first, then regulars
-/// (none by the player's buddy's own name).
-fn cast(pals: &[Pal], mine: &str, seed: u64, n: usize) -> Vec<Pal> {
-    let mut dice = Rng::new(seed);
-    let (mut all, mut fill) = (pals.to_vec(), regulars());
-    shuffle(&mut all, &mut dice);
-    shuffle(&mut fill, &mut dice);
-    all.extend(fill.into_iter().filter(|p| p.name != mine));
-    all.truncate(n);
-    all
-}
-
-/// Every seat: the player in `ME`, the others spread around.
-fn seated(me: Pal, others: Vec<Pal>) -> Vec<Option<Pal>> {
-    let mut seats = vec![None; SEATS];
-    let chairs = CHAIRS[others.len().clamp(3, 5) - 3];
-    for (pal, &chair) in others.into_iter().zip(chairs) {
-        seats[chair] = Some(pal);
-    }
-    seats[ME] = Some(me);
-    seats
-}
-
-fn myself(settings: &Settings) -> Pal {
-    let d = buddy::of(settings);
-    Pal { key: "me".into(), name: settings.buddy.name.clone(), buddy: d.buddy, stage: d.stage, hat: d.hat, skill: rules::skill(d.stage), worn: None }
-}
-
-fn ordinal(n: usize) -> &'static str {
-    ["1st", "2nd", "3rd", "4th", "5th", "6th"].get(n.wrapping_sub(1)).copied().unwrap_or("last")
 }
 
 impl SoloTable {
@@ -180,15 +152,22 @@ impl SoloTable {
         };
         if !self.live.as_ref().is_some_and(|l| l.is_of(&solo)) {
             let mut again = solo.clone();
-            let Some(game) = again.resume() else {
+            let Some(mut game) = again.resume() else {
                 desk.igloo.update(|s| s.poker.solo = None);
                 (self.live, self.drawn) = (None, None);
                 return;
             };
+            // Nobody moves in a game that is over: its last shared cards are
+            // dealt here, so the end shows the whole hand.
+            while again.over() && rules::street(&mut game) {}
             self.live = Some(Live { game, seed: again.seed, hand: again.hand_no, moves: again.moves.len() });
             // A new game is dealt card by card.
-            self.felt = if again.hand_no == 1 && again.moves.is_empty() { Felt::unlaid() } else { Felt::default() };
-            (self.due, self.remarked, self.seats) = (None, 0, Default::default());
+            if again.hand_no == 1 && again.moves.is_empty() {
+                self.table.deal_anew();
+            } else {
+                self.table = Table::default();
+            }
+            (self.due, self.ended, self.manners) = (None, None, Default::default());
             // What a restart or a quit left out.
             let game = &self.live.as_ref().expect("just made").game;
             desk.igloo.update(|s| {
@@ -209,13 +188,10 @@ impl SoloTable {
         Some((table(hand, game.hand_no(), &Shown::of(hand, chose)), mine(hand, ME)))
     }
 
-    /// Lay the cards, then whoever is next: a buddy, or the dealer. Only when
-    /// what is on screen is what is saved.
-    fn pace(&mut self, ui: &egui::Ui, desk: &mut Desk, time: f64) {
-        let Some((view, _)) = &self.drawn else { return };
-        self.busy = self.felt.lay(ui, view, desk.moves, time);
-        self.felt.blows(view, Some(ME), desk.moves, time);
-        if self.busy || !desk.igloo.settled() || self.snapshot_is_old(desk) {
+    /// Whoever is next: a buddy, or the dealer. Only when what is on screen is
+    /// what is saved, and all of it has been shown.
+    fn pace(&mut self, ctx: &egui::Context, desk: &mut Desk, time: f64) {
+        if self.busy || self.drawn.is_none() || !desk.igloo.settled() || self.snapshot_is_old(desk) {
             return;
         }
         let Some(mut solo) = desk.igloo.get().poker.solo.clone() else { return };
@@ -226,18 +202,15 @@ impl SoloTable {
             self.due = None;
             return;
         }
+        let hurried = self.table.hurried();
         let due = *self.due.get_or_insert_with(|| {
-            let wait = if !street {
-                0.55 + f64::from(self.dice.below(800)) / 1000.0
-            } else if hand.no_more_betting() {
-                1.3
-            } else {
-                0.6
-            };
-            time + wait
+            // How long a buddy takes is pure chance: it says nothing about its
+            // cards. The dealer's beats are the table's own.
+            let wait = if street { 0.0 } else { 0.48 + f64::from(self.dice.below(620)) / 1000.0 };
+            time + if hurried { wait * 0.16 } else { wait }
         });
         if time < due {
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(due - time));
+            ctx.request_repaint_after(Duration::from_secs_f64(due - time));
             return;
         }
         self.due = None;
@@ -254,7 +227,7 @@ impl SoloTable {
                 return;
             }
             live.moves = solo.moves.len();
-            self.seats[seat].gesture = thought.tell.map(|g: Gesture| (g, time));
+            self.manners[seat].gesture = thought.tell.map(|g: Gesture| (g, time));
             let all_in = live.game.hand().and_then(|h| h.seat(seat)).is_some_and(|s| s.all_in && !s.folded);
             let event = match thought.play {
                 _ if all_in => Event::AllIn,
@@ -265,7 +238,7 @@ impl SoloTable {
             };
             // Not every time: a table that never stops talking is tiring.
             if all_in || self.dice.below(5) == 0 {
-                self.seats[seat].said = Some((lines::said(temper, event, &mut self.dice).to_owned(), time));
+                quip(&mut self.manners, &mut self.dice, seat, (temper, event), time);
             }
         }
         let game = &live.game;
@@ -276,7 +249,7 @@ impl SoloTable {
         if !was_over && desk.igloo.get().poker.solo.as_ref().is_some_and(Solo::over) {
             self.ending = true;
         }
-        ui.ctx().request_repaint();
+        ctx.request_repaint();
     }
 
     /// The save has moved on since the screen's copy was taken.
@@ -309,6 +282,11 @@ impl SoloTable {
         self.lesson.go(step, 0.0);
     }
 
+    /// The page is opened anew: a finished game gives way to the choice.
+    pub fn choose_again(&mut self) {
+        self.choosing = true;
+    }
+
     /// "Leave game" was pressed: are you sure?
     pub fn leaving(&self) -> bool {
         self.leaving
@@ -318,43 +296,27 @@ impl SoloTable {
         self.leaving = true;
     }
 
-    /// `ui` is the whole page, under which the top row is drawn already.
-    /// `list`: the table's list of hands is open.
-    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], list: &mut bool, time: f64) -> Option<Nav> {
-        let stage = tt::Stage::new(ui.ctx(), ui.max_rect());
-        let save = desk.igloo.get();
-        let at_table = save.poker.explained && save.poker.solo.as_ref().is_some_and(|s| !s.over() || self.ending);
-        if at_table {
-            self.table(ui, &stage, desk, list, time);
-            return None;
+    /// Is the table what the page shows? Before the lesson is read it is not.
+    pub fn at_table(desk: &Desk) -> bool {
+        !Self::learning(desk)
+    }
+
+    /// The first-time lesson. `ui` is the whole page, under which the top row
+    /// is drawn already.
+    pub fn lesson(&mut self, ui: &mut egui::Ui, desk: &mut Desk, time: f64) {
+        let look = desk.card_look();
+        if self.lesson.show(ui, &desk.dressed(), &desk.name(), look, desk.moves, time) {
+            Self::learned(ui, desk);
         }
-        if Self::learning(desk) {
-            let look = desk.card_look();
-            if self.lesson.show(ui, &desk.dressed(), &desk.name(), look, desk.moves, time) {
-                Self::learned(ui, desk);
-            }
-            return None;
+    }
+
+    /// The purse as it is to be seen: a prize only once the game's end is up.
+    pub fn purse(&self, save: &IglooSave) -> IglooSave {
+        let mut shown = save.clone();
+        if let Some(paid) = save.poker.solo.as_ref().filter(|_| self.ending).and_then(|s| s.paid) {
+            shown.shells = shown.shells.saturating_sub(paid);
         }
-        let mut odds = false;
-        below(ui, &stage, |ui, page| {
-            tt::column(ui, page, 760.0, |ui| {
-                if tt::button(ui, page, "Hands, best to worst", "", tt::Weight::Other, true, 250.0, desk.moves) {
-                    self.hands = true;
-                    ui.ctx().request_repaint();
-                }
-                if self.hands && guide::hands(ui.ctx(), &stage, None) {
-                    self.hands = false;
-                    ui.ctx().request_repaint();
-                }
-                odds = odds_link(ui, desk.settings.get());
-                tt::gap(ui, page, 8.0);
-                match &desk.igloo.get().poker.solo {
-                    Some(s) if s.over() && !self.choosing => self.result(ui, page, desk, time),
-                    _ => self.setup(ui, page, desk, friends, time),
-                }
-            });
-        });
-        odds.then_some(Nav::Go(Page::Fair))
+        shown
     }
 
     fn start(&mut self, desk: &mut Desk, others: Vec<Pal>, time: f64) {
@@ -362,238 +324,230 @@ impl SoloTable {
         desk.igloo.update(|s| s.poker.solo = Some(solo));
         self.seed = fresh_seed();
         (self.live, self.drawn, self.ending, self.choosing, self.leaving, self.hands) = (None, None, false, false, false, false);
+        (self.advice, self.thanks) = (None, None);
+        self.log.clear();
         self.since = time;
     }
 
-    fn setup(&mut self, ui: &mut egui::Ui, page: &tt::Stage, desk: &mut Desk, friends: &[Friend], time: f64) {
-        let mut pals = pals_of(friends);
-        if pals.is_empty() {
-            pals = desk.igloo.get().poker.pals.clone();
-        }
-        let others = cast(&pals, &desk.name(), self.seed, self.opponents);
-        let k = page.u;
-        tt::heading(ui, page, "Who's playing?", kit::accent());
-        tt::gap(ui, page, 8.0);
-        if let Some(n) = tt::choice_row(ui, page, &["3 buddies", "4 buddies", "5 buddies"], self.opponents - 3) {
-            self.opponents = n + 3;
-            ui.ctx().request_repaint();
-        }
-        tt::gap(ui, page, 16.0);
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 130.0 * k), Sense::hover());
-        let each = (row.width() / others.len() as f32).min(140.0 * k);
-        let from = row.center().x - each * others.len() as f32 / 2.0;
-        let style = tt::Type::strong(page, 16.0);
-        for (i, pal) in others.iter().enumerate() {
-            let middle = from + each * (i as f32 + 0.5);
-            let d = pal.dressed();
-            let size = 86.0 * k * (0.65 + 0.35 * d.relative_size().min(1.0));
-            let foot = crate::shell::buddy::standing(&d, pos2(middle, row.top() + 98.0 * k), size);
-            art::paint_buddy(ui.painter(), &d, foot, size, Default::default());
-            let name = tt::words(ui.painter(), pos2(middle, row.top() + 106.0 * k), Align2::CENTER_TOP, each - 6.0, &pal.name, &style, kit::pal::warm_white());
-            tt::named(ui, name, &pal.name);
-        }
-        tt::gap(ui, page, 16.0);
-        if tt::button(ui, page, "Deal", "", tt::Weight::Main, time - self.since >= REST, 260.0, desk.moves) {
-            self.start(desk, others, time);
-            ui.ctx().request_repaint();
-        }
-        tt::gap(ui, page, 8.0);
-        let prize = if desk.igloo.get().today.poker_solo {
-            "Today's prize has been played for. This one is just for fun.".to_owned()
-        } else {
-            let [first, second] = [1, 2].map(|place| economy::holdem::solo_worth(desk.igloo.get(), place).words());
-            format!("In today's first game the Walrus pays {first} shells for first place and {second} for second.")
-        };
-        tt::say(ui, page, &prize, 16.0, kit::pal::text());
-        tt::say(ui, page, "Everyone starts with 1,000 chips. Chips are never shells.", 16.0, kit::pal::muted());
-    }
-
-    fn result(&mut self, ui: &mut egui::Ui, page: &tt::Stage, desk: &mut Desk, time: f64) {
-        let Some(solo) = desk.igloo.get().poker.solo.clone() else { return };
-        let place = solo.place().unwrap_or(solo.places.len());
-        let title = if place == 1 { "You win!".to_owned() } else { format!("You came {}", ordinal(place)) };
-        let k = page.u;
-        tt::title(ui, page, &title);
-        let color = if solo.paid.is_some_and(|n| !n.is_zero()) { kit::pal::mint() } else { kit::pal::text() };
-        let prize = match solo.paid {
-            Some(n) if n.is_zero() => format!("The Walrus pays first and second. {} place gets a friendly nod.", ordinal(place)),
-            Some(n) => format!("The Walrus slides you {} shells.", n.words()),
-            None => "Today's prize was already played for. Good game all the same.".to_owned(),
-        };
-        tt::say(ui, page, &prize, 18.0, color);
-        tt::gap(ui, page, 8.0);
-        let width = ui.available_width().min(420.0 * k);
-        let each = 40.0 * k;
-        let (all, _) = ui.allocate_exact_size(vec2(width, each * solo.places.len() as f32), Sense::hover());
-        for (i, &seat) in solo.places.iter().enumerate() {
-            let row = Rect::from_min_size(pos2(all.left(), all.top() + each * i as f32), vec2(width, each - 3.0 * k));
-            let mine = seat == ME;
-            let line = if mine { kit::accent() } else { kit::look().line };
-            ui.painter().rect_stroke(row, kit::radius::BUTTON, Stroke::new(1.0, line), egui::StrokeKind::Inside);
-            ui.painter().text(pos2(row.left() + 14.0 * k, row.center().y), Align2::LEFT_CENTER, ordinal(i + 1), mono(15.0 * k), if i < 2 { kit::pal::amber() } else { kit::pal::muted() });
-            let look = if mine { Some(desk.dressed()) } else { solo.pal(seat).map(Pal::dressed) };
-            if let Some(d) = look {
-                let size = 34.0 * k;
-                let foot = crate::shell::buddy::standing(&d, pos2(row.left() + 80.0 * k, row.bottom() - 2.0 * k), size);
-                art::paint_buddy(ui.painter(), &d, foot, size, Default::default());
-            }
-            let name = match solo.pal(seat) {
-                Some(p) if mine => format!("{} (you)", p.name),
-                Some(p) => p.name.clone(),
-                None => String::new(),
-            };
-            let style = tt::Type::strong(page, 16.0);
-            let at = tt::words(ui.painter(), pos2(row.left() + 108.0 * k, row.center().y), Align2::LEFT_CENTER, row.width() - 116.0 * k, &name, &style, kit::pal::warm_white());
-            tt::named(ui, at, &name);
-        }
-        tt::gap(ui, page, 16.0);
-        let rested = time - self.since >= REST;
-        if !rested {
-            ui.ctx().request_repaint_after(Duration::from_millis(100));
-        }
-        kit::centred_row(ui, "holdem-again", |ui| {
-            ui.spacing_mut().item_spacing.x = 16.0 * k;
-            if tt::button(ui, page, "Play again", "", tt::Weight::Main, rested, 220.0, desk.moves) {
-                let others = cast(&desk.igloo.get().poker.pals, &desk.name(), self.seed, solo.opponents().clamp(3, 5));
-                self.start(desk, others, time);
-                ui.ctx().request_repaint();
-            }
-            if tt::button(ui, page, "Choose the table", "", tt::Weight::Other, true, 220.0, desk.moves) {
-                (self.choosing, self.opponents) = (true, solo.opponents().clamp(3, 5));
-                ui.ctx().request_repaint();
-            }
-        });
-    }
-
-    /// Words when a hand ends: the winners cheer, the player's buddy minds.
-    fn remark(&mut self, view: &TableView, time: f64) {
-        let Some(end) = view.end.as_ref().filter(|_| !self.busy && self.remarked != view.hand) else { return };
-        self.remarked = view.hand;
-        self.since = time;
-        let Some(live) = &self.live else { return };
-        for seat in 0..SEATS {
-            let Some(who) = live.game.who(seat) else { continue };
-            let won = end.won.get(seat).is_some_and(|&n| n > 0);
-            let out = view.seats.get(seat).is_some_and(|s| !s.out && s.stack == 0);
-            if seat == ME {
-                let played = view.seats.get(seat).is_some_and(|s| !s.folded && !s.out);
-                let words = match () {
-                    _ if won => "Hooray!",
-                    _ if played => "Next time",
-                    _ => continue,
-                };
-                self.seats[seat].said = Some((words.to_owned(), time));
-                self.seats[seat].reaction = Some((if won { Emote::Cheer } else { Emote::Facepalm }, time));
-            } else if out || won && self.dice.below(2) == 0 {
-                let event = if out { Event::Out } else { Event::Win };
-                self.seats[seat].said = Some((lines::said(who.temper, event, &mut self.dice).to_owned(), time));
-                self.seats[seat].reaction = Some((if out { Emote::Facepalm } else { Emote::Cheer }, time));
+    /// The table, over all of the page. `covered`: the rules lie over it.
+    pub fn page(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], covered: bool, time: f64) {
+        let solo = desk.igloo.get().poker.solo.clone();
+        let playing = solo.as_ref().is_some_and(|s| !s.over() || self.ending);
+        let lobby = solo.is_none() || !playing && self.choosing;
+        let moves = desk.moves;
+        // The table follows what is saved; nobody moves while the player is
+        // asking themselves something.
+        let drawn = self.drawn.clone().filter(|_| !lobby);
+        let (view, own) = (drawn.as_ref().map(|d| &d.0), drawn.as_ref().map(|d| &d.1));
+        self.busy = self.table.advance(view, own, moves, time);
+        if drawn.is_some() {
+            if let Some(solo) = &solo {
+                self.table.began_with(&solo.stacks);
             }
         }
-    }
-
-    fn table(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, list: &mut bool, time: f64) {
-        // The cards are laid and the others move before anything is drawn.
-        // Nobody moves while the player is asking themselves something.
-        if !self.leaving {
-            self.pace(ui, desk, time);
+        if !self.leaving && !covered {
+            self.pace(ui.ctx(), desk, time);
         }
-        let Some((view, own)) = self.drawn.clone() else {
+        if !lobby && drawn.is_none() {
             ui.ctx().request_repaint_after(Duration::from_millis(10));
-            return;
+        }
+        let still = self.leaving || covered || self.table.list_open();
+        if let (Some(view), Some(solo)) = (view.filter(|_| playing), &solo) {
+            self.after_hand(ui.ctx(), desk, view, solo, still, time);
+        }
+
+        let save = desk.igloo.get();
+        let places = Places::poker(ui.max_rect());
+        let others = cast(&pals(friends, save), &desk.name(), self.seed, self.opponents);
+        let chairs = match &solo {
+            Some(solo) if !lobby => self.chairs(desk, &solo.seats, Some(solo)),
+            _ => self.chairs(desk, &seated(myself(desk.settings.get()), others.clone()), None),
         };
-        let Some(solo) = desk.igloo.get().poker.solo.clone() else { return };
-        self.remark(&view, time);
-        let seats: [Option<Seat>; SEATS] = std::array::from_fn(|i| {
-            let pal = solo.pal(i)?;
-            let look = if i == ME { desk.dressed() } else { pal.dressed() };
-            let name = if i == ME { desk.name() } else { pal.name.clone() };
-            Some(Seat { name, look: Some(look), ..self.seats[i].clone() })
-        });
-        let name = |i: usize| if i == ME { "you".to_owned() } else { solo.pal(i).map_or_else(String::new, |p| p.name.clone()) };
-        let alone = view.end.is_some() && view.seats.iter().filter(|s| !s.out && !s.folded).count() == 1 && view.end.as_ref().is_some_and(|e| e.won.get(ME).is_some_and(|&n| n > 0));
-        let call = own.legal.and_then(|l| l.call);
-        let walrus = match () {
-            _ if self.leaving => "Leave this game? It counts as finishing last.".to_owned(),
-            _ if self.busy && view.board.is_empty() => "Mind the cold ones.".to_owned(),
-            _ if view.end.is_some() && solo.over() => "That's the game. Well played, all.".to_owned(),
-            _ if alone && solo.show == 0 => "All folded. Show your cards, or keep them to yourself.".to_owned(),
-            _ if alone => "There, now they've seen.".to_owned(),
-            _ if view.end.is_some() => "Chips to the winner.".to_owned(),
-            _ if view.turn == Some(ME) && own.cards.len() == 2 && view.hand == 1 && view.board.is_empty() => "Your turn. Fold, call or raise.".to_owned(),
-            _ => match view.turn {
-                Some(ME) => call.map_or_else(|| "Your turn. No hurry.".to_owned(), |n| format!("{} to stay in. No hurry.", thousands(n))),
-                Some(i) => format!("{} is thinking.", name(i)),
-                None => "Here comes the next one.".to_owned(),
-            },
+        let over = solo.as_ref().filter(|s| s.over() && !lobby && !self.ending);
+        let phase = match over {
+            _ if lobby => Phase::Lobby { title: "Who\u{2019}s playing?", choices: &CHOICES, chosen: self.opponents - 3, go: "Deal", stacks: START },
+            Some(solo) => Phase::Over { head: game_head(solo), go: "Play again" },
+            None => Phase::Hand,
         };
-        let scene = Scene { view: &view, mine: Some(&own), seats: &seats, walrus: &walrus, look: desk.card_look(), moves: desk.moves, time, clock: None, trouble: None, light: None };
-        self.felt.draw(ui, stage, &scene, list);
-        if self.leaving {
-            self.leave(ui, stage, desk);
-        } else if view.end.is_some() && !self.busy {
-            self.after_hand(ui, stage, desk, &view, &solo, time);
-        } else if view.turn == Some(ME) && own.legal.is_some() {
-            self.moves(ui, stage, desk, &view, &own, &solo, time);
+        let prizes = if save.today.poker_solo {
+            "Just for fun today".to_owned()
         } else {
-            let spot = view.seats.get(ME);
-            let line = match () {
-                _ if self.busy => String::new(),
-                _ if spot.is_some_and(|s| s.folded) => "You folded. Watch the rest of the hand.".to_owned(),
-                _ if spot.is_some_and(|s| s.all_in) => "You're all in. Here they come.".to_owned(),
-                _ if view.turn.is_none() && self.live.as_ref().and_then(|l| l.game.hand()).is_some_and(|h| h.no_more_betting()) => "No more betting. Here they come.".to_owned(),
-                _ => view.turn.map_or_else(String::new, |i| format!("Waiting for {}.", name(i))),
+            let [first, second] = [1, 2].map(|place| economy::holdem::solo_worth(save, place).short());
+            format!("1st {first}, 2nd {second}")
+        };
+        let at = view.map(|v| (v.hand, v.step));
+        let alone = view.is_some_and(won_alone);
+        let shown = solo.as_ref().map_or(0, |s| s.show);
+        let walrus = match () {
+            _ if self.leaving => Some("Leave this game? You finish last."),
+            _ if self.thanks.is_some_and(|t| time < t.1) => self.thanks.map(|t| t.0),
+            _ if lobby => Some(says::WELCOME),
+            _ if over.is_some() => over.map(|s| if s.place() == Some(1) { says::WON_GAME } else { says::LOST_GAME }),
+            _ if alone && shown != 0 && self.table.said() => Some("There, now they\u{2019}ve seen."),
+            _ => self.advice.filter(|a| Some(a.0) == at).map(|a| a.1),
+        };
+        let tip = in_shells(TIP.into(), economy::bet_unit(save)).short();
+        let input = Input {
+            phase,
+            view,
+            mine: own,
+            chairs: &chairs,
+            me: Some(ME),
+            clock: None,
+            keys: &[],
+            trouble: None,
+            walrus,
+            leaving: self.leaving,
+            leave_costs: "counts as finishing last",
+            note: None,
+            picker: None,
+            ask: true,
+            skip: true,
+            show_cards: alone && shown == 0 && self.table.said() && solo.as_ref().is_some_and(|s| !s.over()),
+            prizes: Some(&prizes),
+            log: &self.log,
+            tip: Some(&tip),
+            covered,
+            card_look: desk.card_look(),
+        };
+        let pressed = self.table.draw(ui, &places, &input);
+        if let Some(pressed) = pressed {
+            self.pressed(ui.ctx(), desk, &places, pressed, friends, time);
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// The six chairs as `seats` fills them. `solo`: the game being played.
+    fn chairs(&self, desk: &Desk, seats: &[Option<Pal>], solo: Option<&Solo>) -> [Chair; SEATS] {
+        let players = seats.iter().flatten().count() as u32;
+        std::array::from_fn(|i| {
+            let Some(pal) = seats.get(i).and_then(Option::as_ref) else { return Chair::Empty };
+            let manner = self.manners[i].clone();
+            let left = |seat: usize| self.drawn.as_ref().map_or(0, |(v, _)| v.seats[seat].stack);
+            let placed = match solo.filter(|s| s.over()) {
+                // Who went out in the last hand is only in the finishing places.
+                Some(s) if left(i) == 0 => s.places.iter().position(|&o| o == i).map(|k| k as u32 + 1),
+                _ => None,
             };
-            controls::line(ui, stage, (770.0, 512.0), &line, kit::pal::muted());
+            let placed = placed.or_else(|| solo.and_then(|s| s.out.iter().position(|&o| o == i)).map(|k| players.saturating_sub(k as u32)));
+            let (name, look) = if i == ME { (desk.name(), desk.dressed()) } else { (pal.name.clone(), pal.dressed()) };
+            Chair::Taken(Box::new(Who { name, look: Some(look), gesture: manner.gesture, reaction: manner.reaction, said: manner.said, placed, ..Who::default() }))
+        })
+    }
+
+    /// The end of a hand stands a while, and then the next one comes, or the
+    /// game's end. `still`: something is being read, and it waits.
+    fn after_hand(&mut self, ctx: &egui::Context, desk: &mut Desk, view: &TableView, solo: &Solo, still: bool, time: f64) {
+        if view.end.is_none() || !self.table.said() {
+            return;
+        }
+        if self.ended.is_none_or(|e| e.0 != view.hand) {
+            self.ended = Some((view.hand, time));
+            self.remark(view, time);
+        }
+        let Some((_, since)) = self.ended else { return };
+        if still {
+            self.ended = Some((view.hand, time));
+            return;
+        }
+        let showdown = view.seats.iter().filter(|s| !s.out && !s.folded).count() > 1;
+        let hold = if showdown { HOLD.1 } else { HOLD.0 };
+        if solo.over() && !self.ending {
+            return;
+        }
+        if time - since >= hold {
+            self.next(desk);
+            ctx.request_repaint();
+        } else {
+            ctx.request_repaint_after(Duration::from_secs_f64(hold - (time - since)));
         }
     }
 
-    fn leave(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk) {
-        if controls::call_to_action(ui, stage, [(-300.0, 320.0), (-250.0, 260.0)], "Keep playing", "stay at the table", true, desk.moves) {
-            self.leaving = false;
-            ui.ctx().request_repaint();
+    /// On from the end of a hand.
+    fn next(&mut self, desk: &mut Desk) {
+        let Some(mut solo) = desk.igloo.get().poker.solo.clone() else { return };
+        if solo.over() {
+            self.ending = false;
+            return;
         }
-        let rect = if stage.small { [stage.cx() + 30.0, 494.0, 220.0, 62.0] } else { [stage.cx() + 44.0, 746.0, 256.0, 84.0] };
-        let action = Action::new("Leave game", "counts as finishing last", kit::pal::coral());
-        // Its own scope: the top row's "Leave game" was pressed a moment ago,
-        // and one id for both would answer to that press too.
-        let mut scope = ui.new_child(UiBuilder::new().id_salt("leave-confirm").max_rect(ui.max_rect()));
-        if controls::press(&mut scope, stage, rect, action, (24.0, 15.0), (18.0, 13.0), desk.moves) {
-            desk.igloo.update(rules::give_up);
-            self.leaving = false;
-            ui.ctx().request_repaint();
+        let Some(live) = self.live.as_mut().filter(|l| l.is_of(&solo)) else { return };
+        if !live.game.hand().is_some_and(|h| h.outcome().is_some()) || !solo.next_hand(&mut live.game) {
+            return;
         }
+        (live.hand, live.moves) = (solo.hand_no, 0);
+        let game = &live.game;
+        desk.igloo.update(|s| {
+            s.poker.solo = Some(solo);
+            rules::record(s, game);
+        });
+        (self.due, self.ended, self.manners) = (None, None, Default::default());
     }
 
-    /// The moves, and asking the buddy.
-    #[allow(clippy::too_many_arguments)]
-    fn moves(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, view: &TableView, own: &Mine, solo: &Solo, time: f64) {
-        let rested = time - self.since >= REST;
-        if !rested {
-            ui.ctx().request_repaint_after(Duration::from_millis(50));
-        }
-        let ready = own.legal.is_some() && !self.busy && rested && !solo.over();
-        let chosen = self.controls.moves(ui, stage, view, own, ready, desk.moves);
-        let x0 = stage.cx() - stage.span() / 2.0;
-        let at = stage.at(x0, stage.pick(508.0, 350.0));
-        let ask = link(ui, stage, at, "What would you do?", ready && !solo.asked);
-        if ask {
-            let me = myself(desk.settings.get());
-            let style = Style::new(me.buddy.temper, me.skill, &me.key);
-            let mut dice = Rng::new(solo.seed ^ u64::from(view.hand) << 16 ^ u64::from(view.step));
-            let said = advice(view, own, &style, &mut dice);
-            self.seats[ME].said = Some((said.line.to_owned(), time));
-            desk.igloo.update(|s| {
-                if let Some(solo) = &mut s.poker.solo {
-                    solo.asked = true;
+    fn pressed(&mut self, ctx: &egui::Context, desk: &mut Desk, places: &Places, pressed: Pressed, friends: &[Friend], time: f64) {
+        match pressed {
+            Pressed::Move(mv) => self.play(desk, mv, time),
+            Pressed::Go if time - self.since >= REST => {
+                let over = desk.igloo.get().poker.solo.as_ref().filter(|s| s.over() && !self.choosing);
+                if let Some(n) = over.map(Solo::opponents) {
+                    self.opponents = n.clamp(3, 5);
                 }
-            });
-            ui.ctx().request_repaint();
+                let others = cast(&pals(friends, desk.igloo.get()), &desk.name(), self.seed, self.opponents);
+                self.start(desk, others, time);
+            }
+            Pressed::Go => ctx.request_repaint_after(Duration::from_millis(50)),
+            Pressed::Choice(k) => self.opponents = k.min(2) + 3,
+            Pressed::Next => self.next(desk),
+            Pressed::ShowCards => {
+                desk.igloo.update(|s| {
+                    if let Some(solo) = &mut s.poker.solo {
+                        solo.show |= Shown::FIRST | Shown::SECOND;
+                    }
+                });
+                // They are seen for as long again.
+                if let Some(ended) = &mut self.ended {
+                    ended.1 = time;
+                }
+            }
+            Pressed::Skip => self.due = None,
+            Pressed::Ask => self.ask(desk),
+            Pressed::Tip => {
+                let save = desk.igloo.get();
+                let shells = in_shells(TIP.into(), economy::bet_unit(save));
+                if shells > self.purse(save).shells || !desk.igloo.update(|s| economy::tip(s, shells)) {
+                    self.table.no_tip();
+                } else {
+                    self.table.tipped(places);
+                    self.thanks = Some((says::THANKS, time + 1.9));
+                }
+            }
+            Pressed::Leave => {
+                desk.igloo.update(rules::give_up);
+                (self.leaving, self.ending) = (false, false);
+            }
+            Pressed::Stay => self.leaving = false,
+            Pressed::Mode(_) | Pressed::Pick(_) | Pressed::ShutPicker => {}
         }
-        if let Some(mv) = chosen {
-            self.play(desk, mv, time);
-            ui.ctx().request_repaint();
-        }
+    }
+
+    /// Mr. Walrus says what he would do with your cards.
+    fn ask(&mut self, desk: &mut Desk) {
+        let Some((view, own)) = &self.drawn else { return };
+        let Some(solo) = desk.igloo.get().poker.solo.as_ref() else { return };
+        let me = myself(desk.settings.get());
+        let style = Style::new(me.buddy.temper, me.skill, &me.key);
+        let mut dice = Rng::new(solo.seed ^ u64::from(view.hand) << 16 ^ u64::from(view.step));
+        let words = match advice(view, own, &style, &mut dice).play {
+            Move::Fold => "I\u{2019}d fold. Too dear for that hand.",
+            Move::Check => "I\u{2019}d check. It\u{2019}s free.",
+            Move::Call => "I\u{2019}d call. The price is fair.",
+            Move::Raise { .. } => "I\u{2019}d raise. You look strong.",
+        };
+        self.advice = Some(((view.hand, view.step), words));
+        desk.igloo.update(|s| {
+            if let Some(solo) = &mut s.poker.solo {
+                solo.asked = true;
+            }
+        });
     }
 
     /// The player's move: into the save before anything of it is drawn.
@@ -616,201 +570,41 @@ impl SoloTable {
         self.since = time - REST / 2.0;
     }
 
-    fn after_hand(&mut self, ui: &mut egui::Ui, stage: &tt::Stage, desk: &mut Desk, view: &TableView, solo: &Solo, time: f64) {
-        let rested = time - self.since >= REST;
-        if !rested {
-            ui.ctx().request_repaint_after(Duration::from_millis(50));
+    /// Words when a hand ends: the winners cheer, the player's buddy minds.
+    fn remark(&mut self, view: &TableView, time: f64) {
+        let Some(end) = view.end.as_ref() else { return };
+        if let Some(net) = self.table.net() {
+            self.log.push(net);
         }
-        // Everyone else folded: the winner may show.
-        let mine = view.end.as_ref().is_some_and(|e| e.won.get(ME).is_some_and(|&n| n > 0));
-        let alone = mine && view.seats.iter().filter(|s| !s.out && !s.folded).count() == 1;
-        let mut show = 0;
-        if alone && !solo.over() {
-            show = controls::shows(ui, stage, solo.show, true, desk.moves).unwrap_or(0);
-        }
-        let (label, under) = if solo.over() { ("See the result", "the game is over".to_owned()) } else { ("Next hand", words::next_blinds(view)) };
-        let next = controls::call_to_action(ui, stage, controls::MIDDLE, label, &under, rested, desk.moves);
-        if show != 0 {
-            desk.igloo.update(|s| {
-                if let Some(solo) = &mut s.poker.solo {
-                    solo.show |= show;
-                }
-            });
-            ui.ctx().request_repaint();
-        }
-        if next {
-            if solo.over() {
-                self.ending = false;
-            } else if let Some(live) = self.live.as_mut().filter(|l| l.is_of(solo)) {
-                let mut solo = solo.clone();
-                if solo.next_hand(&mut live.game) {
-                    (live.hand, live.moves) = (solo.hand_no, 0);
-                    let game = &live.game;
-                    desk.igloo.update(|s| {
-                        s.poker.solo = Some(solo);
-                        rules::record(s, game);
-                    });
-                    (self.due, self.seats) = (None, Default::default());
-                }
-            }
-            self.since = time - REST / 2.0;
-            ui.ctx().request_repaint();
-        }
-    }
-}
-
-/// Words underlined, to be pressed: quieter than any button.
-fn link(ui: &mut egui::Ui, stage: &tt::Stage, at: Pos2, name: &str, enabled: bool) -> bool {
-    let style = tt::Type::body(stage, stage.pick(15.0, 12.0));
-    let size = ui.painter().layout_no_wrap(name.to_owned(), style.font.clone(), kit::pal::muted()).size();
-    let rect = Rect::from_min_size(at, size);
-    let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let response = ui.interact(rect, ui.scope_id().with("ask-buddy"), sense);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
-    let color = match () {
-        _ if !enabled => kit::pal::muted().gamma_multiply(0.5),
-        _ if response.hovered() || response.has_focus() => kit::pal::text(),
-        _ => kit::pal::muted(),
-    };
-    let drawn = tt::words(ui.painter(), at, Align2::LEFT_TOP, size.x + 2.0, name, &style, color);
-    ui.painter().line_segment([drawn.left_bottom(), drawn.right_bottom()], Stroke::new(1.0, color));
-    enabled && response.on_hover_cursor(CursorIcon::PointingHand).clicked()
-}
-
-// ------------------------------------------------------------- Previews ---
-
-/// Debug builds and UI testing: put the save in one of the states of
-/// `STATES`. The games are played here by the rules, never made up.
-#[cfg(any(debug_assertions, feature = "ui-testing"))]
-pub fn set_up(state: &str, igloo: &mut Igloo, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
-    if friends.others().len() < 5 {
-        friends.make_up(5);
-    }
-    let locked = state == "locked";
-    let lesson = state.starts_with("lesson");
-    settings.update(|s| {
-        s.buddy.gradual = Some(locked);
-        if locked {
-            // A new buddy on its first day, whatever it was made before.
-            (s.buddy.days, s.buddy.extra, s.buddy.made.stage) = (1, 0, None);
-        }
-    });
-    let pals = pals_of(friends.others());
-    let solo = (1u64..3000).find_map(|seed| preview_game(state, seed, seated(myself(settings.get()), cast(&pals, &settings.get().buddy.name, seed, 5))));
-    igloo.update(|s| {
-        s.today.poker_solo = false;
-        s.poker.explained = !lesson;
-        s.poker.pals = pals;
-        s.poker.solo = solo;
-        // A finished one is paid and counted like any other.
-        let over = state == "won" || state == "lost";
-        let game = over.then(|| s.poker.solo.as_mut().and_then(Solo::resume)).flatten();
-        if let Some(mut game) = game {
-            while rules::street(&mut game) {}
-            rules::record(s, &game);
-        }
-    });
-}
-
-/// The solo game for `state` from `seed`, if it plays out as wanted.
-#[cfg(any(debug_assertions, feature = "ui-testing"))]
-fn preview_game(state: &str, seed: u64, mut seats: Vec<Option<Pal>>) -> Option<Solo> {
-    let duel = state == "won" || state == "lost";
-    if !matches!(state, "turn" | "showdown") && !duel {
-        return None;
-    }
-    let mut solo = Solo::start(seed, std::mem::take(&mut seats));
-    if duel {
-        // Down to two, late in the game.
-        let other = 3;
-        for (i, stack) in solo.stacks.iter_mut().enumerate() {
-            *stack = match i {
-                ME => if state == "won" { 4000 } else { 1000 },
-                _ if i == other => if state == "won" { 2000 } else { 5000 },
-                _ => 0,
-            };
-        }
-        solo.out = (0..SEATS).filter(|&i| solo.pal(i).is_some() && solo.stacks[i] == 0).collect();
-        (solo.hand_no, solo.button) = (23, ME);
-    }
-    let mut game = solo.resume()?;
-    let mut raised = false;
-    loop {
-        if rules::street(&mut game) {
-            continue;
-        }
-        let hand = game.hand()?;
-        let Some(seat) = hand.turn() else { break };
-        let legal = hand.legal(seat);
-        if state == "turn" && !hand.board().is_empty() {
+        let Some(live) = &self.live else { return };
+        for seat in 0..SEATS {
+            let Some(who) = live.game.who(seat) else { continue };
+            let won = end.won.get(seat).is_some_and(|&n| n > 0);
+            let out = view.seats.get(seat).is_some_and(|s| !s.out && s.stack == 0);
             if seat == ME {
-                return (hand.bet() > 0 && legal.raise.is_some()).then_some(solo);
+                let played = view.seats.get(seat).is_some_and(|s| !s.folded && !s.out);
+                let words = match () {
+                    _ if won => "Hooray!",
+                    _ if played => "Next time",
+                    _ => continue,
+                };
+                self.manners[seat].said = Some((words.to_owned(), time));
+                self.manners[seat].reaction = Some((if won { Emote::Cheer } else { Emote::Facepalm }, time));
+            } else if out || won && self.dice.below(2) == 0 {
+                let event = if out { Event::Out } else { Event::Win };
+                quip(&mut self.manners, &mut self.dice, seat, (who.temper, event), time);
+                self.manners[seat].reaction = Some((if out { Emote::Facepalm } else { Emote::Cheer }, time));
             }
-            if !raised && legal.raise.is_some() {
-                raised = true;
-                let to = legal.raise?.0 * 3;
-                solo.play(&mut game, seat, Move::Raise { to: to.min(legal.raise?.1) });
-                continue;
-            }
         }
-        let mv = match legal.raise {
-            Some((_, all)) if duel => Move::Raise { to: all },
-            _ if legal.check => Move::Check,
-            _ => Move::Call,
-        };
-        if !solo.play(&mut game, seat, mv) {
-            return None;
-        }
-    }
-    let end = game.hand()?.outcome()?;
-    match state {
-        "showdown" => (end.showdown && end.won[ME] > 0).then_some(solo),
-        "won" => (game.over() && end.won[ME] > 0).then_some(solo),
-        "lost" => (game.over() && end.won[ME] == 0).then_some(solo),
-        _ => None,
     }
 }
 
-/// What the tests press.
-#[cfg(test)]
-impl SoloTable {
-    /// The table on screen: hand and step.
-    pub fn drawn_step(&self) -> Option<(u32, u32)> {
-        self.drawn.as_ref().map(|(v, _)| (v.hand, v.step))
+/// A buddy says something, unless another of its temper just said the very
+/// same.
+fn quip(manners: &mut [Manner], dice: &mut Rng, seat: usize, (temper, event): (Temper, Event), time: f64) {
+    let words = lines::said(temper, event, dice);
+    let echo = manners.iter().filter_map(|m| m.said.as_ref()).any(|(said, at)| said == words && time - at < 8.0);
+    if !echo {
+        manners[seat].said = Some((words.to_owned(), time));
     }
-
-    /// Check or call, if it is the player's turn on screen.
-    pub fn act(&mut self, igloo: &mut Igloo, time: f64) {
-        let Some(legal) = self.drawn.as_ref().and_then(|(_, m)| m.legal) else { return };
-        let mv = if legal.check { Move::Check } else { Move::Call };
-        with_desk(igloo, |desk| self.play(desk, mv, time));
-    }
-
-    /// Press "Next hand".
-    pub fn deal_on(&mut self, igloo: &mut Igloo) {
-        let Some(mut solo) = igloo.get().poker.solo.clone() else { return };
-        let Some(live) = self.live.as_mut().filter(|l| l.is_of(&solo)) else { return };
-        if solo.over() || !live.game.hand().is_some_and(|h| h.outcome().is_some()) || !solo.next_hand(&mut live.game) {
-            return;
-        }
-        (live.hand, live.moves) = (solo.hand_no, 0);
-        let game = &live.game;
-        igloo.update(|s| {
-            s.poker.solo = Some(solo);
-            rules::record(s, game);
-        });
-    }
-}
-
-#[cfg(test)]
-fn with_desk(igloo: &mut Igloo, f: impl FnOnce(&mut Desk)) {
-    let mut settings = super::super::tests::settings();
-    let (mut notes, mut village) = (Default::default(), Default::default());
-    f(&mut Desk { igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut village });
-}
-
-#[cfg(test)]
-pub fn test_seats(pals: &[Pal]) -> Vec<Option<Pal>> {
-    let settings = super::super::tests::settings();
-    seated(myself(settings.get()), cast(pals, "Biscuit", 8, 4))
 }

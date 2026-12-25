@@ -2,7 +2,7 @@
 //! nothing else: who sits where, what each seat did, the hands by name, how a
 //! hand ended and what each move costs.
 
-use banada_core::holdem::{best, words_so_far, Card, Legal, Move, Street, TableView, HANDS_A_LEVEL, BLINDS, SEATS};
+use banada_core::holdem::{best, words_so_far, Card, Legal, Move, Street, TableView, SEATS};
 
 use super::super::thousands;
 
@@ -221,24 +221,6 @@ pub fn ending(view: &TableView, me: Option<usize>, name: &dyn Fn(usize) -> Strin
         }
     };
     Some(Ending { title, under, sentence, mine, five })
-}
-
-/// The blinds in words, and what they are for.
-pub fn blinds(view: &TableView) -> (String, String) {
-    let (small, big) = view.blinds;
-    let goes = if view.level + 1 < BLINDS.len() { format!("they go up every {HANDS_A_LEVEL} hands") } else { "they stay here".to_owned() };
-    (format!("Blinds {} and {}", thousands(small), thousands(big)), format!("forced bets that start each pot, {goes}"))
-}
-
-/// What "Next hand" says of the blinds to come.
-pub fn next_blinds(view: &TableView) -> String {
-    let next = ((view.hand / HANDS_A_LEVEL) as usize).min(BLINDS.len() - 1);
-    let (small, big) = BLINDS[next];
-    if next == view.level {
-        format!("blinds stay at {} and {}", thousands(view.blinds.0), thousands(view.blinds.1))
-    } else {
-        format!("blinds go up to {} and {}", thousands(small), thousands(big))
-    }
 }
 
 /// One move button: its accessible name, its face, its line, and whether the

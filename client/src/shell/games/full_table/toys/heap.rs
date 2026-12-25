@@ -182,6 +182,11 @@ const CATCH_UP: f32 = 20.0;
 /// Slower than this (chip widths a second) an edge is only leant on.
 const SOFTEST: f32 = 1.2;
 
+/// Is `p` within `wide` times the ring's own size? It is seen at a slant.
+fn over_ring((middle, r): (Pos2, f32), p: Pos2, wide: f32) -> bool {
+    (p.x - middle.x).hypot((p.y - middle.y) * 1.15) < r * wide
+}
+
 impl Held {
     /// For the sound of letting go: how many, whether it was never moved,
     /// whether it was the top of its pile, and how fast it is going.
@@ -203,6 +208,11 @@ pub struct Heap {
     pub glows: Vec<(Pos2, f32, f64)>,
     /// A chip's width.
     pub d: f32,
+    /// Poker's bet ring while chips may be laid in it: its middle and its
+    /// radius. What you hold may leave your felt for it, and for nothing else.
+    pub ring: Option<(Pos2, f32)>,
+    /// A pile's height where it is not `TALL`: 0 for the usual.
+    pub high: u64,
     /// What was last laid out.
     owns: Vec<(usize, u64)>,
     seed: u32,
@@ -243,6 +253,10 @@ impl Heap {
         self.d * LIFT
     }
 
+    fn tall(&self) -> u64 {
+        if self.high == 0 { TALL } else { self.high }
+    }
+
     pub fn walls(&self) -> &Walls {
         &self.walls
     }
@@ -259,6 +273,17 @@ impl Heap {
         if fast > SOFTEST {
             self.bumps.push((at, fast));
         }
+    }
+
+    #[cfg(test)]
+    pub fn rows_of_one_colour(&self) -> usize {
+        self.alike()
+    }
+
+    /// Short piles behind a tall one (none after a restack).
+    #[cfg(test)]
+    pub fn hidden_piles(&self) -> usize {
+        self.hiding().len()
     }
 
     pub fn chips(&self) -> usize {
@@ -307,6 +332,7 @@ impl Heap {
         if let Some(h) = self.held.take() {
             self.land(h.chips, h.at);
         }
+        let yours = self.alike();
         let mut short: Vec<(usize, u64)> = self.owns.clone();
         for pile in self.piles.iter_mut().rev() {
             for level in (0..pile.chips.len()).rev() {
@@ -321,12 +347,13 @@ impl Heap {
         }
         self.piles.retain(|p| !p.chips.is_empty());
         let mut slots = self.slots(self.piles.len() + 8).into_iter();
+        let tall = self.tall();
         for (colour, mut n) in short {
             while n > 0 {
                 if let Some(pile) = self
                     .piles
                     .iter_mut()
-                    .find(|p| p.chips.last() == Some(&colour) && (p.chips.len() as u64) < TALL)
+                    .find(|p| p.chips.last() == Some(&colour) && (p.chips.len() as u64) < tall)
                 {
                     pile.chips.push(colour);
                 } else {
@@ -342,7 +369,7 @@ impl Heap {
                             if let Some(pile) = self
                                 .piles
                                 .iter_mut()
-                                .filter(|p| (p.chips.len() as u64) < TALL)
+                                .filter(|p| (p.chips.len() as u64) < tall)
                                 .min_by_key(|p| p.chips.len())
                             {
                                 pile.chips.push(colour);
@@ -353,6 +380,81 @@ impl Heap {
                 n -= 1;
             }
         }
+        self.mix(yours);
+    }
+
+    /// How many times three piles side by side in a row look the same: by
+    /// the chip on top, or by the colour most of each pile has.
+    fn alike(&self) -> usize {
+        let most = |p: &Pile| p.chips.iter().copied().max_by_key(|c| (p.chips.iter().filter(|o| *o == c).count(), *c));
+        let looks: Vec<_> = self.piles.iter().map(|p| (p.at, p.chips.last().copied(), most(p))).collect();
+        let next = |i: usize| {
+            let a = looks[i].0;
+            (0..looks.len())
+                .filter(|&j| (looks[j].0.y - a.y).abs() < self.d * 0.3 && looks[j].0.x > a.x && looks[j].0.x - a.x < self.d * 1.8)
+                .min_by(|&j, &k| looks[j].0.x.total_cmp(&looks[k].0.x))
+        };
+        (0..looks.len())
+            .filter(|&i| {
+                let Some(j) = next(i) else { return false };
+                let Some(k) = next(j) else { return false };
+                let (a, b, c) = (looks[i], looks[j], looks[k]);
+                (a.1 == b.1 && b.1 == c.1) || (a.2 == b.2 && b.2 == c.2)
+            })
+            .count()
+    }
+
+    /// No row of one colour: piles change places till there are no more than
+    /// `yours`, the ones you have laid that way yourself. No change of places
+    /// puts a tall pile in front of a short one.
+    fn mix(&mut self, yours: usize) {
+        let mut now = self.alike();
+        let hidden = self.hiding().len();
+        while now > yours {
+            let mut best = (now, 0, 0);
+            for i in 0..self.piles.len() {
+                for j in i + 1..self.piles.len() {
+                    self.trade(i, j);
+                    if self.hiding().len() <= hidden {
+                        best = best.min((self.alike(), i, j));
+                    }
+                    self.trade(i, j);
+                }
+            }
+            if best.0 >= now {
+                break;
+            }
+            self.trade(best.1, best.2);
+            now = best.0;
+        }
+        // Where there is no room for all you have, and what lies there can't
+        // be mixed, a pile makes way for one of a colour that lies off the felt.
+        while now > yours {
+            let mut best = (now, 0, Vec::new());
+            for i in 0..self.piles.len() {
+                let was = std::mem::take(&mut self.piles[i].chips);
+                for (colour, n) in self.owns.clone() {
+                    let lie = self.piles.iter().flat_map(|p| &p.chips).filter(|c| **c == colour).count();
+                    if n as usize >= lie + was.len() {
+                        self.piles[i].chips = vec![colour; was.len()];
+                        best = best.min((self.alike(), i, self.piles[i].chips.clone()));
+                    }
+                }
+                self.piles[i].chips = was;
+            }
+            if best.0 >= now {
+                break;
+            }
+            now = best.0;
+            self.piles[best.1].chips = best.2;
+        }
+    }
+
+    /// Two piles change places.
+    fn trade(&mut self, i: usize, j: usize) {
+        let (a, b) = (self.piles[i].at, self.piles[j].at);
+        (self.piles[i].at, self.piles[j].at) = (b, a);
+        self.piles.swap(i, j);
     }
 
     /// Where winnings go: the top of your first pile.
@@ -374,7 +476,7 @@ impl Heap {
         for &(colour, n) in &self.owns {
             let mut left = n;
             while left > 0 {
-                let take = left.min(TALL);
+                let take = left.min(self.tall());
                 piles.push(vec![colour; take as usize]);
                 left -= take;
             }
@@ -410,19 +512,26 @@ impl Heap {
             self.piles.push(Pile { at, chips });
         }
         self.tall_behind();
+        self.mix(0);
     }
 
     /// A short pile is never left behind a tall one: they change places, the
     /// taller going back. (Each change moves chips up the felt, so it ends.)
     fn tall_behind(&mut self) {
-        while let Some((a, b)) = (0..self.piles.len()).flat_map(|a| (0..self.piles.len()).map(move |b| (a, b))).find(|&(a, b)| {
-            let (front, back) = (&self.piles[a], &self.piles[b]);
-            let below = front.at.y - back.at.y;
-            (front.at.x - back.at.x).abs() < self.d * 0.8 && below > 1.0 && below < self.d * 1.6 && front.chips.len() > back.chips.len() + 2
-        }) {
+        while let Some((a, b)) = self.hiding().first().copied() {
             let chips = std::mem::take(&mut self.piles[a].chips);
             self.piles[a].chips = std::mem::replace(&mut self.piles[b].chips, chips);
         }
+    }
+
+    /// The tall piles in front of a short one, each with the pile it hides.
+    fn hiding(&self) -> Vec<(usize, usize)> {
+        let all = 0..self.piles.len();
+        all.clone().flat_map(|a| all.clone().map(move |b| (a, b))).filter(|&(a, b)| {
+            let (front, back) = (&self.piles[a], &self.piles[b]);
+            let below = front.at.y - back.at.y;
+            (front.at.x - back.at.x).abs() < self.d * 0.8 && below > 1.0 && below < self.d * 1.6 && front.chips.len() > back.chips.len() + 2
+        }).collect()
     }
 
     /// Restack by the key: every chip that has strayed hops home from where
@@ -478,7 +587,7 @@ impl Heap {
     fn slots(&self, want: usize) -> Vec<Pos2> {
         let d = self.d;
         let mut slots = Vec::new();
-        let full = (TALL - 1) as f32 * self.lift();
+        let full = (self.tall() - 1) as f32 * self.lift();
         let low = self.walls.parts.iter().map(|r| r.max.y).fold(0.0, f32::max);
         let high = self.walls.parts.iter().map(|r| r.min.y).fold(low, f32::min);
         let left = self
@@ -607,10 +716,18 @@ impl Heap {
             h.speed = vec2(0.0, 0.0);
         }
         let high = h.chips.len().saturating_sub(1) as f32 * lift;
-        let held_in = self.walls.heading(h.at, at, d, high);
+        let to_ring = self.ring.is_some_and(|ring| over_ring(ring, at, 1.7));
+        let held_in = if to_ring { at } else { self.walls.heading(h.at, at, d, high) };
         // No further than the pointer went, and a quick slide besides.
         let reach = at.distance(h.aim) + CATCH_UP * d * dt.min(0.05);
-        let next = self.walls.slide(h.at, held_in, d, reach);
+        let away = to_ring || self.walls.inside(h.at, d, high).distance(h.at) > 0.5;
+        let next = if away {
+            // To the ring and back it goes straight.
+            let left = held_in - h.at;
+            h.at + left * (reach / left.length().max(0.01)).min(1.0)
+        } else {
+            self.walls.slide(h.at, held_in, d, reach)
+        };
         // Only as it first meets the edge: held against it, it stays dark.
         let met = held_in.distance(at) > 0.5 && !h.against;
         h.against = held_in.distance(at) > 0.5;
@@ -691,6 +808,24 @@ impl Heap {
         }
         self.land(h.chips, h.at);
         true
+    }
+
+    /// What you hold is let go over your ring: it leaves the stack. A thrown chip never does. If what you have turns out
+    /// unchanged at the next `lay`, the chips come back.
+    pub fn give(&mut self, now: f64) -> Option<Vec<usize>> {
+        let h = self.held.as_ref()?;
+        let thrown = now - h.last < 0.08 && h.speed.length() >= self.d * THROWN;
+        if !h.moved || thrown || !self.ring.is_some_and(|ring| over_ring(ring, h.at, 1.05)) {
+            return None;
+        }
+        let chips = self.held.take()?.chips;
+        for colour in &chips {
+            if let Some(own) = self.owns.iter_mut().find(|o| o.0 == *colour) {
+                own.1 = own.1.saturating_sub(1);
+            }
+        }
+        self.owns.retain(|o| o.1 > 0);
+        Some(chips)
     }
 
     fn take_pile(&mut self, at: Pos2) -> Option<Pile> {
@@ -998,6 +1133,30 @@ mod tests {
         }
         assert!(!h.air.is_empty(), "the other is still falling");
         assert_eq!(h.streak, 0);
+    }
+
+    #[test]
+    fn what_you_hold_goes_into_the_open_ring_and_only_there() {
+        let carry = |ring: Option<(Pos2, f32)>, to: Pos2| {
+            let mut h = heap();
+            h.ring = ring;
+            let (all, top) = (h.chips(), h.drawn(0, h.piles[0].chips.len() - 1));
+            assert!(h.grab(top, 0.0));
+            let mut last = top;
+            for i in 0..=60 {
+                h.drag(top + (to - top) * (i as f32 / 30.0).min(1.0), 0.016 * f64::from(i) + 0.1);
+                let at = h.held.as_ref().unwrap().at;
+                assert!(at.distance(last) < 90.0, "{last:?} to {at:?}");
+                last = at;
+            }
+            let given = h.give(3.0).map(|c| c.len());
+            h.release(3.0);
+            (given, all - h.chips())
+        };
+        let ring = pos2(620.0, 300.0);
+        assert_eq!(carry(Some((ring, 40.0)), ring), (Some(1), 1), "laid in the ring");
+        assert_eq!(carry(None, ring), (None, 0), "not your turn");
+        assert_eq!(carry(Some((ring, 40.0)), ring + vec2(0.0, 60.0)), (None, 0), "beside it: it goes home");
     }
 
     #[test]

@@ -79,6 +79,17 @@ pub(crate) fn fits(name: &str, page: impl FnMut(&mut egui::Ui)) {
     assert!(wrong.is_empty(), "{name} does not fit:\n{}", wrong.join("\n"));
 }
 
+/// The named things that can be clicked, in a window of `size`.
+pub(crate) fn named(size: Vec2, mut page: impl FnMut(&mut egui::Ui)) -> Vec<(String, Rect)> {
+    let ctx = context();
+    let mut window = Window::new(&ctx, size, 1.0, signpost::width(size));
+    let mut frame = Frame::default();
+    for _ in 0..3 {
+        frame = window.frame(Vec::new(), &mut page);
+    }
+    frame.clicks.into_iter().filter_map(|c| Some((c.name?, c.rect))).collect()
+}
+
 /// What is wrong, a line for each thing with the sizes it happens at.
 pub(crate) fn check(mut page: impl FnMut(&mut egui::Ui)) -> Vec<String> {
     let mut wrong: BTreeMap<String, Vec<String>> = BTreeMap::new();

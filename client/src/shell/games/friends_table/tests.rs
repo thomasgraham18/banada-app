@@ -748,3 +748,55 @@ fn a_split_friends_totals_cover_no_other_hand() {
     }
 }
 
+#[test]
+fn your_buddy_answers_the_result_at_the_friends_table_as_at_solos() {
+    use crate::shell::games::full_table::emotes::{reaction, Ended};
+    use std::sync::{Arc, Mutex};
+    let mut seed = 0x51ed_270b_27b4_f3a5u64;
+    let mut roll = move |n: u32| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        ((seed >> 33) % u64::from(n)) as u32
+    };
+    let (mut wins, mut losses, mut answered) = (0, 0, 0);
+    for _ in 0..10 {
+        let dealt = deal(&mut roll);
+        let site = Arc::new(Mutex::new(dealt.played.clone()));
+        let mut rig = Rig::new("seated");
+        rig.table.service = Service::fake(held_site(site.clone()));
+        rig.igloo.update(|s| {
+            (s.shells, s.held, s.counted.table) = (1000u32.into(), Some(Held { round: 99, shells: dealt.staked, unit: 1u32.into(), halves: 0 }), 0);
+        });
+        let d = crate::shell::buddy::of(rig.settings.get());
+        let four = kit::buddy3d::four_legged(&d);
+        // While the cards are out it does nothing by itself.
+        for _ in 0..60 {
+            rig.frames(1);
+            assert_eq!(rig.table.emotes.reacting().or(rig.table.emotes.picked()), None);
+        }
+        *site.lock().unwrap() = dealt.over.clone();
+        let gain = dealt.gain;
+        let may: Vec<_> = match gain {
+            0 => vec![],
+            g if g > 0 => vec![reaction(d.buddy.temper, four, Ended::Won, dealt.over.round), reaction(d.buddy.temper, four, Ended::Big, dealt.over.round)],
+            _ => vec![reaction(d.buddy.temper, four, Ended::Lost, dealt.over.round)],
+        };
+        let mut seen = None;
+        for _ in 0..400 {
+            rig.frames(1);
+            if let Some(does) = rig.table.emotes.reacting().or(rig.table.emotes.picked()) {
+                assert!(may.contains(&Some(does)), "{does:?} after {gain}");
+                seen = Some(does);
+            }
+        }
+        match gain {
+            g if g > 0 => {
+                wins += 1;
+                assert!(seen.is_some(), "a win of {g} shows");
+            }
+            g if g < 0 => losses += 1,
+            _ => assert_eq!(seen, None),
+        }
+        answered += usize::from(seen.is_some());
+    }
+    assert!(wins > 0 && losses > 0 && answered >= wins, "{wins} wins, {losses} losses, {answered} answered");
+}

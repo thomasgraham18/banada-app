@@ -16,7 +16,6 @@ pub(super) mod tonight;
 
 use banada_core::blackjack::SideKind;
 use super::{
-    full_table::Places,
     tabletop::{self, Stage, Top, TopRow},
     *,
 };
@@ -548,6 +547,7 @@ impl Cards {
             right: Some("Rules"),
             // The room's sound, where the build has it.
             also: tabletop::room_sound(desk.settings),
+            extra: None,
             save: &shown,
             note: note.as_ref().map(|(words, color)| (words.as_str(), *color)),
             // The daily hands keep no book.
@@ -556,7 +556,7 @@ impl Cards {
         // The full tables draw their own room, and the row goes over them: a
         // wall drawn now would lie across their felt.
         let line = stage.raised(ui.max_rect().top()).at(0.0, stage.pick(44.0, 23.0)).y;
-        let door = crate::shell::games::full_table::ice::door_reach(&Places::long(ui.max_rect()), line);
+        let door = crate::shell::games::full_table::ice::door_reach(&crate::shell::games::full_table::Places::long(ui.max_rect()), line);
         let pressed = match mode {
             Mode::Solo | Mode::Friends => tabletop::top_row_beside(ui, stage, &row, desk.moves, door),
             Mode::Today if self.daily.on_ice(desk.settings.get()) => tabletop::top_row_beside(ui, stage, &row, desk.moves, door),
@@ -576,6 +576,7 @@ impl Cards {
                 tabletop::turn_room_sound(desk.settings);
                 ui.ctx().request_repaint();
             }
+            Some(Top::Extra) => {}
             Some(Top::Book) => {
                 (self.book, self.rules) = (true, false);
                 ui.ctx().request_repaint();
@@ -630,15 +631,8 @@ impl Cards {
     /// Igloo 21's rules in a pop-up under "Rules", until "Rules" again,
     /// Escape or a click beside it. True when the odds were asked for.
     fn rules_panel(&mut self, ui: &mut egui::Ui, page: Rect, mode: Mode, desk: &mut Desk) -> bool {
-        let places = Places::long(page);
-        let beside = ui.interact(page, ui.scope_id().with("rules-behind"), Sense::click());
-        ui.painter().rect_filled(page, 0, Color32::from_rgba_unmultiplied(7, 11, 31, 128));
         let unit = economy::bet_unit(desk.igloo.get());
         let money = Money { unit, play: mode == Mode::Today };
-        let small = places.small;
-        let pick = |big: f32, little: f32| places.len(if small { little } else { big }).max(if small { little * 0.85 } else { big * 0.7 });
-        let (size, name_wide, gap) = (pick(15.0, 12.5), pick(118.0, 96.0), pick(20.0, 12.0));
-        let pad = vec2(pick(30.0, 20.0), pick(24.0, 16.0));
         let mut lines: Vec<(String, String)> = vec![
             ("The game".into(), "Get closer to 21 than the Walrus without going over. He stands on 17.".into()),
             ("Blackjack".into(), "An ace and a ten as your first two cards. Pays 3 to 2.".into()),
@@ -659,48 +653,7 @@ impl Cards {
         if mode != Mode::Today {
             lines.extend(key_lines(mode, third_now().name()));
         }
-        let right = page.right() - places.len(if small { 190.0 } else { 292.0 });
-        let top = page.top() + places.len(if small { 72.0 } else { 78.0 }).max(64.0);
-        let wide = (places.len(640.0).max(460.0)).min(page.width() - 24.0);
-        let left = (right - wide).max(page.left() + 12.0);
-        let room = Rect::from_min_max(pos2(left, top), pos2(left + wide, page.bottom() - 12.0));
-        let mut over = ui.new_child(egui::UiBuilder::new().id_salt("rules").max_rect(room));
-        let mut odds = false;
-        let cyan = kit::pal::cyan();
-        let ground = Color32::from_rgb(7, 11, 31);
-        let glow = over.painter().add(egui::Shape::Noop);
-        let shown = egui::Frame::new().fill(ground).stroke(Stroke::new(2.0, cyan)).corner_radius(14).inner_margin(egui::Margin::symmetric(pad.x as i8, pad.y as i8)).show(&mut over, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = pick(8.0, 5.0);
-            ui.label(RichText::new("Igloo 21").font(kit::script(pick(32.0, 24.0))).color(kit::pal::warm_white()));
-            egui::ScrollArea::vertical().max_height(room.height() - pad.y * 2.0 - pick(80.0, 60.0)).show(ui, |ui| {
-                for (name, what) in &lines {
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = gap;
-                        let (rect, _) = ui.allocate_exact_size(vec2(name_wide, size * 1.3), Sense::hover());
-                        ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, name, text_strong(size), cyan);
-                        ui.add(egui::Label::new(RichText::new(what).font(text(size)).color(kit::pal::text())).wrap());
-                    });
-                }
-                odds = super::odds_link(ui, desk.settings.get());
-            });
-        });
-        let card = shown.response.rect;
-        let shadow = egui::epaint::Shadow { offset: [0, 0], blur: 18, spread: 1, color: cyan.gamma_multiply(0.38) };
-        over.painter().set(glow, shadow.as_shape(card, 14));
-        // Its thicker lip, and the tail up to "Rules".
-        over.painter().hline(card.left() + 10.0..=card.right() - 10.0, card.bottom() - 2.5, Stroke::new(3.0, cyan));
-        let x = (page.right() - places.len(if small { 56.0 } else { 72.0 }) - 8.0).clamp(card.left() + 18.0, card.right() - 18.0);
-        let tail = vec![pos2(x - 8.0, card.top() + 1.0), pos2(x, card.top() - 7.0), pos2(x + 8.0, card.top() + 1.0)];
-        over.painter().add(egui::Shape::convex_polygon(tail.clone(), ground, Stroke::NONE));
-        over.painter().add(egui::Shape::line(tail, Stroke::new(2.0, cyan)));
-        // A click beside it closes it (not one that opened it).
-        let on_card = ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| card.contains(p));
-        if beside.clicked() && !on_card {
-            self.rules = false;
-            ui.ctx().request_repaint();
-        }
-        odds
+        super::rules_sheet::show(ui, page, "Igloo 21", &lines, desk.settings.get(), &mut self.rules)
     }
 }
 

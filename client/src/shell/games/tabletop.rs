@@ -1,5 +1,5 @@
 //! What the card tables are drawn with: the stage they stand on, the top row,
-//! the walrus's ledge, buttons, words, chips, cards and Hold'em's line that
+//! buttons, words, chips, cards and Hold'em's line that
 //! is also its clock. It draws and lays out, and knows no game
 //! and no save: a table says what to write and hears what was pressed.
 //!
@@ -11,7 +11,6 @@ use std::f32::consts::TAU;
 use std::sync::Arc;
 
 use eframe::egui::{text::LayoutJob, Align, FontId, Galley, Shape, StrokeKind};
-use igloo_art::Walrus;
 use kit::fit::{self, Button, Fit, Kind, Part, Under};
 
 use super::{purse, *};
@@ -450,6 +449,8 @@ pub(in crate::shell) enum Top {
     Right,
     /// This one of those left of it (`TopRow::also`).
     Also(usize),
+    /// The one left of those: "Leave game" at Hold'em.
+    Extra,
     /// Igloo 21's little book of rare hands.
     Book,
 }
@@ -465,6 +466,8 @@ pub(in crate::shell) struct TopRow<'a> {
     pub right: Option<&'a str>,
     /// More of them, left of it: the room's sound (`room_sound`) last.
     pub also: &'a [&'a str],
+    /// Another, left of them all: "Leave game" at Hold'em.
+    pub extra: Option<&'a str>,
     /// The purse as it is to be shown (held back until a hand is over).
     pub save: &'a IglooSave,
     /// Something about the purse: what was just won, or that it isn't used.
@@ -622,15 +625,16 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
     };
     let right = row.right.map_or(0.0, wide);
     let also_wide = |faces: &[&str]| faces.iter().map(|face| wide(face) + gap).sum::<f32>();
+    let extra = row.extra.map_or(0.0, |name| wide(name) + gap);
     // In a narrow window the book's key and the room's sound say less.
-    let brief: Vec<&str> = match (row.also, row.book) {
-        ([name], Some(_)) => vec![name.strip_prefix("Room ").unwrap_or(name)],
-        ([_, _, ..], _) => row.also.iter().map(|name| brief_of(name)).collect(),
+    let brief: Vec<&str> = match row.also {
+        [name] if row.book.is_some() || row.extra.is_some() => vec![name.strip_prefix("Room ").unwrap_or(name)],
+        [_, _, ..] => row.also.iter().map(|name| brief_of(name)).collect(),
         _ => row.also.to_vec(),
     };
     let booked = |words: &str| row.book.map_or(0.0, |have| painter.layout_job(book_job(stage, words, have)).size().x + 20.0 + gap);
     let (long, short) = (booked("Rare hands"), booked("Hands"));
-    let button = right + also_wide(&brief);
+    let button = right + extra + also_wide(&brief);
     let button_gap = if row.right.is_some() { gap } else { 0.0 };
 
     // The title is written smaller before anything is crowded out.
@@ -650,14 +654,14 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
     let drawn = if stage.small { stage.at(456.0, 0.0).x } else { stage.at(stage.w - 420.0, 0.0).x };
     // With the book's key the row is full: the purse may then stand further
     // out than the stage, up to the page's own edge.
-    let edge = if row.book.is_some() { end.max(ui.max_rect().right() - margin) } else { end };
+    let edge = if row.book.is_some() || row.extra.is_some() { end.max(ui.max_rect().right() - margin) } else { end };
 
     // Beside a long purse the switch says its short names, so that the
     // number stays on one line.
     let mut x = title_end + gap;
     let (mut faces, mut switch_wide) = (faces, switch_wide);
     if switch_wide > 0.0 {
-        if x + switch_wide + gap + short + also_wide(&brief) + right + button_gap + wants > edge || x + switch_wide > door {
+            if x + switch_wide + gap + short + also_wide(&brief) + right + extra + button_gap + wants > edge || x + switch_wide > door {
             faces = row.modes.iter().map(|(_, short)| *short).collect();
             switch_wide = switch_widths(&painter, stage, &faces).iter().sum();
         }
@@ -668,7 +672,7 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
     }
 
     // Room for the three keys beside the whole purse.
-    let space = edge - x - button_gap - wants - right;
+    let space = edge - x - button_gap - wants - right - extra;
     // In a small window two keys at their full length would lie on the arch in
     // the middle of the page.
     let (book, book_words, face): (f32, &str, &[&str]) = if stage.small && row.also.len() > 1 {
@@ -681,9 +685,9 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
         (short, "Hands", &brief[..])
     };
     let also = also_wide(face);
-    let end = (x + book + right + also + button_gap + wants).clamp(end, edge);
+    let end = (x + book + extra + right + also + button_gap + wants).clamp(end, edge);
     // The book stands before the other two, which stay where they were.
-    let (left, room) = right_side(end, drawn - book, x, book + right + also, button_gap, wants);
+    let (left, room) = right_side(end, drawn - book - extra, x, book + extra + right + also, button_gap, wants);
     if let Some(have) = row.book {
         let rect = Rect::from_min_size(pos2(left, middle - tall / 2.0), vec2(book - gap, tall));
         let name = "Rare hands, your little book";
@@ -694,6 +698,13 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
         painter.galley(rect.center() - galley.size() / 2.0, galley, kit::pal::text());
     }
     let left = left + book;
+    if let Some(name) = row.extra {
+        let rect = Rect::from_min_size(pos2(left, middle - tall / 2.0), vec2(extra - gap, tall));
+        if action_button(ui, stage, rect, &Action::new(name, "", kit::pal::cyan()).quiet(), moves) {
+            pressed = Some(Top::Extra);
+        }
+    }
+    let left = left + extra;
     let mut x = left;
     for (i, (name, face)) in row.also.iter().zip(face).enumerate() {
         let rect = Rect::from_min_size(pos2(x, middle - tall / 2.0), vec2(wide(face), tall));
@@ -717,61 +728,6 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
 /// Where [`top_row`] drew the purse this frame.
 pub(super) fn purse_place(ui: &egui::Ui) -> Option<Rect> {
     ui.data(|d| d.get_temp::<Rect>(egui::Id::unique(PURSE)))
-}
-
-// ------------------------------------------------------------- The ledge ---
-
-/// Where Mr. Walrus stands, his line and his bubble, all in units.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(in crate::shell) struct Ledge {
-    /// The middle of where he stands; the line runs at this height.
-    pub foot: Pos2,
-    pub height: f32,
-    /// The line's two ends.
-    pub line: (f32, f32),
-    /// The bubble's top left, and the most it is wide.
-    pub bubble: (Pos2, f32),
-}
-
-impl Ledge {
-    /// At the left, on a short line of his own (Hold'em).
-    pub fn beside(stage: &Stage) -> Ledge {
-        let x0 = stage.cx() - stage.span() / 2.0;
-        if stage.small {
-            Ledge { foot: pos2(x0 + 82.0, 326.0), height: 100.0, line: (x0, x0 + 164.0), bubble: (pos2(x0, 172.0), 164.0) }
-        } else {
-            Ledge { foot: pos2(x0 + 100.0, 470.0), height: 112.0, line: (x0, x0 + 200.0), bubble: (pos2(x0, 304.0), 220.0) }
-        }
-    }
-}
-
-/// How wide `paint_walrus` is asked to be for him to stand this high.
-const WALRUS_WIDTH: f32 = 1.2;
-
-/// Mr. Walrus on his violet line, saying `says`.
-pub(in crate::shell) fn ledge(ui: &egui::Ui, stage: &Stage, ledge: &Ledge, face: Walrus, says: Option<&str>, moves: bool) {
-    let painter = ui.painter();
-    let foot = stage.at(ledge.foot.x, ledge.foot.y);
-    igloo_art::paint_walrus(painter, foot, stage.len(ledge.height * WALRUS_WIDTH), face, super::at_the_table(ui, moves));
-    let violet = kit::pal::violet();
-    hairline(ui, stage, ledge.line, ledge.foot.y, violet.gamma_multiply(0.6));
-    let Some(says) = says else { return };
-    let (corner, most) = ledge.bubble;
-    let mut style = Type::body(stage, stage.pick(16.0, 14.0));
-    style.font = kit::walrus::font(stage.font(kit::walrus::units(says, stage.pick(14.5, 12.5))));
-    let pad = vec2(0.8, 0.5) * style.font.size;
-    let galley = lines_galley(painter, stage.len(most) - 2.0 * pad.x, 8, says, &style, kit::walrus::ink(), Align::Min);
-    let mut bubble = Rect::from_min_size(stage.at(corner.x, corner.y), galley.size() + 2.0 * pad);
-    // Under the purse, however far down that reaches.
-    if let Some(purse) = purse_place(ui) {
-        if bubble.intersects(purse) {
-            bubble = bubble.translate(vec2(0.0, purse.bottom() + 3.0 - bubble.top()));
-        }
-    }
-    painter.rect_filled(bubble, kit::radius::BUTTON, kit::look().ground);
-    painter.rect_stroke(bubble, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), StrokeKind::Inside);
-    painter.galley(bubble.min + pad, galley, kit::walrus::ink());
-    named(ui, bubble, says);
 }
 
 // ------------------------------------------------ Lines, numbers, plates ---
@@ -976,9 +932,8 @@ mod tests {
                 let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                 ctx.run_ui(input, |ui| {
                     let s = Stage::new(ui.ctx(), ui.max_rect());
-                    let row = TopRow { title: "Igloo Hold'em", modes: &[("Solo", "Solo"), ("Friends' table", "Friends")], chosen: 0, right: Some("Leave game"), also: &["Room sound off"], save: &save, note: Some(("not used here, this table has its own chips", kit::pal::muted())), book: None };
+                    let row = TopRow { title: "Igloo Hold'em", modes: &[("Solo", "Solo"), ("Friends' table", "Friends")], chosen: 0, right: Some("Leave game"), also: &["Room sound off"], extra: None, save: &save, note: Some(("not used here, this table has its own chips", kit::pal::muted())), book: None };
                     assert_eq!(top_row(ui, &s, &row, true), None);
-                    ledge(ui, &s, &Ledge::beside(&s), Walrus::Calm, Some("Evening. How much are you in for?"), false);
                     assert!(!action_button(ui, &s, s.mid_area(-100.0, 300.0, 200.0, 80.0), &Action::new("Hit", "take a card", kit::pal::mint()), true));
                     assert!(!action_button(ui, &s, s.mid_area(-45.0, 400.0, 90.0, 40.0), &Action::new("Split", "", kit::pal::violet()).cant("needs two equal cards"), true));
                     headline(ui, &s, 0.0, 350.0, 600.0, "You win 1.8B", "Your 19 beats his 18.", kit::pal::mint(), 1.0);

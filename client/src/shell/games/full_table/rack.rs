@@ -211,7 +211,7 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
         let shut = chip.near < 1.0;
         let free = scene.locks.step(i, chip.near, scene.now, scene.moves);
         let on = i == picked && !shut;
-        let name = if shut { format!("{}, not enough shells yet", chip.name) } else if on { format!("{}, picked", chip.name) } else { chip.name.to_owned() };
+        let name = if shut { format!("{}, not enough left", chip.name) } else if on { format!("{}, picked", chip.name) } else { chip.name.to_owned() };
         let round = Rect::from_center_size(centre, Vec2::splat(d));
         let response = press(ui, id(("chip", i)), round, &name, enabled);
         // Only the chip itself is it, not its square's corners.
@@ -300,6 +300,29 @@ fn quiet_key(ui: &mut egui::Ui, places: &Places, rect: Rect, face: &str, why: &s
         painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
     }
     response.clicked() && enabled
+}
+
+/// A thin key beside the table with its letter in it: "Hands", "Skip ahead".
+/// `on`: what it opens is open. Its letter presses it.
+pub(in crate::shell::games) fn quiet_box(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str, (key, letter): (Letter, &str), name: &str, on: bool) -> bool {
+    let area = places.area(rect);
+    let response = press(ui, id(("box", name)), area, name, true);
+    let typed = typed(ui, key);
+    let painter = ui.painter();
+    let round = places.len(places.pick(12.0, 10.0));
+    let edge = if on || response.hovered() { ink::CYAN } else { ink::LINE };
+    let color = if on || response.hovered() { ink::CYAN } else { ink::TEXT };
+    painter.rect(area, round, rgb(0x0a1130), Stroke::new(places.len(1.0).max(1.0), edge), StrokeKind::Inside);
+    let style = mono(places, places.pick(13.0, 11.5), 0.08, true);
+    let cap = kbd_size(painter, places, letter);
+    let gap = places.len(places.pick(9.0, 6.0));
+    let room = area.width() - cap.x - gap - places.len(8.0);
+    let said = top::words(painter, pos2(area.center().x - (cap.x + gap) / 2.0, area.center().y), Align2::CENTER_CENTER, room, words, &style, color);
+    kbd(painter, places, pos2(said.right() + gap + cap.x / 2.0, area.center().y), letter, color, ink::GROUND);
+    if response.has_focus() {
+        painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
+    }
+    response.clicked() || typed
 }
 
 /// A plain quiet key: Rules-like things beside the table's own.
@@ -422,7 +445,7 @@ fn filled(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str, under: &s
 /// Every key of the card tables, in one place (besides 1 to 5 for the chips
 /// and Space for Deal, and for Stand after a rest): the key and what is
 /// written on it.
-mod letter {
+pub(in crate::shell::games) mod letter {
     use eframe::egui::Key;
     pub const HIT: (Key, &str) = (Key::W, "W");
     pub const STAND: (Key, &str) = (Key::S, "S");
@@ -436,6 +459,117 @@ mod letter {
     /// Undo, Clear, ×2 and Max, in the order they are drawn.
     pub const RACK: [(Key, &str); 4] = [(Key::Z, "Z"), (Key::C, "C"), (Key::X, "X"), (Key::F, "F")];
     pub const REPEAT: Key = Key::R;
+    /// Poker's.
+    pub const FOLD: (Key, &str) = (Key::S, "S");
+    pub const CALL: (Key, &str) = (Key::W, "W");
+    pub const RAISE: (Key, &str) = (Key::D, "D");
+    pub const HANDS: (Key, &str) = (Key::H, "H");
+    pub const SHOW: (Key, &str) = (Key::V, "V");
+    pub const SKIP: (Key, &str) = (Key::Space, "Space");
+    /// Undo, Clear, ×2, Half, Pot, Max.
+    pub const SMALL: [(Key, &str); 6] = [(Key::Z, "Z"), (Key::C, "C"), (Key::X, "X"), (Key::A, "A"), (Key::Q, "Q"), (Key::F, "F")];
+}
+
+/// One key of poker's table.
+#[derive(Clone, Copy)]
+pub(in crate::shell::games) struct PokerKey<'a> {
+    /// Units. A low one is a small key, with its letter on its outer side.
+    pub rect: Rect,
+    /// The key that presses it and what is written for it (`letter`).
+    pub letter: Option<(Letter, &'a str)>,
+    /// Its face and its accessible name.
+    pub words: &'a str,
+    pub color: Color32,
+    /// Flickers on and glows: Raise while chips are laid.
+    pub lit: bool,
+    /// Stays lit in violet: what sized the raise, or the choice made.
+    pub picked: bool,
+    pub enabled: bool,
+}
+
+/// The grey of the keys that are no move.
+pub(in crate::shell::games) const GREY: Color32 = Color32::from_rgb(0x8b, 0x97, 0xc6);
+
+/// Draw it. True: pressed, by the pointer or by its letter.
+pub(in crate::shell::games) fn poker_key(ui: &mut egui::Ui, places: &Places, look: &PokerKey) -> bool {
+    let PokerKey { rect, letter, words, lit, picked, enabled, .. } = *look;
+    let area = places.area(rect);
+    let big = rect.height() >= places.pick(38.0, 28.0);
+    let grey = look.color == GREY;
+    let own = id(("poker", letter.map_or(words, |l| l.1)));
+    let response = press(ui, own, area, words, enabled);
+    let typed = enabled && letter.is_some_and(|l| typed(ui, l.0));
+    let round = places.len(places.pick(13.0, 11.0));
+    let color = if picked && enabled { ink::VIOLET } else { look.color };
+    if picked && enabled {
+        ui.painter().add(light(places, area, round, 14.0, ink::VIOLET.gamma_multiply(0.4)));
+    }
+    let key = keys::Key {
+        rect: area,
+        round,
+        depth: places.len(5.0),
+        edge: places.len(2.0).max(1.0),
+        color,
+        lit: if lit { keys::Lit::Comes } else { keys::Lit::None },
+        enabled,
+        dead: (grey && !big).then(|| rgb(0x333b63)),
+        fill: if picked && enabled { [rgb(0x1a1a47), rgb(0x142150)] } else { cap() },
+    };
+    let shown = key.paint(ui, places.s, &response, own.with("lit"));
+    let painter = ui.painter();
+    let ink_of = match () {
+        _ if enabled => color,
+        _ if grey && !big => rgb(0x69739e),
+        _ => color.gamma_multiply(0.34),
+    };
+    let size = match () {
+        _ if !big => places.pick(13.0, 12.5),
+        _ if words.chars().count() > 10 => places.pick(16.5, 13.5),
+        _ => places.pick(19.0, 16.0),
+    };
+    let style = mono(places, size, if big { 0.07 } else { 0.03 }, true);
+    top::words(painter, shown.center(), Align2::CENTER_CENTER, shown.width() - places.len(12.0), words, &style, ink_of);
+    if let Some((_, written)) = letter {
+        // On the key's edge, clear of the words.
+        let half = kbd_size(painter, places, written) / 2.0;
+        let at = match () {
+            _ if big => shown.min + vec2(places.len(1.5), places.len(0.5)),
+            _ if rect.center().x > places.cx => pos2(shown.right() + places.len(9.0) - half.x, shown.center().y),
+            _ => pos2(shown.left() - places.len(9.0) + half.x, shown.center().y),
+        };
+        kbd(painter, places, at, written, if enabled { color } else { rgb(0x59638c) }, ink::GROUND);
+    }
+    if response.has_focus() {
+        painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
+    }
+    enabled && (response.clicked() || typed)
+}
+
+/// The small keys beside poker's rack, in the order of `Places::small_keys`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::shell::games) enum SmallKey {
+    Undo,
+    Clear,
+    Double,
+    Half,
+    Pot,
+    Max,
+}
+
+/// Undo, Clear, ×2 and Half, Pot, Max. `picked`: what sized the raise, which
+/// stays lit. Returns the one pressed.
+pub(in crate::shell::games) fn small_keys(ui: &mut egui::Ui, places: &Places, enabled: [bool; 6], picked: Option<SmallKey>) -> Option<SmallKey> {
+    use SmallKey::*;
+    let keys = [(Undo, "Undo"), (Clear, "Clear"), (Double, "×2"), (Half, "Half"), (Pot, "Pot"), (Max, "Max")];
+    let mut pressed = None;
+    for (i, rect) in places.small_keys().into_iter().enumerate() {
+        let (which, words) = keys[i];
+        let look = PokerKey { rect, letter: Some(letter::SMALL[i]), words, color: GREY, lit: false, picked: picked == Some(which), enabled: enabled[i] };
+        if poker_key(ui, places, &look) {
+            pressed = Some(which);
+        }
+    }
+    pressed
 }
 
 /// A move's key letter.

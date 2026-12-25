@@ -80,8 +80,8 @@ pub enum Ask {
     Sent,
     /// What goes with a note.
     WithNote,
-    /// A font's licence.
-    Font(usize),
+    /// A font's licence, or all of them.
+    Licence(super::credits::Read),
     /// Not a question: "Go to it" wants the Help section.
     GoHelp,
 }
@@ -243,8 +243,8 @@ fn body(ui: &mut egui::Ui, size: Size, desk: &mut Desk, report: &mut ReportForm,
                     ui.set_max_width(ui.available_width().min(size.px(900.0)));
                     picked = picked.or(results(ui, size, desk, &list, &find.trim().to_lowercase(), &name));
                 } else if shown == Tab::Credits {
-                    if let Some(font) = super::credits::show(ui, size) {
-                        *desk.ask = Some(Ask::Font(font));
+                    if let Some(read) = super::credits::show(ui, size) {
+                        *desk.ask = Some(Ask::Licence(read));
                     }
                 } else {
                     group(ui, size, desk, &list, shown);
@@ -429,10 +429,12 @@ fn asks(ui: &mut egui::Ui, cx: &mut Cx, state: &mut State, account: &mut Account
             }
             okay(ui, "Okay")
         }),
-        Ask::Font(font) => {
-            let (title, licence) = super::credits::FONT_LICENCES[font];
-            pieces::ask(ui, size, "font", accent, title, |ui| {
-                parts::para(ui, size, licence, mono, 14.5, kit::pal::muted());
+        Ask::Licence(read) => {
+            let (title, licence) = read.words();
+            pieces::ask(ui, size, "licence", accent, title, |ui| {
+                // Long ones: Close stays in sight under them.
+                let most = (ui.ctx().content_rect().height() - size.px(330.0)).max(size.px(150.0));
+                parts::long(ui, size, licence, most);
                 okay(ui, "Close")
             })
         }
@@ -469,11 +471,6 @@ fn sent(accounts: bool) -> [String; 4] {
          place to about 10 km go to Open-Meteo, which also sees your internet address."
             .to_owned(),
     ]
-}
-
-/// A grey line in the middle, for Credits.
-pub(super) fn centred_muted(ui: &mut egui::Ui, size: Size, words: &str) {
-    parts::centred(ui, size, words, text, 17.0, kit::pal::muted());
 }
 
 #[cfg(test)]
