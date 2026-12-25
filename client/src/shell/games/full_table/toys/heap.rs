@@ -409,6 +409,20 @@ impl Heap {
             let chips = piles.remove(i);
             self.piles.push(Pile { at, chips });
         }
+        self.tall_behind();
+    }
+
+    /// A short pile is never left behind a tall one: they change places, the
+    /// taller going back. (Each change moves chips up the felt, so it ends.)
+    fn tall_behind(&mut self) {
+        while let Some((a, b)) = (0..self.piles.len()).flat_map(|a| (0..self.piles.len()).map(move |b| (a, b))).find(|&(a, b)| {
+            let (front, back) = (&self.piles[a], &self.piles[b]);
+            let below = front.at.y - back.at.y;
+            (front.at.x - back.at.x).abs() < self.d * 0.8 && below > 1.0 && below < self.d * 1.6 && front.chips.len() > back.chips.len() + 2
+        }) {
+            let chips = std::mem::take(&mut self.piles[a].chips);
+            self.piles[a].chips = std::mem::replace(&mut self.piles[b].chips, chips);
+        }
     }
 
     /// Restack by the key: every chip that has strayed hops home from where
@@ -509,6 +523,14 @@ impl Heap {
             }
             // A row that found no room closes up to the next height that does.
             (y, row) = if laid || !self.walls.close { (y - d * 1.16, row + 1) } else { (y - 4.0, row) };
+        }
+        // Among friends the room comes in scraps: none holds a pile alone,
+        // far from all the others.
+        if !self.walls.close && slots.len() > 1 {
+            let all = slots.clone();
+            slots.retain(|at| all.iter().any(|b| b != at && b.distance(*at) < d * 2.2));
+            // All far apart: the first is as good as any.
+            slots.extend(all.first().filter(|_| slots.is_empty()));
         }
         if slots.is_empty() {
             slots.push(self.walls.inside(pos2(left, low), d, full));
