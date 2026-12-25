@@ -252,7 +252,8 @@ fn no_buddy_or_name_lies_on_a_bet_ring() {
             let rings = [0, 1, 2, 3].map(|i| Rect::from_center_size(p.seat(i).chip, p.friend_ring() * 2.0));
             for slot in 0..4 {
                 let (foot, size) = p.seat_buddy(slot);
-                let wide = size * crate::shell::games::full_table::places::BUDDY_WIDE + 1.0;
+                // With the coloured line round them, and a gap.
+                let wide = size * crate::shell::games::full_table::places::BUDDY_WIDE + 4.0;
                 let buddy = Rect::from_min_max(foot - vec2(wide, size), foot + vec2(wide, 0.0));
                 let foot = p.seat(slot).buddy;
                 let (top, high) = (foot.y + p.pick(8.0, 4.0), p.pick(18.2, 15.6));
