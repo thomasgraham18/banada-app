@@ -17,6 +17,7 @@ pub mod buddy3d;
 pub mod chess_art;
 pub mod chip_sets;
 pub mod crate_art;
+mod cursor;
 pub mod dance;
 pub mod decks;
 pub mod emote;
@@ -81,6 +82,7 @@ use eframe::egui::{self, style::ScrollStyle, Color32, Shadow, Stroke, Vec2};
 /// Install the fonts and the style. Call once at startup.
 pub fn setup(ctx: &egui::Context) {
     fonts::install(ctx);
+    cursor::install(ctx);
     // Ctrl +, - and 0 are `zoom`'s: its sizes are kept and fit the window.
     ctx.options_mut(|o| o.zoom_with_keyboard = false);
     ctx.all_styles_mut(|style| {
