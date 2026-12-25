@@ -5,7 +5,6 @@
 
 use banada_ui::{
     self as kit, boxed,
-    paint::Icon,
     pieces::{Go, Shape, Size},
 };
 use eframe::egui::{self, pos2, text::LayoutJob, vec2, Align, Color32, Layout, Margin, Rect, RichText, Sense, TextFormat, Ui, ViewportCommand, ViewportId};
@@ -52,7 +51,7 @@ fn capital(name: &str) -> String {
 
 fn lifebuoy(ui: &mut Ui, color: Color32, across: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(across, across), Sense::hover());
-    kit::paint::icon(ui.painter(), rect, Icon::Lifebuoy, color);
+    boxed::lifebuoy(ui.painter(), rect, color);
 }
 
 /// How much of the help program is here.
@@ -155,7 +154,7 @@ impl HelpBar {
     }
 
     /// The bar at the top of the window, and the small one on top of everything.
-    pub fn show(&mut self, ui: &mut egui::Ui, owner: &str, notes: &mut Notifications) {
+    pub fn show(&mut self, ui: &mut egui::Ui, owner: &str, notes: &mut Notifications, table: bool) {
         let state = self.help.state();
         if let (State::Over(over), false) = (&state, self.noted) {
             self.noted = true;
@@ -164,6 +163,11 @@ impl HelpBar {
         }
         if state == State::Connected {
             self.overlay(ui.ctx(), owner);
+            // A game table has the whole window: the small bar over it says
+            // the same and has the Stop, so the table is not pushed down.
+            if table {
+                return;
+            }
         } else {
             self.overlay_at = None;
         }
@@ -205,8 +209,17 @@ impl HelpBar {
         let (mut ok, mut retry, mut stop) = (false, false, false);
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing = vec2(14.0, 1.0);
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), 58.0), Layout::right_to_left(Align::Center), |ui| {
-            ui.set_min_height(58.0);
+        // As high as the two lines need, so all on it shares one middle.
+        let room = (ui.available_width() - 520.0).max(240.0);
+        let lines = |ui: &Ui, wrap: f32| {
+            let head = ui.painter().layout(head.clone(), kit::text_strong(19.0), kit::pal::text(), wrap);
+            let sub = (!sub.is_empty()).then(|| ui.painter().layout(sub.clone(), kit::text(15.5), kit::pal::text_body(), wrap));
+            let high = head.size().y + sub.as_ref().map_or(0.0, |g| g.size().y + 1.0);
+            (head, sub, high)
+        };
+        let high = lines(ui, room).2.max(58.0);
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), high), Layout::right_to_left(Align::Center), |ui| {
+            ui.set_min_height(high);
             match state {
                 State::Over(over) => {
                     ok = boxed::quiet(ui, "OK", true);
@@ -224,12 +237,20 @@ impl HelpBar {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 lifebuoy(ui, color, 40.0);
                 ui.add_space(4.0);
-                ui.vertical(|ui| {
-                    ui.add(egui::Label::new(RichText::new(head).font(kit::text_strong(19.0)).color(kit::pal::text())).wrap());
-                    if !sub.is_empty() {
-                        ui.add(egui::Label::new(RichText::new(sub).font(kit::text(15.5)).color(kit::pal::text_body())).wrap());
-                    }
-                });
+                // Painted, not laid out: egui hangs a column from the top of a
+                // row, a few points above the icon's middle.
+                let wide = ui.available_width().max(120.0);
+                let (first, second, block) = lines(ui, wide);
+                let (rect, response) = ui.allocate_exact_size(vec2(wide, high), Sense::hover());
+                let said = format!("{head}. {sub}");
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
+                let mut at = pos2(rect.left(), (rect.center().y - block / 2.0).round());
+                let below = first.size().y + 1.0;
+                ui.painter().galley(at, first, kit::pal::text());
+                if let Some(second) = second {
+                    at.y += below;
+                    ui.painter().galley(at, second, kit::pal::text_body());
+                }
             });
         });
         if ok {
@@ -310,6 +331,9 @@ impl HelpBar {
             "connected" => State::Connected,
             "failed" => State::Over(Over::Failed("Couldn't reach the server, so nobody was told.".into())),
             "finished" => State::Over(Over::Finished),
+            "stopped" => State::Over(Over::Stopped),
+            "declined" => State::Over(Over::Declined),
+            "noanswer" => State::Over(Over::NoAnswer),
             _ => State::Idle,
         });
     }

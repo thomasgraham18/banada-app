@@ -430,55 +430,52 @@ fn dropdown(ui: &mut Ui, size: Size, item: &Item, options: &[String], current: O
     let current = current.map_or("", String::as_str);
     let label = if current.is_empty() { "Leave as it is".to_owned() } else { nice(current) };
     let mut picked = None;
-    let visuals = ui.visuals_mut();
-    for (w, line) in [
-        (&mut visuals.widgets.inactive, kit::look().line),
-        (&mut visuals.widgets.hovered, kit::accent()),
-        (&mut visuals.widgets.open, kit::accent()),
-        (&mut visuals.widgets.active, kit::accent()),
-    ] {
-        w.weak_bg_fill = Color32::TRANSPARENT;
-        w.bg_stroke = Stroke::new(size.px(1.5).max(1.0), line);
-        w.corner_radius = (size.px(13.0).round() as u8).into();
-    }
-    ui.spacing_mut().interact_size.y = size.px(44.0);
-    ui.spacing_mut().button_padding = vec2(size.px(14.0), size.px(8.0));
     let width = ui.available_width();
-    let shown = egui::ComboBox::from_id_salt(&item.key)
-        .width(width)
-        .height(320.0)
-        .truncate()
-        .selected_text(RichText::new(&label).font(size.font(text, 17.0)).color(kit::pal::text()))
-        .popup_style((|style: &mut egui::Style| {
-            let card = boxed::frame(kit::accent(), boxed::ROUND);
-            style.visuals.window_fill = card.fill;
-            style.visuals.window_stroke = card.stroke;
-            style.visuals.menu_corner_radius = card.corner_radius;
-            style.visuals.popup_shadow = card.shadow;
-            style.spacing.menu_margin = egui::Margin { left: 7, right: 7, top: 7, bottom: 12 };
-            style.spacing.item_spacing.y = 1.0;
-        })
-        .into())
-        .show_ui(ui, |ui| {
-            let wide = ui.available_width();
-            // WinUtil's own "Default" means the same as leaving it.
-            let all = std::iter::once(("", "Leave as it is".to_owned())).chain(options.iter().filter(|o| *o != "Default").map(|o| (o.as_str(), nice(o))));
-            for (value, words) in all {
-                if boxed::row(ui, &words, wide, current == value).clicked() && current != value {
-                    picked = Some(value.to_owned());
+    let (field, response) = ui.allocate_exact_size(vec2(width, size.px(44.0)), Sense::click());
+    let color = kit::accent();
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    let edge = if open || response.hovered() || response.has_focus() { color } else { kit::look().line };
+    let painter = ui.painter();
+    painter.rect_stroke(field, size.px(13.0), Stroke::new(size.px(1.5).max(1.0), edge), egui::StrokeKind::Inside);
+    let arrow = pos2(field.right() - size.px(22.0), field.center().y);
+    let half = size.px(5.0).max(3.0);
+    let down = vec![arrow + vec2(-half, -half * 0.6), arrow + vec2(half, -half * 0.6), arrow + vec2(0.0, half * 0.6)];
+    painter.add(egui::Shape::convex_polygon(down, kit::pal::text(), Stroke::NONE));
+    let mut job = egui::text::LayoutJob::simple_singleline(label.clone(), size.font(text, 17.0), kit::pal::text());
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width - size.px(56.0));
+    let words = painter.layout_job(job);
+    painter.galley(pos2(field.left() + size.px(14.0), field.center().y - words.size().y / 2.0), words, kit::pal::text());
+    response.widget_info(|| WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{}: {label}", item.name)));
+    let response = kit::cursor::over_key(response, true);
+
+    // Wide enough that the longest name stays clear of the scroll bar.
+    let wide = width.max(248.0) - 14.0;
+    let shown = egui::Popup::menu(&response)
+        .gap(12.0)
+        .width(wide)
+        .frame(boxed::frame(color, boxed::ROUND).inner_margin(egui::Margin { left: 7, right: 7, top: 7, bottom: 12 }))
+        .show(|ui| {
+            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                ui.set_width(wide);
+                ui.spacing_mut().item_spacing.y = 1.0;
+                // WinUtil's own "Default" means the same as leaving it.
+                let all = std::iter::once(("", "Leave as it is".to_owned())).chain(options.iter().filter(|o| *o != "Default").map(|o| (o.as_str(), nice(o))));
+                for (value, words) in all {
+                    if boxed::row(ui, &words, wide, current == value).clicked() && current != value {
+                        picked = Some(value.to_owned());
+                    }
                 }
-            }
+            });
         });
-    if shown.inner.is_some() {
-        // The thicker edge, over the list egui has just drawn.
-        let id = shown.response.id.with("popup");
-        if let Some(rect) = ui.ctx().memory(|m| m.area_rect(id)) {
-            let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, id));
-            boxed::lip(&painter, rect, kit::accent(), boxed::ROUND);
-            boxed::point(&painter, rect, shown.response.rect, kit::accent());
+    if let Some(shown) = shown {
+        let rect = shown.response.rect;
+        let painter = ui.ctx().layer_painter(shown.response.layer_id);
+        boxed::lip(&painter, rect, color, boxed::ROUND);
+        // Above the field when there was no room under it.
+        if rect.top() > field.bottom() {
+            boxed::point(&painter, rect, field, color);
         }
     }
-    shown.response.widget_info(|| WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{}: {label}", item.name)));
     picked
 }
 

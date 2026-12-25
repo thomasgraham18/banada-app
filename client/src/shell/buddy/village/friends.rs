@@ -310,7 +310,7 @@ pub(super) fn more(ui: &mut egui::Ui, (house, plate): (Rect, usize), rest: &[usi
                     let here = if place.here { "" } else { " · away" };
                     let row = boxed::row(ui, &format!("{}{here}", name(place)), 190.0, false);
                     if n + 1 < rest.len() {
-                        ui.painter().hline(row.rect.x_range().shrink(8.0), row.rect.bottom() + 0.5, egui::Stroke::new(1.0, kit::look().track));
+                        ui.painter().hline(row.rect.x_range().shrink(8.0), row.rect.bottom() + 0.5, egui::Stroke::new(1.0, kit::look().line.gamma_multiply(0.35)));
                     }
                     if row.clicked() {
                         picked = Some(place.key.to_owned());

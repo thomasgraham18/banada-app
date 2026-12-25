@@ -52,12 +52,30 @@ pub fn tail(painter: &Painter, rect: Rect, owner: Rect, color: Color32) {
     painter.add(Shape::convex_polygon(vec![pos2(x - 11.0, base), pos2(x + 11.0, base), pos2(x, tip)], color, Stroke::NONE));
 }
 
+/// Help's lifebuoy, rounded and glowing, to go with these boxes.
+pub fn lifebuoy(painter: &Painter, rect: Rect, color: Color32) {
+    let unit = rect.width() / 20.0;
+    let at = |x: f32, y: f32| rect.min + vec2(x, y) * unit;
+    for (width, fade) in [(4.6, 0.14 * look().glow), (3.0, 0.22 * look().glow), (1.7, 1.0)] {
+        let stroke = Stroke::new(width * unit, color.gamma_multiply(fade));
+        painter.rect_stroke(Rect::from_min_max(at(2.5, 2.5), at(17.5, 17.5)), 4.0 * unit, stroke, StrokeKind::Middle);
+        painter.rect_stroke(Rect::from_min_max(at(7.0, 7.0), at(13.0, 13.0)), 1.5 * unit, stroke, StrokeKind::Middle);
+        for (near, far) in [((7.3, 7.3), (3.6, 3.6)), ((12.7, 7.3), (16.4, 3.6)), ((7.3, 12.7), (3.6, 16.4)), ((12.7, 12.7), (16.4, 16.4))] {
+            painter.line_segment([at(near.0, near.1), at(far.0, far.1)], stroke);
+        }
+    }
+}
+
 /// A small pointer on the top of a list, at the middle of the field it hangs
 /// from, where there is no room for a [`tail`].
 pub fn point(painter: &Painter, rect: Rect, owner: Rect, color: Color32) {
     let x = owner.center().x;
     let top = rect.top() + 1.0;
-    painter.add(Shape::convex_polygon(vec![pos2(x - 8.0, top), pos2(x + 8.0, top), pos2(x, top - 8.0)], color, Stroke::NONE));
+    let sides = vec![pos2(x - 8.0, top), pos2(x, top - 8.0), pos2(x + 8.0, top)];
+    // Open into the box: its own fill over its edge, then the two sides.
+    let inside = vec![pos2(x - 7.0, top + 1.5), pos2(x, top - 6.0), pos2(x + 7.0, top + 1.5)];
+    painter.add(Shape::convex_polygon(inside, look().surface.to_opaque(), Stroke::NONE));
+    painter.add(Shape::line(sides, Stroke::new(2.0, color)));
 }
 
 /// A card round whatever `add` draws, where a `Frame` would go.
@@ -107,7 +125,18 @@ pub fn quiet(ui: &mut Ui, words: &str, enabled: bool) -> bool {
     let galley = ui.painter().layout_job(spaced(words, pal::text(), 15.0));
     let wide = (galley.size().x + 36.0).max(104.0);
     let (rect, response) = ui.allocate_exact_size(vec2(wide, 44.0), if enabled { Sense::click() } else { Sense::hover() });
-    response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, words));
+    thin(ui, rect, response, galley, words, enabled)
+}
+
+/// [`quiet`] at the end of a row, `name` being what it is called.
+pub fn quiet_in(ui: &mut Ui, rect: Rect, id: egui::Id, words: &str, name: &str, enabled: bool) -> bool {
+    let galley = ui.painter().layout_job(spaced(words, if enabled { pal::text() } else { pal::muted() }, 13.0));
+    let response = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
+    thin(ui, rect, response, galley, name, enabled)
+}
+
+fn thin(ui: &Ui, rect: Rect, response: Response, galley: std::sync::Arc<egui::Galley>, name: &str, enabled: bool) -> bool {
+    response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, name));
     let edge = if enabled && response.hovered() { crate::accent() } else { look().line };
     let painter = ui.painter();
     painter.rect_filled(rect, 12.0, look().ground);
