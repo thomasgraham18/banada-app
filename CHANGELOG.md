@@ -7,6 +7,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Igloo 21 has its own song.** It never ends, a drum and ice notes join in as you put more down, and everything goes quiet when he turns a card that matters. Your Table music setting and volume work for it.
+- **Wins count up** at Igloo 21, a note higher with every chip. A big one trembles, a huge one burns, and Space or a click skips to the end.
+- **A slow turn:** with three top bets riding, Mr. Walrus turns his hidden card slowly.
+- **Rare hands:** twelve ways to win have a name, such as Good Catch for three sevens, and a little book keeps the ones you found. They bring no shells.
+
 ## [0.120.0] - 2026-12-24
 
 <!-- release: big -->
