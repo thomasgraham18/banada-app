@@ -15,8 +15,6 @@ pub struct Knocks {
     /// How fast you are knocking: bigger rings, a little louder.
     drum: f32,
     drummed: f64,
-    /// When the last knock at full strength was.
-    full: f64,
     rings: Vec<(Pos2, f64, f32)>,
 }
 
@@ -36,11 +34,7 @@ impl Knocks {
         self.drum = (self.drum - slack).clamp(0.0, 9.0) + 1.0;
         self.drummed = now;
         self.rings.push((p, now, self.drum));
-        let soft = felt_knock::soft(gap, now - self.full);
-        if soft >= 1.0 {
-            self.full = now;
-        }
-        soft
+        felt_knock::soft(gap)
     }
 
     pub fn moving(&self) -> bool {

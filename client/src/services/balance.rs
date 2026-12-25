@@ -41,7 +41,8 @@ fn nothing_clips_when_things_pile_up() {
 }
 
 /// The knock on the felt is as loud as the take the owner picked, and
-/// knocking fast never adds up to more than one knock (1 dB is barely heard).
+/// knocking fast hardly adds up to more: a run stays even, as in that take, so
+/// its first two knocks together may come to 2 dB over one (today's build-up came to 6).
 #[test]
 fn knocking_fast_is_no_louder_than_knocking_once() {
     use super::felt_knock::{knock, soft};
@@ -52,12 +53,12 @@ fn knocking_fast_is_no_louder_than_knocking_once() {
     for gap in [0.34, 0.26, 0.2, 0.16, 0.1] {
         let mut run = vec![0.0f32; 4 * 44_100];
         for i in 0..11 {
-            let how = soft(if i == 0 { 9.0 } else { gap }, i as f64 * gap);
+            let how = soft(if i == 0 { 9.0 } else { gap });
             let from = (i as f64 * gap * 44_100.0) as usize;
             run[from..].iter_mut().zip(knock(3 + i % 2, true, i as u32)).for_each(|(o, s)| *o += s * how);
         }
         let fast = loudest(&both(run));
-        assert!(fast <= one + 1.0, "knocks {gap} s apart come to {fast:.1}, one is {one:.1}");
+        assert!(fast <= one + 2.0, "knocks {gap} s apart come to {fast:.1}, one is {one:.1}");
     }
 }
 

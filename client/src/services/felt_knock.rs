@@ -18,13 +18,10 @@ const KEY: Key = Key {
 /// How loud a single knock is at the usual notch: about as the take was mixed.
 const LOUD: f32 = 0.519;
 /// Knocks closer together than this are softer, down to `SOFTEST`, so that a
-/// fast run never adds up to more than one knock. No build-up: the owner found
+/// fast run hardly adds up to more than one knock. No build-up: the owner found
 /// the old one far too loud.
 const APART: f64 = 0.55;
 const SOFTEST: f32 = 0.48;
-/// Right behind a full knock the next are softer still, or the two would add
-/// up to more than one.
-const BEHIND: (f64, f32) = (0.4, 0.28);
 /// Half steps for each part of the table, left to right.
 const SCALE: [i32; 9] = [0, 2, 4, 7, 9, 12, 14, 16, 19];
 /// The wood's notes: hertz, loudness, how long.
@@ -162,16 +159,10 @@ fn pat(dice: &mut Dice) -> Vec<f32> {
     evened(out)
 }
 
-/// How hard a knock sounds `gap` seconds after the one before, and `since` the
-/// last full one (1 and under).
-pub fn soft(gap: f64, since: f64) -> f32 {
-    if gap >= APART {
-        1.0
-    } else if since < BEHIND.0 {
-        BEHIND.1
-    } else {
-        ((gap / APART) as f32).max(0.0).sqrt().max(SOFTEST)
-    }
+/// How hard a knock sounds `gap` seconds after the one before (1 and under).
+/// In a run they stay even, as in the approved take.
+pub fn soft(gap: f64) -> f32 {
+    ((gap / APART) as f32).clamp(0.0, 1.0).sqrt().max(SOFTEST)
 }
 
 /// One knock on part `step` (0 to 8, left to right) of the table, the near
