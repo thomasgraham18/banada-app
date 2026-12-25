@@ -151,6 +151,7 @@ impl WavePlayer {
 
     /// Play `first` once, then `around` over and over until `stop`. Both have
     /// the same rate and channels.
+    #[cfg_attr(test, allow(dead_code, reason = "the tests hear loops through `tape`"))]
     pub fn play_looped(&mut self, first: &Arc<Song>, around: &Arc<Song>) -> bool {
         if (first.rate, first.channels) != (around.rate, around.channels) || around.pcm.is_empty() || !self.play(first, 0.0) {
             return false;
