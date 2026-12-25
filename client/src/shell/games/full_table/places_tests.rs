@@ -415,14 +415,16 @@ fn three_ordinary_hands_leave_the_rules_board_up() {
                 })
                 .collect();
             let stands = p.board_clear(&hands);
-            // In the smallest window a third card takes its room, and in a
-            // narrow tall one there is none between the card box and a hand's
-            // number: it folds away rather than be touched.
-            if stands.is_none() && w < 1000.0 && (n == 3 || h > 1000.0) {
-                continue;
-            }
             let board = stands.unwrap_or_else(|| panic!("{w}x{h}, {n} cards: no rules, {:?} beside {:?}, card box {:?}, felt from {} to {}", p.board_rect(false), &hands[..2], crate::shell::games::full_table::shoe::bounds(&p), p.yb, p.cx + p.rx));
             assert!(hands.iter().all(|h| !h.expand(7.0).intersects(board)), "{w}x{h}: {board:?} by {hands:?}");
+            let (foot, size) = p.me(false);
+            let me = Rect::from_min_max(foot - vec2(0.5 * size, size), foot + vec2(0.5 * size, 0.0));
+            let keys = p.moves(&[Move::Double, Move::Split, Move::Surrender, Move::Hit, Move::Stand]);
+            assert!(!me.intersects(board) && !keys.iter().any(|k| k.intersects(board)), "{w}x{h}: {board:?} on {me:?} or {keys:?}");
+            for i in 0..3 {
+                let ring = p.ring([Place::Left, Place::Middle, Place::Right][i]);
+                assert!(!Rect::from_center_size(ring, Vec2::splat(2.0 * p.r)).intersects(board), "{w}x{h}: {board:?} on a bet");
+            }
             assert!(board.width() >= 125.0 && board.right() <= p.cx + p.rx, "{w}x{h}: {board:?}");
             assert!(board.top() >= p.yb + 7.5, "{w}x{h}: {board:?} on the table's edge at {}", p.yb);
         }

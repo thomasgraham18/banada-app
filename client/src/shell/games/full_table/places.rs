@@ -951,7 +951,8 @@ impl Places {
     }
 
     /// Where the solo table's rules board stands clear of `hands`: its own
-    /// place, or narrower, or lifted over them. `None`: there is no room.
+    /// place, narrower, lifted over them, or under the bets. `None`: there is
+    /// no room.
     /// (`hands`: their cards and the number on each, `labels::badge_room`.)
     pub fn board_clear(&self, hands: &[Rect]) -> Option<Rect> {
         let own = self.board_rect(false);
@@ -978,7 +979,24 @@ impl Places {
         }
         // The wider of the two: its words shrink with it.
         let fits = |area: &Rect| area.width() >= 125.0 && area.top() >= self.yb + self.pick(9.9, 7.9) && met(*area).is_empty();
-        [beside, lifted].into_iter().filter(fits).reduce(|a, b| if b.width() > a.width() { b } else { a })
+        let up = [beside, lifted].into_iter().filter(fits).reduce(|a, b| if b.width() > a.width() { b } else { a });
+        up.or_else(|| Some(self.board_low(own.size())).filter(|area| met(*area).is_empty()))
+    }
+
+    /// The rules board under the bets, over your buddy: where many hands leave
+    /// it no room beside the card box.
+    fn board_low(&self, size: Vec2) -> Rect {
+        let gap = self.pick(14.0, 9.0);
+        let (foot, buddy) = self.me(false);
+        let top = (self.spot + self.r + 2.0 * gap).min(foot.y - buddy - gap - size.y);
+        let keys = self.moves(&[Move::Double, Move::Split, Move::Surrender, Move::Stand]).iter().map(|k| k.right()).fold(self.cx, f32::max);
+        // In from the felt's round corner.
+        let edge = super::ice::long_outline(self, -8.0, 0.0);
+        let mut right = self.cx + self.rx - 18.0;
+        while right - size.x > keys + gap && !super::spot::inside(&edge, pos2(right, top + size.y)) {
+            right -= 4.0;
+        }
+        Rect::from_min_size(pos2(right - size.x, top), size)
     }
 
     /// What the rules board covers, in units. It keeps off the card box: with
