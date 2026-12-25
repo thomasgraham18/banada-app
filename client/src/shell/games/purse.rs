@@ -51,7 +51,7 @@ pub(super) const UNUSED: &str = "not used here";
 const PLAY_MONEY: &str = "Shells are play money: found and won here, never bought with real money.";
 /// The treats and how tall each stands beside the biggest.
 const TREATS: [(Treat, Sticker, f32, &str); 3] =
-    [(Treat::Sardine, Sticker::Sardine, 0.76, "sardine"), (Treat::Salmon, Sticker::Salmon, 0.88, "salmon"), (Treat::Jelly, Sticker::Jelly, 1.0, "jelly")];
+    [(Treat::Sardine, Sticker::Sardine, 1.0, "sardine"), (Treat::Salmon, Sticker::Salmon, 1.0, "salmon"), (Treat::Jelly, Sticker::Jelly, 1.0, "jelly")];
 
 fn shell_wide(tall: f32) -> f32 {
     Sticker::Shell.size().x / Sticker::Shell.size().y * tall

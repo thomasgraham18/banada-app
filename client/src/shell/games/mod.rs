@@ -746,10 +746,10 @@ impl Spot<'_> {
 fn picture_size(page: Page, narrow: bool) -> (f32, f32) {
     let wide_of = |what: Sticker, tall: f32| (tall, (what.size().x / what.size().y * tall).min(64.0));
     match page {
-        Page::Bricks => wide_of(Sticker::BrickStack, if narrow { 42.0 } else { 52.0 }),
-        Page::Pantry => wide_of(Sticker::TreatJarFull, if narrow { 42.0 } else { 52.0 }),
-        Page::GameNight => wide_of(Sticker::Igloo21, if narrow { 42.0 } else { 52.0 }),
-        _ => wide_of(Sticker::MarketStall, if narrow { 42.0 } else { 52.0 }),
+        Page::Bricks => wide_of(Sticker::IconBricks, if narrow { 42.0 } else { 52.0 }),
+        Page::Pantry => wide_of(Sticker::IconPantry, if narrow { 42.0 } else { 52.0 }),
+        Page::GameNight => wide_of(Sticker::IconGames, if narrow { 42.0 } else { 52.0 }),
+        _ => wide_of(Sticker::IconMarket, if narrow { 42.0 } else { 52.0 }),
     }
 }
 
@@ -835,9 +835,9 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
         let painter = ui.painter();
         let tint = Color32::WHITE.gamma_multiply(alpha);
         match page {
-            Page::Bricks => kit::sticker::paint_in(painter, kit::sticker::fitted(art, Sticker::BrickStack, 0.5), Sticker::BrickStack, sprite::Pose { alpha, ..Default::default() }),
+            Page::Bricks => kit::sticker::paint_in(painter, kit::sticker::fitted(art, Sticker::IconBricks, 0.5), Sticker::IconBricks, sprite::Pose { alpha, ..Default::default() }),
             Page::Pantry => pictures::pantry(painter, art, tint),
-            Page::GameNight => kit::sticker::paint_in(painter, kit::sticker::fitted(art, Sticker::Igloo21, 0.5), Sticker::Igloo21, sprite::Pose { alpha, ..Default::default() }),
+            Page::GameNight => kit::sticker::paint_in(painter, kit::sticker::fitted(art, Sticker::IconGames, 0.5), Sticker::IconGames, sprite::Pose { alpha, ..Default::default() }),
             _ => pictures::market(painter, art, tint),
         }
         if let Some(words) = &spot.words {

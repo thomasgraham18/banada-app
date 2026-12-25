@@ -13,6 +13,12 @@ Semantic Versioning.
 - **The Pantry is Nana Moss's stall:** a sign and awning of neon blocks over everyone, the treats in the counter, the jar and your buddy standing on it, and the tricks on a board beside them.
 - **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
 - Igloo 21: the Rules list the keys at the solo and friends' tables.
+- **No more sticker icons:** the signs, the games, the shops, Settings, the PC tools, the treats and every trophy are neon blocks now. Brick by Brick is the Banada cube.
+- **Your buddy by the Windows clock** looks out of an ice cube, so Banada is easier to spot there.
+- The small buttons at the foot of the sidebar are square outlines, like the start screen's, and light up in their own colour.
+
+### Fixed
+- **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
 
 ## [0.130.0] - 2026-12-24
 
