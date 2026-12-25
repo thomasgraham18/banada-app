@@ -670,13 +670,21 @@ impl FriendsTable {
         // friend.
         let rect = p.react();
         let (w, h) = (rect.width(), rect.height());
+        // One column straight up from the button: beside it lie Undo and Clear.
+        // A narrow, tall table has a friend up there, and room at its right.
+        let (gap, across) = (p.pick(4.0, 3.0), p.narrow() && p.tall());
+        let choice = |i: usize| {
+            let by = if across { vec2((w + gap) * (i % 2) as f32 + w + gap * 5.0, (h + gap) * ((i / 2) as f32 - 0.7)) } else { vec2(0.0, (i as f32 - 4.0) * (h + gap)) };
+            rect.translate(by)
+        };
         if self.reacting {
-            // It stands over your chips, on a panel of its own.
-            let up = 4.0 * (h + p.pick(4.0, 3.0));
-            let panel = p.area(Rect::from_min_max(rect.min - vec2(0.0, up), rect.max).expand(p.pick(9.0, 7.0)));
+            // They stand over what lies there, on a panel of their own.
+            let all = choice(0).union(choice(3));
+            let panel = p.area((if across { all } else { all.union(rect) }).expand(p.pick(9.0, 7.0)));
             ui.interact(panel, ui.scope_id().with("reactions"), Sense::click());
             ui.painter().rect(panel, p.len(12.0), egui::Color32::from_rgb(0x07, 0x0b, 0x1f), egui::Stroke::new(p.len(1.5), kit::pal::muted()), egui::StrokeKind::Inside);
-            let beside = ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|at| !panel.contains(at)));
+            let ours = panel.union(p.area(rect));
+            let beside = ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|at| !ours.contains(at)));
             if beside || rack::typed(ui, egui::Key::Escape) {
                 self.reacting = false;
                 ui.ctx().request_repaint();
@@ -690,11 +698,8 @@ impl FriendsTable {
             return;
         }
         let whats = [("Cheer", "Cheer", Emote::Cheer), ("Gasp", "Gasp", Emote::Gasp), ("Laugh", "Laugh", Emote::Laugh), ("Facepalm", "Oh no", Emote::Facepalm)];
-        // One column straight up from the button: beside it lie Undo and Clear.
         for (i, (name, face, what)) in whats.into_iter().enumerate() {
-            let step = h + p.pick(4.0, 3.0);
-            let choice = Rect::from_min_size(pos2(rect.left(), rect.top() - (4 - i) as f32 * step), vec2(w, h));
-            if rack::out_button(ui, p, choice, face, name, wait <= 0.0) {
+            if rack::out_button(ui, p, choice(i), face, name, wait <= 0.0) {
                 self.service.send(Ask::React { what });
                 (self.reacted, self.reacting) = (time, false);
                 ui.ctx().request_repaint();

@@ -87,6 +87,12 @@ Semantic Versioning.
 - Downloads: the "Downloaded before" list and the "Use Downloads folder" button. What you have now says "Downloaded" where it stands.
 
 ### Fixed
+- King's Bounty at Igloo 21 says what wins: two cards worth 10 each.
+- At the friends' Igloo 21 table, the reactions stand on a panel of their own, and Escape or a click beside it puts them away. In a tall window they no longer cover a friend.
+- Watching a full Igloo 21 table, the clock shows its seconds.
+- At Igloo 21 and Hold'em, a very large shell count stays on one line in the smallest window.
+- Hold'em's fire goes quiet when you leave a big win, and its Fair games link opens Hold'em's page.
+- A buddy can be called Cummings or Peniston.
 - The first-start questions and every block of ice are drawn in neon blocks, no more old sticker art.
 - The first-start questions and the three blocks of ice stand in the middle and grow with a big window.
 - At the smallest size, the lantern note, the bell's count and the shell total in the game room keep clear of their neighbours.

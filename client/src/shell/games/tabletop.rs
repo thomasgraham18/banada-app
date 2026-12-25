@@ -432,7 +432,8 @@ fn purse_sizes(stage: &Stage) -> purse::Sizes {
     let tall = stage.pick(20.0, 16.0);
     purse::Sizes {
         digits: mono(digits),
-        least: LEAST_LABEL + 2.0,
+        // One small line rather than two.
+        least: LEAST_LABEL,
         label: mono(stage.label(13.0)),
         spacing: stage.pick(0.12, 0.02),
         count: mono(tall * 0.62),
