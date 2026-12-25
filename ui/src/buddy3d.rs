@@ -951,8 +951,13 @@ fn head_whole(d: &Dressed, side: u32) -> Option<Vec<u8>> {
         // Drawn with room all round, to see how far it reaches.
         let (scale, foot) = head_place(&f, &stance, side as u32, room)?;
         let mut all = draw(&f, d, (Play::Idle, 0.0), [big; 2], scale * f.model.size, [foot[0] + pad as f32, foot[1] + pad as f32]);
-        // The round edge keeps to the head, however small that is drawn.
-        round_off_in(&mut all, big as u32, side as u32, side as f32 / 3.2 * 1.12 * 1.6 / room, shades(d.buddy.glow).0);
+        // A crab is little more than its face, and its claws hang on below it:
+        // all of it.
+        if d.buddy.species != Species::Crab {
+            // The round edge keeps to the head, however small that is drawn.
+            round_off_in(&mut all, big as u32, side as u32, side as f32 / 3.2 * 1.12 * 1.6 / room, shades(d.buddy.glow).0);
+            keep_joined(&mut all, big);
+        }
         let [left, top, right, bottom] = solid(&all, big)?;
         if (right - left).max(bottom - top) > side - 2 * margin && room < 4.0 {
             room *= 1.12;
@@ -1059,19 +1064,43 @@ fn round_off_in(pixels: &mut [u8], big: u32, side: u32, reach: f32, edge: Rgb) {
         if p[3] == 0 {
             continue;
         }
-        if y <= 0.0 {
-            // A wing or a tail behind it that the picture's side would cut.
-            if cut[usize::from(x > 0.0)] && x.abs() > reach {
+        // A wing or a tail behind it that the picture's side would cut.
+        let trimmed = cut[usize::from(x > 0.0)];
+        if y <= 0.0 && big == side {
+            if trimmed && x.abs() > reach {
                 *p = [0; 4];
             }
             continue;
         }
-        let far = x.hypot(y);
+        if y <= 0.0 && !trimmed {
+            continue;
+        }
+        // Over the middle the edge goes up more than it goes in: ears stay.
+        let far = x.hypot(if y > 0.0 { y } else { y * 0.45 });
         let ring = (far - reach * 0.93 + 0.5).clamp(0.0, 1.0) * f32::from(p[3]) / 255.0;
         let inside = (reach + 0.5 - far).clamp(0.0, 1.0);
         for (to, c) in p.iter_mut().zip([edge[0], edge[1], edge[2], 255]) {
             *to = ((f32::from(*to) * (1.0 - ring) + f32::from(c) * ring) * inside) as u8;
         }
+    }
+}
+
+/// Leaves only what hangs together with the middle of the picture: the tip of a
+/// tail far behind the head would float beside it.
+fn keep_joined(rgba: &mut [u8], wide: usize) {
+    let tall = rgba.len() / 4 / wide;
+    let mut kept = vec![false; wide * tall];
+    let mut next = vec![tall / 2 * wide + wide / 2];
+    while let Some(i) = next.pop() {
+        if kept[i] || rgba[i * 4 + 3] == 0 {
+            continue;
+        }
+        kept[i] = true;
+        let (x, y) = (i % wide, i / wide);
+        next.extend([(x > 0).then(|| i - 1), (x + 1 < wide).then_some(i + 1), (y > 0).then(|| i - wide), (y + 1 < tall).then_some(i + wide)].into_iter().flatten());
+    }
+    for (p, _) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(&kept).filter(|(_, kept)| !**kept) {
+        *p = [0; 4];
     }
 }
 

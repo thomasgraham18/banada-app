@@ -71,6 +71,8 @@ fn a_head_on_a_sign_is_never_cut_off() {
                 let Some(rgba) = head_whole(&d, SIDE as u32) else { continue };
                 let [left, top, right, bottom] = solid(&rgba, SIDE).unwrap();
                 assert!(left > 0 && top > 0 && right < SIDE && bottom < SIDE, "{species:?} {stage:?} {hat:?}: {left},{top} to {right},{bottom}");
+                // And no far tip of a tail makes it small.
+                assert!(right - left > SIDE / 2, "{species:?} {stage:?} {hat:?} is only {} wide", right - left);
             }
         }
     }

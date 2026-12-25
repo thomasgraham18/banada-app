@@ -70,6 +70,7 @@ Semantic Versioning.
 - Mr. Walrus's tour points more clearly: the Pantry keeps its tabs and your shells on screen, and no pointer lies over a key's letter or the bricks.
 - The questions before your egg hatches: the sun and moon no longer cover an hour's name, and the tilted cards keep apart.
 - Plinko's Auto key says Stop while it drops and Waiting at your floor.
+- On its sign a crab shows both claws, and no buddy's wing or tail is cut off straight.
 - The game room no longer offers Hold'em with a big Play before there is a table for you.
 - Holding or pointing at a chip, a crate, a treat or anything else you can pick up shows the hand, not Windows' four arrows.
 - At the two loudest volume settings a huge win could crackle. It stays clean now.
