@@ -95,6 +95,30 @@ fn hands_of_one_to_six_keep_apart_and_on_the_page() {
     }
 }
 
+/// Splits beside other places: up to six hands, no card or bet on another's,
+/// none off the table (#4, #7, #9, #13).
+#[test]
+fn split_hands_beside_other_places_keep_apart_and_on_the_table() {
+    let tables: [&[usize]; 8] = [&[1, 1, 0], &[2, 1, 1], &[1, 1, 1, 0], &[2, 1, 1, 1, 0], &[1, 1, 1, 1, 0, 0], &[2, 1, 1, 1, 1, 0], &[2, 2, 2, 2, 1, 0], &[2, 1, 0, 0, 0, 0]];
+    for p in rooms() {
+        for spots in tables {
+            for cards in [2, 3, 6] {
+                let mut things = Vec::new();
+                for hand in 0..spots.len() {
+                    let at = HandAt::of(spots, hand);
+                    let fan = (0..cards).map(|i| p.card(at, cards, i)).reduce(|a, b| a.union(b)).unwrap();
+                    assert!(fan.left() >= p.cx - p.rx && fan.right() <= p.cx + p.rx, "{spots:?} {cards}: {fan:?}");
+                    let chips = chips_at(&p, p.spot_at(Spot::Hand(at)), Width::BET);
+                    assert!(chips.left() >= p.cx - p.rx + p.rim && chips.right() <= p.cx + p.rx - p.rim, "{spots:?}: {chips:?}");
+                    things.push((format!("hand {hand} cards"), fan));
+                    things.push((format!("hand {hand} chips"), chips));
+                }
+                apart(&format!("{spots:?} {cards}"), &p, &things);
+            }
+        }
+    }
+}
+
 #[test]
 fn every_move_has_its_own_place_and_never_leaves_it() {
     for p in rooms() {
