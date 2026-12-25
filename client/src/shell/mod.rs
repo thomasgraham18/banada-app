@@ -1350,6 +1350,7 @@ impl eframe::App for App {
         let at_table = !self.hidden && (matches!(self.page, Page::Holdem | Page::Plinko) || (at_igloo && !igloo_sound::has_song()));
         table_music::tick(ctx, music.filter(|_| at_table));
         let room = (looking && !s.skip_room_sound).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
+        igloo_sound::talk(voices::talking(ctx.input(|i| i.time)));
         let shown = at_igloo && ctx.input(|i| i.viewport().minimized != Some(true));
         igloo_sound::tick(ctx, shown.then_some(igloo_sound::Want { song: music, room, hits: card_notch }));
         let notch = (looking && !s.skip_voices).then(|| s.voice_volume.unwrap_or(card_sounds::USUAL_NOTCH));

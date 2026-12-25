@@ -39,8 +39,10 @@ Semantic Versioning.
 - The game room's list of games is now a board: each game says who is there or waiting when someone is, and its block moves when you point at it.
 - **Build on the Minecraft island** while the pack downloads: left click breaks a block, right click places it, middle click picks one. The igloo made room, and the trees, flag and fire are blocks too.
 - **Banada's own click:** buttons now make a key click of our own, made in code.
+- **Sound is balanced at Igloo 21:** Mr. Walrus's voice comes through clearly over the song, and sleepy buddies really whisper.
 
 ### Fixed
+- At the two loudest volume settings a huge win could crackle. It stays clean now.
 - A buddy could go missing after the window was resized; it stays now.
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
 - The sharp crack in Igloo 21's room sound and in the campfire on Home is gone. The rest of the fire sounds as it did.

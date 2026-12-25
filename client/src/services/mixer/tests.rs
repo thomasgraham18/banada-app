@@ -214,13 +214,45 @@ fn the_limiter_is_the_pages() {
 fn nothing_goes_over_full_scale() {
     let mut mixer = Mixer::new(1);
     mixer.give("land-huge", flat(i16::MAX, 2000));
-    mixer.set(Levels { hits: Some(1.0 / 0.45), ..loud() });
+    mixer.set(Levels { hits: Some(0.8 / 0.45), ..loud() });
     for i in 0..20 {
         mixer.hit(Hit::Land(3), i * 37);
     }
     let out = left(&mut mixer, 4000);
-    assert!(out.iter().all(|s| s.abs() <= 1.0));
-    assert!(out.iter().any(|s| s.abs() > 0.8));
+    // Turned down to the ceiling, and not cut off flat there.
+    let most = highest(0.8 / 0.45);
+    assert!(out.iter().all(|s| s.abs() <= most + 1e-4), "{most}");
+    assert!(out.iter().any(|s| s.abs() > most * 0.8));
+}
+
+#[test]
+fn a_ceiling_is_there_in_time_and_leaves_the_rest_alone() {
+    let mut ceiling = Ceiling::new();
+    let sound: Vec<f32> = (0..4000).map(|i| if i % 1000 == 500 { 1.6 } else { 0.4 * (i as f32 * 0.05).sin() }).collect();
+    let out: Vec<f32> = sound.iter().map(|&s| ceiling.next([s; 2], 0.8)[0]).collect();
+    assert!(out.iter().all(|s| s.abs() <= 0.8001));
+    // Up to the first peak's coming it is the sound itself, only later.
+    let late = CEILING as usize;
+    assert_eq!(out[late..500], sound[..500 - late]);
+    // At the usual volume the approved mix never meets it.
+    assert_eq!(highest(1.0), HIGHEST);
+}
+
+#[test]
+fn the_song_gives_way_to_a_voice_and_a_hush_stays_a_hush() {
+    let mut mixer = Mixer::new(1);
+    mixer.give("room", flat(8000, 50_000));
+    mixer.set(loud());
+    let level = |mixer: &mut Mixer| left(mixer, frames(3.0)).last().copied().unwrap();
+    let alone = level(&mut mixer);
+    mixer.talk(true);
+    let under = level(&mut mixer);
+    assert!((under / alone - ASIDE).abs() < 0.03, "{under} {alone}");
+    mixer.bed(0.1, 0.5);
+    assert!((level(&mut mixer) / alone - 0.1).abs() < 0.02);
+    mixer.talk(false);
+    mixer.bed(1.0, 0.5);
+    assert!((level(&mut mixer) / alone - 1.0).abs() < 0.02);
 }
 
 #[test]
