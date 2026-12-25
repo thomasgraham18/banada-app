@@ -131,3 +131,109 @@ fn what_is_written_at_the_top_keeps_clear_of_his_cards() {
         assert!(p.ask().right() <= p.cx && p.bubble().0.x >= p.cx);
     }
 }
+
+/// The app's own room at the six window sizes it is checked at, and the tall
+/// half-screen one.
+fn windows() -> impl Iterator<Item = (bool, Places)> {
+    let sizes = [(960.0, 660.0), (1280.0, 720.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0), (960.0, 1200.0), (830.0, 660.0), (1000.0, 1400.0), (1280.0, 800.0)];
+    sizes.into_iter().flat_map(|(w, h): (f32, f32)| {
+        let room = Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0));
+        [(false, Places::long(room)), (true, Places::friends(room))]
+    })
+}
+
+fn meet(a: Rect, b: Rect) -> bool {
+    let both = a.intersect(b);
+    both.width() > 0.5 && both.height() > 0.5
+}
+
+/// A hand's cards with the total on the last one's corner.
+fn with_total(p: &Places, at: HandAt, n: usize) -> [Rect; 2] {
+    let fan = p.hand_fan(at, n);
+    let cards = (0..n).map(|i| fan.rect(i)).reduce(|a, b| a.union(b)).unwrap();
+    let (w, h) = p.pick((44.0, 28.0), (36.0, 22.0));
+    [cards, Rect::from_center_size(pos2(fan.x0 + fan.all() - p.pick(3.0, 2.0), fan.top + p.pick(2.0, 1.0)), vec2(w, h))]
+}
+
+#[test]
+fn nothing_lies_on_the_card_box_the_rules_board_or_the_discard_tray() {
+    let mut found = Vec::new();
+    for (friends, p) in windows() {
+        let size = format!("{}x{}{}", p.rect.width(), p.rect.height() + 36.0, if friends { " friends" } else { "" });
+        let (shoe, board) = (crate::shell::games::full_table::shoe::bounds(&p), p.board_rect(friends));
+        if meet(shoe, board) {
+            found.push(format!("{size}: board {board:?} on box {shoe:?}"));
+        }
+        if !p.page().contains_rect(board) {
+            found.push(format!("{size}: board {board:?} off the page"));
+        }
+        let tray = crate::shell::games::full_table::sweep::covered(&p);
+        if friends {
+            if meet(tray, board) {
+                found.push(format!("{size}: tray {tray:?} on board {board:?}"));
+            }
+            // The far seats' hands and totals.
+            for i in [1, 2] {
+                let at = p.seat(i).cards;
+                let (w, h) = p.pick((60.0, 70.0), (44.0, 50.0));
+                let total = Rect::from_min_size(pos2(at.x - w / 2.0, at.y - p.pick(14.0, 11.0)), vec2(w + p.pick(18.0, 14.0), h));
+                for (what, r) in [("board", board), ("box", shoe)] {
+                    if meet(total, r) {
+                        found.push(format!("{size}: seat {i} {total:?} on {what} {r:?}"));
+                    }
+                }
+            }
+        } else {
+            // By the place each hand stands at: one alone, three places, a
+            // split into four, and the left place split.
+            let tables: [&[usize]; 5] = [&[1], &[0, 1, 2], &[1, 1, 1, 1], &[0, 0, 1, 2], &[0, 1, 2, 2]];
+            for spots in tables {
+                for (hand, cards) in (0..spots.len()).flat_map(|h| (2..=6).map(move |n| (h, n))) {
+                    for r in with_total(&p, HandAt::of(spots, hand), cards) {
+                        if meet(r, tray) {
+                            found.push(format!("{size} {spots:?}: hand {hand} of {cards} cards {r:?} on the pile {tray:?}"));
+                        }
+                    }
+                }
+            }
+            // The side bets of the place beside the board.
+            for i in 0..3 {
+                let tab = Rect::from_center_size(p.tab(Place::Right, i), vec2(p.r, p.r * 0.6));
+                if meet(tab, board) {
+                    found.push(format!("{size}: right tab {i} {tab:?} on board {board:?}"));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+/// Nothing stands on the rim (the outline round the felt).
+#[test]
+fn buddies_and_their_names_stand_on_the_felt() {
+    let mut found = Vec::new();
+    for (friends, p) in windows() {
+        let size = format!("{}x{}{}", p.rect.width(), p.rect.height() + 36.0, if friends { " friends" } else { "" });
+        let edge = crate::shell::games::full_table::ice::long_outline(&p, -2.0, 0.0);
+        let mut things = Vec::new();
+        let (foot, b) = p.me(friends);
+        things.push(("you".to_owned(), Rect::from_min_max(pos2(foot.x - b * 0.4, foot.y - b), pos2(foot.x + b * 0.4, foot.y))));
+        if friends {
+            for i in 0..4 {
+                // The buddy, and the name and what goes on under it.
+                let (foot, b) = p.seat_buddy(i);
+                let under = p.pick(40.0, 28.0);
+                things.push((format!("friend {i}"), Rect::from_min_max(pos2(foot.x - b * 0.4, foot.y - b), pos2(foot.x + b * 0.4, foot.y + under))));
+            }
+        }
+        for (name, r) in things {
+            for c in [r.left_top(), r.right_top(), r.left_bottom(), r.right_bottom()] {
+                if !crate::shell::games::full_table::spot::inside(&edge, c) {
+                    found.push(format!("{size}: {name} {r:?} on the rim at {c:?}"));
+                    break;
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}

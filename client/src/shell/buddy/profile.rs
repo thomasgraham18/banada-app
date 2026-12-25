@@ -100,8 +100,10 @@ pub(in crate::shell) enum Foot {
 }
 
 pub(in crate::shell) struct OwnFoot {
-    /// The level the button buys, and its price; `None`: at the top.
+    /// The level the button buys.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub level: u32,
+    /// Its price; `None`: at the top.
     pub price: Option<Shells>,
     pub affordable: bool,
     /// How many the purse buys at once, and what they cost together.
