@@ -55,10 +55,12 @@ fn every_page_keeps_its_order() {
             let taps = loudest(taps);
             assert!((-37.0..=-31.0).contains(&taps), "{name}: a click is {taps:.1}");
         }
-        for toys in ["bricks", "plinko", "island", "cards"] {
+        for (toys, most) in [("bricks", -16.0), ("island", -16.0), ("cards", -16.0), ("plinko", -12.0)] {
             if let Some(toys) = page.get(toys).filter(|t| peak(t) > -90.0) {
                 let loud = loudest(toys);
-                assert!((-27.0..=-16.0).contains(&loud), "{name}: what you do is {loud:.1}");
+                // A hundred chips are Plinko's own big win, as loud as on the
+                // page Thomas approved.
+                assert!((-27.0..=most).contains(&loud), "{name}: what you do is {loud:.1}");
                 if let Some(music) = page.get("music") {
                     let under = overall(toys) - overall(music);
                     assert!(under >= 4.0, "{name}: the music is only {under:.1} under what you do");

@@ -79,9 +79,11 @@ pub fn play(scene: Scene, notch: u8) -> Page {
         band.render(&mut vec![0.0; 2 * mixer::frames(9.0) as usize]);
     }
     let mut talking = Vec::new();
+    let mut plinko = plinko_sounds::Tape::at(notch);
     tape::start();
     for frame in 0..(secs * 60.0) as usize {
         let now = frame as f64 / 60.0;
+        let mut falls = Vec::new();
         let input = egui::RawInput { time: Some(now), focused: true, ..Default::default() };
         let mut drawn = ctx.run_ui(input, |ui| {
             let ctx = ui.ctx();
@@ -94,7 +96,7 @@ pub fn play(scene: Scene, notch: u8) -> Page {
                     Do::Click => buttons(ctx),
                     Do::Say(who, line) => voices::say(who, line, now),
                     Do::Brick(cue) => brick_sounds::play(cue),
-                    Do::Plinko(cue) => plinko_sounds::play(cue),
+                    Do::Plinko(cue) => falls.push((cue, 0.0)),
                     Do::Block(heard) => island_sounds::play(heard, now),
                     Do::Hit(hit) => band.iter_mut().for_each(|b| b.hit(hit, b.now())),
                     Do::Bed(level, secs) => band.iter_mut().for_each(|b| b.bed(level, secs)),
@@ -116,15 +118,15 @@ pub fn play(scene: Scene, notch: u8) -> Page {
             brick_sounds::tick(ctx, notch);
             tape::at(now, "island");
             island_sounds::tick(ctx, notch);
-            tape::at(now, "plinko");
-            plinko_sounds::crowd(crowd);
-            plinko_sounds::tick(ctx, notch);
             tape::at(now, "place");
             place_sounds::tick(ctx, notch);
             tape::at(now, "voice");
             voices::tick(ctx, notch, true);
         });
         drawn.textures_delta.clear();
+        if crowd > 0 {
+            plinko.frame(now, crowd, &falls);
+        }
         talking.push(voices::talking(now));
         if let Some(band) = &mut band {
             band.talk(voices::talking(now));
@@ -135,6 +137,9 @@ pub fn play(scene: Scene, notch: u8) -> Page {
     }
     tape::at(secs, "end");
     let mut heard = tape::take().buses;
+    if crowd > 0 {
+        heard.insert("plinko", plinko.out.as_chunks::<2>().0.to_vec());
+    }
     if band.is_some() {
         heard.insert("igloo", mixed);
     }
