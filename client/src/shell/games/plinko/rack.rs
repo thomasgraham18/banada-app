@@ -213,7 +213,7 @@ impl Rack {
         let cap = key.paint(ui, u, &response, Id::unique(("plinko-key", letter)));
         let ink = if on { Color32::WHITE } else { hex(color) };
         let size = super::brush::font_size(&brush.lay, 15.0 * grown);
-        let galley = brush.painter.layout_job(kit::spaced_job(&words.to_uppercase(), mono(size), ink, 0.07));
+        let galley = brush.painter.layout_job(kit::spaced_job(&logic::capitals(words), mono(size), ink, 0.07));
         brush.painter.galley(cap.center() - galley.size() / 2.0, galley, ink);
         // On the key's corner, a little outside it.
         self.letter(brush, cap.min + vec2(7.0, 1.0) * u, letter, ink, u);

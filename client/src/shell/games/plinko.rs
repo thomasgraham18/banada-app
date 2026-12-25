@@ -327,11 +327,7 @@ impl Plinko {
         seen.shells = logic::shown(&seen, self.board.held());
         let stage = Stage::new(ui.ctx(), area);
         let mut also = vec![if desk.settings.get().skip_card_sounds { "Sound off" } else { "Sound on" }];
-        // In a narrower window the long words would lie on the arch.
-        let narrow = area.width() < 1340.0;
-        // In the smallest there is no room for it: Settings has it too.
-        let room = if area.width() < 1040.0 { &[] } else { tabletop::room_sound(desk.settings) };
-        also.extend(room.iter().map(|&name| if narrow { tabletop::brief_of(name) } else { name }));
+        also.extend(tabletop::room_sound(desk.settings));
         let row = TopRow {
             title: "Plinko",
             modes: &[],
@@ -348,7 +344,12 @@ impl Plinko {
         let mut over = ui.new_child(egui::UiBuilder::new().id_salt("plinko-top").max_rect(shaken));
         over.set_clip_rect(area);
         over.multiply_opacity(alpha);
-        match tabletop::top_row_bare(&mut over, &stage, &row, desk.moves) {
+        // The arch, as wide as it is where the keys end.
+        let arch = lay.rect(lay.arch());
+        let (round, up) = (arch.width() / 2.0, arch.bottom() - tabletop::row_foot(&stage, shaken.top()));
+        let half = if up < round { (round * round - up.max(0.0).powi(2)).sqrt() + 5.0 } else { f32::NEG_INFINITY };
+        let door = [arch.center().x - half, arch.center().x + half];
+        match tabletop::top_row_beside(&mut over, &stage, &row, desk.moves, door) {
             Some(Top::AllGames) => return Some(Nav::Go(Page::GameNight)),
             Some(Top::Right) => self.rules = !self.rules,
             Some(Top::Also(1)) => tabletop::turn_room_sound(desk.settings),

@@ -10,7 +10,10 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- At Igloo 21, Double, Split and Surrender each keep their own place and only show when you can use them.
+- At Igloo 21, split hands beside other places share one row, so none lies over another, off the table or in your chips.
 - At Igloo 21's friends' table you get your full time to bet, even when a friend bets the moment a round ends.
+- **A mitten for a mouse:** it points, opens over anything you can pick up and closes when you hold it. Settings > Look turns it off.
 - At Igloo 21's friends' table, Place your bet waits until the last round's cards are swept away.
 - Playing Igloo 21 by the book now says what it paid, quietly under your shells.
 - Your chip stack no longer turns all one colour at some purse sizes.
@@ -73,6 +76,7 @@ Semantic Versioning.
 - Mr. Walrus's tour points more clearly: the Pantry keeps its tabs and your shells on screen, and no pointer lies over a key's letter or the bricks.
 - The questions before your egg hatches: the sun and moon no longer cover an hour's name, and the tilted cards keep apart.
 - Plinko's Auto key says Stop while it drops and Waiting at your floor.
+- The Minecraft sign that lights up after your buddy hatches always says something: how long the download takes, that it looks for the list, or Try again.
 - On its sign a buddy shows its whole head: a hare's hanging ear, wide horns, and both of a crab's claws.
 - The game room no longer offers Hold'em with a big Play before there is a table for you.
 - Holding or pointing at a chip, a crate, a treat or anything else you can pick up shows the hand, not Windows' four arrows.

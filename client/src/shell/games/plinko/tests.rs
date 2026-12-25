@@ -334,6 +334,7 @@ fn typed_amounts_are_exact() {
     assert_eq!(logic::floor_words(huge), "3 quadrillion");
     assert_eq!(logic::typed(&logic::floor_words(Shells::pow10(30))), Some(Shells::pow10(30)));
     assert_eq!([logic::brief(4_035), logic::brief(12_500), logic::brief(1_250_000)], ["4,035", "12K", "1.2M"]);
+    assert_eq!([logic::capitals("Drop 18.4Qi"), logic::capitals("40 left")], ["DROP 18.4Qi", "40 LEFT"]);
     assert_eq!([logic::brief(4_000_000_000_000), logic::brief(u64::MAX)], ["4T", "18.4Qi"]);
 }
 
@@ -434,6 +435,43 @@ fn the_page_drops_and_leaves() {
     page.left(&mut igloo);
     assert_eq!(igloo.get().shells, real);
     assert!(page.board.held().is_zero() && page.board.air() == 0);
+}
+
+/// The keys of the top row stand beside Mr. Walrus's arch, however long the
+/// purse is.
+#[test]
+fn no_key_lies_on_the_arch() {
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    ctx.enable_accesskit();
+    let (mut settings, mut notes, mut time) = (settings(), Notifications::default(), 0.0);
+    for shells in [250_000u64.into(), 92_600_004u64.into(), 999_999_999_999u64.into(), Shells::pow10(40).times(888)] {
+        let mut igloo = Igloo::open(None, "test");
+        igloo.update(|s| (*s, s.shells) = (purse(1), shells));
+        for (w, h) in WINDOWS.into_iter().chain([(700.0, 1100.0)]) {
+            let mut page = Plinko::default();
+            let mut keys = Vec::new();
+            for _ in 0..3 {
+                time += 1.0;
+                let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0))), time: Some(time), focused: true, ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut Default::default() };
+                    page.show(ui, &mut desk);
+                });
+                out.textures_delta.clear();
+                keys = out.platform_output.accesskit_update.expect("it is on").nodes.into_iter().filter(|(_, n)| n.label().is_some_and(|l| l.starts_with("Sound o") || l == "Rules")).filter_map(|(_, n)| n.bounds()).collect();
+            }
+            assert_eq!(keys.len(), 2);
+            let lay = page.lay.expect("drawn");
+            let arch = lay.rect(lay.arch());
+            let foot = pos2(arch.center().x, arch.bottom());
+            for key in keys {
+                let near = foot.distance(pos2(key.x0 as f32, key.y1 as f32));
+                assert!(near > arch.width() / 2.0 + 2.0, "{w}x{h}, {} shells: a key {} into the arch", shells.words(), arch.width() / 2.0 - near);
+                assert!(key.x1 < f64::from(w), "{w}x{h}: {key:?} leaves the window");
+            }
+        }
+    }
 }
 
 /// A number typed into "At once" is taken, and its digits and letters pick no

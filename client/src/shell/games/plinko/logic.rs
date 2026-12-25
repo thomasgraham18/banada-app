@@ -201,6 +201,12 @@ pub fn brief(n: u64) -> String {
     }
 }
 
+/// A key's words in capitals. A number keeps its letters: "DROP 18.4Qi".
+pub fn capitals(words: &str) -> String {
+    let word = |word: &str| if word.starts_with(|c: char| c.is_ascii_digit()) { word.to_owned() } else { word.to_uppercase() };
+    words.split(' ').map(word).collect::<Vec<_>>().join(" ")
+}
+
 /// Every digit, with commas.
 pub fn commas(amount: Shells) -> String {
     let digits = amount.to_string();
