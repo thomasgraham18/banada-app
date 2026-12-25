@@ -396,7 +396,7 @@ impl Bets {
         self.history.clear();
         self.on = Default::default();
         self.unit = Some(unit);
-        self.last = MIDDLE;
+        (self.last, self.cursor) = (MIDDLE, MIDDLE);
         self.meant = None;
     }
 
