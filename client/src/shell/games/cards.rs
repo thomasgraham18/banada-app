@@ -556,7 +556,7 @@ impl Cards {
         // The full tables draw their own room, and the row goes over them: a
         // wall drawn now would lie across their felt.
         let line = stage.raised(ui.max_rect().top()).at(0.0, stage.pick(44.0, 23.0)).y;
-        let door = crate::shell::games::full_table::ice::door_reach(&Places::long(ui.max_rect()), line);
+        let door = crate::shell::games::full_table::ice::door_reach(&crate::shell::games::full_table::Places::long(ui.max_rect()), line);
         let pressed = match mode {
             Mode::Solo | Mode::Friends => tabletop::top_row_beside(ui, stage, &row, desk.moves, door),
             Mode::Today if self.daily.on_ice(desk.settings.get()) => tabletop::top_row_beside(ui, stage, &row, desk.moves, door),
