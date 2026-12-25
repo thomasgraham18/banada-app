@@ -15,7 +15,7 @@ Semantic Versioning.
 - In very tall, narrow windows your chip stack stands up the left, not along the bottom.
 - Your chip stack no longer stands under the left hand's bets.
 - A bought deck shows on the card box, and its covered cards keep a whole suit.
-- The standard chips' big one is matte black with red.
+- The big chip is matte black in every chip set, each in its own design.
 - At Igloo 21's friends' table your chip stack is a proper stack up the left again.
 - At Igloo 21: hands waiting their turn are darker instead of see-through, Left reaches the empty left place, and the table says what is left for another hand.
 - At Igloo 21, Mr. Walrus's slow card turn is saved for rounds that could go either way, and he only sometimes peeks under his hidden card.
