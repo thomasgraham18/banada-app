@@ -146,7 +146,7 @@ pub fn show(ui: &mut egui::Ui, size: Size) -> Option<usize> {
 }
 
 /// The credit that CC BY 4.0 asks for (`services::table_music`).
-const MUSIC: &str = "Card table music: \"Lobby Time\", \"George Street Shuffle\" and \"Bossa Antigua\" by Kevin MacLeod \
+const MUSIC: &str = "Background and card table music: \"Lobby Time\", \"George Street Shuffle\" and \"Bossa Antigua\" by Kevin MacLeod \
                      (incompetech.com), licensed under Creative Commons Attribution 4.0 \
                      (https://creativecommons.org/licenses/by/4.0/). Trimmed to loop and volume-levelled.";
 

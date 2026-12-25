@@ -21,6 +21,7 @@ Semantic Versioning.
 - **A blackjack's cards glow** gold at Igloo 21 while the chips burst.
 - **Plinko** in Mr. Walrus's game room: drop a chip down the ice and it pays by the slot it lands in, up to 100 times the chip. Every drop helps fill his arch, which pours free chips. Fair games shows the odds of every slot.
 - Downloads shows a picture or the first lines of a text file before you fetch it, and marks what was put up in the last week. Banada Admin makes these when it publishes.
+- **Background music:** the quiet Kevin MacLeod tracks now play around the whole of Banada, with a neon **Music** key at the top to pause them (remembered) and a switch under Settings > Sound. Igloo 21's own song and Polar Pulse take over on their pages, and it stops while anything else plays or the window isn't in front.
 
 ### Changed
 - **The Snow Market looks new:** six tabs over a night scene, where whatever you pick stands beside your igloo before you buy it. Card decks and chips are together under Games, and everything the village does together is under Together.
@@ -51,13 +52,12 @@ Semantic Versioning.
 
 ### Removed
 - Downloads: the "Downloaded before" list and the "Use Downloads folder" button. What you have now says "Downloaded" where it stands.
+- The bar across the top writes every place's name in every window, the smallest one too.
 
 ### Fixed
 - At the two loudest volume settings a huge win could crackle. It stays clean now.
 - A buddy could go missing after the window was resized; it stays now.
 - The bar across the top writes every place's name in every window, the smallest one too.
-
-### Fixed
 - A buddy's ribbon aura no longer ends in a straight edge beside its face.
 - On Home, what your buddy says no longer lies over a name, a sign or a face.
 - On Home, names no longer cover the weather vane, the chimney or the star on a roof.
@@ -76,14 +76,13 @@ Semantic Versioning.
 - Igloo 21 friends' table: your buddy, its words and the React button keep clear of the rim and of the friend beside you.
 - Igloo 21: in some window sizes the discard pile, the card box, the rules and the friends' totals no longer lie over each other, and Bounty stays inside its arc.
 - Igloo 21: your buddy and the friends' words stay off the table's rim, the room's lines no longer cross the friends' felt, and a huge purse stays on one line in a narrow window.
-
-### Fixed
 - Igloo 21: your own chip stack stays on the felt round the table's curved corners.
 - Igloo 21: the colours in your chip stack are mixed instead of lying in rows.
 - Igloo 21: the key letters on Hit, Stand, Double, Split, Surrender and insurance sit on the button's corner.
 - Igloo 21: with a pair dealt, Double, Split and Surrender no longer cover the key letters on Hit and Stand.
 - Igloo 21: in some window sizes the discard pile, the card box, the rules and the friends' totals no longer lie over each other, and Bounty stays inside its arc.
 - Igloo 21: your buddy and the friends' words stay off the table's rim, the room's lines no longer cross the friends' felt, and a huge purse stays on one line in a narrow window.
+- A buddy's ribbon aura no longer ends in a straight edge beside its face.
 
 ## [0.130.0] - 2026-12-24
 
