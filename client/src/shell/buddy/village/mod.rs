@@ -246,7 +246,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     }
     if let Some(me) = places.first().filter(|_| first == 1) {
         let name = stage.home_name(igloo.uses(Item::PaperStar));
-        let line = home_line(me, &settings.get().buddy.name, awake);
+        let line = home_line(me, &settings.get().buddy.name, awake, igloo.uses(Item::Campfire));
         in_village.push(friends::add_you(&mut stage, &painter, 0, me, name, line));
     }
     let home = stage.home_rect();
@@ -337,14 +337,15 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
 }
 
 /// The line under "Your place".
-fn home_line(me: &lineup::Place, buddy: &str, awake: bool) -> String {
+fn home_line(me: &lineup::Place, buddy: &str, awake: bool, fire: bool) -> String {
     if let Some(cocoa) = lineup::cocoa_line(&me.cocoa) {
         return cocoa;
     }
-    match (&me.song, awake) {
-        (Some(song), _) => format!("Listening to {}", song.title),
-        (None, true) => format!("{buddy} has the fire going"),
-        (None, false) => format!("{buddy} is at home"),
+    match (&me.song, awake, fire) {
+        (Some(song), ..) => format!("Listening to {}", song.title),
+        (None, true, true) => format!("{buddy} has the fire going"),
+        (None, true, false) => format!("{buddy} is up and about"),
+        (None, false, _) => format!("{buddy} is at home"),
     }
 }
 
