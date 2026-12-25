@@ -67,7 +67,11 @@ struct Kitchen {
 }
 
 /// Over Nana Moss's head, for what she says.
-const BUBBLE: f32 = 172.0;
+const BUBBLE: f32 = 206.0;
+/// Between what she says and her horns.
+const OVER_HORNS: f32 = 48.0;
+/// How far down a small page goes under the line.
+const UNDER_LINE: f32 = 660.0;
 /// Between Nana Moss's middle and the buddy's there must be this much, at the
 /// usual size, or a long tail lies across her.
 const ROOM: f32 = 570.0;
@@ -79,8 +83,10 @@ impl Kitchen {
         let (size, small) = (sheet.size, sheet.arrangement == Arrangement::Small);
         let width = size.x;
         if small {
-            let stall = stall::Stall { small, width, line: 610.0, sign: (98.0, 108.0), counter: 0.0 };
-            let grown = ((stall.line - stall.roof() - BUBBLE) / FIGURE).min(width * 0.36 / ROOM).min(0.75);
+            // A tall window has a taller stall, not an empty foot.
+            let spare = (sheet.shown - 610.0 - UNDER_LINE).clamp(0.0, 460.0);
+            let stall = stall::Stall { small, width, line: 610.0 + spare, sign: (98.0, 108.0 + spare * 0.12), counter: 0.0 };
+            let grown = ((stall.line - stall.roof() - BUBBLE) / FIGURE).min(width * 0.36 / ROOM).min(1.0);
             return Kitchen { stall, grown, nana: width * 0.17, buddy: width * 0.53, jar: width * 0.84, board: None };
         }
         // The line and the sign stand where the approved drawing has them. It
@@ -171,7 +177,7 @@ impl Pantry {
         let (sign, high) = stall.sign;
         // The words shrink with a sign that is lower than 176 units.
         let tight = (high / 176.0).min(1.0);
-        let (title, words_at, size, said) = if small { (sign + 38.0, sign + 88.0, 48.0, 22.0) } else { (sign + 66.0 * tight, sign + 142.0 * tight, 82.0 * tight, 29.0 * tight) };
+        let (title, words_at, size, said) = if small { (sign + high * 0.36, sign + high * 0.81, high * 0.44, 22.0) } else { (sign + 66.0 * tight, sign + 142.0 * tight, 82.0 * tight, 29.0 * tight) };
         debug_assert!(words_at < sign + high);
         title_of(ui, fit, width / 2.0, title, size, width - 40.0, "What's for dinner?");
         let words = self.says.clone().unwrap_or_else(|| format!("{} watches your hands.", desk.name()));
@@ -179,6 +185,9 @@ impl Pantry {
         let roof = stall.roof();
         if !small {
             stall::lantern(&painter, fit, width * 0.62, roof, roof + 56.0, 1.0);
+        } else if line - roof > 620.0 {
+            // A tall stall has room for one on a long cord.
+            stall::lantern(&painter, fit, width * 0.66, roof, roof + (line - roof) * 0.24, 1.6);
         }
         // The counter is filled in once the treats say how far down they reach.
         let counter = painter.add(egui::Shape::Noop);
@@ -198,10 +207,10 @@ impl Pantry {
         let (bubble_w, words_size) = if small { ((width * 0.36).min(380.0), 19.0) } else { (540.0, 26.0) };
         let tall = fit.bubble_height(&painter, bubble_w, words_size, "Nana Moss", &nana);
         // A long line in a low stall: she stands a little smaller under it.
-        let hers = grown.min((nana_foot - (roof - 4.0) - tall - 30.0) / FIGURE);
+        let hers = grown.min((nana_foot - (roof + 8.0) - tall - OVER_HORNS) / FIGURE);
         igloo_art::paint_nana(&painter, time, moves, fit.pos(at.nana, nana_foot), fit.len(23.0 * hers));
-        let top = (nana_foot - FIGURE * hers - 30.0 - tall).max(roof - 4.0);
-        let left = (at.nana - bubble_w * 0.44).max(stall.post());
+        let top = (nana_foot - FIGURE * hers - OVER_HORNS - tall).max(roof + 8.0);
+        let left = (at.nana - bubble_w * 0.44).max(stall.post() * 1.3 + 14.0);
         let bubble = fit.bubble(&painter, left, top, bubble_w, words_size, kit::pal::amber(), Tail::Down(((at.nana - left) / bubble_w).clamp(0.1, 0.9)), "Nana Moss", &nana);
         let heard = ui.interact(bubble, ui.scope_id().with("nana-says"), Sense::hover());
         heard.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Nana Moss: {nana}")));

@@ -60,7 +60,7 @@ impl Pantry {
             bays[i] = (x - 10.0, each + 20.0);
             end = end.max(self.treat(ui, fit, desk, treat, Rect::from_min_size(pos2(x, line + 30.0), vec2(each, 0.0)), small, lit == Some(treat), stand));
         }
-        let foot = (end + 32.0).max(line + stall.counter);
+        let foot = (end + if small { 22.0 } else { 32.0 }).max(line + stall.counter);
         ui.painter().set(counter, egui::Shape::Vec(stall.counter(fit, foot, bays)));
 
         let save = desk.igloo.get();
@@ -145,7 +145,7 @@ impl Pantry {
         // Small: the buttons take the bay's whole width, under the picture too,
         // and the words run to three lines in some bays, so all keep that room.
         // Room over the keys while the tour points at Feed.
-        let over = if small { 22.0 } else { OVER_KEYS };
+        let over = if small { 32.0 } else { OVER_KEYS };
         let buttons = top + 42.0 + more.max(if small { 56.0 } else { 30.0 }) + over + arrow(ui, fit);
         let (left, wide) = if small { (x, place.width()) } else { (left, wide) };
         let mut own = ui.new_child(egui::UiBuilder::new().id_salt(treat.label()).max_rect(ui.max_rect()));
