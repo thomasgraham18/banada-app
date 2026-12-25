@@ -200,7 +200,7 @@ pub mod fake {
                     seats[i].past_bet = bet;
                     seats[i].gain = Some(if won { i64::from(bet) } else { -i64::from(bet) });
                 }
-                answer.owed = vec![Settled { round: DONE, staked: BET, back: 2 * BET, bonus, at: 0 }];
+                answer.owed = vec![Settled { round: DONE, staked: BET, back: 2 * BET, bonus, at: 0, staked_halves: 0, back_halves: 0 }];
             }
             // A big win, as his turn begins: nobody has bet on the next
             // round, so its clock isn't running.
@@ -264,7 +264,7 @@ pub mod fake {
             let mine = &answer.seats[2];
             let staked = mine.hands.iter().map(|h| if h.doubled { 400 } else { 200 }).sum::<u32>() + mine.sides.iter().map(|s| s.chips).sum::<u32>();
             let back = u32::try_from(i64::from(staked) + mine.gain.unwrap_or(0)).unwrap_or(0);
-            answer.owed = vec![Settled { round: DONE, staked, back, bonus: false, at: 0 }];
+            answer.owed = vec![Settled { round: DONE, staked, back, bonus: false, at: 0, staked_halves: 0, back_halves: 0 }];
         }
         answer
     }
@@ -380,7 +380,7 @@ mod tests {
                 Ok(_) => Ok(rev(1)),
             }
         }));
-        let bet = Ask::Bet { round: 1, amount: 5, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None };
+        let bet = Ask::Bet { round: 1, amount: 5, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None, halves: false };
         // A question out before the bet failed says nothing about it.
         service.asked = 1;
         service.send(bet);

@@ -291,7 +291,8 @@ impl Felt<'_> {
             let bet = if self.bare || chair.bet > 0 { chair.bet } else { chair.past_bet };
             let doubles = if self.bare { 1 } else { chair.hands.iter().map(|h| 1 + u32::from(h.doubled)).sum::<u32>().max(1) };
             let staked = bet * doubles + if self.bare { 0 } else { chair.insured };
-            let lost = gain.is_some_and(|g| g < 0);
+            let way = gain.and_then(|_| chair.way(super::says::round_unit(answer, chair)));
+            let lost = way.is_some_and(|w| w < 0);
             if lost && show.watched() && show.lost_once(i, answer.round) {
                 show.friend_lost(i, slot, staked);
             }
@@ -341,7 +342,8 @@ impl Felt<'_> {
         let foot = feet(p, slot);
         if let Some(d) = &face.buddy {
             let size = p.pick(96.0, 62.0);
-            let won = gain.filter(|g| *g > 0).map(|_| show.won_since(answer.round));
+            let came = gain.and_then(|_| chair.way(super::says::round_unit(answer, chair)));
+            let won = came.filter(|w| *w > 0).map(|_| show.won_since(answer.round));
             self.buddy(ui, d, i, chair, foot + vec2(0.0, 0.05 * size), 0.76 * size, matches!(slot, Some(0 | 1)), won.flatten(), None);
         }
         let fade = |c: Color32| if dim { c.gamma_multiply(0.55) } else { c };

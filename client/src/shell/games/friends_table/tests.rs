@@ -263,7 +263,7 @@ fn a_bet_is_held_before_it_goes_and_comes_back_paid() {
     rig.settle();
     let desk_round = rig.table.service.answer().map(|a| a.round).unwrap_or(0);
     assert!(rig.igloo.update(|i| economy::table_bet(i, desk_round, 30, false)));
-    rig.table.pending = Some(Pending { ask: Ask::Bet { round: desk_round, amount: 30, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None }, more: 30 });
+    rig.table.pending = Some(Pending { ask: Ask::Bet { round: desk_round, amount: 30, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None, halves: false }, more: 30, halves: 0 });
     let said = rig.settle();
     assert!(said.contains("BET 30\n") && said.contains("you're in") && said.contains("WAITING FOR THE OTHERS"), "{said}");
     // The bet stays lying in your ring.
@@ -303,7 +303,7 @@ fn honest_site(rigged: bool) -> crate::services::table::fake::Site {
                 chair.hands[0].cards[0].0 = (chair.hands[0].cards[0].0 + 1) % 52;
             }
             now.walrus = dealt.dealer;
-            now.owed = vec![Settled { round, staked: spot.staked, back: spot.back, bonus: false, at: 0 }];
+            now.owed = vec![Settled { round, staked: spot.staked, back: spot.back, bonus: false, at: 0, staked_halves: 0, back_halves: 0 }];
             now.proof = Some(Proof { round, seal: secret(round).seal(round), secret: banada_core::update::to_hex(&secret(round).open()), seats: seated, plays });
             (now.over, now.round, now.seal) = (true, round + 1, Some(secret(round + 1).seal(round + 1)));
             now.rev += 1;
@@ -392,7 +392,7 @@ fn another_pc_that_bet_first_accuses_nobody() {
     // The site took the other PC's bet: another salt, the same shells.
     rig.table.service = Service::fake(std::sync::Arc::new(move |question| {
         site(match question {
-            Err(Ask::Bet { round, amount, fun, salt, unit, sides, third }) => Err(Ask::Bet { round, amount, fun, salt: salt ^ 1, unit, sides, third }),
+            Err(Ask::Bet { round, amount, fun, salt, unit, sides, third, halves }) => Err(Ask::Bet { round, amount, fun, salt: salt ^ 1, unit, sides, third, halves }),
             other => other,
         })
     }));
@@ -417,7 +417,7 @@ fn a_finished_round_is_paid_once_and_told() {
 #[test]
 fn ten_minutes_without_the_site_gives_the_bet_back() {
     let mut rig = Rig::new("off");
-    rig.igloo.update(|s| s.held = Some(crate::games::save::Held { round: 7, shells: 40, unit: Default::default() }));
+    rig.igloo.update(|s| s.held = Some(crate::games::save::Held { round: 7, shells: 40, unit: Default::default(), halves: 0 }));
     rig.table.heard = Instant::now().checked_sub(GIVE_UP).expect("a PC that has been on a while");
     // A PC just woken tries a few times before it gives up.
     rig.settle();
@@ -588,7 +588,7 @@ fn deal(roll: &mut impl FnMut(u32) -> u32) -> Dealt {
     let mut over = Answer { rev: 3, round: 100, phase: Phase::Betting, over: true, walrus, ..played.clone() };
     over.seats[2] = Chair { bet: 0, past_bet: bet, hands, gain: Some(gain), ready: false, ..over.seats[2].clone() };
     let back = u32::try_from(i64::from(staked) + gain).unwrap();
-    over.owed = vec![Settled { round: 99, staked, back, bonus: false, at: 0 }];
+    over.owed = vec![Settled { round: 99, staked, back, bonus: false, at: 0, staked_halves: 0, back_halves: 0 }];
     Dealt { played, over, gain, staked, rare }
 }
 
@@ -611,7 +611,7 @@ fn a_win_counts_to_the_sites_gain_whatever_comes_between() {
         let mut rig = Rig::new("seated");
         rig.table.service = Service::fake(held_site(site.clone()));
         rig.igloo.update(|s| {
-            (s.shells, s.held, s.counted.table) = (1000u32.into(), Some(Held { round: 99, shells: dealt.staked, unit: 1u32.into() }), 0);
+            (s.shells, s.held, s.counted.table) = (1000u32.into(), Some(Held { round: 99, shells: dealt.staked, unit: 1u32.into(), halves: 0 }), 0);
         });
         let want = Shells::from(u32::try_from(1000 + i64::from(dealt.staked) + dealt.gain).unwrap());
         // All the way it is what there was, or that and all that came back.

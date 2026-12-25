@@ -233,7 +233,7 @@ impl Show {
             for at in std::mem::take(&mut end.bursts) {
                 self.scene.celebrate(at);
             }
-            if chair.gain.is_some_and(|g| g > 0) && self.looked {
+            if chair.came().is_some_and(|g| g.shells * 2 + g.halves > 0) && self.looked {
                 self.scene.play(Clip::Groan);
             }
         }
@@ -434,7 +434,8 @@ impl Show {
         if ended && self.end.as_ref().is_none_or(|e| e.round != answer.round) {
             self.finish_count();
             let count = back.len();
-            let gain = chair.gain.unwrap_or(0);
+            // The whole chips of it: a half chip isn't counted up.
+            let gain = chair.came().map_or(0, |g| if g.shells * 2 + g.halves > 0 { i64::try_from(crate::shell::games::cards::solo::show::whole_chips(g)).unwrap_or(0) } else { g.shells.min(0) });
             let tally = self.looked && gain > 0 && !chair.fun && count > 0;
             self.called = None;
             let ahead = back.iter().zip(&full).map(|(&b, &f)| i64::from(b) - i64::from(f)).sum::<i64>();

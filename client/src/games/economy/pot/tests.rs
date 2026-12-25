@@ -166,7 +166,7 @@ fn shells_spent_take_the_help_with_them() {
 #[test]
 fn a_bet_at_igloo_21_does_not_launder_it() {
     use banada_core::table::{Answer, Phase, Settled};
-    let over = |round, back| Answer { phase: Phase::Betting, round, owed: vec![Settled { round: round - 1, staked: 50, back, bonus: false, at: 0 }], ..Answer::default() };
+    let over = |round, back| Answer { phase: Phase::Betting, round, owed: vec![Settled { round: round - 1, staked: 50, back, bonus: false, at: 0, staked_halves: 0, back_halves: 0 }], ..Answer::default() };
     // The friends' table holds the bet: still the player's, help and all.
     let mut igloo = helped(0);
     assert!(igloo.update(|s| table_bet(s, 7, 50, false)));
