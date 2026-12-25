@@ -89,6 +89,7 @@ Semantic Versioning.
 - Downloads: the "Downloaded before" list and the "Use Downloads folder" button. What you have now says "Downloaded" where it stands.
 
 ### Fixed
+- **Send files**: a folder dropped on the page is sent, packed into one ZIP, and no longer refused.
 - King's Bounty at Igloo 21 says what wins: two cards worth 10 each.
 - At the friends' Igloo 21 table, the reactions stand on a panel of their own, and Escape or a click beside it puts them away. In a tall window they no longer cover a friend.
 - Watching a full Igloo 21 table, the clock shows its seconds.
