@@ -217,6 +217,10 @@ pub fn paint_walrus_move(painter: &Painter, foot: Pos2, scale: f32, under: f32, 
     crate::buddy3d::paint_villager(painter, crate::model_files::Villager::Walrus, clip, t, moves, foot, scale, under, Pose::default());
 }
 
+/// How high `paint_host`'s Mr. Walrus gets over his foot in any of his moves,
+/// his border included, in units of `scale`. Words over him start above it.
+pub const WALRUS_REACHES: f32 = 24.0;
+
 /// Mr. Walrus on his own feet at `foot`, showing somebody round: `t` seconds
 /// into his move `clip`, which plays once (then he stands, and fidgets).
 /// Unless `moves`, he stands still.

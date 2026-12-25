@@ -71,7 +71,26 @@ fn a_head_on_a_sign_is_never_cut_off() {
                 let Some(rgba) = head_whole(&d, SIDE as u32) else { continue };
                 let [left, top, right, bottom] = solid(&rgba, SIDE).unwrap();
                 assert!(left > 0 && top > 0 && right < SIDE && bottom < SIDE, "{species:?} {stage:?} {hat:?}: {left},{top} to {right},{bottom}");
+                // And no far tip of a tail makes it small.
+                assert!(right - left > SIDE / 2, "{species:?} {stage:?} {hat:?} is only {} wide", right - left);
             }
         }
     }
+}
+
+/// Pages with words over Mr. Walrus leave `WALRUS_REACHES` for him.
+#[test]
+fn mr_walrus_reaches_no_higher_than_the_pages_leave_him() {
+    let Some(f) = model_files::villager(Villager::Walrus) else { return };
+    let mut highest = f32::MIN;
+    // "special" is for a page of its own.
+    for clip in f.moves.names().filter(|clip| *clip != "special") {
+        for step in 0..=(f.moves.length(clip).unwrap_or(0.0) * 12.0) as u32 {
+            let stance = Stance { clip: Some((&f.moves, clip, step as f32 / 12.0)), ..Stance::default() };
+            let layers = f.model.layers(&paint_of(Glow::Violet, Glow::Amber), &stance, &f.model.hold(&stance), &[]);
+            Model::each_point(&layers, |[_, y]| highest = highest.max(y));
+        }
+    }
+    let reaches = crate::igloo_art::WALRUS_REACHES;
+    assert!((reaches - 0.5..=reaches).contains(&(highest + BORDER)), "{highest}");
 }
