@@ -15,6 +15,7 @@ Semantic Versioning.
 - A burst pile stays burst: no chip pulls itself back into a stack.
 - An empty place at Igloo 21 is a neon plus instead of "+ hand".
 - With several split hands at Igloo 21, the cards stay much bigger.
+- **Sound at the tables:** the Sound key at the top of every table drops a small panel with one volume for all of Banada, a mute and the room sound. The same volume is in Settings.
 - **Brick by Brick:** when the ice is full, a loose brick you can't see melts first, not one you just knocked out by the pointer.
 - **Buddy names**: more unkind words are turned down.
 - **A new shell:** your shells are a pink and violet scallop now, everywhere they show.

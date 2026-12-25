@@ -25,7 +25,7 @@ use crate::{
         updates::{Status, Updates},
         weather::{self, Search},
     },
-    shell::{buddy, sign_in, Nav},
+    shell::{buddy, sign_in, sound_panel, Nav},
 };
 
 /// What the options read and change.
@@ -110,6 +110,7 @@ fn one(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
         }
         Id::Dance => flag(ui, size, desk, o, !s.skip_buddy_dance, |s, on| s.skip_buddy_dance = !on),
         Id::Rude => flag(ui, size, desk, o, !s.skip_unhinged, |s, on| s.skip_unhinged = !on),
+        Id::AppVolume => block(ui, size, &o.title, &o.words, &o.tip, |ui| sound_panel::lying(ui, size.px(1.0), desk.cx.settings)),
         Id::CardSounds => flag(ui, size, desk, o, !s.skip_card_sounds, |s, on| s.skip_card_sounds = !on),
         Id::CardVolume => card_volume(ui, size, desk, o),
         Id::RoomSound => flag(ui, size, desk, o, !s.skip_room_sound, |s, on| s.skip_room_sound = !on),

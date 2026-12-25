@@ -561,7 +561,7 @@ impl Cards {
             chosen: modes.iter().position(|m| *m == mode).unwrap_or(0),
             right: Some("Rules"),
             // The room's sound, where the build has it.
-            also: tabletop::room_sound(desk.settings),
+            also: tabletop::SOUND,
             extra: None,
             save: &shown,
             note: note.as_ref().map(|(words, color)| (words.as_str(), *color)),
@@ -589,8 +589,7 @@ impl Cards {
                 ui.ctx().request_repaint();
             }
             Some(Top::Also(_)) => {
-                tabletop::turn_room_sound(desk.settings);
-                ui.ctx().request_repaint();
+                crate::shell::sound_panel::pressed(ui.ctx());
             }
             Some(Top::Extra) => {}
             Some(Top::Book) => {

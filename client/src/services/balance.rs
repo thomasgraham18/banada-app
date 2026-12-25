@@ -40,6 +40,30 @@ fn nothing_clips_when_things_pile_up() {
     }
 }
 
+/// The volume of the whole app goes over all of it: silent at mute, and turned
+/// down by the same everywhere. (The songs and Plinko have streams of their
+/// own, which `sound` tries.)
+#[test]
+fn every_sound_follows_the_volume_of_the_app() {
+    thread::scope(|scope| {
+        for (full, half) in scenes::all().into_iter().zip(scenes::all()) {
+            scope.spawn(move || {
+                let streams = ["igloo", "fire", "music", "plinko"];
+                let name = full.name;
+                super::sound::set_volume(0.0);
+                for (bus, sound) in scenes::play(full, USUAL_NOTCH).iter().filter(|b| !streams.contains(b.0)) {
+                    assert!(peak(sound) < -90.0, "{name}: {bus} is heard at mute");
+                }
+                super::sound::set_volume(0.25);
+                let quiet = scenes::play(half, USUAL_NOTCH);
+                for (bus, sound) in quiet.iter().filter(|b| !streams.contains(b.0)) {
+                    assert!(peak(sound) < -11.0, "{name}: {bus} is as loud as ever");
+                }
+            });
+        }
+    });
+}
+
 /// At the volumes a new friend starts with: the wind and the fire under the
 /// music, the music under voices and what you do, and no page far from another.
 #[test]
