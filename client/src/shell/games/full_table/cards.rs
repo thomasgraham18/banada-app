@@ -4,7 +4,7 @@
 use banada_ui as kit;
 use banada_ui::decks::{self, Look};
 use banada_core::blackjack::Card;
-use eframe::egui::{epaint::Shadow, pos2, vec2, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
+use eframe::egui::{self, epaint::Shadow, pos2, vec2, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
 
 use super::draw::{self, ink, rgb, rgba};
 
@@ -98,6 +98,28 @@ pub(super) fn shapes(painter: &Painter, rect: Rect, s: f32, face: Option<Card>, 
 pub(super) fn themed(painter: &Painter, rect: Rect, xf: draw::Xf, look: &Look, face: Option<Card>) -> bool {
     if look.deck.is_none() && (face.is_some() || !look.aurora) {
         return false;
+    }
+    // Turned slowly: drawn flat where it lies, then bent.
+    if xf.depth > 0.0 {
+        let layer = painter.layer_id();
+        let next = || painter.ctx().graphics(|g| g.get(layer).map_or(0, |list| list.next_idx().0));
+        let from = next();
+        let pose = kit::sprite::Pose { alpha: xf.alpha, ..Default::default() };
+        match face {
+            Some(card) => decks::paint_face(painter, rect, look, card.face(), card.suit(), pose),
+            None => decks::paint_back(painter, rect, look, pose),
+        };
+        let to = next();
+        painter.ctx().graphics_mut(|g| {
+            for i in from..to {
+                g.entry(layer).mutate_shape(egui::layers::ShapeIdx(i), |s| {
+                    if let Shape::Mesh(mesh) = &mut s.shape {
+                        draw::bend(std::sync::Arc::make_mut(mesh), xf);
+                    }
+                });
+            }
+        });
+        return true;
     }
     // Stretched by the pose, so the card is drawn once and not at every width
     // of its turning over.
