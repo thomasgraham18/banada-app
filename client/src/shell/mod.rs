@@ -1656,7 +1656,7 @@ impl eframe::App for App {
                 let igloo = games.igloo.get();
                 let wake = ctx.clone();
                 let you = buddy::lineup::you(cx.settings.get(), igloo, friends.rides(), || crate::services::pc::card(move || wake.request_repaint()), media.song(), now_secs());
-                nav = buddy.page(ui, cx.settings, friends, igloo, shelf, you).or(nav);
+                nav = buddy.page(ui, cx.settings, friends, igloo, shelf, you, content.owner().unwrap_or("the owner")).or(nav);
             }
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
             Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket => {

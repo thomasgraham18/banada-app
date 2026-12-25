@@ -134,7 +134,7 @@ fn fits_everywhere(what: &str, tabs: &[Tab], setup: impl Fn(&mut SettingsStore, 
         };
         crate::shell::sizes::fits(&format!("{what}, {}", tab.label()), |ui| {
             let you = lineup::you(settings.get(), &igloo, &[], || None, None, 2_000_000_000);
-            buddy.page(ui, &mut settings, &friends, &igloo, shelf, you);
+            buddy.page(ui, &mut settings, &friends, &igloo, shelf, you, "Tom");
         });
     }
 }

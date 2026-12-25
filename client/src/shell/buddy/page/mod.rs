@@ -70,6 +70,8 @@ struct Me<'a> {
     opened: Opened,
     igloo: &'a IglooSave,
     friends: &'a Friends,
+    /// Who runs the igloo: the buddy names them when it talks.
+    owner: &'a str,
 }
 
 impl Me<'_> {
@@ -91,14 +93,14 @@ impl BuddyUi {
     }
 
     /// `you`: the player as friends get them (`lineup::you`).
-    pub fn page(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &Friends, igloo: &IglooSave, shelf: Shelf, you: Option<You>) -> Option<Nav> {
+    pub fn page(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &Friends, igloo: &IglooSave, shelf: Shelf, you: Option<You>, owner: &str) -> Option<Nav> {
         let mut nav = None;
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
             fit::bar_in_margin(ui);
             kit::page_scroll(ui, |ui| {
                 let sheet = Fit::page(ui);
                 sheet.walls(ui);
-                let me = Me { save: settings.get().buddy.clone(), dressed: of(settings.get()), opened: Opened::of(&settings.get().buddy), igloo, friends };
+                let me = Me { save: settings.get().buddy.clone(), dressed: of(settings.get()), opened: Opened::of(&settings.get().buddy), igloo, friends, owner };
                 let width = sheet.size.x;
                 let who = games::Who::of(settings.get());
                 let purse = games::Purse { save: igloo, change: None };

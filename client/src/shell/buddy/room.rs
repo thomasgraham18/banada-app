@@ -11,7 +11,7 @@ use banada_ui::{
     sticker, text,
     tip::Tip as _,
 };
-use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Mesh, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Mesh, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Vec2};
 
 use crate::shell::games::keys;
 
@@ -27,13 +27,14 @@ fn line(painter: &Painter, points: &[Pos2], width: f32, color: Color32) {
 
 /// The big room, `w` by `h` units from the sheet's (0, 0). `dim`: whoever
 /// lives here is away.
-pub(super) fn big(painter: &Painter, fit: Fit, w: f32, h: f32, color: Color32, dim: bool) {
+/// `round`: its corners that are the card's own.
+pub(super) fn big(painter: &Painter, fit: Fit, w: f32, h: f32, color: Color32, dim: bool, round: CornerRadius) {
     let (x0, x1, y0, y1) = (0.13 * w, 0.87 * w, 0.0955 * h, 0.72 * h);
     let at = |x: f32, y: f32| fit.pos(x, y);
     let [base, wall, floor] = walls();
-    painter.rect_filled(fit.rect(0.0, 0.0, w, h), 0.0, base);
+    painter.rect_filled(fit.rect(0.0, 0.0, w, h), round, base);
     painter.rect_filled(Rect::from_min_max(at(x0, y0), at(x1, y1)), 0.0, wall);
-    painter.add(Shape::convex_polygon(vec![at(x0, y1), at(x1, y1), at(w, h), at(0.0, h)], floor, Stroke::NONE));
+    painter.add(Shape::convex_polygon(vec![at(x0, y1), at(x1, y1), at(w, h), at(if round.sw > 0 { 9.0 } else { 0.0 }, h - if round.sw > 0 { 2.0 } else { 0.0 }), at(0.0, h - if round.sw > 0 { 12.0 } else { 0.0 })], floor, Stroke::NONE));
     fit::pool(painter, at(w / 2.0, 0.55 * h), fit.vec(0.6 * w, 0.6 * h), color.gamma_multiply(if dim { 0.06 } else { 0.2 }));
 
     // The bricks, and the planks of the floor.
@@ -77,7 +78,10 @@ pub(super) fn big(painter: &Painter, fit: Fit, w: f32, h: f32, color: Color32, d
     };
     tube(&[at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1), at(x0, y0)]);
     for (corner, near) in [((0.0, 0.0), (x0, y0)), ((w, 0.0), (x1, y0)), ((0.0, h), (x0, y1)), ((w, h), (x1, y1))] {
-        tube(&[at(corner.0, corner.1), at(near.0, near.1)]);
+        // A little in, clear of the card's round corners.
+        let from = at(corner.0, corner.1);
+        let to = at(near.0, near.1);
+        tube(&[from + (to - from).normalized() * fit.len(8.0), to]);
     }
     line(painter, &[at(0.0, h), at(w, h)], fit.len(3.0).max(1.0), color.gamma_multiply(if dim { 0.6 } else { 1.0 }));
 }
@@ -213,6 +217,11 @@ pub(super) fn button(ui: &mut egui::Ui, fit: Fit, at: Rect, kind: Kind, name: &s
         ui.painter().rect_stroke(rect.expand(fit.len(3.0)), fit.len(14.0), Stroke::new(fit.len(2.0).max(1.5), look.accent_hover), StrokeKind::Outside);
     }
     if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response }
+}
+
+/// How wide words are, in units.
+pub(super) fn wide(painter: &Painter, fit: Fit, of: fn(f32) -> egui::FontId, units: f32, words: &str) -> f32 {
+    painter.layout_no_wrap(words.to_owned(), fit.font(of, units), Color32::WHITE).size().x / fit.k
 }
 
 const PART_GAP: f32 = 9.0;

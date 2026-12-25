@@ -28,6 +28,7 @@ mod ellie;
 mod potter;
 pub(in crate::shell) mod profile;
 mod quiz;
+mod face;
 mod room;
 mod smalltalk;
 pub(in crate::shell) mod story;
@@ -1437,6 +1438,28 @@ impl BuddyUi {
             self.rename = None;
         }
         nav
+    }
+
+    /// Do what was pressed on the player's own card. `foot`: the card's.
+    fn do_on_card(&mut self, pressed: profile::Pressed, foot: &profile::Foot, settings: &mut SettingsStore, owner: &str) -> Option<Nav> {
+        use profile::{Foot, Pressed};
+        match pressed {
+            Pressed::LevelUp => return Some(Nav::LevelUp(1)),
+            // The card has asked first when it takes most of the shells.
+            Pressed::BuyMost => {
+                if let Foot::Own(own) = foot {
+                    return Some(Nav::LevelUp(own.most));
+                }
+            }
+            Pressed::Levels => return Some(Nav::Go(Page::Levels)),
+            Pressed::About => return Some(Nav::Go(Page::Buddy)),
+            Pressed::Pet => self.pet(settings, owner),
+            Pressed::Hush(quiet) => self.hush(quiet, settings, owner),
+            Pressed::Hat(hat) => games::swap_hat(settings, hat),
+            Pressed::Name(name) => settings.update(|s| s.buddy.style(|b| b.name = name)),
+            Pressed::Send(_) | Pressed::Close => {}
+        }
+        None
     }
 
     fn pet(&mut self, settings: &mut SettingsStore, owner: &str) {

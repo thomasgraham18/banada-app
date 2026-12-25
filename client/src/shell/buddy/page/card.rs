@@ -13,9 +13,8 @@ use banada_ui::{
 use eframe::egui::{self, pos2, vec2, Painter, Pos2, Rect, Stroke};
 
 use super::{
-    super::shelved_page,
-    super::{jam, lineup::You, potter, profile, Act, *},
-    own_spot, Me,
+    super::{face, jam, lineup::You, potter, profile, Act, *},
+    Me,
 };
 use crate::shell::{Nav, Page};
 
@@ -32,24 +31,16 @@ pub(super) fn data(buddy: &BuddyUi, me: &Me, settings: &Settings, you: Option<&Y
         // Friends get no card at all: what this PC knows.
         None => {
             let mut data = profile::CardData::own(settings, me.igloo);
-            (data.holds, data.spot) = (buddy.talk.holds.clone(), own_spot(me.igloo));
+            data.holds = buddy.talk.holds.clone();
             data
         }
     };
     data.dressed = me.dressed;
-    // What stands at its spot is on Home; here the card is over the page's line.
-    data.spot.clear();
+    data.mine = Some(profile::Mine { asleep: buddy.asleep(), said: buddy.voice.now().map(str::to_owned), ..profile::Mine::of(settings) });
     // Levels show once they have thawed.
     if !me.opened.has(Page::Levels) {
         data.standing = None;
     }
-    // What the card's face has no room for.
-    let brought = match me.save.brought {
-        1 => "1 pack or update".to_owned(),
-        n => format!("{n} packs or updates"),
-    };
-    let slid = if shelved_page(Page::SnowRun) { String::new() } else { format!(", {} in Snow Run", kit::plural(me.save.slides as usize, "slide")) };
-    data.lately.push((format!("{brought} brought in{slid}."), kit::pal::text_body()));
     data
 }
 
@@ -62,9 +53,10 @@ pub(super) fn foot(me: &Me) -> profile::Foot {
     }
 }
 
-/// Draw the card at `at` (units) and do what is pressed on it.
+/// Draw the card at `at` (units), standing or `lying` down, and do what is
+/// pressed on it.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn show(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Rect, shape: profile::Shape, me: &Me, settings: &mut SettingsStore, you: Option<&You>) -> Option<Nav> {
+pub(super) fn show(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Rect, lying: bool, me: &Me, settings: &mut SettingsStore, you: Option<&You>) -> Option<Nav> {
     let data = data(buddy, me, settings.get(), you);
     let foot = foot(me);
     let moves = buddy.moves();
@@ -72,29 +64,16 @@ pub(super) fn show(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Rect, s
     let mut paint = |ui: &mut egui::Ui, painter: &Painter, ground: Pos2, full: f32, play: Option<(Play, f64)>| {
         live(living, ui, painter, ground, full, play, &me.dressed, moves);
     };
-    let how = profile::How { moves, buddy: Some(&mut paint) };
-    let drawn = profile::show(ui, fit, at, shape, &data, &foot, how);
-    let nav = drawn.pressed.and_then(|pressed| match pressed {
-        profile::Pressed::LevelUp => Some(Nav::LevelUp(1)),
-        // The card has asked first when it takes most of the shells.
-        profile::Pressed::BuyMost => match &foot {
-            profile::Foot::Own(own) => Some(Nav::LevelUp(own.most)),
-            _ => None,
-        },
-        profile::Pressed::Levels => Some(Nav::Go(Page::Levels)),
-        profile::Pressed::Rename => {
-            buddy.open_rename(&me.save.name);
+    let how = profile::How { moves, closes: false, buddy: Some(&mut paint) };
+    face::show(ui, fit, at, lying, &data, &foot, how).and_then(|pressed| {
+        // "All about" is a tab of this page.
+        if pressed == profile::Pressed::About {
+            buddy.tab = super::Tab::About;
             ui.ctx().request_repaint();
-            None
+            return None;
         }
-        profile::Pressed::Send(_) | profile::Pressed::Open => None,
-    });
-    if buddy.renaming() {
-        // A card lying down is too low for half of it to hold the wheel.
-        let over = if shape == profile::Shape::Standing { drawn.lower } else { fit.rect(at.left(), at.top(), at.width(), at.height()) };
-        profile::rename_over(ui, over, buddy, settings);
-    }
-    nav
+        buddy.do_on_card(pressed, &foot, settings, me.owner)
+    })
 }
 
 /// The buddy on the card, as it feels now: its moods and what they bring, its
@@ -142,5 +121,8 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, ground: Pos2, ful
     if buddy.jams() {
         jam::paint_notes(painter, d, ground, size, moves.then_some(time));
     }
-    paint_prop(painter, buddy.mood, buddy.visitor.as_ref(), ground, size, (size / 126.0).max(0.8), asleep);
+    // Asleep, the card itself draws the Zs.
+    if !asleep {
+        paint_prop(painter, buddy.mood, buddy.visitor.as_ref(), ground, size, (size / 126.0).max(0.8), false);
+    }
 }
