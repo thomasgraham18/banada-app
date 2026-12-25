@@ -1797,7 +1797,10 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
 
-        self.games.night_slip(&ctx, self.page);
+        // It waits for the tour, whose arrows point at things under it.
+        if self.settings.get().buddy.tour.is_none() {
+            self.games.night_slip(&ctx, self.page);
+        }
 
         // The player card, over whatever page asked for it.
         if !wrapping {
