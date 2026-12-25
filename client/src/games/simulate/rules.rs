@@ -694,14 +694,14 @@ impl World {
                 if chance(&mut self.rng, 15) {
                     self.act(format!("bet {more} on round {round} and take it back"), LEDGER, move |s| {
                         if economy::table_bet(s, round, more, false) {
-                            economy::table_undo(s, more, true);
+                            economy::table_undo(s, more, 0, true);
                         }
                         none()
                     });
                 } else {
                     self.act(format!("put {more} more (taken back: {undo})"), LEDGER, move |s| {
-                        if economy::table_more(s, round, more) && undo {
-                            economy::table_undo(s, more, false);
+                        if economy::table_more(s, round, more, 0) && undo {
+                            economy::table_undo(s, more, 0, false);
                         }
                         none()
                     });
@@ -730,7 +730,7 @@ impl World {
                     _ => 25,
                 };
                 let paid_back = [0, staked, staked * 2, staked * 5 / 2][self.n(4) as usize];
-                let over = Settled { round: of, staked, back: paid_back, bonus: chance(&mut self.rng, 20), at: 0 };
+                let over = Settled { round: of, staked, back: paid_back, bonus: chance(&mut self.rng, 20), at: 0, staked_halves: 0, back_halves: 0 };
                 let phase = [Phase::Betting, Phase::Asking, Phase::Picking, Phase::Unknown][self.n(4) as usize];
                 let there = chance(&mut self.rng, 30);
                 let chair = there.then(|| Chair { key: "me".into(), bet: staked, ..Chair::default() });

@@ -167,7 +167,7 @@ pub fn friends21(save: &mut IglooSave, answer: &Answer, held: Option<Held>) {
     let betting = answer.phase == Phase::Betting;
     let bet = if betting { chair.past_bet } else { chair.bet };
     let settled: Option<&Settled> = answer.owed.iter().find(|s| s.round == held.round);
-    let round = Round { stake: Stake::Shells(bet), dealer: answer.walrus.clone(), hands: chair.hands.clone(), asks: false, insured: chair.insured, sides: chair.sides.clone(), half: false };
+    let round = Round { stake: Stake::Shells(bet), dealer: answer.walrus.clone(), hands: chair.hands.clone(), asks: false, insured: chair.insured, sides: chair.sides.clone(), half: chair.half };
     if round.dealer.is_empty() || !round.hands.iter().all(|h| h.outcome.is_some()) {
         return;
     }
@@ -180,7 +180,7 @@ pub fn friends21(save: &mut IglooSave, answer: &Answer, held: Option<Held>) {
     match settled {
         Some(s) => {
             stats.count(&round, false);
-            stats.pay(in_shells(s.staked.into(), held.unit), in_shells(s.back.into(), held.unit));
+            stats.pay(s.staked_in(held.unit), s.back_in(held.unit));
         }
         // A bet for the coming round says nothing of this one's `fun`.
         None => {

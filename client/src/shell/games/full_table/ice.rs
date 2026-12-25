@@ -270,6 +270,14 @@ fn door(places: &Places, r: f32) -> Vec<Pos2> {
     points
 }
 
+/// Where the doorway's frame first stands at the height of a line whose
+/// middle is `y` (on the screen), from the left; none below the line.
+pub(in crate::shell::games) fn door_reach(places: &Places, y: f32) -> f32 {
+    let frame = door(places, places.arch + places.pick(24.0, 15.0));
+    // Its two feet are left out: they are under the table's edge.
+    frame[1..frame.len() - 1].iter().map(|p| places.at(*p)).filter(|p| p.y <= y + 8.0).map(|p| p.x - 6.0).fold(f32::INFINITY, f32::min)
+}
+
 /// How high up the doorway reaches `dx` from its middle.
 fn door_top(places: &Places, dx: f32) -> f32 {
     let a = places.arch;

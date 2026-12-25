@@ -81,10 +81,10 @@ fn frame(show: &Show, view: &TableView, chips: u32, busy: bool) {
     let shown: u32 = (0..SEATS).map(|i| show.stack(i) + show.bet(i)).sum::<u32>() + show.pot();
     assert_eq!(shown + show.flying(), chips, "hand {} step {}", view.hand, view.step);
     assert!(view.board.starts_with(show.board()), "a card the view hasn't");
-    for i in 0..SEATS {
+    for (i, seat) in view.seats.iter().enumerate().take(SEATS) {
         let open = show.open(i);
-        assert!(!show.folded(i) || view.seats[i].folded || view.seats[i].out, "seat {i} folded early");
-        assert!(open.iter().all(|c| view.seats[i].cards.contains(c)), "seat {i} open: {open:?}");
+        assert!(!show.folded(i) || seat.folded || seat.out, "seat {i} folded early");
+        assert!(open.iter().all(|c| seat.cards.contains(c)), "seat {i} open: {open:?}");
     }
     if show.stage() != Stage::Play {
         assert!(view.end.is_some());

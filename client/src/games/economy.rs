@@ -8,7 +8,7 @@
 
 use banada_core::gamenight::{Due, MOST_GAME_DUE, MOST_NIGHT_DUE};
 use banada_core::{
-    blackjack::{in_shells, MAX_BET},
+    blackjack::{half_chip, in_shells, MAX_BET},
     buddy::{Buddy, Stage},
     shells::Shells,
     table::{Answer, Phase, Settled, BONUS_A_DAY, BONUS_SHELLS},
@@ -335,17 +335,19 @@ pub fn table_bet(save: &mut IglooSave, round: u64, amount: u32, fun: bool) -> bo
     if !fun {
         save.last_chip = unit;
     }
-    save.held = Some(Held { round, shells, unit });
+    save.held = Some(Held { round, shells, unit, halves: 0 });
     true
 }
 
 /// Double, split or insurance: more on a bet of shells this PC holds.
-pub fn table_more(save: &mut IglooSave, round: u64, more: u32) -> bool {
+/// `halves`: the half chips insurance on an odd bet takes besides.
+pub fn table_more(save: &mut IglooSave, round: u64, more: u32, halves: u32) -> bool {
     let Some(held) = save.held.as_mut().filter(|h| h.round == round && h.shells > 0) else { return false };
-    if !save.shells.pay(in_shells(more.into(), held.unit)) {
+    if !save.shells.pay(in_shells(more.into(), held.unit) + half_chip(held.unit).times(halves.into())) {
         return false;
     }
     held.shells = held.shells.saturating_add(more);
+    held.halves = held.halves.saturating_add(halves);
     true
 }
 
@@ -356,11 +358,13 @@ pub fn tip(save: &mut IglooSave, shells: Shells) -> bool {
 }
 
 /// What was just put down never left: it couldn't be saved.
-pub fn table_undo(save: &mut IglooSave, more: u32, bet: bool) {
+pub fn table_undo(save: &mut IglooSave, more: u32, halves: u32, bet: bool) {
     let Some(held) = save.held.as_mut() else { return };
     let back = more.min(held.shells);
     held.shells -= back;
-    save.shells += in_shells(back.into(), held.unit);
+    let halves = halves.min(held.halves);
+    held.halves -= halves;
+    save.shells += in_shells(back.into(), held.unit) + half_chip(held.unit).times(halves.into());
     if bet {
         save.held = None;
     }
@@ -369,13 +373,14 @@ pub fn table_undo(save: &mut IglooSave, more: u32, bet: bool) {
 /// A round of mine is over: what was held, less what was put down, plus what
 /// comes back.
 fn table_pay(save: &mut IglooSave, held: Held, over: &Settled) {
-    let left = (u64::from(held.shells) + u64::from(over.back)).saturating_sub(u64::from(over.staked));
+    let out = held.out();
+    let left = (out + over.back_in(held.unit)).saturating_sub(over.staked_in(held.unit));
     // Paid out, so never clamped to `PURSE`.
-    save.shells += in_shells(left, held.unit);
+    save.shells += left;
     // A bet for fun holds nothing.
     if held.shells > 0 {
-        let net = left as i64 - i64::from(held.shells);
-        crate::games::stats::tonight(save, (net >= 0, in_shells(net.unsigned_abs(), held.unit)));
+        let up = left >= out;
+        crate::games::stats::tonight(save, (up, if up { left.saturating_sub(out) } else { out.saturating_sub(left) }));
     }
     if over.bonus {
         table_bonus(save);
@@ -429,7 +434,7 @@ pub fn table_heard(save: &mut IglooSave, answer: &Answer, sure: bool) -> Vec<u64
                     || held.shells == if c.fun { 0 } else { c.bet + c.sides.iter().map(|s| s.chips).sum::<u32>() } && (c.unit.is_zero() || c.unit == held.unit.max(Shells::from(1u32))))
         });
     if !on_table {
-        save.shells += in_shells(held.shells.into(), held.unit);
+        save.shells += held.out();
         save.held = None;
     }
     got
@@ -444,7 +449,7 @@ const GAVE_UP_KEPT: usize = 8;
 /// ended after all, a win is still paid and a loss still taken, once.
 pub fn table_give_up(save: &mut IglooSave) -> Shells {
     let Some(held) = save.held.take() else { return Shells::ZERO };
-    let back = in_shells(held.shells.into(), held.unit);
+    let back = held.out();
     save.shells += back;
     save.gave_up.retain(|h| h.round != held.round);
     save.gave_up.push(held);
@@ -457,10 +462,11 @@ pub fn table_give_up(save: &mut IglooSave) -> Shells {
 /// purse already, so only the difference moves: what came back over what was
 /// put down is paid, and what was lost is taken (no further than an empty purse).
 fn table_pay_late(save: &mut IglooSave, held: Held, over: &Settled) {
-    let net = i64::from(over.back) - i64::from(over.staked);
-    let amount = in_shells(net.unsigned_abs(), held.unit);
+    let (back, staked) = (over.back_in(held.unit), over.staked_in(held.unit));
+    let up = back >= staked;
+    let amount = if up { back.saturating_sub(staked) } else { staked.saturating_sub(back) };
     let mut late = Late::default();
-    if net >= 0 {
+    if up {
         // Paid out, so never clamped to `PURSE`.
         save.shells += amount;
         late.won = amount;
@@ -469,7 +475,7 @@ fn table_pay_late(save: &mut IglooSave, held: Held, over: &Settled) {
         save.shells = save.shells.checked_sub(late.lost).unwrap_or(Shells::ZERO);
     }
     if held.shells > 0 {
-        crate::games::stats::tonight(save, (net >= 0, amount));
+        crate::games::stats::tonight(save, (up, amount));
     }
     if over.bonus {
         late.won += table_bonus(save);
@@ -658,6 +664,7 @@ mod tests {
     }
 
     use super::*;
+    use banada_core::table::Ask;
 
     #[test]
     fn the_walrus_counts_what_is_held() {
@@ -699,13 +706,13 @@ mod tests {
             round,
             me: chair.as_ref().map(|_| 0),
             seats: vec![chair.unwrap_or_default()],
-            owed: owed.iter().map(|&(round, staked, back, bonus)| Settled { round, staked, back, bonus, at: 0 }).collect(),
+            owed: owed.iter().map(|&(round, staked, back, bonus)| Settled { round, staked, back, bonus, at: 0, staked_halves: 0, back_halves: 0 }).collect(),
             ..Answer::default()
         }
     }
 
     fn holding(shells: u32, held: u32) -> IglooSave {
-        IglooSave { shells: shells.into(), held: Some(Held { round: 7, shells: held, unit: Default::default() }), ..IglooSave::default() }
+        IglooSave { shells: shells.into(), held: Some(Held { round: 7, shells: held, unit: Default::default(), halves: 0 }), ..IglooSave::default() }
     }
 
     fn money(s: &IglooSave) -> (u32, Option<u32>, u64) {
@@ -716,7 +723,7 @@ mod tests {
     fn a_bet_leaves_the_purse_for_held() {
         let mut s = IglooSave { shells: 100u32.into(), ..IglooSave::default() };
         assert!(!table_bet(&mut s, 7, 101, false), "can't afford it");
-        assert!(!table_more(&mut s, 7, 5), "nothing held");
+        assert!(!table_more(&mut s, 7, 5, 0), "nothing held");
         let before = s.clone();
         assert!(table_bet(&mut s, 7, 50, false));
         assert_eq!(money(&s), (50, Some(50), 0));
@@ -724,17 +731,17 @@ mod tests {
         assert!(crate::services::year::igloo_events(&before, &s).is_empty());
         assert!(!table_bet(&mut s, 8, 5, false), "one at a time");
         // Double: the extra goes first. Not for another round, or too much.
-        assert!(!table_more(&mut s, 8, 5) && !table_more(&mut s, 7, 51));
-        assert!(table_more(&mut s, 7, 50));
+        assert!(!table_more(&mut s, 8, 5, 0) && !table_more(&mut s, 7, 51, 0));
+        assert!(table_more(&mut s, 7, 50, 0));
         assert_eq!(money(&s), (0, Some(100), 0));
-        table_undo(&mut s, 50, false);
+        table_undo(&mut s, 50, 0, false);
         assert_eq!(money(&s), (50, Some(50), 0));
-        table_undo(&mut s, 50, true);
+        table_undo(&mut s, 50, 0, true);
         assert_eq!(money(&s), (100, None, 0));
         // For fun: always affordable, nothing held, nothing to double with.
         s.shells = 0u32.into();
         assert!(table_bet(&mut s, 7, 200, true));
-        assert!(!table_more(&mut s, 7, 5));
+        assert!(!table_more(&mut s, 7, 5, 0));
         assert_eq!(money(&s), (0, Some(0), 0));
     }
 
@@ -831,7 +838,7 @@ mod tests {
         let held = s.held.unwrap();
         assert_eq!((held.unit, s.last_chip), (200u32.into(), 200u32.into()));
         s.shells = 9_000_000u32.into();
-        assert!(table_more(&mut s, 7, 200));
+        assert!(table_more(&mut s, 7, 200, 0));
         assert_eq!(s.shells, 9_000_000u32 - 40_000, "doubled in the round's own chips");
         assert_eq!(bet_unit(&s), 2_000u32);
         // A bet for fun leaves it alone.
@@ -871,10 +878,10 @@ mod tests {
         assert!(top <= hour && top.times(10) >= hour.times(9), "{top:?} of {hour:?}");
         // Held, doubled, paid: all in the same chips.
         (s.shells, s.last_chip) = (unit.times(100), unit);
-        assert!(table_bet(&mut s, 7, 50, false) && table_more(&mut s, 7, 50));
+        assert!(table_bet(&mut s, 7, 50, false) && table_more(&mut s, 7, 50, 0));
         assert_eq!((s.shells, s.total()), (Shells::ZERO, unit.times(100)));
         let held = s.held.unwrap();
-        table_pay(&mut s, held, &Settled { round: 7, staked: 100, back: 200, bonus: false, at: 0 });
+        table_pay(&mut s, held, &Settled { round: 7, staked: 100, back: 200, bonus: false, at: 0, staked_halves: 0, back_halves: 0 });
         assert_eq!((s.shells, s.held), (unit.times(200), None));
     }
 
@@ -1193,5 +1200,90 @@ mod tests {
         let all: Vec<Treat> = (0..60).map(|i| favourite(&format!("{i:032x}"))).collect();
         assert!(Treat::ALL.iter().all(|t| all.contains(t)));
         assert_eq!(favourite("a"), favourite("a"));
+    }
+
+    /// Chips worth 10 shells; 25 on the table.
+    fn odd() -> IglooSave {
+        let mut s = IglooSave { shells: 1000u32.into(), ..IglooSave::default() };
+        assert!(table_bet(&mut s, 7, 25, false));
+        s.held.as_mut().unwrap().unit = 10u32.into();
+        s.shells = 750u32.into();
+        s
+    }
+
+    fn halved(round: u64, staked: u32, staked_halves: u32, back: u32, back_halves: u32) -> Answer {
+        let mut a = answer(Phase::Betting, round, None, &[]);
+        a.owed = vec![Settled { round: 7, staked, staked_halves, back, back_halves, bonus: false, at: 0 }];
+        a
+    }
+
+    #[test]
+    fn the_half_chip_is_paid_and_taken_at_the_friends_table() {
+        // Blackjack: 25 down, 62 and a half back.
+        let mut s = odd();
+        table_heard(&mut s, &halved(8, 25, 0, 62, 1), true);
+        assert_eq!(money(&s), (750 + 625, None, 7));
+        // Insurance he has: 12 and a half more down, all of 37 and a half back.
+        let mut s = odd();
+        assert!(table_more(&mut s, 7, 12, 1));
+        assert_eq!(s.shells.up_to_u32(), 625);
+        table_heard(&mut s, &halved(8, 37, 1, 37, 1), true);
+        assert_eq!(money(&s), (1000, None, 7));
+        // Surrender: 12 and a half back.
+        let mut s = odd();
+        table_heard(&mut s, &halved(8, 25, 1, 13, 0), true);
+        assert_eq!(money(&s), (750 + 125, None, 7));
+    }
+
+    #[test]
+    fn a_chip_of_an_odd_many_shells_loses_nothing_twice() {
+        // 11 shells a chip: half of one is 5, going out and coming back.
+        let mut s = odd();
+        s.held.as_mut().unwrap().unit = 11u32.into();
+        assert!(table_more(&mut s, 7, 12, 1));
+        assert_eq!(s.shells.up_to_u32(), 750 - 137);
+        table_heard(&mut s, &answer(Phase::Betting, 9, None, &[]), true);
+        assert_eq!(s.shells.up_to_u32(), 750 + 275, "all that was out comes back");
+        let mut s = odd();
+        s.held.as_mut().unwrap().unit = 11u32.into();
+        assert!(table_more(&mut s, 7, 12, 1));
+        table_heard(&mut s, &halved(8, 37, 1, 37, 1), true);
+        assert_eq!(s.shells.up_to_u32(), 750 + 275, "25 and 12\u{bd} down, the same back");
+    }
+
+    #[test]
+    fn a_site_that_restarted_mid_round_gives_the_half_back_too() {
+        let mut s = odd();
+        assert!(table_more(&mut s, 7, 12, 1));
+        // The new one has no such round, and takes bets.
+        table_heard(&mut s, &answer(Phase::Betting, 9, None, &[]), true);
+        assert_eq!(money(&s), (1000, None, 0));
+        // Refused insurance comes back whole as well.
+        let mut s = odd();
+        assert!(table_more(&mut s, 7, 12, 1));
+        table_undo(&mut s, 12, 1, false);
+        assert_eq!((s.shells.up_to_u32(), s.held.unwrap().halves), (750, 0));
+        // And given up on after silence.
+        let mut s = odd();
+        assert!(table_more(&mut s, 7, 12, 1));
+        assert_eq!(table_give_up(&mut s), Shells::from(375u32));
+        table_heard(&mut s, &halved(8, 37, 1, 37, 1), false);
+        assert_eq!(s.shells.up_to_u32(), 1000);
+    }
+
+    /// A save, a site and an app from before half chips: what is missing is none.
+    #[test]
+    fn what_was_written_before_half_chips_still_reads() {
+        let held: Held = serde_json::from_str(r#"{"round":7,"shells":25,"unit":10}"#).unwrap();
+        assert_eq!((held.halves, held.out()), (0, Shells::from(250u32)));
+        let owed: Settled = serde_json::from_str(r#"{"round":7,"staked":25,"back":62,"bonus":false,"at":0}"#).unwrap();
+        assert_eq!((owed.staked_halves, owed.back_halves), (0, 0));
+        // An app from before sends no `halves`: the same words as ours without.
+        let sent = Ask::Bet { round: 1, amount: 25, fun: false, salt: 0, unit: 1u32.into(), sides: [0; 3], third: None, halves: false };
+        let text = serde_json::to_string(&sent).unwrap();
+        assert!(!text.contains("\"h\""), "an old site reads it as ever: {text}");
+        assert_eq!(serde_json::from_str::<Ask>(&text).unwrap(), sent);
+        let text = serde_json::to_string(&Chair::default()).unwrap();
+        assert!(!text.contains("half") && !text.contains("halves"), "{text}");
     }
 }

@@ -114,7 +114,7 @@ pub mod fake {
         Hand { cards: cards.iter().copied().map(Card).collect(), doubled: false, done: outcome.is_some(), outcome }
     }
 
-    fn table(state: &str, friends: &[String]) -> Answer {
+    pub(super) fn table(state: &str, friends: &[String]) -> Answer {
         let key = |i: usize| friends.get(i).cloned().unwrap_or_default();
         let friend = |i: usize| Chair { key: key(i), ..Chair::default() };
         let show = |i: usize| Chair { show: true, ..friend(i) };
@@ -200,7 +200,7 @@ pub mod fake {
                     seats[i].past_bet = bet;
                     seats[i].gain = Some(if won { i64::from(bet) } else { -i64::from(bet) });
                 }
-                answer.owed = vec![Settled { round: DONE, staked: BET, back: 2 * BET, bonus, at: 0 }];
+                answer.owed = vec![Settled { round: DONE, staked: BET, back: 2 * BET, bonus, at: 0, staked_halves: 0, back_halves: 0 }];
             }
             // A big win, as his turn begins: nobody has bet on the next
             // round, so its clock isn't running.
@@ -248,6 +248,28 @@ pub mod fake {
             }
             _ => {}
         }
+        // The others' results come from their cards, so no picture of this
+        // says "won" under a hand that didn't.
+        if answer.over {
+            let dealer = banada_core::blackjack::total(&answer.walrus).0;
+            for (_, chair) in seats.iter_mut().enumerate().filter(|(i, c)| *i != 2 && !c.hands.is_empty()) {
+                let mut way = 0;
+                for hand in &mut chair.hands {
+                    let mine = banada_core::blackjack::total(&hand.cards).0;
+                    let (outcome, won) = match () {
+                        _ if mine > 21 => (Outcome::Bust, -1),
+                        _ if dealer > 21 || mine > dealer => (Outcome::Win, 1),
+                        _ if mine == dealer => (Outcome::Push, 0),
+                        _ => (Outcome::Lose, -1),
+                    };
+                    hand.outcome = Some(outcome);
+                    way += won;
+                }
+                if chair.gain.is_some() {
+                    chair.gain = Some(way * i64::from(chair.past_bet));
+                }
+            }
+        }
         answer.seats = seats;
         // My side bets on the cards that lie there: 21+3 came in.
         if answer.phase == Phase::Picking || answer.over {
@@ -264,7 +286,7 @@ pub mod fake {
             let mine = &answer.seats[2];
             let staked = mine.hands.iter().map(|h| if h.doubled { 400 } else { 200 }).sum::<u32>() + mine.sides.iter().map(|s| s.chips).sum::<u32>();
             let back = u32::try_from(i64::from(staked) + mine.gain.unwrap_or(0)).unwrap_or(0);
-            answer.owed = vec![Settled { round: DONE, staked, back, bonus: false, at: 0 }];
+            answer.owed = vec![Settled { round: DONE, staked, back, bonus: false, at: 0, staked_halves: 0, back_halves: 0 }];
         }
         answer
     }
@@ -336,6 +358,36 @@ mod tests {
         Answer { word: Word::Ok, rev, ..Answer::default() }
     }
 
+    /// A picture of the fake site never says "won" under a hand that didn't.
+    #[test]
+    fn the_fake_sites_results_agree_with_its_cards() {
+        use banada_core::blackjack::{natural, total, Outcome};
+        let mut wrong = Vec::new();
+        for state in ["over", "bonus", "win-huge", "win-flip", "win-rare", "win-blackjack"] {
+            let answer = fake::table(state, &[]);
+            if !answer.over {
+                continue;
+            }
+            let dealer = total(&answer.walrus).0;
+            for (seat, chair) in answer.seats.iter().enumerate() {
+                for hand in &chair.hands {
+                    let (mine, all) = (total(&hand.cards).0, hand.cards.len());
+                    let due = match () {
+                        _ if mine > 21 => Outcome::Bust,
+                        _ if natural(&hand.cards) && chair.hands.len() == 1 && !natural(&answer.walrus) => Outcome::Blackjack,
+                        _ if dealer > 21 || mine > dealer => Outcome::Win,
+                        _ if mine == dealer => Outcome::Push,
+                        _ => Outcome::Lose,
+                    };
+                    if hand.outcome != Some(due) {
+                        wrong.push(format!("{state} seat {seat}: {mine} of {all} against {dealer} said {:?}", hand.outcome));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     fn settle(service: &mut Service) {
         for _ in 0..1000 {
             service.hear();
@@ -380,7 +432,7 @@ mod tests {
                 Ok(_) => Ok(rev(1)),
             }
         }));
-        let bet = Ask::Bet { round: 1, amount: 5, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None };
+        let bet = Ask::Bet { round: 1, amount: 5, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None, halves: false };
         // A question out before the bet failed says nothing about it.
         service.asked = 1;
         service.send(bet);

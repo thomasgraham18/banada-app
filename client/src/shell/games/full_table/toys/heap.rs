@@ -66,6 +66,9 @@ pub struct Walls {
     pub tidy: f32,
     /// What neat piles stand clear of: friends and their buttons.
     pub off: Vec<Rect>,
+    /// Rows close up round what is in the way, for a narrow column (solo).
+    /// Among friends the piles stand in their old places, together.
+    pub close: bool,
     /// The felt's own edge, clockwise on screen and convex. No chip crosses
     /// it. Empty: only the rectangles hold.
     pub edge: Vec<Pos2>,
@@ -277,6 +280,12 @@ impl Heap {
         self.alike()
     }
 
+    /// Short piles behind a tall one (none after a restack).
+    #[cfg(test)]
+    pub fn hidden_piles(&self) -> usize {
+        self.hiding().len()
+    }
+
     pub fn chips(&self) -> usize {
         self.piles.iter().map(|p| p.chips.len()).sum::<usize>()
             + self.air.len()
@@ -396,15 +405,19 @@ impl Heap {
     }
 
     /// No row of one colour: piles change places till there are no more than
-    /// `yours`, the ones you have laid that way yourself.
+    /// `yours`, the ones you have laid that way yourself. No change of places
+    /// puts a tall pile in front of a short one.
     fn mix(&mut self, yours: usize) {
         let mut now = self.alike();
+        let hidden = self.hiding().len();
         while now > yours {
             let mut best = (now, 0, 0);
             for i in 0..self.piles.len() {
                 for j in i + 1..self.piles.len() {
                     self.trade(i, j);
-                    best = best.min((self.alike(), i, j));
+                    if self.hiding().len() <= hidden {
+                        best = best.min((self.alike(), i, j));
+                    }
                     self.trade(i, j);
                 }
             }
@@ -498,7 +511,27 @@ impl Heap {
             let chips = piles.remove(i);
             self.piles.push(Pile { at, chips });
         }
+        self.tall_behind();
         self.mix(0);
+    }
+
+    /// A short pile is never left behind a tall one: they change places, the
+    /// taller going back. (Each change moves chips up the felt, so it ends.)
+    fn tall_behind(&mut self) {
+        while let Some((a, b)) = self.hiding().first().copied() {
+            let chips = std::mem::take(&mut self.piles[a].chips);
+            self.piles[a].chips = std::mem::replace(&mut self.piles[b].chips, chips);
+        }
+    }
+
+    /// The tall piles in front of a short one, each with the pile it hides.
+    fn hiding(&self) -> Vec<(usize, usize)> {
+        let all = 0..self.piles.len();
+        all.clone().flat_map(|a| all.clone().map(move |b| (a, b))).filter(|&(a, b)| {
+            let (front, back) = (&self.piles[a], &self.piles[b]);
+            let below = front.at.y - back.at.y;
+            (front.at.x - back.at.x).abs() < self.d * 0.8 && below > 1.0 && below < self.d * 1.6 && front.chips.len() > back.chips.len() + 2
+        }).collect()
     }
 
     /// Restack by the key: every chip that has strayed hops home from where
@@ -575,6 +608,7 @@ impl Heap {
                 .fold(left, f32::max)
                 .min(self.walls.tidy);
             let mut x = left + d * 0.55 + if row % 2 == 1 { d * 0.2 } else { 0.0 };
+            let mut laid = false;
             while x <= right - d * 0.5 && slots.len() < want {
                 // By a round corner the row starts further in.
                 let at = pos2(x, y);
@@ -587,12 +621,25 @@ impl Heap {
                     pos2(x - d * 0.5, y - d * 1.3),
                     pos2(x + d * 0.5, y + d * 0.4),
                 );
-                if !self.walls.off.iter().any(|r| r.intersects(covers)) {
-                    slots.push(pos2(x, y));
+                if self.walls.off.iter().any(|r| r.intersects(covers)) {
+                    // Past what is in the way, not a whole pile further on.
+                    x += if self.walls.close { 2.0 } else { d * 1.3 };
+                    continue;
                 }
+                slots.push(pos2(x, y));
+                laid = true;
                 x += d * 1.3;
             }
-            (y, row) = (y - d * 1.16, row + 1);
+            // A row that found no room closes up to the next height that does.
+            (y, row) = if laid || !self.walls.close { (y - d * 1.16, row + 1) } else { (y - 4.0, row) };
+        }
+        // Among friends the room comes in scraps: none holds a pile alone,
+        // far from all the others.
+        if !self.walls.close && slots.len() > 1 {
+            let all = slots.clone();
+            slots.retain(|at| all.iter().any(|b| b != at && b.distance(*at) < d * 2.2));
+            // All far apart: the first is as good as any.
+            slots.extend(all.first().filter(|_| slots.is_empty()));
         }
         if slots.is_empty() {
             slots.push(self.walls.inside(pos2(left, low), d, full));
@@ -980,6 +1027,7 @@ mod tests {
     fn heap() -> Heap {
         let mut h = Heap::default();
         let walls = Walls {
+            close: false,
             parts: vec![Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 600.0))],
             tidy: 400.0,
             off: Vec::new(),
@@ -1210,6 +1258,7 @@ mod tests {
     fn the_colours_are_mixed_not_laid_in_rows() {
         let mut h = Heap::default();
         let walls = Walls {
+            close: false,
             parts: vec![Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 600.0))],
             tidy: 400.0,
             off: Vec::new(),

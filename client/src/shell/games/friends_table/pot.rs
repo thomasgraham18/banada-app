@@ -177,7 +177,7 @@ impl PotTable {
             (format!("{how} · {} points", points(last)), tone, String::new())
         };
         let head = labels::Head::new(title, line, tone);
-        labels::headline(ui, &felt.places, &mut show.scene, u64::from(view.round), felt.places.headline(true), &head, false);
+        labels::headline(ui, &felt.places, &mut show.scene, u64::from(view.round), felt.places.headline(), &head, false);
     }
 
     /// The buttons, or what is being waited for, or how it all came out.
