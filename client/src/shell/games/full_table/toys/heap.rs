@@ -4,7 +4,7 @@
 
 use eframe::egui::{pos2, vec2, Pos2, Rect};
 
-use super::physics::LIFT;
+use super::physics::{CEILING, FLOAT, LIFT, REACH};
 use super::stack::TALL;
 
 const GRAVITY: f32 = 30.0;
@@ -33,6 +33,8 @@ pub struct Loose {
     pub turn: f32,
     turn_to: f32,
     bounced: bool,
+    /// Its share of gravity: less once you have hit it up again.
+    float: f32,
 }
 
 #[derive(Debug)]
@@ -97,6 +99,8 @@ pub struct Heap {
     seed: u32,
     /// You have moved something since it was last laid out neat.
     messed: bool,
+    /// Hits in a row on chips in the air.
+    pub streak: u32,
 }
 
 impl Heap {
@@ -461,6 +465,7 @@ impl Heap {
             turn: 0.0,
             turn_to: turns * 360.0,
             bounced: false,
+            float: 1.0,
         });
     }
 
@@ -479,14 +484,56 @@ impl Heap {
         }
     }
 
+    /// A press at `p` while chips are in the air: the nearest one is knocked
+    /// back up and well across, away from the pointer, falling more slowly
+    /// than it was thrown, so that it can be hit again. False: none was near.
+    pub fn hit(&mut self, p: Pos2) -> bool {
+        let d = self.d;
+        let away = |c: &Loose| (c.at - vec2(0.0, c.h)) - p;
+        // One just off the felt is left to the pile under it.
+        let Some(i) = (0..self.air.len())
+            .filter(|&i| self.air[i].h >= d * 0.3 && away(&self.air[i]).length() < d * REACH)
+            .min_by(|&a, &b| {
+                away(&self.air[a])
+                    .length_sq()
+                    .total_cmp(&away(&self.air[b]).length_sq())
+            })
+        else {
+            return false;
+        };
+        let (a, b) = (self.chance(), self.chance());
+        let count = self.streak.min(15) as f32;
+        let float = (FLOAT + self.streak as f32 * 0.018).min(0.95);
+        let g = d * GRAVITY * float;
+        let c = &mut self.air[i];
+        let off = (c.at.x - p.x) / d;
+        let way = if off.abs() > 0.12 {
+            off.signum()
+        } else if a < 0.5 {
+            -1.0
+        } else {
+            1.0
+        };
+        // Up to the same height however fast you hit, never climbing away.
+        c.rise = (2.0 * g * (d * CEILING * 1.15 - c.h).clamp(d * 0.1, d * 1.2)).sqrt();
+        // Across the whole of its time in the air.
+        let long = (c.rise + (c.rise * c.rise + 2.0 * g * c.h).sqrt()) / g;
+        let wide = d * (1.5 + count * 0.1) * (0.7 + b * 0.6);
+        c.speed = vec2(way * wide / long, (a - 0.5) * d * 0.6 / long);
+        (c.float, c.bounced) = (float, false);
+        c.turn_to = ((c.turn + 200.0) / 360.0).ceil() * 360.0;
+        self.streak += 1;
+        true
+    }
+
     /// One frame of flight. Returns the hardest landing, 0 to 1.
     pub fn step(&mut self, dt: f32) -> Option<f32> {
         let (d, lift) = (self.d, self.lift());
-        let g = d * GRAVITY;
         let mut hard: Option<f32> = None;
         let mut i = 0;
         while i < self.air.len() {
             let mut c = self.air[i];
+            let g = d * GRAVITY * c.float;
             let left = (c.rise + (c.rise * c.rise + 2.0 * g * c.h).max(0.0).sqrt()) / g;
             c.turn += (c.turn_to - c.turn) * (dt / left.max(dt)).min(1.0);
             c.rise -= g * dt;
@@ -497,7 +544,7 @@ impl Heap {
                 .iter()
                 .map(|p| (p.at, p.chips.len() as f32 * lift))
                 .find(|(at, _)| at.distance(c.at) < d * 1.2);
-            if let Some((at, _)) = near.filter(|_| c.rise < 0.0) {
+            if let Some((at, _)) = near.filter(|_| c.rise < 0.0 && c.float >= 1.0) {
                 c.speed += (at - c.at) * 60.0 * dt;
                 c.speed *= 1.0 - 6.0 * dt;
             }
@@ -531,6 +578,9 @@ impl Heap {
             self.air[i] = c;
             i += 1;
         }
+        if self.air.is_empty() {
+            self.streak = 0;
+        }
         hard
     }
 }
@@ -559,7 +609,10 @@ pub fn outline(parts: &[Rect], corner: f32, step: f32) -> Vec<Pos2> {
         let r = corner
             .min(at.distance(before) / 2.0)
             .min(at.distance(after) / 2.0);
-        let (from, to) = (at + (before - at).normalized() * r, at + (after - at).normalized() * r);
+        let (from, to) = (
+            at + (before - at).normalized() * r,
+            at + (after - at).normalized() * r,
+        );
         for k in 0..=6 {
             let t = k as f32 / 6.0;
             line.push(from.lerp(at, t).lerp(at.lerp(to, t), t));
@@ -673,6 +726,26 @@ mod tests {
             assert_eq!(h.chips() as u64, owns[0].1 + owns[1].1, "{:?}", h.piles);
         }
         assert!(h.piles.iter().any(|p| p.at == pos2(300.0, 100.0)) || h.piles.len() > 1);
+        assert!(all_inside(&h));
+    }
+
+    #[test]
+    fn a_chip_you_flipped_can_be_kept_up() {
+        let mut h = heap();
+        let top = h.piles[0].at - vec2(0.0, (h.piles[0].chips.len() - 1) as f32 * h.lift());
+        assert!(h.grab(top, 0.0));
+        h.release(0.05);
+        for hit in 0..12 {
+            for _ in 0..18 {
+                h.step(1.0 / 60.0);
+            }
+            assert_eq!(h.air.len(), 1, "it came down before hit {hit}");
+            let c = h.air[0];
+            assert!(h.hit(c.at - vec2(6.0, c.h)), "hit {hit}: {c:?}");
+        }
+        assert_eq!(h.streak, 12);
+        settle(&mut h);
+        assert_eq!((h.chips(), h.streak), (32, 0));
         assert!(all_inside(&h));
     }
 

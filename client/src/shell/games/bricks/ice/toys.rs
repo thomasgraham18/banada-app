@@ -275,6 +275,7 @@ impl Ice {
         let side = self.dice.side();
         let (at, vel) = if self.moves {
             let at = Vector::new(side * (hw - 0.7), 1.0, self.dice.between(d0 + 3.4, d1 - 1.0));
+            let at = Vector::new(self.past_hunter(at.x, at.z), at.y, at.z);
             let vel = Vector::new(-side * self.dice.between(1.5, 4.0), self.dice.between(1.0, 3.0), self.dice.between(-1.5, 1.5));
             (at, vel)
         } else {
