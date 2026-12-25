@@ -70,6 +70,8 @@ struct Kitchen {
 const BUBBLE: f32 = 206.0;
 /// Between what she says and her horns.
 const OVER_HORNS: f32 = 48.0;
+/// Units Nana stands further in, so that her horn never crosses the post.
+const CLEAR_OF_POST: f32 = 22.0;
 /// How far down a small page goes under the line.
 const UNDER_LINE: f32 = 660.0;
 /// Between Nana Moss's middle and the buddy's there must be this much, at the
@@ -110,7 +112,7 @@ impl Kitchen {
         let wide = (width * 0.23).min(600.0);
         let board = width - stall.post() - 24.0 - wide;
         let grown = ((line - stall.roof() - BUBBLE) / FIGURE).min(board * 0.39 / ROOM).clamp(0.55, 1.2);
-        Kitchen { stall, grown, nana: board * 0.16, buddy: board * 0.55, jar: board * 0.85, board: Some((board, wide)) }
+        Kitchen { stall, grown, nana: board * 0.16 + CLEAR_OF_POST, buddy: board * 0.55, jar: board * 0.85, board: Some((board, wide)) }
     }
 }
 

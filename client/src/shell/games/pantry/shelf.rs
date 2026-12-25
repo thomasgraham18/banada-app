@@ -23,6 +23,8 @@ fn about(treat: Treat) -> &'static str {
 const KEYS_APART: f32 = 24.0;
 /// Units between a treat's words and its keys.
 const OVER_KEYS: f32 = 34.0;
+/// Units a small bay gives the tour's ring round Feed, beside and below it.
+const RING: f32 = 14.0;
 
 /// 1 while the tour points at Feed, 0 otherwise. Fed, the shelf glides back to
 /// its place instead of jumping there.
@@ -60,7 +62,7 @@ impl Pantry {
             bays[i] = (x - 10.0, each + 20.0);
             end = end.max(self.treat(ui, fit, desk, treat, Rect::from_min_size(pos2(x, line + 30.0), vec2(each, 0.0)), small, lit == Some(treat), stand));
         }
-        let foot = (end + if small { 22.0 } else { 32.0 }).max(line + stall.counter);
+        let foot = (end + if small { 22.0 + RING * pointed(ui) } else { 32.0 }).max(line + stall.counter);
         ui.painter().set(counter, egui::Shape::Vec(stall.counter(fit, foot, bays)));
 
         let save = desk.igloo.get();
@@ -72,12 +74,15 @@ impl Pantry {
         let name = desk.name();
         let words = format!("{favourite} {name} doesn't need treats and never goes without. They fill the jar, teach it tricks, and it likes them.");
         let y = if small { foot + 34.0 } else { (foot + 30.0).max(page_foot(ui, sheet) - 34.0) };
-        let painter = ui.painter().clone();
+        let mut painter = ui.painter().clone();
+        // The tour's bar would cut the words in half: they wait until it moves on.
+        let there = if !small && y + 16.0 > sheet.shown { 1.0 - pointed(ui) } else { 1.0 };
+        painter.multiply_opacity(there);
         let more = fit.two_lines(&painter, sheet.size.x / 2.0, y, Align::Center, text, 23.0, kit::pal::muted(), sheet.size.x, &words);
         let rect = Rect::from_min_max(fit.pos(0.0, y - 16.0), fit.pos(sheet.size.x, y + 16.0 + more));
         let named = ui.interact(rect, ui.scope_id().with("never-hungry"), Sense::hover());
         named.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
-        y + more + 30.0
+        y + (more + 30.0) * there
     }
 
     /// One treat in `place` (units; its height is its own). `small`: the words
@@ -147,7 +152,7 @@ impl Pantry {
         // Room over the keys while the tour points at Feed.
         let over = if small { 32.0 } else { OVER_KEYS };
         let buttons = top + 42.0 + more.max(if small { 56.0 } else { 30.0 }) + over + arrow(ui, fit);
-        let (left, wide) = if small { (x, place.width()) } else { (left, wide) };
+        let (left, wide) = if small { (x + RING * pointed(ui), place.width() - RING * pointed(ui)) } else { (left, wide) };
         let mut own = ui.new_child(egui::UiBuilder::new().id_salt(treat.label()).max_rect(ui.max_rect()));
         let tall = 58.0;
         let price = treat.price();
