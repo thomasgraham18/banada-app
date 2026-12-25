@@ -1,6 +1,6 @@
 //! "How we met": the four answers played back as traits, beside the buddy
-//! that came of them. Shown when it hatches (or finds its aura), and later
-//! from its menu. Only on this PC.
+//! that came of them. Shown when it hatches (or finds its aura); later its
+//! card has them (`face.rs`). Only on this PC.
 
 use banada_core::{buddy::Stage, quiz::Answers};
 use banada_ui::{
@@ -8,7 +8,7 @@ use banada_ui::{
     buddy::{self as art, glow_color, Dressed},
     space,
     sprite::Pose,
-    text, text_strong,
+    text,
 };
 use eframe::egui::{self, pos2, vec2, Align, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
@@ -126,25 +126,6 @@ fn card(ui: &mut egui::Ui, answers: &Answers) -> Rect {
         .rect;
     kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::pal::mint().gamma_multiply(0.75), 0.4);
     rect
-}
-
-/// The card on its own, over Home. False once it was closed.
-pub fn window(ctx: &egui::Context, name: &str, answers: &Answers) -> bool {
-    let frame = egui::Frame::new().fill(kit::look().ground).stroke(Stroke::new(1.0, kit::look().line)).inner_margin(24);
-    let modal = egui::Modal::new(egui::Id::unique("how-we-met")).frame(frame).show(ctx, |ui| {
-        ui.set_width(440.0);
-        ui.label(RichText::new(format!("You and {name}")).font(text_strong(17.0)).color(kit::pal::warm_white()));
-        ui.add_space(space::S);
-        card(ui, answers);
-        ui.add_space(space::M);
-        ui.horizontal(|ui| {
-            let close = kit::small_button(ui, "Close", true);
-            ui.label(RichText::new("Only you can see this.").color(kit::pal::muted()));
-            close
-        })
-        .inner
-    });
-    !(modal.inner || modal.should_close())
 }
 
 /// A child of `ui` that fills `rect`.

@@ -88,7 +88,7 @@ impl Downloads {
                 List::Loaded(_) => {
                     let owner = self.owner.as_deref().unwrap_or("the owner");
                     let say = format!("When {owner} puts files up, they show here.");
-                    pieces::nothing(ui, size, Sticker::PlaceDepot, "Nothing to download yet", &say);
+                    pieces::nothing(ui, size, Sticker::IconDownloads, "Nothing to download yet", &say);
                 }
                 List::Failed(failed) => {
                     let title = if failed.asleep { "Banada's site is asleep" } else { "Couldn't load the downloads list" };

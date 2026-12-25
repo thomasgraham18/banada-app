@@ -119,6 +119,8 @@ impl Scene {
             self.drag = pointer.filter(|&p| ours(ui, p)).and_then(|p| {
                 let chip = (0..look.labels.len()).find(|&i| places.at(places.rack_chip(i)).distance(p) <= places.len(places.rack_d) / 2.0);
                 let held = match chip {
+                    // Not yours yet.
+                    Some(i) if self.locks.shut(i) => return None,
                     Some(i) => Held::Chip(i),
                     None => {
                         let lies: Vec<_> = look.bets.iter().filter(|b| b.2 > 0).map(|b| (b.0, b.1)).collect();

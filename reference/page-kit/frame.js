@@ -37,7 +37,7 @@ function paint() {
   win.className = `win ${kind}${h < 600 ? ' low' : ''}`; win.style.cssText = `width:${w}px;height:${h}px;--room:${room}px`;
   win.innerHTML = `<div class="pg${narrow ? ' narrow' : ''}${shape.tiny ? ' tiny' : ''}${shape.vast ? ' vast' : ''}" style="${at}">${P.draw(state, shape)}</div>
     <div class="chrome"><svg viewBox="0 0 120 20"><path d="M10 10h9M55 5.500h9v9h-9zM101 5.500l9 9M110 5.500l-9 9"/></svg></div>${signpost()}
-    ${asked ? `<div class="veil" style="${at}">${asked}</div>` : ''}${said ? `<div class="toast" role="status">${said}</div>` : ''}`;
+    ${asked ? `<div class="veil" style="${at}">${asked}</div>` : ''}${P.over?.(state, w, h) ?? ''}${said ? `<div class="toast" role="status">${said}</div>` : ''}`;
   win.querySelectorAll('.pg,.col').forEach((e, i) => { e.scrollTop = old[i] ?? 0; });
   const lit = new Set(); win.querySelectorAll('.key.lit').forEach(k => { lit.add(k.dataset.a); if (!wasLit.has(k.dataset.a)) k.classList.add('fresh'); }); wasLit = lit;
   if (focus && $(focus)) { $(focus).focus({ preventScroll: true }); $(focus).setSelectionRange?.(caret, caret); }
@@ -51,7 +51,7 @@ const signpost = () => `<nav class="signs"><div class="post"></div><div class="l
 document.addEventListener('click', e => {
   const v = e.target.closest('[data-v]');
   if (v) { const [k, x] = v.dataset.v.split(':'); view[k] = k === 'zoom' ? +x : x; if (k === 'show') { state = P.state?.(x) ?? {}; asked = null; } try { history.replaceState(null, '', `#${view.show}-${view.size}`); } catch { /* a file kept elsewhere has no address to change */ } return paint(); }
-  if (e.target.classList.contains('veil')) { asked = null; return paint(); }
+  if (e.target.classList.contains('veil')) { asked = null; P.on?.shut?.(state); return paint(); }
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
   const [name, ...args] = b.dataset.a.split(':');
   if (name === 'close') asked = null; else P.on?.[name]?.(state, ...args);
@@ -59,7 +59,7 @@ document.addEventListener('click', e => {
   if (b.matches('.go,.key')) setTimeout(paint, 70); else paint();
 });
 document.addEventListener('input', e => { if (e.target.id && state) { state[e.target.id] = e.target.value; paint(); } });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && asked) { asked = null; paint(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { asked = null; P.on?.shut?.(state); paint(); } });
 document.addEventListener('pointerover', e => {
   if (!win) return; win.querySelector('.tip')?.remove();
   const el = e.target.closest?.('[data-tip]'); if (!el) return;

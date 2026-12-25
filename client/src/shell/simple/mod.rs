@@ -9,7 +9,9 @@ mod layout;
 mod reveal;
 #[cfg(test)]
 mod tests;
+mod vox;
 pub mod words;
+mod world;
 
 use banada_ui::{self as kit, space, text, text_strong};
 use eframe::egui::{self, Margin, RichText};
@@ -48,6 +50,8 @@ pub(super) struct Simple {
     asked: bool,
     /// Something is installed already, so a download isn't the first one.
     had_pack: bool,
+    /// The little world on the first screen.
+    world: world::World,
     pub(super) reveal: reveal::Reveal,
     /// UI-testing builds: `do sign`'s made-up sign.
     #[cfg(feature = "ui-testing")]
@@ -61,6 +65,7 @@ impl Default for Simple {
             offer: false,
             asked: false,
             had_pack: false,
+            world: Default::default(),
             reveal: Default::default(),
             #[cfg(feature = "ui-testing")]
             fake: None,
@@ -256,7 +261,7 @@ impl App {
             movies: !places[3].is_empty(),
             moves,
         };
-        let shown = home::show(ui, &view);
+        let shown = home::show(ui, &view, &mut self.simple.world);
         let owner = self.owner();
         self.help.popup_from(&shown.help, &owner, egui::RectAlign::BOTTOM_END);
         let Some(action) = shown.action else { return };

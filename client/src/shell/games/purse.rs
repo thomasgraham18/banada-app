@@ -51,7 +51,7 @@ pub(super) const UNUSED: &str = "not used here";
 const PLAY_MONEY: &str = "Shells are play money: found and won here, never bought with real money.";
 /// The treats and how tall each stands beside the biggest.
 const TREATS: [(Treat, Sticker, f32, &str); 3] =
-    [(Treat::Sardine, Sticker::Sardine, 0.76, "sardine"), (Treat::Salmon, Sticker::Salmon, 0.88, "salmon"), (Treat::Jelly, Sticker::Jelly, 1.0, "jelly")];
+    [(Treat::Sardine, Sticker::Sardine, 1.0, "sardine"), (Treat::Salmon, Sticker::Salmon, 1.0, "salmon"), (Treat::Jelly, Sticker::Jelly, 1.0, "jelly")];
 
 fn shell_wide(tall: f32) -> f32 {
     Sticker::Shell.size().x / Sticker::Shell.size().y * tall
@@ -162,6 +162,9 @@ pub(super) fn paint(ui: &mut egui::Ui, room: Room, sizes: &Sizes, save: &IglooSa
     }
 }
 
+/// The note on a purse that isn't the player's: it takes "Your shells"' place.
+pub const PRACTICE: &str = "practice";
+
 /// Note, treats, shell, then "Your shells" over the number.
 fn row(ui: &mut egui::Ui, rect: Rect, sizes: &Sizes, shells: &Rolled, save: &IglooSave, note: Note) {
     let (right, middle) = (rect.right(), rect.center().y);
@@ -176,14 +179,17 @@ fn row(ui: &mut egui::Ui, rect: Rect, sizes: &Sizes, shells: &Rolled, save: &Igl
     let laid = shells.lay(ui.painter(), room, &sizes.digits, sizes.least, 0.0);
 
     // The note goes in front; with no room there, in the label's place.
+    let own = note.filter(|n| n.0 == PRACTICE);
+    let note = note.filter(|_| own.is_none());
     let used = shell + sizes.gap + laid.size.x + treats_all;
     let beside = note.map(|(words, color)| (ui.painter().layout_no_wrap(words.to_owned(), sizes.count.clone(), color), color));
     let beside = beside.filter(|(g, _)| used + sizes.gap + g.size().x <= rect.width());
-    let (over, color) = match (note, &beside) {
+    let (over, color) = match (own.or(note), &beside) {
         (Some(note), None) => note,
         _ => ("YOUR SHELLS", kit::pal::muted()),
     };
-    let label = line(ui, sizes, rect.width() - shell - sizes.gap, over, color);
+    let over = over.to_uppercase();
+    let label = line(ui, sizes, rect.width() - shell - sizes.gap, &over, color);
     let between = sizes.gap * 0.3;
     let top = middle - (label.size().y + between + laid.size.y) / 2.0;
     let block = laid.size.x.max(label.size().x);
@@ -208,8 +214,10 @@ fn row(ui: &mut egui::Ui, rect: Rect, sizes: &Sizes, shells: &Rolled, save: &Igl
 fn column(ui: &mut egui::Ui, at: Pos2, wide: f32, low: bool, sizes: &Sizes, shells: &Rolled, note: Note) -> Rect {
     let right = at.x;
     // Low: the note takes the label's place.
-    let (over, color) = match (low, note) {
-        (true, Some(note)) => note,
+    let own = note.filter(|n| n.0 == PRACTICE);
+    let note = note.filter(|_| own.is_none());
+    let (over, color) = match (own.or(note.filter(|_| low)), low) {
+        (Some(note), _) => note,
         _ => ("Your shells", kit::pal::muted()),
     };
     let label = line(ui, sizes, wide, &over.to_uppercase(), color);

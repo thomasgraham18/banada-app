@@ -565,3 +565,6 @@ voices/walrus-tour/13-pressed.ogg
 voices/walrus-tour/14-reveal.ogg
 voices/walrus-tour/15-welcome-back.ogg
 voices/walrus-tour/16-downloading.ogg
+voices/walrus-tour/17-practice-twenty.ogg
+voices/walrus-tour/18-practice-blackjack.ogg
+voices/walrus-tour/19-practice-rigged.ogg
