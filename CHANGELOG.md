@@ -7,12 +7,17 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **The tour points in neon cubes:** two hopping chevrons of little blocks and a thin mint outline in place of the big green arrow. They settle down after a few seconds.
+
+### Added
+- **A practice hand on the tour:** Mr. Walrus's first hand of Igloo 21 with you is on his own shells, and nothing of yours is on it.
+
 ## [0.130.0] - 2026-12-24
 
 <!-- release: big -->
 
 ### Changed
-- **The tour points in neon cubes:** two hopping chevrons of little blocks and a thin mint outline in place of the big green arrow. They settle down after a few seconds.
 - Igloo 21: after a hand the cards turn face down, slide together and go to a discard pile instead of vanishing. Space on a result hurries it all and puts the same bet back, so you can keep playing by tapping Space.
 - **Brick by Brick looks new:** everything fits one window, with keys for every buy and questions as cards over the ice.
   Every click knocks a brick out of the cube, and the loose ones can be stacked, thrown and juggled.
@@ -25,7 +30,6 @@ Semantic Versioning.
 - **A slow turn:** when you play alone with three top bets riding, Mr. Walrus turns his hidden card slowly.
 - **Rare hands:** when you play alone, twelve ways to win have a name, such as Good Catch for three sevens, and a little book keeps the ones you found. They bring no shells.
 - **Emotes at Igloo 21:** right-click your buddy at the solo table for a wheel of eight moves, from a fist pump to a spin and a bow. Click one, or hold, slide and let go.
-- **A practice hand on the tour:** Mr. Walrus's first hand of Igloo 21 with you is on his own shells, and nothing of yours is on it.
 
 ### Changed
 - **New level badges:** a neon face for every prestige, in a square frame that gets richer the further you go and lights up at levels 10, 25 and 50. After the last prestige, what's in the envelope has a badge of its own.
