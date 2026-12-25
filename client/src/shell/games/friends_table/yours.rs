@@ -4,7 +4,7 @@
 use crate::shell::games::cards::solo::show::exact_pile;
 use super::*;
 use crate::shell::games::full_table::{
-    self as ft, pile_at, rack,
+    self as ft, pile_at, rack, sign,
     spot::{self, At, PlaceLook, TabLook},
     Draggable, Dropped, Nudge, Pile, Place as Ring, Spot, Width,
 };
@@ -260,12 +260,12 @@ impl FriendsTable {
         self.ring(ui, &p, answer.side_bets.then(|| third_of(answer)), (chair.bet, sides), false);
         self.ring_chips(ui, &p, (chair.bet, sides), &amount);
         let beside: u32 = sides.iter().sum();
-        let words = match beside {
-            _ if chair.fun => format!("Bet {}", chair.bet),
-            0 => format!("Bet {}", amount(chair.bet.into())),
-            n => format!("Bet {} + {}", amount(chair.bet.into()), amount(n.into())),
-        };
-        rack::coral(ui, &p, &words, if chair.fun { "you're in for fun, no shells move" } else { "you're in" }, false);
+        // A bet for fun is no shells: no sign.
+        if !chair.fun {
+            let all = chair.bet + beside;
+            sign::total(ui, &p, self.anim.scene.moves(), &amount(all.into()), all as f32 / CHIPS[0] as f32);
+        }
+        rack::coral(ui, &p, "Bet", if chair.fun { "you're in for fun, no shells move" } else { "you're in" }, false);
     }
 
     fn betting_clock(&self, ui: &egui::Ui, p: &Places, answer: &Answer) {
@@ -348,6 +348,7 @@ impl FriendsTable {
             ui.ctx().request_repaint();
         } else {
             labels::title(ui, &p, "Place your bet");
+            sign::total(ui, &p, self.anim.scene.moves(), &worth(self.bet.total().into()), self.bet.total() as f32 / CHIPS[0] as f32);
             self.betting_clock(ui, &p, answer);
         }
 
@@ -483,10 +484,6 @@ impl FriendsTable {
             self.place(ui, desk, answer, fun, [0; 3], true);
             return;
         }
-        let words = match n {
-            0 => "Bet".to_owned(),
-            n => format!("Bet {}", worth((n + beside).into())),
-        };
         let limits = format!("bet {} to {}", worth(MIN_BET.into()), worth(MAX_BET.into()));
         let under = match () {
             _ if n == 0 => "",
@@ -511,7 +508,7 @@ impl FriendsTable {
             }
         } else {
             self.bet.again = false;
-            if rack::go(ui, &p, &words, under, self.bet.up, can) {
+            if rack::go(ui, &p, "Bet", under, self.bet.up, can) {
                 let sides = self.bet.sides;
                 self.bet.placed(n);
                 self.on_ring = 0;

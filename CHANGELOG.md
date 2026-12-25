@@ -10,6 +10,7 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- Igloo 21 shows your total bet in lit cursive under "Place your bet", purple, then pink as it grows, and the button just says Deal.
 - Your chip corner is one L with no wall inside it, and your mouse stays on the chips you hold.
 - Chips stay where you let go, a flick throws them, and they bounce and roll. A mess stays until you pick it up or restack.
 - A burst pile stays burst: no chip pulls itself back into a stack.
@@ -164,7 +165,7 @@ Semantic Versioning.
 - Igloo 21: the key letters on Hit, Stand, Double, Split, Surrender and insurance sit on the button's corner.
 - Igloo 21: with a pair dealt, Double, Split and Surrender no longer cover the key letters on Hit and Stand.
 - Igloo 21: your chip stack and its fire no longer cover the side bet names.
-- Igloo 21: each new round the number keys start on the middle hand again, and the Deal key says the whole amount (277.5M, not 277M).
+- Igloo 21: each new round the number keys start on the middle hand again.
 - Igloo 21: "at the top" stays on its key in small windows, and Restack is written over the fire.
 - Igloo 21: you can bet the left or right hand first, or alone.
 - Igloo 21 friends' table: your buddy, its words and the React button keep clear of the rim and of the friend beside you.

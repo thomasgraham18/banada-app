@@ -329,7 +329,7 @@ fn a_bet_is_held_before_it_goes_and_comes_back_paid() {
     assert!(rig.igloo.update(|i| economy::table_bet(i, desk_round, 30, false)));
     rig.table.pending = Some(Pending { ask: Ask::Bet { round: desk_round, amount: 30, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None, halves: false }, more: 30, halves: 0 });
     let said = rig.settle();
-    assert!(said.contains("BET 30\n") && said.contains("you're in") && said.contains("WAITING FOR THE OTHERS"), "{said}");
+    assert!(said.contains("\nBET\n") && said.contains("TOTAL BET\n") && said.contains("you're in") && said.contains("WAITING FOR THE OTHERS"), "{said}");
     // The bet stays lying in your ring.
     assert!(said.lines().any(|line| line == "30"), "{said}");
     assert_eq!((rig.igloo.get().shells, rig.igloo.get().held.map(|h| h.shells)), (70u32.into(), Some(30)));

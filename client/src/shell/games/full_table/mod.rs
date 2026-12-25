@@ -27,6 +27,7 @@ mod lock;
 mod motion;
 pub(in crate::shell::games) mod neon;
 pub(super) mod poker;
+pub(super) mod sign;
 mod toys;
 pub(super) mod places;
 pub(super) mod rack;

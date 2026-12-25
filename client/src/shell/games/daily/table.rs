@@ -7,7 +7,7 @@ use super::{pieces, *};
 use crate::shell::games::full_table::{
     self as ft, ice,
     labels,
-    rack, spot, Cover, Draggable, Dropped, Move, Nudge, Pile, Place, Places, Spot, Width,
+    rack, sign, spot, Cover, Draggable, Dropped, Move, Nudge, Pile, Place, Places, Spot, Width,
 };
 
 /// What of the table is on screen, and what moves.
@@ -410,6 +410,7 @@ impl Daily {
         let open = !self.hands.busy();
         let mut pressed = None;
         labels::title(ui, places, "Place your bet");
+        sign::total(ui, places, self.felt.scene.moves(), &thousands(n), n as f32 / CHIPS[0] as f32);
         let faces = CHIPS.map(|v| (thousands(v), format!("{v} chip")));
         let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1, near: rack::near(u64::from(answer.chips).saturating_sub(n.into()), CHIPS[i]) });
         if let Some(rack::Racked::Pick(i) | rack::Racked::Again(i)) = rack::rack(ui, places, &mut self.felt.scene, &chips, if self.up { self.chip } else { usize::MAX }, open) {
@@ -448,7 +449,6 @@ impl Daily {
         }
         self.felt.scene.pile(ui.painter(), places, Pile::Bet(Place::Middle), n.into(), Spot::Bet(Place::Middle), Width::BET, &amount, false);
 
-        let words = if n == 0 { "Deal".to_owned() } else { format!("Deal {}", thousands(n)) };
         // A click too many on "Next hand" must not deal.
         let wait = REST - (time - self.felt.cleared_at);
         if wait > 0.0 {
@@ -467,7 +467,7 @@ impl Daily {
                 return;
             }
         }
-        if (n > 0 || again == 0) && rack::go(ui, places, &words, "", self.up, open && wait <= 0.0 && n > 0 && answer.can(Play::Deal(n))) {
+        if (n > 0 || again == 0) && rack::go(ui, places, "Deal", "", self.up, open && wait <= 0.0 && n > 0 && answer.can(Play::Deal(n))) {
             self.play(ui, Play::Deal(n));
             return;
         }
