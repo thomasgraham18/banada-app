@@ -10,6 +10,7 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- At Igloo 21's friends' table your chip stack is a proper stack up the left again.
 - At Igloo 21: hands waiting their turn are darker instead of see-through, Left reaches the empty left place, and the table says what is left for another hand.
 - At Igloo 21, Mr. Walrus's slow card turn is saved for rounds that could go either way, and he only sometimes peeks under his hidden card.
 - At Igloo 21: Repeat shows its R, Space answers No thanks, Ask Mr. Walrus answers during insurance, and a push reads "last 0".
