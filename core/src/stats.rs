@@ -30,6 +30,8 @@ pub struct Stats {
     pub proven: Proven,
     /// Hands of Igloo 21 lost in a row, alone and at the friends' table.
     pub losing: u32,
+    /// Hands won in a row, likewise.
+    pub winning: u32,
 }
 
 /// The "By the book" line's help: it shows for this many first hands, and
@@ -184,8 +186,8 @@ impl Stats {
     pub fn run(&mut self, round: &Round) {
         for outcome in round.hands.iter().filter_map(|h| h.outcome) {
             match outcome {
-                Outcome::Win | Outcome::Blackjack | Outcome::EvenMoney => self.losing = 0,
-                Outcome::Lose | Outcome::Bust | Outcome::Surrender => self.losing = self.losing.saturating_add(1),
+                Outcome::Win | Outcome::Blackjack | Outcome::EvenMoney => (self.winning, self.losing) = (self.winning.saturating_add(1), 0),
+                Outcome::Lose | Outcome::Bust | Outcome::Surrender => (self.winning, self.losing) = (0, self.losing.saturating_add(1)),
                 Outcome::Push => {}
             }
         }

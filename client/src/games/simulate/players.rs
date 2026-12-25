@@ -697,7 +697,7 @@ impl Player {
         if self.opened.1 {
             let today = date(day);
             for (slot, item) in self.items.iter_mut().zip(Item::ALL.iter()) {
-                if market::released(*item, &today) {
+                if market::released(*item, &today) && !market::retired(*item) {
                     first(slot, market::price(*item).into());
                 }
             }
@@ -1060,6 +1060,7 @@ pub(super) fn sections() -> (Vec<Section>, Vec<Number>) {
     let year = Year::play();
     let mut all = super::measures::sections(&year);
     all.push(super::cards::section(&year));
+    all.push(super::plinko::section(&year));
     all.push(super::cheats::section(&year));
     (all, super::measures::numbers(&year))
 }

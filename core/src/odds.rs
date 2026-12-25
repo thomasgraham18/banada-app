@@ -7,6 +7,7 @@
 use crate::{
     blackjack::{self, Bank, Outcome, Stake, Table},
     holdem::{best, Card, Deck, Rng},
+    plinko::{self, PAYS, ROWS},
 };
 
 mod math;
@@ -291,6 +292,89 @@ impl HoldemRun {
             self.tally.hands += 1;
             self.tally.pocket_pairs += u64::from(cards[0].rank() == cards[1].rank());
             self.tally.made[best(&cards).rank.category() as usize] += 1;
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Plinko ---
+
+/// What one drop pays back on average, as a part of its chip: every path is as
+/// likely as any other.
+pub fn plinko_back() -> f64 {
+    let tenths: u64 = (0u32..1 << ROWS).map(|p| PAYS[p.count_ones() as usize]).sum();
+    tenths as f64 / 10.0 / f64::from(1u32 << ROWS)
+}
+
+/// The same with Mr. Walrus's arch, whose free chips share a tenth of all that
+/// was dropped and fall like any other.
+pub fn plinko_back_with_arch() -> f64 {
+    plinko_back() * 1.1
+}
+
+/// How many of the 4,096 paths end in `slot`.
+pub fn plinko_ways(slot: usize) -> u64 {
+    (1..=slot as u64).fold(1, |n, i| n * (ROWS as u64 + 1 - i) / i)
+}
+
+/// The arch, as the game has it (`games::plinko`): drops that fill it, and the
+/// free chips that share the tenth.
+pub const PLINKO_FULL: u64 = 300;
+pub const PLINKO_POUR: u64 = 90;
+/// The play chip: a free one is then a whole third of it.
+const CHIP: u64 = 30;
+
+/// What a run of Plinko has seen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Plinko {
+    /// Drops paid for.
+    pub drops: u64,
+    /// Where they landed, far left first.
+    pub slots: [u64; ROWS + 1],
+    /// Play money: put down, won back by those drops, and by the arch.
+    pub put: u64,
+    pub back: u64,
+    pub arch: u64,
+    /// Times the arch has poured.
+    pub pours: u64,
+}
+
+pub struct PlinkoRun {
+    seed: u64,
+    drawn: u64,
+    tally: Plinko,
+}
+
+pub fn plinko(seed: u64) -> PlinkoRun {
+    PlinkoRun { seed: seed.max(1), drawn: 0, tally: Plinko::default() }
+}
+
+impl PlinkoRun {
+    pub fn tally(&self) -> &Plinko {
+        &self.tally
+    }
+
+    /// The next chip's slot, by the game's own draw.
+    fn fall(&mut self) -> usize {
+        self.drawn += 1;
+        plinko::path(self.seed, self.drawn).count_ones() as usize
+    }
+
+    pub fn run(&mut self, drops: u32) {
+        for _ in 0..drops {
+            let slot = self.fall();
+            let t = &mut self.tally;
+            t.drops += 1;
+            t.slots[slot] += 1;
+            t.put += CHIP;
+            t.back += CHIP * PAYS[slot] / 10;
+            if t.drops.is_multiple_of(PLINKO_FULL) {
+                let each = PLINKO_FULL * CHIP / 10 / PLINKO_POUR;
+                for _ in 0..PLINKO_POUR {
+                    let slot = self.fall();
+                    self.tally.arch += each * PAYS[slot] / 10;
+                }
+                self.tally.pours += 1;
+            }
         }
     }
 }

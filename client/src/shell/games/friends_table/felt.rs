@@ -8,12 +8,17 @@ use banada_ui::{self as kit, sprite::Play as Move_};
 use super::*;
 use crate::shell::buddy::lineup;
 use crate::shell::games::{
-    full_table::{ice, labels, rack, spot, Cover, Move, Pile, Places, Width},
+    full_table::{ice, labels, rack, spot, Cover, Move, Pile, Places, Spot, Width},
     tabletop::{self as top, Type, LEAST_LABEL, LEAST_WORDS},
 };
 
 /// How high a small card of a friend stands for its width.
 const TALL: f32 = 1.4;
+
+/// The name of his card `i` of `round`, as it lies on the table.
+pub(super) fn his(round: u64, i: usize) -> (u64, usize, usize, usize) {
+    (round, SEATS, 0, i)
+}
 
 /// Who sits left and right of the Walrus, of `n` seats: the others in seat
 /// order around you (the two after you at his right, the two before you at
@@ -168,7 +173,8 @@ impl Felt<'_> {
     /// hasn't shown.
     pub fn walrus_cards(&self, ui: &egui::Ui, show: &mut show::Show, answer: &Answer) {
         let p = &self.places;
-        let n = self.cloth.walrus;
+        // With one he drew in the hush, still face down.
+        let n = self.cloth.walrus + usize::from(self.cloth.down);
         if n == 0 || self.bare {
             return;
         }
@@ -176,11 +182,11 @@ impl Felt<'_> {
         let mut here = Vec::new();
         let lift = if self.cloth.open || !self.moves { 0.0 } else { show.peek_lift(self.cloth.round, show.now()) };
         for i in 0..n {
-            let known = answer.walrus.get(i).filter(|_| i != 1 || self.cloth.open).copied();
+            let known = answer.walrus.get(i).filter(|_| i < self.cloth.walrus && (i != 1 || self.cloth.open)).copied();
             if i == 1 && lift > 0.0 {
-                show.scene.peeked(ui.painter(), p, (self.cloth.round, SEATS, 0, i), p.dealer_card(n, i), lift);
+                show.scene.peeked(ui.painter(), p, his(self.cloth.round, i), p.dealer_card(n, i), lift);
                 ui.ctx().request_repaint();
-            } else if show.scene.card_covered(ui.painter(), p, (self.cloth.round, SEATS, 0, i), p.dealer_card(n, i), known, false, Cover::of(&fan, i)) {
+            } else if show.scene.card_covered(ui.painter(), p, his(self.cloth.round, i), p.dealer_card(n, i), known, false, Cover::of(&fan, i)) {
                 here.extend(known);
             }
         }
@@ -195,7 +201,7 @@ impl Felt<'_> {
     /// it does. `flip`: facing the other way. `edge`: its words keep within
     /// this.
     #[allow(clippy::too_many_arguments)]
-    pub fn buddy(&self, ui: &egui::Ui, d: &Dressed, seat: usize, chair: &Chair, foot: Pos2, size: f32, flip: bool, won: Option<f64>) {
+    pub fn buddy(&self, ui: &egui::Ui, d: &Dressed, seat: usize, chair: &Chair, foot: Pos2, size: f32, flip: bool, won: Option<f64>, hop: Option<(f32, f64)>) {
         let p = &self.places;
         let foot = p.at(foot);
         let size = p.len(size) * (0.5 + 0.5 * d.relative_size().min(1.0));
@@ -216,6 +222,12 @@ impl Felt<'_> {
             }
             if reaction.is_some() || pose.play.is_some() {
                 ui.ctx().request_repaint_after(Duration::from_millis(33));
+            }
+        }
+        if let Some((up, since)) = hop {
+            stands.y -= p.len(up);
+            if since > 0.0 || pose.play.is_none() {
+                pose.play = Some((Move_::Happy, since));
             }
         }
         let painter = ui.painter();
@@ -330,7 +342,7 @@ impl Felt<'_> {
         if let Some(d) = &face.buddy {
             let size = p.pick(96.0, 62.0);
             let won = gain.filter(|g| *g > 0).map(|_| show.won_since(answer.round));
-            self.buddy(ui, d, i, chair, foot + vec2(0.0, 0.05 * size), 0.76 * size, matches!(slot, Some(0 | 1)), won.flatten());
+            self.buddy(ui, d, i, chair, foot + vec2(0.0, 0.05 * size), 0.76 * size, matches!(slot, Some(0 | 1)), won.flatten(), None);
         }
         let fade = |c: Color32| if dim { c.gamma_multiply(0.55) } else { c };
         // As wide as drawn, or what the page's edge leaves.
@@ -402,12 +414,12 @@ impl Felt<'_> {
     }
 
     /// Your buddy at the left, where it stands while there is room for it.
-    pub fn my_buddy(&self, ui: &egui::Ui, answer: &Answer, face: Option<&Face>, won: Option<f64>) {
+    pub fn my_buddy(&self, ui: &egui::Ui, answer: &Answer, face: Option<&Face>, won: Option<f64>, hop: Option<(f32, f64)>) {
         let p = &self.places;
         let Some((seat, chair)) = answer.me.zip(answer.mine()) else { return };
         let Some(d) = face.and_then(|f| f.buddy.as_ref()) else { return };
         let (foot, size) = p.me(true);
-        self.buddy(ui, d, seat, chair, foot, size, true, won);
+        self.buddy(ui, d, seat, chair, foot, size, true, won, hop);
     }
 
     /// Your hand, or your hands, the largest thing on the table.
@@ -428,6 +440,7 @@ impl Felt<'_> {
             let fan = p.hand_fan(at, cards.len());
             let mut here = Vec::new();
             for (i, (card, id)) in cards.iter().zip(&self.cloth.ids[seat][h]).enumerate() {
+                show.scene.glow(ui.painter(), p, Spot::Hand(at), p.card(at, cards.len(), i));
                 if show.scene.card_covered(ui.painter(), p, (self.cloth.round, seat, 1, *id as usize), p.card(at, cards.len(), i), Some(*card), dim, Cover::of(&fan, i)) {
                     here.push(*card);
                 }

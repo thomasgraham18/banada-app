@@ -51,7 +51,7 @@ pub(super) const UNUSED: &str = "not used here";
 const PLAY_MONEY: &str = "Shells are play money: found and won here, never bought with real money.";
 /// The treats and how tall each stands beside the biggest.
 const TREATS: [(Treat, Sticker, f32, &str); 3] =
-    [(Treat::Sardine, Sticker::Sardine, 0.76, "sardine"), (Treat::Salmon, Sticker::Salmon, 0.88, "salmon"), (Treat::Jelly, Sticker::Jelly, 1.0, "jelly")];
+    [(Treat::Sardine, Sticker::Sardine, 1.0, "sardine"), (Treat::Salmon, Sticker::Salmon, 1.0, "salmon"), (Treat::Jelly, Sticker::Jelly, 1.0, "jelly")];
 
 fn shell_wide(tall: f32) -> f32 {
     Sticker::Shell.size().x / Sticker::Shell.size().y * tall
@@ -61,6 +61,16 @@ fn shell_wide(tall: f32) -> f32 {
 pub(super) fn wants(ui: &egui::Ui, sizes: &Sizes, save: &IglooSave) -> f32 {
     let number = ui.painter().layout_no_wrap(kit::roll::room_for(&kit::roll::written(ui.ctx(), save.shown())), sizes.digits.clone(), Color32::WHITE);
     shell_wide(sizes.shell) + sizes.gap + number.size().x
+}
+
+/// The width the whole row takes: the number and the treats beside it.
+pub(super) fn whole(ui: &egui::Ui, sizes: &Sizes, save: &IglooSave) -> f32 {
+    wants(ui, sizes, save) + before(sizes, &Treats::lay(ui, sizes, save))
+}
+
+/// What the treats add to the row: twice the space before the shell.
+fn before(sizes: &Sizes, treats: &Treats) -> f32 {
+    treats.wide() + sizes.gap * 2.6
 }
 
 /// One line of the purse's capitals or sentences, no wider than `room`.
@@ -152,27 +162,34 @@ pub(super) fn paint(ui: &mut egui::Ui, room: Room, sizes: &Sizes, save: &IglooSa
     }
 }
 
+/// The note on a purse that isn't the player's: it takes "Your shells"' place.
+pub const PRACTICE: &str = "practice";
+
 /// Note, treats, shell, then "Your shells" over the number.
 fn row(ui: &mut egui::Ui, rect: Rect, sizes: &Sizes, shells: &Rolled, save: &IglooSave, note: Note) {
     let (right, middle) = (rect.right(), rect.center().y);
     let shell = shell_wide(sizes.shell);
     let treats = Treats::lay(ui, sizes, save);
-    // Twice the space before the shell.
-    let treats_all = treats.wide() + sizes.gap * 2.6;
-    let treats = (wants(ui, sizes, save) + treats_all <= rect.width()).then_some(treats);
+    let treats_all = before(sizes, &treats);
+    // They stay as long as the number can be read beside them, written smaller.
+    let least = ui.painter().layout_no_wrap(kit::roll::room_for(&shells.text), FontId::new(sizes.least, sizes.digits.family.clone()), Color32::WHITE);
+    let treats = (shell + sizes.gap + least.size().x + treats_all <= rect.width()).then_some(treats);
     let treats_all = treats.as_ref().map_or(0.0, |_| treats_all);
     let room = (rect.width() - shell - sizes.gap - treats_all).max(0.0);
     let laid = shells.lay(ui.painter(), room, &sizes.digits, sizes.least, 0.0);
 
     // The note goes in front; with no room there, in the label's place.
+    let own = note.filter(|n| n.0 == PRACTICE);
+    let note = note.filter(|_| own.is_none());
     let used = shell + sizes.gap + laid.size.x + treats_all;
     let beside = note.map(|(words, color)| (ui.painter().layout_no_wrap(words.to_owned(), sizes.count.clone(), color), color));
     let beside = beside.filter(|(g, _)| used + sizes.gap + g.size().x <= rect.width());
-    let (over, color) = match (note, &beside) {
+    let (over, color) = match (own.or(note), &beside) {
         (Some(note), None) => note,
         _ => ("YOUR SHELLS", kit::pal::muted()),
     };
-    let label = line(ui, sizes, rect.width() - shell - sizes.gap, over, color);
+    let over = over.to_uppercase();
+    let label = line(ui, sizes, rect.width() - shell - sizes.gap, &over, color);
     let between = sizes.gap * 0.3;
     let top = middle - (label.size().y + between + laid.size.y) / 2.0;
     let block = laid.size.x.max(label.size().x);
@@ -197,8 +214,10 @@ fn row(ui: &mut egui::Ui, rect: Rect, sizes: &Sizes, shells: &Rolled, save: &Igl
 fn column(ui: &mut egui::Ui, at: Pos2, wide: f32, low: bool, sizes: &Sizes, shells: &Rolled, note: Note) -> Rect {
     let right = at.x;
     // Low: the note takes the label's place.
-    let (over, color) = match (low, note) {
-        (true, Some(note)) => note,
+    let own = note.filter(|n| n.0 == PRACTICE);
+    let note = note.filter(|_| own.is_none());
+    let (over, color) = match (own.or(note.filter(|_| low)), low) {
+        (Some(note), _) => note,
         _ => ("Your shells", kit::pal::muted()),
     };
     let label = line(ui, sizes, wide, &over.to_uppercase(), color);

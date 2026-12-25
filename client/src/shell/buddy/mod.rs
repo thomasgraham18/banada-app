@@ -29,6 +29,8 @@ mod ellie;
 mod potter;
 pub(in crate::shell) mod profile;
 mod quiz;
+mod face;
+mod room;
 mod smalltalk;
 pub(in crate::shell) mod story;
 pub mod tale;
@@ -57,7 +59,6 @@ use banada_ui::{
     space, text,
     buddy3d,
     sprite::{Play, Pose},
-    wheel::Wheel,
 };
 use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2};
 
@@ -434,6 +435,9 @@ enum Up {
 pub struct BuddyUi {
     /// Back after a long while: Home sums it up until "Okay".
     pub welcome: bool,
+    /// What a test has it say on Home.
+    #[cfg(any(test, feature = "ui-testing"))]
+    pub test_words: Option<String>,
     /// Thaw & Order and the trophies, as the shell last worked them out.
     pub talk: crate::shell::games::room::talk::Shown,
     /// Time in its games: the day, when last seen playing, how long so far.
@@ -445,8 +449,6 @@ pub struct BuddyUi {
     quiz: Option<quiz::Quiz>,
     /// The aura was just found: show it before going back to Home.
     found: bool,
-    /// "How we met" is open (from its card).
-    how_we_met: bool,
     /// The second skin's button was pressed once, and asks to be sure.
     buying_skin: bool,
     /// Pay for it: the shell takes the shells from the igloo.
@@ -490,8 +492,6 @@ pub struct BuddyUi {
     keeper: ellie::Keeper,
     /// Home's village.
     pub(crate) village: village::View,
-    /// The names to pick another from, while the player does.
-    rename: Option<Wheel>,
     /// When the running work began.
     working_since: Option<Instant>,
     /// When it first told that the server sleeps, for as long as it does.
@@ -543,9 +543,12 @@ pub struct BuddyUi {
     /// Debug builds: `BANADA_BUDDY_PREVIEW`.
     #[cfg(debug_assertions)]
     preview: Option<Mood>,
-    /// `menu` in it: open the buddy's menu.
+    /// `menu` in it: open the buddy's card.
     #[cfg(debug_assertions)]
     preview_menu: bool,
+    /// `names` or `howwemet` in it: the card opens on that.
+    #[cfg(debug_assertions)]
+    preview_side: Option<face::Side>,
     /// `talk` in it: speak up even though the window isn't in front.
     #[cfg(debug_assertions)]
     preview_talk: bool,
@@ -563,6 +566,8 @@ pub struct BuddyUi {
 impl Default for BuddyUi {
     fn default() -> Self {
         BuddyUi {
+            #[cfg(any(test, feature = "ui-testing"))]
+            test_words: None,
             welcome: false,
             talk: Default::default(),
             together: None,
@@ -570,7 +575,6 @@ impl Default for BuddyUi {
             greeting: false,
             quiz: None,
             found: false,
-            how_we_met: false,
             buying_skin: false,
             pay_skin: false,
             story: Default::default(),
@@ -597,7 +601,6 @@ impl Default for BuddyUi {
             carried: None,
             keeper: Default::default(),
             village: Default::default(),
-            rename: None,
             working_since: None,
             server_told: None,
             played: None,
@@ -626,6 +629,8 @@ impl Default for BuddyUi {
             #[cfg(debug_assertions)]
             preview_menu: false,
             #[cfg(debug_assertions)]
+            preview_side: None,
+            #[cfg(debug_assertions)]
             preview_talk: false,
             #[cfg(debug_assertions)]
             preview_jam: false,
@@ -643,7 +648,7 @@ impl BuddyUi {
     pub fn start_over(&mut self) {
         let new = BuddyUi::default();
         (self.hatch, self.quiz, self.found) = (new.hatch, new.quiz, new.found);
-        (self.how_we_met, self.story, self.about, self.rename, self.thaw) = (false, Default::default(), Default::default(), None, None);
+        (self.story, self.about, self.thaw) = Default::default();
         (self.happy, self.jar, self.gained, self.welcomed) = (false, 0, None, None);
         (self.moments, self.show_off, self.woke) = (Vec::new(), None, None);
     }
@@ -1359,6 +1364,28 @@ impl BuddyUi {
         kit::beside(response, &words).clicked().then_some(Nav::Go(Page::Buddy))
     }
 
+    /// Do what was pressed on the player's own card. `foot`: the card's.
+    fn do_on_card(&mut self, pressed: profile::Pressed, foot: &profile::Foot, settings: &mut SettingsStore, owner: &str) -> Option<Nav> {
+        use profile::{Foot, Pressed};
+        match pressed {
+            Pressed::LevelUp => return Some(Nav::LevelUp(1)),
+            // The card has asked first when it takes most of the shells.
+            Pressed::BuyMost => {
+                if let Foot::Own(own) = foot {
+                    return Some(Nav::LevelUp(own.most));
+                }
+            }
+            Pressed::Levels => return Some(Nav::Go(Page::Levels)),
+            Pressed::About => return Some(Nav::BuddyTab(page::Tab::Today)),
+            Pressed::Pet => self.pet(settings, owner),
+            Pressed::Hush(quiet) => self.hush(quiet, settings, owner),
+            Pressed::Hat(hat) => games::swap_hat(settings, hat),
+            Pressed::Name(name) => settings.update(|s| s.buddy.style(|b| b.name = name)),
+            Pressed::Send(_) | Pressed::Close => {}
+        }
+        None
+    }
+
     fn pet(&mut self, settings: &mut SettingsStore, owner: &str) {
         self.petted = Some(Instant::now());
         self.voice.answered();
@@ -1405,8 +1432,8 @@ impl BuddyUi {
     /// `talk` its hello; `jam` its dance; `door`, `cracked` or `out` a step of the first
     /// meeting; `q1`, `q2`, `q3`, `q3-day`, `q4`, `q4-hand` or `q4-late` a
     /// question before it (after `missing`: one for a buddy without its
-    /// aura); `names` the wheel on its page. `answered` answers the
-    /// questions, `found` and `howwemet` show what came of them. `asleep` is
+    /// aura); `menu` your card, `names` with its name box open. `answered`
+    /// answers the questions, `found` and `howwemet` show what came of them. `asleep` is
     /// it asleep; `potter` awake, and `potter-1` to `potter-9` one habit, held
     /// mid-movement (`potter-8@1.5`: half its length after it); `moments` all
     /// four, told. It changes the settings of the copy it runs in.
@@ -1426,7 +1453,7 @@ impl BuddyUi {
                     (self.preview_jam, self.preview_talk) = (true, true);
                     self.preview = self.preview.or(Some(Mood::UpToDate));
                 }
-                "names" => self.rename = Some(names::wheel(&save.name)),
+                "names" => self.preview_side = Some(face::Side::Names),
                 "asleep" => {
                     (self.preview, self.preview_asleep) = (Some(Mood::UpToDate), Some(true));
                     save.memories.quiet = true;
@@ -1468,7 +1495,9 @@ impl BuddyUi {
                     let answers = banada_core::quiz::Answers { pull: 2, banana: 2, hour: 5, grab: banada_core::quiz::Grab::Hand, grab_ms: 1800 };
                     save.met = Some(met(&id, quiz::Done::Answered(answers), true, &[]));
                     self.found = word == "found";
-                    self.how_we_met = word == "howwemet";
+                    if word == "howwemet" {
+                        self.preview_side = Some(face::Side::Met);
+                    }
                 }
                 "missing" => save.met = None,
                 // The reroll's two buddies, side by side.
@@ -1504,6 +1533,19 @@ impl BuddyUi {
         save.pick = Some(buddy);
         settings.update(|s| s.buddy = save);
     }
+}
+
+/// UI testing: the card of `key` over Home, on the side `side` names.
+#[cfg(feature = "ui-testing")]
+pub fn test_card(ctx: &egui::Context, key: &str, side: &str, name: &str) {
+    let side = match side {
+        "names" => face::Side::Names,
+        "met" => face::Side::Met,
+        _ => face::Side::Rooms,
+    };
+    lineup::close_card(ctx);
+    lineup::ask_card(ctx, key);
+    face::turn(ctx, key, side, name);
 }
 
 /// What a UI-testing build's commands (`shell::test_control`) and a pretend
@@ -1691,6 +1733,12 @@ fn send_to(owner: &str) -> String {
     if owner == "the owner" { "Send a report".to_owned() } else { format!("Send to {owner}") }
 }
 
+/// How tall a speech tag `wide` across is with these words in it.
+fn tag_height(painter: &egui::Painter, wide: f32, words: &str, link: Option<&str>) -> f32 {
+    let galley = painter.layout(words.to_owned(), text(14.0), kit::pal::text(), wide - 24.0);
+    galley.size().y + if link.is_some() { 24.0 } else { 0.0 } + 20.0
+}
+
 /// The mint box with its pointer: the one place Banada says "I". Its
 /// bottom edge stays put and it grows upwards from there. True when its
 /// link (or, with `whole`, the box itself) was clicked.
@@ -1698,8 +1746,7 @@ pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: O
     let inner = area.width() - 24.0;
     let painter = ui.painter().clone();
     let galley = painter.layout(words.to_owned(), text(14.0), kit::pal::text(), inner);
-    let link_h = if link.is_some() { 24.0 } else { 0.0 };
-    let height = galley.size().y + link_h + 20.0;
+    let height = tag_height(&painter, area.width(), words, link);
     let rect = Rect::from_min_max(pos2(area.left(), area.bottom() - height), area.right_bottom());
     let mut clicked = false;
     let mut line = kit::pal::mint();
@@ -1716,8 +1763,13 @@ pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: O
     }
     painter.rect_filled(rect, kit::radius::BUTTON, kit::look().ground);
     kit::paint::neon_rect(&painter, rect, 1.0, line, 0.5);
-    let top = pos2(tip.x, rect.bottom());
-    painter.add(egui::Shape::line(vec![top - vec2(8.0, 0.0), tip, top + vec2(8.0, 0.0)], Stroke::new(1.0, line)));
+    // The pointer leaves by the foot, or by the side that faces the speaker.
+    let (base, along) = if tip.y >= rect.bottom() {
+        (pos2(tip.x, rect.bottom()), vec2(8.0, 0.0))
+    } else {
+        (pos2(if tip.x < rect.center().x { rect.left() } else { rect.right() }, tip.y), vec2(0.0, 8.0))
+    };
+    painter.add(egui::Shape::line(vec![base - along, tip, base + along], Stroke::new(1.0, line)));
     let at = rect.min + vec2(12.0, 10.0);
     let words_h = galley.size().y;
     painter.galley(at, galley, kit::pal::text());

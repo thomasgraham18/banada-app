@@ -13,6 +13,8 @@ dirs = "6"
 ed25519-dalek = "3"
 semver = "1"
 png = "0.18"
+# The word filter for buddies' names (naming.rs). MIT or Apache-2.0.
+rustrict = { version = "0.7.40", default-features = false, features = ["censor"] }
 getrandom = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 

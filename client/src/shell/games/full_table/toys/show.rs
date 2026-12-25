@@ -5,13 +5,12 @@ use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Pos2, Rect, Sense, Stro
 
 use banada_ui as kit;
 
-use super::heap::{outline, Walls};
+use super::edge;
+use super::heap::{outline, Heap, Loose, Walls};
 use super::stack::counts;
-use crate::services::card_sounds::{self, Cue};
+use crate::services::chip_sounds::{handled, Handling};
 use crate::shell::games::full_table::{chips, draw, ice, Place, Places, Scene};
 
-/// How long the edge glows after a chip has left it.
-const GLOW_SECS: f64 = 0.7;
 
 /// Your part of the felt, in the table's units: everything left of the bets and
 /// the buttons, and across the top to your cards.
@@ -153,7 +152,7 @@ pub(in crate::shell::games) fn stack(
         for p in presses {
             if heap.hit(to_units(p)) {
                 struck = true;
-                card_sounds::play(Cue::Bet, now);
+                handled(Handling::Hit, heap.streak as usize, 0.7);
             }
         }
     }
@@ -182,52 +181,52 @@ pub(in crate::shell::games) fn stack(
         }
     }
     if let Some(p) = pointer {
-        if on && !struck && ui.input(|i| i.pointer.primary_pressed()) {
-            heap.grab(p, now);
+        if on && !struck && ui.input(|i| i.pointer.primary_pressed()) && heap.grab(p, now) {
+            handled(Handling::Pick, heap.held.as_ref().map_or(1, |h| h.chips.len()), 0.3);
         }
         heap.drag(p, now);
     }
-    if heap.held.is_some() && !ui.input(|i| i.pointer.primary_down()) && heap.release(now) {
-        card_sounds::play(Cue::Bet, now);
+    if heap.held.is_some() && !ui.input(|i| i.pointer.primary_down()) {
+        // What was in your hand, and how you let it go.
+        let charged = heap.charged(now);
+        let (count, still, top, speed) = heap.held.as_ref().map_or((1, true, true, 0.0), |h| h.let_go());
+        let flying = heap.air.len();
+        if heap.release(now) {
+            if still && top {
+                handled(Handling::Toss, count, charged);
+            } else if still {
+                handled(Handling::Spill, count, charged);
+            } else if heap.air.len() > flying {
+                handled(Handling::Toss, count, speed / (heap.d * 12.0));
+            } else {
+                handled(Handling::Stack, count, speed / (heap.d * 12.0));
+            }
+        }
     }
     let dt = ui.input(|i| i.stable_dt).min(0.032);
-    if heap.step(dt).is_some() {
-        card_sounds::play(Cue::Bet, now);
+    if let Some(hard) = heap.step(dt) {
+        handled(Handling::Land, 1, hard);
     }
-    if moves && (heap.held.is_some() || !heap.air.is_empty()) {
+    if moves && (heap.held.is_some() || !heap.air.is_empty() || !heap.homing.is_empty()) {
         ui.ctx().request_repaint();
     }
 
-    // The edge of your felt shows only where a chip runs into it, and fades.
+    // The edge of your felt is never seen: only the spot a chip hits lights
+    // up, and fades.
     let painter = ui.painter().clone();
-    if let Some(at) = heap.take_bump() {
-        heap.glow = Some((at, now));
+    for (at, fast) in heap.take_bumps() {
+        edge::hit(&mut heap.glows, at, (fast / edge::HARDEST).min(1.0), now, heap.d);
     }
-    if let Some((at, since)) = heap.glow {
-        let fade = 1.0 - ((now - since) / GLOW_SECS) as f32;
-        if fade <= 0.0 {
-            heap.glow = None;
-        } else {
-            let walls = heap.walls();
-            let mut line = outline(&walls.parts, 12.0, heap.d * 0.15);
-            // It follows the table round its corners.
-            for p in &mut line {
-                *p = walls.on_felt(*p, 0.0, 0.0);
-            }
-            let d = heap.d;
-            for (i, &a) in line.iter().enumerate() {
-                let b = line[(i + 1) % line.len()];
-                let near = 1.0 - a.lerp(b, 0.5).distance(at) / (d * 2.4);
-                if near > 0.0 {
-                    let color = draw::ink::VIOLET.gamma_multiply(near * fade);
-                    painter.line_segment(
-                        [places.at(a), places.at(b)],
-                        Stroke::new(places.len(2.0).max(1.5), color),
-                    );
-                }
-            }
-            ui.ctx().request_repaint();
+    if !heap.glows.is_empty() {
+        let walls = heap.walls();
+        let mut line = outline(&walls.parts, 12.0, heap.d * 0.08);
+        // It follows the table round its corners.
+        for p in &mut line {
+            *p = walls.on_felt(*p, 0.0, 0.0);
         }
+        let d = heap.d;
+        edge::paint(&painter, places, &line, &mut heap.glows, d, now);
+        ui.ctx().request_repaint();
     }
 
     let (d, lift) = (heap.d, heap.lift());
@@ -236,7 +235,8 @@ pub(in crate::shell::games) fn stack(
     // throws a shadow.
     let (set, small) = (scene.look.chips, places.small);
     let auras = &mut scene.auras;
-    let mut chip = |colour: usize, face: egui::Pos2, shadow: bool| {
+    // `turn`: how far over it is, in degrees. It tumbles end over end.
+    let mut chip = |colour: usize, face: egui::Pos2, shadow: bool, turn: f32| {
         let face = places.at(face);
         let face = face - vec2(0.0, auras.hop(face, size));
         auras.chip(face, size, chips::lift(1) * size / 100.0);
@@ -245,7 +245,8 @@ pub(in crate::shell::games) fn stack(
         if !shadow {
             let _ = shapes.remove(0);
         }
-        painter.extend(shapes);
+        let flip = turn.to_radians().cos().abs().max(0.25);
+        draw::paint(&painter, shapes, draw::Xf { scale: vec2(1.0, flip), ..draw::Xf::about(face) });
     };
     let mut order: Vec<usize> = (0..heap.piles.len()).collect();
     order.sort_by(|&a, &b| heap.piles[a].at.y.total_cmp(&heap.piles[b].at.y));
@@ -254,34 +255,44 @@ pub(in crate::shell::games) fn stack(
     let hop = scene.flights.came_home(now).map_or(0.0, |t| {
         (((now - t) / 0.3) as f32 * std::f32::consts::PI).sin() * d * 0.09
     });
-    for i in order {
+    // Those going home are drawn last: they fly over the rest.
+    let going = |i: usize, level: usize| heap.homing.iter().any(|c| c.pile == i && c.level == level);
+    for &i in &order {
         let pile = &heap.piles[i];
         for (level, &colour) in pile.chips.iter().enumerate() {
-            chip(
-                colour,
-                pile.at - vec2(0.0, level as f32 * lift + hop * (level > 0) as u8 as f32),
-                level == 0,
-            );
+            if !going(i, level) {
+                chip(
+                    colour,
+                    pile.at - vec2(0.0, level as f32 * lift + hop * (level > 0) as u8 as f32),
+                    level == 0,
+                    0.0,
+                );
+            }
         }
+    }
+    for c in &heap.homing {
+        chip(heap.piles[c.pile].chips[c.level], heap.drawn(c.pile, c.level), c.t <= 0.0 && c.level == 0, 0.0);
     }
     if let Some(held) = &heap.held {
         // Held still, it shivers, harder the longer you hold.
         let shake = (now * 45.0).sin() as f32 * wound * d * 0.07;
         for (level, &colour) in held.chips.iter().enumerate() {
-            chip(colour, held.at + vec2(shake, -(level as f32) * lift), false);
+            chip(colour, held.at + vec2(shake, -(level as f32) * lift), false, 0.0);
         }
     }
     for c in &heap.air {
-        chip(c.colour, c.at - vec2(0.0, c.h), false);
+        chip(c.colour, c.at - vec2(0.0, c.h), false, c.turn);
     }
 
     // The count, from three in a row, beside the chip that is highest up.
     if heap.streak >= 3 {
-        if let Some(c) = heap.air.iter().max_by(|a, b| a.h.total_cmp(&b.h)) {
-            let at = places.at(c.at - vec2(d * 0.8, c.h));
+        if let Some(c) = heap.air.iter().filter(|c| c.counted).max_by(|a, b| a.h.total_cmp(&b.h)) {
+            // Beside it or over it: on the felt and on no chip.
+            let (mid, side) = count_spot(heap, c, heap.side);
+            heap.side = side;
             painter.text(
-                at,
-                Align2::RIGHT_CENTER,
+                places.at(mid),
+                Align2::CENTER_CENTER,
                 format!("\u{d7}{}", heap.streak),
                 kit::mono_bold(places.label(places.pick(20.0, 15.0))),
                 draw::ink::CYAN,
@@ -311,9 +322,32 @@ pub(in crate::shell::games) fn stack(
         ink,
     );
     if restack.clicked() {
-        heap.restack();
-        card_sounds::play(Cue::Bet, now);
+        let count = heap.chips();
+        heap.send_home();
+        handled(Handling::Stack, count, 0.4);
+        ui.ctx().request_repaint();
     }
+}
+
+/// Where the count of hits stands beside the chip `c` (units), and which of
+/// its places that is. It stays in the `last` one for as long as that is clear,
+/// so that it does not hop about.
+fn count_spot(heap: &Heap, c: &Loose, last: usize) -> (egui::Pos2, usize) {
+    let (d, lift) = (heap.d, heap.lift());
+    let at = c.at - vec2(0.0, c.h);
+    let spots = [vec2(-1.25, 0.0), vec2(1.25, 0.0), vec2(0.0, -0.85), vec2(0.0, -1.7)].map(|v| at + v * d);
+    let half = vec2(0.55, 0.22) * d;
+    let clear = |mid: egui::Pos2| {
+        let words = Rect::from_center_size(mid, half * 2.0);
+        let felt = heap.walls();
+        let inside = [words.left_center(), words.right_center(), words.center_top()].into_iter().all(|p| felt.on_felt(p, 0.0, 0.0).distance(p) < 0.5);
+        let chip = |face: egui::Pos2, high: f32| Rect::from_min_max(face - vec2(d * 0.48, high + d * 0.34), face + vec2(d * 0.48, d * 0.34));
+        let piles = heap.piles.iter().any(|p| words.intersects(chip(p.at, p.chips.len().saturating_sub(1) as f32 * lift)));
+        let flying = heap.air.iter().any(|a| words.intersects(chip(a.at - vec2(0.0, a.h), 0.0)));
+        inside && !piles && !flying
+    };
+    let side = std::iter::once(last).chain(0..spots.len()).find(|&i| clear(spots[i])).unwrap_or(2);
+    (spots[side], side)
 }
 
 #[cfg(test)]
@@ -456,6 +490,34 @@ mod tests {
                         assert_eq!(over_the_rim(&heap, &felt, false), None, "{case}: toss {round} landed");
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn the_count_stands_on_no_chip_and_on_the_felt() {
+        let places = Places::new(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0)));
+        let mut heap = Heap::default();
+        let d = 60.0;
+        heap.lay(&counts(5_000), walls(&places, false), d);
+        for pile in heap.piles.clone() {
+            let top = pile.at - vec2(0.0, (pile.chips.len() - 1) as f32 * heap.lift());
+            assert!(heap.grab(top, 0.0));
+            heap.release(3.0);
+            for _ in 0..40 {
+                heap.step(1.0 / 60.0);
+                if let Some(c) = heap.air.first() {
+                    let (mid, _) = count_spot(&heap, c, 0);
+                    let words = Rect::from_center_size(mid, vec2(1.1, 0.44) * d);
+                    for p in &heap.piles {
+                        let high = p.chips.len().saturating_sub(1) as f32 * heap.lift();
+                        let on = Rect::from_min_max(p.at - vec2(d * 0.48, high + d * 0.34), p.at + vec2(d * 0.48, d * 0.34));
+                        assert!(!words.intersects(on) || mid == c.at - vec2(0.0, c.h) + vec2(0.0, -0.85 * d), "{mid:?} on {p:?}");
+                    }
+                }
+            }
+            for _ in 0..600 {
+                heap.step(1.0 / 60.0);
             }
         }
     }

@@ -67,17 +67,13 @@ pub struct You {
     key: String,
     card: Card,
     standing: Standing,
-    pub(super) pc: Option<PcCard>,
+    /// Read by the tests of what may go out; no card shows it any more.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pc: Option<PcCard>,
     news: Option<PackNews>,
     song: Option<Song>,
-    /// Minutes played and fish caught, for your own card.
+    /// Minutes played, for your own card.
     pub(super) played: u32,
-    pub(super) fish: u32,
-    /// What is switched on (`pc` is `None` for a moment after starting).
-    pub(super) shares_pc: bool,
-    pub(super) shares_news: bool,
-    pub(super) shares_song: bool,
-    pub(super) offline: bool,
 }
 
 /// What goes out about the player, worked out the way it is sent. `None`
@@ -94,14 +90,9 @@ pub fn you(settings: &Settings, igloo: &IglooSave, rides: &[NightBest], pc: impl
         card,
         standing: crate::games::levels::standing(igloo),
         played: settings.buddy.played,
-        fish: settings.buddy.fish,
         pc: post.pc,
         news: post.news,
         song: post.song,
-        shares_pc: settings.share_pc_card,
-        shares_news: settings.share_pack_activity,
-        shares_song: settings.share_song,
-        offline: post.appear_offline,
     })
 }
 
@@ -132,7 +123,6 @@ pub(super) struct Place<'a> {
     pub(super) holds: &'a [String],
     /// A ruling of Thaw & Order is about them today.
     pub(super) court: bool,
-    pub(super) pc: Option<&'a PcCard>,
     /// Only while it is fresh.
     pub(super) news: Option<&'a PackNews>,
     pub(super) song: Option<&'a Song>,
@@ -209,7 +199,7 @@ pub(super) fn cocoa_line(from: &[String]) -> Option<String> {
 /// Game Night's.
 pub(super) fn own_place<'a>(y: &'a You, save: &VillageSave, talk: &'a Shown, crowns: (bool, bool, bool)) -> Place<'a> {
     let (crown, tusk, star) = crowns;
-    Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, standing: Some(y.standing), tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: save.for_friends(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star, at: None, holds: &talk.holds, court: talk.court.iter().any(String::is_empty) }
+    Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, standing: Some(y.standing), tusk, news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: save.for_friends(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star, at: None, holds: &talk.holds, court: talk.court.iter().any(String::is_empty) }
 }
 
 /// A friend's place. `court`: a ruling is about them today.
@@ -227,7 +217,6 @@ pub(super) fn of_friend(f: &Friend, court: bool, now: u64) -> Place<'_> {
         at: f.at.as_deref().filter(|_| f.here).map(at_table),
         holds: &f.holds,
         court,
-        pc: f.pc.as_ref().filter(|_| !cut(Cut::PcCard)),
         news: f.news.as_ref().filter(|n| n.fresh(now) && !cut(Cut::PackActivity)),
         song: f.song.as_ref().filter(|_| f.here),
         treats: f.treats,
@@ -472,7 +461,7 @@ mod tests {
         use banada_core::village::Out;
         use crate::services::village::Site;
         let card = friend("Sam", 0).card;
-        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, standing: None, tusk: false, at: None, holds: &[], court: false, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false, star: false };
+        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, standing: None, tusk: false, at: None, holds: &[], court: false, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false, star: false };
         let mut places = [place(""), place("sam"), place("jo")];
         let out = |thing, by: &str, left| Out { id: "p".into(), thing, by: by.into(), left };
         let news = banada_core::village::News {
@@ -496,7 +485,7 @@ mod tests {
         let pc = || Some(PcCard::default());
         let igloo = IglooSave::default();
         let off = you(&settings, &igloo, &[], pc, None, 200).expect("a buddy");
-        assert_eq!((off.pc, off.news, off.shares_pc, off.shares_news), (None, None, false, false));
+        assert_eq!((off.pc, off.news), (None, None));
         (settings.share_pc_card, settings.share_pack_activity) = (true, true);
         let rides = [NightBest { aurora: false, percent: 40, pearls: 0 }];
         let on = you(&settings, &igloo, &rides, pc, None, 200).expect("a buddy");

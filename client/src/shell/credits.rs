@@ -139,11 +139,14 @@ pub fn show(ui: &mut egui::Ui, size: Size) -> Option<usize> {
         ui.add_space(size.px(10.0));
         ui.add(egui::Label::new(egui::RichText::new(MUSIC).font(size.font(text, 17.0)).color(kit::pal::muted())).wrap());
     }
+    // The last thing on the page, for friends to come across.
+    ui.add_space(size.px(48.0));
+    super::settings::centred_muted(ui, size, "Dedicated to The Boys of Banada");
     asked
 }
 
 /// The credit that CC BY 4.0 asks for (`services::table_music`).
-const MUSIC: &str = "Card table music: \"Lobby Time\", \"George Street Shuffle\" and \"Bossa Antigua\" by Kevin MacLeod \
+const MUSIC: &str = "Background and card table music: \"Lobby Time\", \"George Street Shuffle\" and \"Bossa Antigua\" by Kevin MacLeod \
                      (incompetech.com), licensed under Creative Commons Attribution 4.0 \
                      (https://creativecommons.org/licenses/by/4.0/). Trimmed to loop and volume-levelled.";
 

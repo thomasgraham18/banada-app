@@ -1,6 +1,7 @@
 //! The friends' page against the fake site, frame by frame, without a window.
 
 use super::*;
+use crate::games::save::Held;
 use crate::shell::games::full_table::HandAt;
 use crate::services::friends::Friends;
 use eframe::egui;
@@ -14,6 +15,8 @@ struct Rig {
     notes: Notifications,
     friends: Friends,
     time: f64,
+    /// Seconds from one frame to the next.
+    step: f64,
     pending: Vec<egui::Event>,
 }
 
@@ -25,7 +28,7 @@ impl Rig {
         let mut igloo = Igloo::open(None, "x");
         table.preview(state, &mut igloo, &mut settings, &mut friends);
         igloo.update(|s| s.shells = 100u32.into());
-        Rig { ctx, table, igloo, settings, notes: Notifications::default(), friends, time: 5.0, pending: Vec::new() }
+        Rig { ctx, table, igloo, settings, notes: Notifications::default(), friends, time: 5.0, step: 0.1, pending: Vec::new() }
     }
 
     /// Frames until the site has answered and the cards lie there; what
@@ -43,7 +46,7 @@ impl Rig {
     fn frames(&mut self, n: usize) -> String {
         let mut said = String::new();
         for _ in 0..n {
-            self.time += 0.1;
+            self.time += self.step;
             let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 900.0))), time: Some(self.time), events: std::mem::take(&mut self.pending), ..Default::default() };
             let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
             let (table, friends, time) = (&mut self.table, self.friends.others(), self.time);
@@ -531,4 +534,172 @@ fn a_chip_is_dragged_onto_your_bet_and_the_bet_off_again() {
     assert!(rig.table.bet.main < before + 10);
     drag(&mut rig, ring, nowhere);
     assert_eq!(rig.table.bet.main, 0);
+}
+
+/// A table the test holds in its own hands.
+fn held_site(now: std::sync::Arc<std::sync::Mutex<Answer>>) -> crate::services::table::fake::Site {
+    std::sync::Arc::new(move |question| {
+        if let Err(Ask::Got { round }) = question {
+            now.lock().unwrap_or_else(|e| e.into_inner()).owed.retain(|s| s.round != round);
+        }
+        std::thread::sleep(Duration::from_millis(2));
+        Ok(now.lock().unwrap_or_else(|e| e.into_inner()).clone())
+    })
+}
+
+/// What the player sees of the site's answers: a round being played, and the
+/// same round over.
+struct Dealt {
+    played: Answer,
+    over: Answer,
+    gain: i64,
+    staked: u32,
+    rare: Vec<banada_core::rare::Rare>,
+}
+
+fn deal(roll: &mut impl FnMut(u32) -> u32) -> Dealt {
+    use banada_core::table::Settled;
+    let card = |roll: &mut dyn FnMut(u32) -> u32| Card(roll(52) as u8);
+    let bet = [5, 25, 100, 200, 200][roll(5) as usize];
+    let count = if bet == 200 { 1 + roll(3) as usize } else { 1 };
+    let hands: Vec<Hand> = (0..count)
+        .map(|_| {
+            // Now and then three sevens, so that rare hands come up.
+            let cards = if roll(5) == 0 { vec![Card(6), Card(19), Card(45)] } else { (0..2 + roll(2)).map(|_| card(roll)).collect() };
+            let outcome = [Outcome::Win, Outcome::Win, Outcome::Lose, Outcome::Push][roll(4) as usize];
+            Hand { cards, doubled: roll(2) == 0, done: true, outcome: Some(outcome) }
+        })
+        .collect();
+    let mut sides = Vec::new();
+    for kind in SideKind::slots(SideKind::Bounty) {
+        if roll(2) == 0 {
+            sides.push(Side { kind, chips: 5 + 5 * roll(5), pays: [0, 0, 6, 10, 30][roll(5) as usize] });
+        }
+    }
+    let stake = |h: &Hand| bet * if h.doubled { 2 } else { 1 };
+    let staked = hands.iter().map(stake).sum::<u32>() + sides.iter().map(|s| s.chips).sum::<u32>();
+    let gain = hands.iter().map(|h| words::gain_if(bet, h.doubled, h.outcome.unwrap())).sum::<i64>() + sides.iter().map(|s| s.gain()).sum::<i64>();
+    let walrus: Vec<Card> = (0..2 + roll(3)).map(|_| card(roll)).collect();
+    let rare = if gain > 0 { banada_core::rare::found(&[&hands], &walrus) } else { Vec::new() };
+    let mut seats = vec![Chair::default(); SEATS];
+    let playing: Vec<Hand> = hands.iter().map(|h| Hand { done: false, outcome: None, ..h.clone() }).collect();
+    seats[2] = Chair { key: "me".into(), you: true, bet, hands: playing, sides: sides.clone(), ready: true, ..Chair::default() };
+    let played = Answer { word: Word::Ok, rev: 2, round: 99, me: Some(2), phase: Phase::Picking, side_bets: true, walrus: walrus[..1].to_vec(), seats, ..Answer::default() };
+    let mut over = Answer { rev: 3, round: 100, phase: Phase::Betting, over: true, walrus, ..played.clone() };
+    over.seats[2] = Chair { bet: 0, past_bet: bet, hands, gain: Some(gain), ready: false, ..over.seats[2].clone() };
+    let back = u32::try_from(i64::from(staked) + gain).unwrap();
+    over.owed = vec![Settled { round: 99, staked, back, bonus: false, at: 0 }];
+    Dealt { played, over, gain, staked, rare }
+}
+
+fn book(save: &crate::games::save::IglooSave) -> u32 {
+    save.rare_hands.values().sum()
+}
+
+#[test]
+fn a_win_counts_to_the_sites_gain_whatever_comes_between() {
+    use std::sync::{Arc, Mutex};
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    let mut roll = move |n: u32| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        ((seed >> 33) % u64::from(n)) as u32
+    };
+    let (mut counted, mut slowed, mut cut) = (0, 0, 0);
+    for trial in 0..16 {
+        let dealt = deal(&mut roll);
+        let site = Arc::new(Mutex::new(dealt.played.clone()));
+        let mut rig = Rig::new("seated");
+        rig.table.service = Service::fake(held_site(site.clone()));
+        rig.igloo.update(|s| {
+            (s.shells, s.held, s.counted.table) = (1000u32.into(), Some(Held { round: 99, shells: dealt.staked, unit: 1u32.into() }), 0);
+        });
+        let want = Shells::from(u32::try_from(1000 + i64::from(dealt.staked) + dealt.gain).unwrap());
+        // All the way it is what there was, or that and all that came back.
+        let purse_is = |rig: &Rig, want: Shells| [Shells::from(1000u32), want].contains(&rig.table.shown(rig.igloo.get()).shells);
+        rig.step = 0.05 + 0.05 * f64::from(roll(3));
+        rig.frames(60);
+        *site.lock().unwrap() = dealt.over.clone();
+        // Skip it, deal the next round over it, leave, or only watch.
+        let way = trial % 4;
+        let at = 1 + roll(120) as usize;
+        let (mut said_early, mut landed, mut done, mut was_slow) = (false, false, false, false);
+        for frame in 0..700 {
+            if way == 1 && frame >= at && frame % 7 == 0 && !done {
+                let key = egui::Event::Key { key: egui::Key::Space, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+                rig.pending = vec![key];
+            }
+            if way == 2 && frame == at {
+                let mut next = dealt.played.clone();
+                (next.rev, next.round) = (4, 100);
+                let mut now = site.lock().unwrap();
+                // What isn't collected yet is still owed.
+                next.owed = now.owed.clone();
+                *now = next;
+                cut += 1;
+                done = true;
+            }
+            if way == 3 && frame == at {
+                rig.table.left();
+                done = true;
+            }
+            let said = rig.frames(1);
+            let now = rig.table.anim.now();
+            was_slow |= rig.table.cloth.hushed();
+            let counting = rig.table.anim.scene.counting();
+            // (A new round may count its own side bets.)
+            if counting && !(way == 2 && done) {
+                said_early |= said.contains("Well played") || said.to_uppercase().contains("ALL AHEAD");
+                assert!(!rig.table.anim.told(100), "{trial}: told while counting");
+            }
+            if !landed && rig.table.anim.told(100) && rig.table.anim.counted(100).is_some() {
+                landed = true;
+                assert_eq!(rig.table.anim.scene.count_reads().map(|c| c.0), Some(dealt.gain as u64), "{trial}");
+                for h in 0..4 {
+                    assert_eq!(rig.table.anim.scene.flights.in_air(crate::shell::games::full_table::Pile::Hand(h), now), 0, "{trial}: hand {h}");
+                }
+            }
+            assert!(purse_is(&rig, want), "{trial} {way}: the purse in frame {frame}");
+            // The book's count waits for the result.
+            let shown = rig.table.shown(rig.igloo.get());
+            if way == 0 && !dealt.rare.is_empty() && counting {
+                assert_eq!(book(&shown), 0, "{trial}: the book told it");
+            }
+            done |= way < 2 && said.contains("PLACE YOUR BET");
+            if done && (way < 2 || frame > at + 20) {
+                break;
+            }
+        }
+        assert!(!said_early, "{trial}");
+        // Long enough for anything still on its way.
+        rig.frames(if way >= 2 { 80 } else { 40 });
+        // (A page left before the end had arrived watches it all on return:
+        // the winnings too, which the purse shows once they are home.)
+        for _ in 0..600 {
+            let (table, anim) = (&rig.table, &rig.table.anim);
+            let flying = table.service.answer().is_some_and(|a| table.cloth.busy(a) || table.winnings_fly(a, rig.time));
+            if !(anim.scene.counting() || anim.scene.number_up() || flying) {
+                break;
+            }
+            rig.frames(1);
+            assert!(purse_is(&rig, want), "{trial} {way}: the purse");
+        }
+        assert!(done, "{trial} {way}: stuck");
+        assert!(!rig.table.anim.scene.counting() && !rig.table.cloth.hushed() && !rig.table.anim.scene.number_up(), "{trial} {way}");
+        assert!(way == 3 || rig.table.big.unsaid.is_empty(), "{trial} {way}");
+        let save = rig.igloo.get();
+        if save.held.is_none() {
+            assert_eq!(save.shells, want, "{trial}");
+            assert_eq!(rig.table.shown(save).shells, want, "{trial}: the purse");
+            assert_eq!(book(save), dealt.rare.len() as u32, "{trial}: {way}");
+        }
+        counted += u32::from(landed);
+        slowed += u32::from(was_slow);
+        // A restart on the same save, with the site still showing that round.
+        *site.lock().unwrap() = dealt.over.clone();
+        let before = book(rig.igloo.get());
+        rig.table = FriendsTable { service: Service::fake(held_site(site.clone())), ..FriendsTable::default() };
+        rig.frames(60);
+        assert_eq!(book(rig.igloo.get()), before, "{trial}: noted twice");
+    }
+    assert!(counted > 5 && slowed > 1 && cut > 3, "{counted} {slowed} {cut}");
 }

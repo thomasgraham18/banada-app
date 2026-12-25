@@ -1,20 +1,21 @@
-//! The lights coming on: a ring of light grows from the buddy, the village
-//! (Home's own) out of the dark inside it, and the signs on the signpost light
-//! one after another.
+//! The lights coming on: a square of light grows from the buddy until it holds
+//! the whole window, the village (Home's own) comes out of the dark inside it,
+//! and the signs on the signpost light one after another.
 //! About three seconds; a click or a key finishes it, and with Windows'
 //! animations off it is lit at once. It stays until "Come in".
 
 use crate::services::voices::{self, Line};
 use std::time::{Duration, Instant};
 
-use banada_ui::{self as kit, buddy as art, scene, sprite::Pose, sticker, text_strong};
+use banada_ui::{self as kit, buddy as art, mono_bold, scene, sprite::Pose};
 use eframe::egui::{
     self, epaint::Mesh, pos2, text::LayoutJob, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2,
 };
 
 use super::{
-    home::{self, BG, CORAL, CYAN, INK, MINT, WHITE},
+    home::{self, BG, CYAN, INK, LINE, MINT, WARM},
     layout::{self, Stage},
+    vox::{self, Camera, Fit, Pen, Rng},
     words,
 };
 use crate::{
@@ -22,11 +23,11 @@ use crate::{
     shell::{buddy, signpost, App, Page},
 };
 
-/// How long the whole of it takes, and the ring's part of it.
+/// How long the whole of it takes, and the light's part of it.
 const LENGTH: Duration = Duration::from_secs(3);
-const RING: f32 = 0.66;
-/// The ring at its largest.
-const RADIUS: f32 = 690.0;
+const LIGHT: f32 = 0.86;
+/// Half the slab's width.
+const SLAB: f32 = 230.0;
 /// The longest the lights wait for the village's ground to be made.
 const PATIENCE: Duration = Duration::from_millis(1500);
 
@@ -56,18 +57,6 @@ impl Reveal {
     }
 }
 
-/// The ring of light: where the units are, and how far it has grown.
-struct Ring {
-    s: Stage,
-    /// Where the buddy stands, and its foot, in units.
-    cx: f32,
-    foot: f32,
-    center: Pos2,
-    radius: f32,
-    /// How far of its way, 0 to 1.
-    grown: f32,
-}
-
 impl App {
     pub(crate) fn reveal_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
@@ -92,36 +81,35 @@ impl App {
         painter.rect_filled(rect, 0, BG);
         // The page beside the signpost, the whole of it lit; the dark goes over.
         let beside = Rect::from_min_max(pos2(page.panel.right(), rect.top()), rect.max);
-        let behind = page.who.rect.union(page.said.rect).expand(10.0 * s.k);
-        let mut clear = vec![page.buddy, page.name, page.card, page.walrus.rect, behind, page.come_in.rect];
-        // No village name where a bit of ice comes to rest.
-        clear.extend(shards(&s, cx, foot, 1.0).map(|shard| Rect::from_points(&shard)));
-        let home = self.village(ui, beside, &clear);
+        let behind = page.who.rect.union(page.said.rect).expand2(vec2(18.0, 13.0) * s.k);
+        let clear = [page.buddy, page.name, page.card, page.walrus.rect, behind, page.come_in.rect];
+        self.village(ui, beside, &clear);
         let t = self.simple.reveal.progress(moves, skip, self.buddy.village.ready());
-        let ease = 1.0 - (1.0 - (t / RING).min(1.0)).powi(3);
-        // Wide enough to light the player's own igloo, wherever Home has it.
-        let center = s.at(cx, foot - 335.0);
-        let full = (home.left_top().distance(center) + 20.0 * s.k).max(RADIUS * s.k);
-        let ring = Ring { s, cx, foot, center, radius: full * ease, grown: ease };
+        let ease = 1.0 - (1.0 - (t / LIGHT).min(1.0)).powi(3);
+        // Dimmer where the buddy stands, so it is what one looks at.
         let painter = ui.painter_at(rect);
-        night(&painter, rect, &ring);
-        wave(&painter, &ring);
-        burst(&painter, &ring);
+        painter.rect_filled(rect, 0, BG.gamma_multiply(0.42));
+        let heart = s.at(cx, foot - 230.0);
+        home::pool(&painter, heart, vec2(1150.0, 1000.0) * s.k, BG.gamma_multiply(0.8), 0.35);
+        let light = lit(rect, heart, ease);
+        if ease < 1.0 {
+            night(&painter, rect, light, heart, 30.0 * s.k);
+            front(&painter, light, &s);
+        }
 
-        // The ring it stands on, the buddy, and its name over it.
+        // The slab it stands on, the buddy, and its name over it.
         // Short of his words.
-        let rx = ((page.who.rect.left() - rect.left()) / s.k - cx - 14.0).clamp(230.0, 310.0);
-        let rx = if s.width < 1574.0 { 250.0 } else { rx };
-        let ground = s.at(cx, foot - 35.0);
-        ellipse(&painter, ground, vec2(rx, 62.0) * s.k, Color32::from_rgb(0x07, 0x1a, 0x2c), Stroke::new(5.0 * s.k, MINT));
-        ellipse(&painter, ground, vec2(rx * 0.79, 42.0) * s.k, Color32::TRANSPARENT, Stroke::new(2.5 * s.k, MINT.gamma_multiply(0.5)));
+        let small = if behind.top() < s.at(cx, foot + 70.0).y { ((behind.left() - s.at(cx + 16.0, 0.0).x) / s.k / SLAB).min(1.0) } else { 1.0 };
+        slab(&painter, s.at(cx, foot - 58.0), s.k * small, ui.ctx().pixels_per_point());
+        if t < 1.0 {
+            cubes(&painter, &s, cx, foot, t * LENGTH.as_secs_f32());
+        }
         let dressed = buddy::of(self.settings.get());
         art::paint_buddy(&painter, &dressed, s.at(cx, foot), page.buddy.width(), Pose::default());
-        home::neon_script(&painter, page.name_at, &name, page.name_size, None);
+        painter.text(page.name_at, Align2::CENTER_CENTER, &name, kit::script(page.name_size), WARM);
 
         home::walrus(&painter, page.walrus, moves);
-        // The wave front can pass behind his words: something dark under them.
-        painter.rect_filled(behind, (14.0 * s.k) as u8, BG.gamma_multiply(0.85));
+        painter.rect(behind, 15.0 * s.k, BG.gamma_multiply(0.93), Stroke::new(1.0, LINE), StrokeKind::Inside);
         home::draw(&painter, &page.who);
         home::draw(&painter, &page.said);
 
@@ -129,14 +117,8 @@ impl App {
         self.signs_lighting(&painter, page.panel, ctx.content_rect().size(), t);
 
         // "Come in": the only way on.
-        let label = "Come in";
-        let area = page.come_in.rect;
-        let response = home::press(ui, area, label);
-        let fill = if response.hovered() { Color32::from_rgb(0x10, 0x1c, 0x3c) } else { BG };
-        home::halo(&painter, &s, area, 14.0, CYAN, 20.0, 0.3);
-        painter.rect(area, (14.0 * s.k) as u8, fill, Stroke::new((2.0 * s.k).max(1.0), CYAN), StrokeKind::Inside);
-        home::draw(&painter, &page.come_in.label);
-        if was_done && response.clicked() {
+        let come_in = home::key(ui, &painter, &s, &page.come_in, CYAN, "Come in");
+        if was_done && come_in {
             self.settings.update(|s| (s.reveal_due, s.wants_buddy) = (false, true));
             self.go(Page::Home);
         }
@@ -150,9 +132,8 @@ impl App {
     }
 
     /// Home's village in `beside`, as a picture: laid out as Home lays it, so
-    /// "Come in" lands in the one just seen. Returns where the player's igloo
-    /// is.
-    fn village(&mut self, ui: &mut egui::Ui, beside: Rect, clear: &[Rect]) -> Rect {
+    /// "Come in" lands in the one just seen.
+    fn village(&mut self, ui: &mut egui::Ui, beside: Rect, clear: &[Rect]) {
         let plots = buddy::village::plots(&mut self.settings, &self.friends);
         let layout = scene::Layout::at_comfort(beside, plots.count, kit::fit::comfort(ui.ctx())).going_on(beside.left() - ui.max_rect().left());
         let shelf = self.games.stall.shelf();
@@ -171,23 +152,33 @@ impl App {
         // Under a very tall window's village, where Home goes on: still empty.
         let under = Rect::from_min_max(pos2(beside.left(), layout.scene.bottom()), beside.max);
         if under.is_positive() {
-            over.painter().rect_filled(under, 0, kit::look().ground);
+            let ground = kit::look().ground;
+            over.painter().rect_filled(under, 0, ground);
+            // Its last stretch fades into that, behind the signpost too.
+            let mut fade = Mesh::default();
+            for (y, color) in [(under.top() - layout.scene.height() * 0.3, Color32::TRANSPARENT), (under.top(), ground)] {
+                fade.colored_vertex(pos2(ui.max_rect().left(), y), color);
+                fade.colored_vertex(pos2(beside.right(), y), color);
+            }
+            fade.add_triangle(0, 1, 2);
+            fade.add_triangle(1, 2, 3);
+            ui.painter().add(Shape::mesh(fade));
         }
-        layout.rect(scene::HOME, sticker::Sticker::IglooAwake.size())
     }
 
-    /// The sign the player came for, small and never gone out. True: Play.
+    /// What the player came for, small and never gone out. True: Play.
     fn sign_card(&mut self, ui: &egui::Ui, painter: &Painter, s: &Stage, x: f32) -> bool {
-        home::cable(painter, s, x + 80.0, 36.0, 72.0);
-        home::cable(painter, s, x + 280.0, 36.0, 72.0);
-        let board = s.area(x, 70.0, 360.0, 220.0);
-        home::sign_box(painter, s, board, 28.0, true);
-        home::neon_script(painter, s.at(x + 178.0, 141.0), "Minecraft", 82.0 * s.k, None);
+        painter.rect(s.area(x, 70.0, 360.0, 220.0), 18.0 * s.k, BG.gamma_multiply(0.93), Stroke::new(1.0, LINE), StrokeKind::Inside);
+        painter.text(s.at(x + 178.0, 137.0), Align2::CENTER_CENTER, "Minecraft", kit::script(82.0 * s.k), WARM);
         let Some((_, sign)) = self.sign() else { return false };
+        let line = |words: &str, at: Pos2, color| {
+            let measure = |job: LayoutJob| painter.layout_job(job).size();
+            layout::fitted(&measure, words, mono_bold, s.size(24.0), 0.0, color, 300.0 * s.k, at)
+        };
         if let SignState::Working { left, .. } = &sign.state {
             // Still coming: say so rather than leave the card empty.
             let words = left.map_or_else(|| "Downloading".to_owned(), |left| format!("About {} min left", words::minutes(left)));
-            home::write(painter, s.at(x + 180.0, 233.0), Align2::CENTER_CENTER, &words, text_strong(s.size(30.0)), WHITE);
+            home::draw(painter, &line(&words, s.at(x + 180.0, 233.0), WARM));
         }
         let label = match sign.state {
             SignState::Ready => "Play",
@@ -195,14 +186,10 @@ impl App {
             SignState::Install => "Install and play",
             _ => return false,
         };
-        let area = s.area(x + 28.0, 198.0, 304.0, 70.0);
-        let area = Rect::from_center_size(area.center(), vec2(area.width(), area.height().max(layout::LEAST_PRESS)));
-        let response = home::press(ui, area, label);
-        let fill = if response.hovered() { CORAL.lerp_to_gamma(Color32::WHITE, 0.12) } else { CORAL };
-        home::halo(painter, s, area, 16.0, CORAL, 24.0, 0.35);
-        painter.rect_filled(area, (16.0 * s.k) as u8, fill);
-        home::write(painter, area.center(), Align2::CENTER_CENTER, label, text_strong(s.size(30.0)), INK);
-        response.clicked()
+        let area = s.area(x + 28.0, 194.0, 304.0, 68.0);
+        let rect = Rect::from_center_size(area.center(), vec2(area.width(), area.height().max(layout::LEAST_PRESS)));
+        let label = line(&label.to_uppercase(), rect.center(), INK);
+        home::go(ui, painter, s, &layout::Button { rect, label }, true)
     }
 
     /// The signpost as it will be, its signs lit one after another.
@@ -213,123 +200,95 @@ impl App {
     }
 }
 
-/// The points of a circle, `AROUND` of them and the first again.
-fn circle(center: Pos2, radius: f32) -> impl Iterator<Item = Pos2> {
-    (0..=AROUND).map(move |i| {
-        let (sin, cos) = (i as f32 / AROUND as f32 * std::f32::consts::TAU).sin_cos();
-        center + vec2(cos, sin) * radius
-    })
+/// The square of light, `grown` of its way from `heart` to past the window.
+fn lit(page: Rect, heart: Pos2, grown: f32) -> Rect {
+    let to = page.expand(page.width() * 0.03);
+    Rect::from_min_max(heart.lerp(to.min, grown), heart.lerp(to.max, grown))
 }
 
-const AROUND: u32 = 96;
-
-/// The dark over everything outside the ring: the village is a shape in it.
-fn night(painter: &Painter, page: Rect, ring: &Ring) {
-    let far = [page.left_top(), page.right_top(), page.left_bottom(), page.right_bottom()]
-        .map(|corner| corner.distance(ring.center))
-        .into_iter()
-        .fold(ring.radius, f32::max)
-        * 1.01;
-    let dark = BG.gamma_multiply(0.85);
+/// The dark over everything outside it: the village is a shape in it.
+fn night(painter: &Painter, page: Rect, light: Rect, heart: Pos2, round: f32) {
+    const CORNER: usize = 8;
+    let round = round.min(light.width() / 2.0).min(light.height() / 2.0);
+    let inner = light.shrink(round);
+    let far = page.width() + page.height();
+    let dark = BG.gamma_multiply(0.86);
     let mut mesh = Mesh::default();
-    for (inner, outer) in circle(ring.center, ring.radius).zip(circle(ring.center, far)) {
-        mesh.colored_vertex(inner, dark);
-        mesh.colored_vertex(outer, dark);
+    for (i, corner) in [inner.right_bottom(), inner.left_bottom(), inner.left_top(), inner.right_top()].into_iter().enumerate() {
+        for step in 0..=CORNER {
+            let (sin, cos) = ((i as f32 + step as f32 / CORNER as f32) * std::f32::consts::FRAC_PI_2).sin_cos();
+            let edge = corner + vec2(cos, sin) * round;
+            let mut out = (edge - heart).normalized();
+            if out == Vec2::ZERO {
+                out = vec2(cos, sin);
+            }
+            mesh.colored_vertex(edge, dark);
+            mesh.colored_vertex(edge + out * far * 1.5, dark);
+        }
     }
-    for i in 0..AROUND {
-        let a = 2 * i;
-        mesh.add_triangle(a, a + 1, a + 3);
-        mesh.add_triangle(a, a + 3, a + 2);
+    let n = mesh.vertices.len() as u32;
+    for a in (0..n).step_by(2) {
+        mesh.add_triangle(a, a + 1, (a + 3) % n);
+        mesh.add_triangle(a, (a + 3) % n, (a + 2) % n);
     }
     painter.add(Shape::mesh(mesh));
 }
 
-/// The front of the light.
-fn wave(painter: &Painter, ring: &Ring) {
-    if ring.radius <= 0.0 {
-        return;
+/// The front of the light: a neon line.
+fn front(painter: &Painter, light: Rect, s: &Stage) {
+    let round = 30.0 * s.k;
+    for (wide, strength) in [(34.0, 0.05), (20.0, 0.1), (10.0, 0.22)] {
+        painter.rect_stroke(light, round, Stroke::new(wide * s.k, CYAN.gamma_multiply(strength)), StrokeKind::Middle);
     }
-    let round: Vec<Pos2> = circle(ring.center, ring.radius).collect();
-    soft_line(painter, &round, 44.0 * ring.s.k, CYAN.gamma_multiply(0.55));
-    painter.circle_stroke(ring.center, ring.radius, Stroke::new(6.0 * ring.s.k, Color32::from_rgb(0xea, 0xff, 0xff)));
+    painter.rect_stroke(light, round, Stroke::new((3.0 * s.k).max(1.5), Color32::from_rgb(0xc4, 0xf8, 0xff)), StrokeKind::Middle);
 }
 
-/// A line that fades out to both sides, as a blurred one does.
-fn soft_line(painter: &Painter, points: &[Pos2], half: f32, color: Color32) {
-    const ACROSS: [(f32, f32); 7] = [(-1.0, 0.0), (-0.66, 0.11), (-0.33, 0.45), (0.0, 1.0), (0.33, 0.45), (0.66, 0.11), (1.0, 0.0)];
-    let n = ACROSS.len() as u32;
-    let mut mesh = Mesh::default();
-    // Closed: the last point is the first again.
-    let last = points.len().saturating_sub(1);
-    let closed = last > 1 && points[0].distance(points[last]) < 1.0;
-    for (i, p) in points.iter().enumerate() {
-        let before = if closed && i == 0 { last - 1 } else { i.saturating_sub(1) };
-        let after = if closed && i == last { 1 } else { (i + 1).min(last) };
-        let side = (points[after] - points[before]).normalized().rot90();
-        // An open line fades out at its ends too.
-        let ends = if closed { 1.0 } else { (i.min(last - i) as f32 / 10.0).min(1.0) };
-        for (part, strength) in ACROSS {
-            mesh.colored_vertex(*p + side * half * part, color.gamma_multiply(strength * ends));
-        }
+/// The buddy's own small slab, as the world on the first screen has one.
+fn slab(painter: &Painter, middle: Pos2, k: f32, pixels: f32) {
+    let camera = Camera::new([0.0, 7.0, 14.0], [0.0; 3], 1150.0, Pos2::ZERO);
+    let at = |y: f32| -> Vec<Pos2> {
+        let corners = [(2.1, 1.0), (-2.1, 1.0), (-2.1, -1.0), (2.1, -1.0)];
+        let round = |(i, (x, z)): (usize, (f32, f32))| {
+            (0..=8).map(move |step| {
+                let (sin, cos) = ((i as f32 + step as f32 / 8.0) * std::f32::consts::FRAC_PI_2).sin_cos();
+                [x + cos * 0.8, y, z + sin * 0.8]
+            })
+        };
+        corners.into_iter().enumerate().flat_map(round).map(|p| camera.at(p)).collect()
+    };
+    let (top, under) = (at(0.0), at(-0.42));
+    let mut pen = Pen::new(Fit { origin: middle, scale: k }, pixels);
+    pen.blob(Pos2::ZERO, vec2(420.0, 210.0), CYAN.gamma_multiply(0.13), 0.4);
+    let side = Color32::from_rgb(0x10, 0x1b, 0x48);
+    pen.shape(&under, side);
+    for i in 0..top.len() {
+        let j = (i + 1) % top.len();
+        pen.shape(&[top[i], top[j], under[j], under[i]], side);
     }
-    for i in 1..points.len() as u32 {
-        for j in 0..n - 1 {
-            let (a, b) = ((i - 1) * n + j, i * n + j);
-            mesh.add_triangle(a, a + 1, b + 1);
-            mesh.add_triangle(a, b + 1, b);
-        }
-    }
-    painter.add(Shape::mesh(mesh));
+    let line = 2.2f32.max(1.35 / k);
+    pen.outline(&under, line, LINE);
+    pen.shape(&top, Color32::from_rgb(0x12, 0x25, 0x60));
+    pen.outline(&top, line, MINT);
+    painter.add(Shape::mesh(pen.mesh));
 }
 
-/// A number from 0 to 1 that is always the same for `i`.
-fn roll(i: u32) -> f32 {
-    ((i * 61 + 17) % 101) as f32 / 101.0
-}
-
-/// The bits of ice, `grown` of their way out, around a buddy at `cx` standing
-/// at `foot`.
-fn shards(s: &Stage, cx: f32, foot: f32, grown: f32) -> impl Iterator<Item = [Pos2; 4]> + '_ {
-    let drop = foot - 975.0;
-    (0..15).map(move |i| {
-        let a = std::f32::consts::PI * (1.19 + 0.62 * i as f32 / 16.0) + roll(i) * 0.1;
-        let far = (330.0 + roll(i + 60) * 190.0) * grown;
-        let size = 20.0 + roll(i + 80) * 30.0;
-        let middle = s.at(cx + a.cos() * far * 1.12, 770.0 + drop + a.sin() * far * 0.7);
-        let (sin, cos) = (roll(i + 3) * std::f32::consts::TAU).sin_cos();
-        [(-1.0, 0.5), (-0.3, -1.0), (0.9, -0.4), (0.5, 0.8)].map(|(x, y): (f32, f32)| middle + vec2(x * cos - y * sin, x * sin + y * cos) * size * s.k)
-    })
-}
-
-/// Rays and bits of ice flying off over the buddy.
-fn burst(painter: &Painter, ring: &Ring) {
-    let s = &ring.s;
-    let grown = ring.grown;
-    if grown <= 0.0 {
-        return;
+/// What the ice was: little cubes flying off the slab, `t` seconds on.
+fn cubes(painter: &Painter, s: &Stage, cx: f32, foot: f32, t: f32) {
+    let mut dice = Rng(8);
+    let origin = s.at(cx, foot - 155.0);
+    for i in 0..34 {
+        let (sin, cos) = (-std::f32::consts::PI * dice.next()).sin_cos();
+        let speed = vec2(cos * (200.0 + 620.0 * dice.next()), sin * (300.0 + 560.0 * dice.next()));
+        let turn = dice.next() * 7.0 + (dice.next() - 0.5) * 7.0 * t;
+        let half = (8.0 + 17.0 * dice.next()) * s.k;
+        let middle = origin + (speed * t + vec2(0.0, 450.0 * t * t)) * s.k;
+        let color = [CYAN, CYAN, vox::BLUE, MINT][i % 4];
+        let (sin, cos) = turn.sin_cos();
+        let at = |x: f32, y: f32| middle + vec2(x * cos - y * sin, x * sin + y * cos) * half;
+        let line = Stroke::new((2.2 * s.k).max(1.2), color);
+        // Its front, then the edges of its top and side behind it.
+        painter.add(Shape::convex_polygon(vec![at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)], Color32::from_rgb(0x0b, 0x21, 0x40).gamma_multiply(0.8), line));
+        painter.add(Shape::line(vec![at(-1.0, -1.0), at(-0.36, -1.64), at(1.64, -1.64), at(1.64, 0.36), at(1.0, 1.0)], line));
+        painter.line_segment([at(1.0, -1.0), at(1.64, -1.64)], line);
     }
-    let drop = ring.foot - 975.0;
-    let white = Color32::from_rgb(0xea, 0xff, 0xff);
-    for i in 0..30 {
-        let a = std::f32::consts::PI * (1.13 + 0.74 * i as f32 / 29.0);
-        let inner = (300.0 + roll(i + 20) * 70.0) * grown;
-        let outer = inner + 50.0 + roll(i + 40) * 120.0;
-        let at = |r: f32| s.at(ring.cx + a.cos() * r, 740.0 + drop + a.sin() * r * 0.95);
-        painter.line_segment([at(inner), at(outer)], Stroke::new(3.5 * s.k, white.gamma_multiply(0.25 + roll(i) * 0.4)));
-    }
-    for shard in shards(s, ring.cx, ring.foot, grown) {
-        painter.add(Shape::closed_line(shard.to_vec(), Stroke::new(9.0 * s.k, CYAN)));
-        painter.add(Shape::convex_polygon(shard.to_vec(), Color32::from_rgb(0xd9, 0xf4, 0xff), Stroke::new(3.0 * s.k, Color32::from_rgb(0x1f, 0x2c, 0x6b))));
-    }
-}
-
-fn ellipse(painter: &Painter, center: Pos2, radius: Vec2, fill: Color32, stroke: Stroke) {
-    let points: Vec<Pos2> = (0..96)
-        .map(|i| {
-            let (sin, cos) = (i as f32 / 96.0 * std::f32::consts::TAU).sin_cos();
-            center + vec2(cos * radius.x, sin * radius.y)
-        })
-        .collect();
-    painter.add(Shape::closed_line(points.clone(), Stroke::new(stroke.width * 3.0, stroke.color.gamma_multiply(0.15))));
-    painter.add(Shape::convex_polygon(points, fill, stroke));
 }

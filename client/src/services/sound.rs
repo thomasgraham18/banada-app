@@ -4,11 +4,10 @@
 //! are one channel, `synth::RATE` samples a second. A PC without a sound card
 //! just stays silent.
 
-use std::sync::Arc;
 #[cfg(windows)]
 use std::{
     collections::HashMap,
-    sync::{Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 #[cfg(windows)]
@@ -31,6 +30,18 @@ use crate::games::pulse::synth::{self, RATE};
 #[cfg(not(windows))]
 use crate::games::pulse::synth::RATE;
 use crate::games::pulse::synth::Sound;
+
+#[cfg(not(windows))]
+mod tape;
+#[cfg(not(windows))]
+pub use tape::Stream;
+#[cfg(all(not(windows), not(test)))]
+pub use tape::Player;
+/// The tests hear every page through this one (`balance`).
+#[cfg(test)]
+pub use super::tape::Player;
+#[cfg(all(windows, not(test)))]
+pub use WavePlayer as Player;
 
 /// A stretch of music: its samples, the channels taking turns.
 #[derive(Default)]
@@ -79,36 +90,9 @@ fn open_with((rate, channels): (u32, u16), told: usize, how: u32) -> Option<HWAV
 #[cfg(windows)]
 const HEADER: u32 = size_of::<WAVEHDR>() as u32;
 
-/// No sound outside Windows: there is never a player.
-#[cfg(not(windows))]
-pub struct Player(std::convert::Infallible);
-
-#[cfg(not(windows))]
-impl Player {
-    pub fn open() -> Option<Player> {
-        None
-    }
-
-    pub fn play(&mut self, _song: &Arc<Song>, _from: f64) -> bool {
-        match self.0 {}
-    }
-
-    pub fn play_looped(&mut self, _first: &Arc<Song>, _around: &Arc<Song>) -> bool {
-        match self.0 {}
-    }
-
-    pub fn stop(&mut self) {
-        match self.0 {}
-    }
-
-    pub fn position(&self) -> Option<f64> {
-        match self.0 {}
-    }
-}
-
 /// The music: one sound output, kept open while the game is.
 #[cfg(windows)]
-pub struct Player {
+pub struct WavePlayer {
     out: HWAVEOUT,
     /// The rate and channels `out` was opened for.
     format: (u32, u16),
@@ -122,10 +106,10 @@ pub struct Player {
 }
 
 #[cfg(windows)]
-impl Player {
-    pub fn open() -> Option<Player> {
+impl WavePlayer {
+    pub fn open() -> Option<WavePlayer> {
         let format = (RATE, 1);
-        open_output(format).map(|out| Player { out, format, playing: None, looping: None, from: 0 })
+        open_output(format).map(|out| WavePlayer { out, format, playing: None, looping: None, from: 0 })
     }
 
     /// Play from this many seconds in, instead of whatever was playing.
@@ -233,7 +217,7 @@ impl Player {
 }
 
 #[cfg(windows)]
-impl Drop for Player {
+impl Drop for WavePlayer {
     fn drop(&mut self) {
         self.stop();
         // SAFETY: open, and nothing plays any more.
@@ -246,33 +230,6 @@ pub const BLOCK: usize = 441;
 /// Blocks queued at most: what is written is heard 40 ms later.
 #[cfg(windows)]
 const BLOCKS: usize = 4;
-
-/// No sound outside Windows: there is never a stream.
-#[cfg(not(windows))]
-pub struct Stream(std::convert::Infallible);
-
-#[cfg(not(windows))]
-impl Stream {
-    pub fn open() -> Option<Stream> {
-        None
-    }
-
-    pub fn free(&self) -> bool {
-        match self.0 {}
-    }
-
-    pub fn write(&mut self, _block: &[i16; 2 * BLOCK]) -> bool {
-        match self.0 {}
-    }
-
-    pub fn wait(&self) {
-        match self.0 {}
-    }
-
-    pub fn played(&mut self) -> u64 {
-        match self.0 {}
-    }
-}
 
 /// An output that never ends: small blocks of 16-bit stereo, 44100 frames a
 /// second, filled as fast as they are played. For the thread that feeds it,
@@ -444,7 +401,7 @@ mod tests {
     #[cfg(windows)]
     #[ignore = "needs a sound output"]
     fn a_sound_output_says_how_far_it_is() {
-        let mut player = Player::open().expect("no sound output");
+        let mut player = WavePlayer::open().expect("no sound output");
         // The synth's kind of song, then a stereo recording's.
         for (rate, channels) in [(RATE, 1), (44_100, 2)] {
             let song = Arc::new(Song { pcm: vec![0; 3 * rate as usize * usize::from(channels)], rate, channels });

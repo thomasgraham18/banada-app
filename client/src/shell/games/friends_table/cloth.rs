@@ -1,6 +1,7 @@
 //! The cards as they lie on the table so far, and when the next one comes.
 
 use super::*;
+use crate::shell::games::cards::solo::{LAY, LAY_DRAWN, LIFT_DRAWN};
 
 /// A card from the shoe to its place, and the next one to a seat.
 pub(super) const BEAT: f64 = 0.17;
@@ -15,6 +16,40 @@ const REACHES: f64 = 0.62;
 
 /// Where a card goes: a seat's hand, or the Walrus's (`None`), and which.
 pub(super) type Place = (Option<(usize, usize)>, usize);
+
+/// What his card `i` does, for the screen to move and sound.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Turning {
+    /// It turns over in the usual way.
+    Over(usize),
+    /// In the hush it is lifted, for so many seconds, and laid down.
+    Lift(usize, f64),
+    Lay(usize),
+}
+
+/// His turn taken slowly, as solo takes it.
+#[derive(Clone, Copy)]
+struct Hush {
+    /// How long his hidden card is lifted.
+    long: f64,
+    /// Since when a card is being lifted.
+    lifting: Option<f64>,
+    /// Nothing moves before this.
+    rest: f64,
+}
+
+/// Solo's rests: before the back lifts, after the face came down, and before a
+/// card dealt face down is turned and after it.
+const HUSHED: f64 = 0.3;
+const OPENED: f64 = 0.45;
+const DEALT_DOWN: f64 = 0.65;
+const TURNED_DRAWN: f64 = 0.4;
+
+/// How long the slow turn takes: a first lift of `long`, and `draws` cards
+/// after it.
+pub(super) fn slow_secs(long: f64, draws: usize) -> f64 {
+    HUSHED + long + LAY + OPENED + draws as f64 * (DEALT_DOWN + LIFT_DRAWN + LAY_DRAWN + TURNED_DRAWN)
+}
 
 #[derive(Default)]
 pub(super) struct Cloth {
@@ -35,6 +70,13 @@ pub(super) struct Cloth {
     laid: u32,
     /// The hidden card was the last thing that happened.
     flipped: bool,
+    hush: Option<Hush>,
+    /// A card he drew in the hush lies face down: not one of `walrus` yet.
+    pub down: bool,
+    /// What his card just did, until the screen has taken it.
+    pub turning: Option<Turning>,
+    /// Whether this round's turn is slow has been asked.
+    pub decided: bool,
 }
 
 /// How many of the Walrus's cards belong on the table: a back stands for the
@@ -53,7 +95,10 @@ impl Cloth {
         let dealt = matches!(answer.phase, Phase::Asking | Phase::Picking);
         if dealt && self.round != answer.round {
             (self.hands, self.ids, self.walrus, self.open, self.newest, self.round) = (Default::default(), Default::default(), 0, false, None, answer.round);
-            self.flipped = false;
+            (self.flipped, self.decided) = (false, false);
+        }
+        if !answer.over {
+            (self.hush, self.down) = (None, false);
         }
         for ((laid, ids), chair) in self.hands.iter_mut().zip(&mut self.ids).zip(&answer.seats) {
             // A split: one card of the pair to each side.
@@ -158,10 +203,16 @@ impl Cloth {
             // He reaches for the shoe first.
             self.at = time + REACHES - BEAT;
         }
-        if let Some(next) = self.next(answer) {
+        if self.hush.is_some() {
+            self.lay_slowly(answer, time);
+            ui.ctx().request_repaint();
+        } else if let Some(next) = self.next(answer) {
             if time - self.at >= self.wait(answer, next) {
                 self.put(answer, next);
                 self.at = time;
+                if next.is_none() {
+                    self.turning = Some(Turning::Over(1));
+                }
                 if next.and_then(|p| p.0).is_some_and(|(seat, _)| answer.me == Some(seat)) {
                     self.mine_at = time;
                 }
@@ -170,8 +221,67 @@ impl Cloth {
         }
     }
 
+    /// From here his hidden card is lifted for `long` seconds, and what he
+    /// draws is dealt face down.
+    pub fn hush(&mut self, long: f64) {
+        self.hush = Some(Hush { long, lifting: None, rest: 0.0 });
+    }
+
+    pub fn hushed(&self) -> bool {
+        self.hush.is_some()
+    }
+
+    fn lay_slowly(&mut self, answer: &Answer, time: f64) {
+        let Some(mut hush) = self.hush.filter(|h| time >= h.rest) else { return };
+        match (self.next(answer), hush.lifting) {
+            (None, _) => {
+                self.hush = None;
+                return;
+            }
+            (Some(None), None) if time - self.at >= HUSHED => {
+                hush.lifting = Some(time);
+                self.turning = Some(Turning::Lift(1, hush.long));
+            }
+            (Some(None), Some(since)) if time - since >= hush.long => {
+                self.put(answer, None);
+                (hush.lifting, hush.rest, self.at) = (None, time + LAY + OPENED, time);
+                self.turning = Some(Turning::Lay(1));
+            }
+            // (The players' own cards all lie there before he turns.)
+            (Some(Some((None, _))), None) if !self.down => (self.down, self.at) = (true, time),
+            (Some(Some((None, i))), None) if time - self.at >= DEALT_DOWN => {
+                hush.lifting = Some(time);
+                self.turning = Some(Turning::Lift(i, LIFT_DRAWN));
+            }
+            (Some(Some(next @ (None, i))), Some(since)) if time - since >= LIFT_DRAWN => {
+                self.put(answer, Some(next));
+                (self.down, hush.lifting, hush.rest, self.at) = (false, None, time + LAY_DRAWN + TURNED_DRAWN, time);
+                self.turning = Some(Turning::Lay(i));
+            }
+            _ => {}
+        }
+        self.hush = Some(hush);
+    }
+
+    /// The player won't wait: the card that was turning lies open, and the
+    /// rest come in the usual way. Returns which card that was.
+    pub fn rush(&mut self, answer: &Answer, time: f64) -> Option<usize> {
+        self.hush.take()?;
+        let card = match () {
+            () if !self.open => Some((None, 1)),
+            () if self.down => Some((Some((None, self.walrus)), self.walrus)),
+            () => None,
+        };
+        (self.down, self.turning) = (false, None);
+        card.map(|(next, i)| {
+            self.put(answer, next);
+            self.at = time;
+            i
+        })
+    }
+
     pub fn busy(&self, answer: &Answer) -> bool {
-        self.next(answer).is_some()
+        self.hush.is_some() || self.next(answer).is_some()
     }
 
     /// Does the whole of this seat lie there?

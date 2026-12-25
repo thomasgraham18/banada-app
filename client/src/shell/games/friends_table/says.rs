@@ -99,7 +99,12 @@ impl FriendsTable {
     pub(super) fn result(&mut self, ui: &egui::Ui, felt: &Felt, desk: &Desk, answer: &Answer) {
         let p = &felt.places;
         let mine = answer.mine().filter(|c| !c.hands.is_empty());
-        let head = mine.map(|chair| head_of(answer, chair));
+        let reads = self.anim.scene.count_reads().filter(|_| self.anim.counted(answer.round).is_some());
+        let mut head = mine.map(|chair| head_of(answer, chair));
+        // A small win counts up in the headline itself.
+        if let (Some(head), Some(chair), Some((n, 0))) = (&mut head, mine, reads) {
+            head.title = format!("You win {}", rules::in_shells(n, round_unit(answer, chair)).short());
+        }
         let bonus = answer.bonus.then(|| {
             let had = desk.igloo.get().today.table_bonuses >= BONUS_A_DAY && mine.is_some();
             let extra = if had { " You've had today's three." } else { "" };
@@ -107,11 +112,19 @@ impl FriendsTable {
             let bonus = economy::worth(desk.igloo.get(), economy::TABLE_BONUS_MINUTES, BONUS_SHELLS);
             format!("The whole table beat the Walrus: +{} for you.{extra}", bonus.words())
         });
-        let head = head.or_else(|| bonus.as_ref().map(|_| Head::new("All ahead", "", Tone::Win)));
+        // A bigger one has its number instead, where the keys are: the bonus
+        // is told up here then, once the number has landed.
+        let numbered = self.anim.counted(answer.round) == Some(true);
+        let head = if numbered {
+            bonus.as_ref().filter(|_| !self.anim.scene.counting()).map(|words| Head::new("All ahead", words.clone(), Tone::Win))
+        } else {
+            head.or_else(|| bonus.as_ref().map(|_| Head::new("All ahead", "", Tone::Win)))
+        };
         if let Some(head) = head {
             labels::headline(ui, p, &mut self.anim.scene, answer.round, p.headline(), &head, false);
         }
-        if let Some(words) = bonus {
+        // (A rare hand's name stands where these words do, without a number.)
+        if let Some(words) = bonus.filter(|_| !numbered && !self.anim.scene.calling() && !self.anim.scene.counting()) {
             felt.waiting(ui, &words);
         }
     }
@@ -148,7 +161,9 @@ pub(super) fn head_of(answer: &Answer, chair: &Chair) -> Head {
 
 /// What Mr. Walrus says as the round goes: nothing the table doesn't show, and
 /// nothing when you lose.
-pub(super) fn walrus_says(cloth: &Cloth, answer: &Answer, bare: bool) -> &'static str {
+/// `told`: how your round ended may be said; a counted win waits for its last
+/// hit.
+pub(super) fn walrus_says(cloth: &Cloth, answer: &Answer, bare: bool, told: bool) -> &'static str {
     if bare {
         return "Mind the cold ones.";
     }
@@ -169,7 +184,7 @@ pub(super) fn walrus_says(cloth: &Cloth, answer: &Answer, bare: bool) -> &'stati
         };
     }
     match answer.mine().and_then(|c| c.gain) {
-        Some(1..) => "Well played. That’s yours.",
+        Some(1..) if told => "Well played. That’s yours.",
         _ => "",
     }
 }

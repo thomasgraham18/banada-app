@@ -3,6 +3,7 @@
 //! (`banada_core::seerr`); the player signs in there with Plex.
 
 mod grid;
+mod movie;
 mod parts;
 mod view;
 mod worker;
@@ -85,8 +86,6 @@ pub struct Requests {
     open: Option<Box<Details>>,
     /// The title pressed, while its details are on their way.
     opening: Option<Title>,
-    /// The card was just opened: a narrow page scrolls up to it.
-    show_card: bool,
     /// What the list on screen was searched for.
     searched: String,
     /// The number of the list and of the title page asked for last.
@@ -117,7 +116,6 @@ impl Requests {
             titles: None,
             open: None,
             opening: None,
-            show_card: false,
             searched: String::new(),
             list_no: 0,
             view_no: 0,
@@ -285,7 +283,6 @@ impl Requests {
                 let (kind, id) = (title.kind, title.id);
                 self.open = None;
                 self.opening = Some(title);
-                self.show_card = true;
                 self.note = None;
                 self.view_no += 1;
                 self.send(Command::Open { view: self.view_no, kind, id });
@@ -327,6 +324,10 @@ impl Feature for Requests {
 
     fn title(&self) -> &str {
         "Movies & shows"
+    }
+
+    fn has_the_buddy(&self) -> bool {
+        self.seats_the_buddy()
     }
 
     fn icon(&self) -> kit::Icon {
