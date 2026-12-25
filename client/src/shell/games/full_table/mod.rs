@@ -95,7 +95,7 @@ pub(super) enum Clip {
 /// (seconds of its own) that plays backwards meanwhile: his arm out to his
 /// discard pile and home again.
 const GATHER: f64 = 0.55;
-const GATHERS: (f64, f64) = (1.29, 0.5);
+const GATHERS: (f64, f64) = (0.86, 0.2);
 
 /// Showing an ace or a ten, Mr. Walrus sometimes looks under his hidden
 /// card: a habit of his, about every other such time, at random, so never on a
