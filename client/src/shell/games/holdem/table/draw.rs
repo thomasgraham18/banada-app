@@ -29,6 +29,8 @@ use crate::shell::games::full_table::{self as ft, ice, places::Places, poker, ra
 pub struct Who {
     /// In full: the table cuts it short where it must.
     pub name: String,
+    /// A friend's lineup key, whose card a click on the buddy opens.
+    pub key: Option<String>,
     pub look: Option<Dressed>,
     /// Their level, said with the whole name on hover.
     pub standing: Option<String>,

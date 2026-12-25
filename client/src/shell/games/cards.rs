@@ -572,8 +572,22 @@ impl Cards {
         if mode == Mode::Friends {
             lines.extend(self.table.rules_words().into_iter().map(|words| (String::new(), words)));
         }
+        if mode != Mode::Today {
+            lines.extend(key_lines(mode, third_now().name()));
+        }
         super::rules_sheet::show(ui, page, "Igloo 21", &lines, desk.settings.get(), &mut self.rules)
     }
+}
+
+/// The Rules panel's list of the keys at the solo and friends' tables.
+/// `third`: the week's third side bet.
+fn key_lines(mode: Mode, third: &str) -> [(String, String); 3] {
+    let hands = if mode == Mode::Solo { " Left and right arrows move between your hands." } else { "" };
+    [
+        ("Keys".into(), format!("1 to 5 pick up a chip, and the same number again bets it. With Shift, Ctrl or Alt it goes on Pairs, 21+3 or {third}.{hands}")),
+        (String::new(), "Betting: Z undo, C clear, X ×2, F max, R repeat, Space to go.".into()),
+        (String::new(), "Playing: W hit, S or Space stand, D double, A split, X surrender, E insurance or Ask Mr. Walrus, S no thanks.".into()),
+    ]
 }
 
 const FIRST_HAND: &str = "Get closer to 21 than the Walrus without going over";

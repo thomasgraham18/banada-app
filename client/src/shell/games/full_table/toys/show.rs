@@ -84,7 +84,10 @@ fn walls(places: &Places, friends: bool) -> Walls {
     if !friends {
         // The left place's ring and the side bets round it.
         let (ring, r) = (places.ring(Place::Left), places.r);
-        off.push(Rect::from_min_max(ring - vec2(r * 2.65, r * 2.3), ring + vec2(r * 2.65, r)));
+        off.push(Rect::from_min_max(
+            ring - vec2(r * 2.65, r * 2.3),
+            ring + vec2(r * 2.65, r),
+        ));
     }
     Walls {
         parts,
@@ -147,18 +150,58 @@ fn play(
     let to_units = |p: egui::Pos2| ((p - places.rect.min) / places.s).to_pos2();
     let pointer = ui.input(|i| i.pointer.latest_pos()).map(to_units);
 
-    // Picking up: only a press on a chip takes the pointer.
-    if let Some(p) = pointer {
-        if moves && (heap.held.is_some() || heap.pick(p).is_some()) {
-            let at = Rect::from_center_size(places.at(p), vec2(4.0, 4.0));
-            let response = ui
-                .interact(at, ui.scope_id().with("stack"), Sense::click_and_drag())
-                .on_hover_cursor(CursorIcon::Grab);
-            if ui.input(|i| i.pointer.primary_pressed())
-                && (response.hovered() || response.is_pointer_button_down_on())
-            {
-                heap.grab(p, now);
+    // Keeping them up. This goes by the press itself and not by a widget: a
+    // chip in the air is rarely where it was a frame ago.
+    let mut struck = false;
+    if moves && !heap.air.is_empty() {
+        let presses: Vec<egui::Pos2> = ui.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        ..
+                    } => Some(*pos),
+                    _ => None,
+                })
+                .collect()
+        });
+        for p in presses {
+            if heap.hit(to_units(p)) {
+                struck = true;
+                card_sounds::play(Cue::Bet, now);
             }
+        }
+    }
+
+    // Picking up: only a press on a chip takes the pointer. Each pile has its
+    // own widget, there before the pointer arrives, so that a click that moves
+    // and presses at once still counts.
+    let mut on = false;
+    if moves {
+        let (d, lift) = (heap.d, heap.lift());
+        for (i, pile) in heap.piles.iter().enumerate() {
+            let high = pile.chips.len().saturating_sub(1) as f32 * lift;
+            let area = Rect::from_min_max(
+                pile.at - vec2(d * 0.48, high + d * 0.34),
+                pile.at + vec2(d * 0.48, d * 0.34),
+            );
+            let response = ui.interact(
+                places.area(area),
+                ui.scope_id().with(("stack", i)),
+                Sense::click_and_drag(),
+            );
+            if pointer.is_some_and(|p| heap.pick(p).is_some()) {
+                on |= response.hovered() || response.is_pointer_button_down_on();
+                response.on_hover_cursor(CursorIcon::Grab);
+            }
+        }
+    }
+    if let Some(p) = pointer {
+        if on && !struck && ui.input(|i| i.pointer.primary_pressed()) {
+            heap.grab(p, now);
         }
         heap.drag(p, now);
     }
@@ -198,7 +241,10 @@ fn play(
                 let near = 1.0 - a.lerp(b, 0.5).distance(at) / (d * 2.4);
                 if near > 0.0 {
                     let color = draw::ink::VIOLET.gamma_multiply(near * fade);
-                    painter.line_segment([places.at(a), places.at(b)], Stroke::new(places.len(2.0).max(1.5), color));
+                    painter.line_segment(
+                        [places.at(a), places.at(b)],
+                        Stroke::new(places.len(2.0).max(1.5), color),
+                    );
                 }
             }
             ui.ctx().request_repaint();
@@ -233,6 +279,20 @@ fn play(
     // Poker draws these at the end of the frame, over the cards.
     if poker.is_none() {
         in_air(heap, wound, now, &mut chip);
+    }
+
+    // The count, from three in a row, beside the chip that is highest up.
+    if heap.streak >= 3 {
+        if let Some(c) = heap.air.iter().max_by(|a, b| a.h.total_cmp(&b.h)) {
+            let at = places.at(c.at - vec2(d * 0.8, c.h));
+            painter.text(
+                at,
+                Align2::RIGHT_CENTER,
+                format!("\u{d7}{}", heap.streak),
+                kit::mono_bold(places.label(places.pick(20.0, 15.0))),
+                draw::ink::CYAN,
+            );
+        }
     }
 
     let corner = heap.walls().parts.first().map_or(pos2(0.0, 0.0), |r| r.min);
@@ -303,4 +363,66 @@ pub(in crate::shell::games::full_table) fn loose(painter: &egui::Painter, places
     let (heap, auras) = (&scene.heap, &mut scene.auras);
     let size = places.len(heap.d);
     in_air(heap, heap.charged(now), now, &mut |colour, face, shadow| one_chip(painter, places, set, auras, size, colour, face, shadow));
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::{Event, PointerButton, Pos2};
+
+    use super::*;
+    use crate::shell::games::full_table::ice;
+
+    /// Real presses, a frame at a time at 60 a second: the top chip is flipped
+    /// and then hit again and again while it is in the air.
+    #[test]
+    fn clicking_a_flipped_chip_keeps_it_up() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let places = Places::new(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0)));
+        let mut scene = Scene::default();
+        let mut time = 100.0;
+        let mut frame = |scene: &mut Scene, events: Vec<Event>| {
+            time += 1.0 / 60.0;
+            let input = egui::RawInput {
+                screen_rect: Some(places.rect),
+                time: Some(time),
+                predicted_dt: 1.0 / 60.0,
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                scene.begin(time, true, &[5, 25, 100]);
+                ice::table(ui.painter(), &places);
+                stack(ui, &places, scene, 600, false);
+            });
+            out.textures_delta.clear();
+        };
+        let press = |at: Pos2, pressed| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(&mut scene, vec![]);
+        let (at, n) = (scene.heap.piles[0].at, scene.heap.piles[0].chips.len());
+        let top = places.at(at - vec2(0.0, (n - 1) as f32 * scene.heap.lift()));
+        // No time to hover first: there, down and up.
+        frame(&mut scene, vec![Event::PointerMoved(top), press(top, true)]);
+        frame(&mut scene, vec![press(top, false)]);
+        assert_eq!(scene.heap.air.len(), 1, "the click did not flip it");
+        for hit in 0..8 {
+            for _ in 0..18 {
+                frame(&mut scene, vec![]);
+            }
+            let c = *scene
+                .heap
+                .air
+                .first()
+                .unwrap_or_else(|| panic!("it landed before hit {hit}"));
+            let p = places.at(c.at - vec2(8.0, c.h));
+            frame(&mut scene, vec![Event::PointerMoved(p), press(p, true)]);
+            frame(&mut scene, vec![press(p, false)]);
+            assert_eq!(scene.heap.streak, hit + 1, "hit {hit} did nothing");
+        }
+    }
 }

@@ -356,22 +356,31 @@ fn played_words(minutes: u32) -> Option<String> {
     }
 }
 
+/// What the modal asks its caller to draw beside the card.
+pub(super) enum Extra {
+    /// Over the card, once it is drawn: its lower half if it stands, or all
+    /// of it lying down (where the name wheel goes).
+    Over(Rect),
+    /// Under the card: the row that ends in Close. `true` closes the card.
+    /// Told the card's shape, as only a standing one has Rename on it.
+    Row(Shape),
+}
+
 /// The modal over the page: standing, or lying down where the window is too
-/// low to read it standing. `you`: it is the player's own. `tags`: what they
-/// lead the group in. Returns whether it stays open, and what was pressed to
-/// send.
-pub(super) fn card(ctx: &egui::Context, place: &Place, you: Option<&You>, tags: &[&'static str], moves: bool, outing: &Outing) -> (bool, Option<Option<Treat>>) {
-    let data = CardData::of(place, you, tags);
-    let foot = if place.key.is_empty() { Foot::None } else { Foot::Friend(SendFoot::of(outing, place.key, place.treats)) };
-    // Room for the shine around it and the Close button under it.
+/// low to read it standing. `said`: a line under the card (what your buddy
+/// says). Returns whether it stays open, and what was pressed on the card.
+pub(super) fn card(ctx: &egui::Context, data: &CardData, foot: &Foot, moves: bool, said: Option<&str>, extra: &mut dyn FnMut(&mut egui::Ui, Extra) -> bool) -> (bool, Option<Pressed>) {
+    // Room for the shine around it and the buttons under it.
     const SHINE: f32 = 20.0;
-    const CLOSE: f32 = 48.0;
+    const ROW: f32 = 48.0;
+    const SAID: f32 = 30.0;
+    let under_tall = ROW + if said.is_some() { SAID } else { 0.0 };
     let screen = ctx.content_rect();
-    let room = vec2(screen.width() - 2.0 * SHINE - 16.0, screen.height() - kit::TITLE_BAR_HEIGHT - 2.0 * SHINE - CLOSE);
+    let room = vec2(screen.width() - 2.0 * SHINE - 16.0, screen.height() - kit::TITLE_BAR_HEIGHT - 2.0 * SHINE - under_tall);
     let fits = |card: Vec2| (room.x / card.x).min(room.y / card.y);
     // A little larger than the card on its own page: nothing else is there.
     let most = 1.1 * fit::USUAL * fit::comfort(ctx);
-    let standing = vec2(CARD.x, CARD.y - missing(&data, &foot));
+    let standing = vec2(CARD.x, CARD.y - missing(data, foot));
     let (shape, size, k) = if fits(standing) >= STANDING_LEAST {
         (Shape::Standing, standing, fits(standing).min(most))
     } else {
@@ -379,16 +388,30 @@ pub(super) fn card(ctx: &egui::Context, place: &Place, you: Option<&You>, tags: 
     };
     let frame = egui::Frame::new().inner_margin(SHINE as i8);
     let modal = egui::Modal::new(egui::Id::unique("friend-card-window")).frame(frame).show(ctx, |ui| {
-        let (rect, _) = ui.allocate_exact_size(size * k, Sense::hover());
+        // Never narrower than the buttons under it.
+        ui.set_min_width((size.x * k).max(600.0_f32.min(room.x)));
+        let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width(), size.y * k), Sense::hover());
+        let rect = Rect::from_center_size(whole.center(), size * k);
+        let before = ui.clip_rect();
         ui.set_clip_rect(rect.expand(SHINE + 40.0));
         let at = Rect::from_min_size(Pos2::ZERO, size);
-        let drawn = show(ui, Fit::new(rect.min, k), at, shape, &data, &foot, How { moves, ..How::default() });
-        let under = Rect::from_min_size(pos2(rect.left(), rect.bottom() + kit::space::M), vec2(rect.width(), CLOSE - kit::space::M));
-        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(under).layout(egui::Layout::top_down(Align::Center)));
-        // Filled, so the page behind does not show through the button.
-        let close = kit::centred_row(&mut row, "close", |ui| {
+        let drawn = show(ui, Fit::new(rect.min, k), at, shape, data, foot, How { moves, ..How::default() });
+        extra(ui, Extra::Over(if shape == Shape::Standing { drawn.lower } else { rect }));
+        ui.set_clip_rect(before);
+        let under = Rect::from_min_size(pos2(whole.left(), rect.bottom() + kit::space::M), vec2(whole.width(), under_tall - kit::space::M));
+        let mut below = ui.new_child(egui::UiBuilder::new().max_rect(under).layout(egui::Layout::top_down(Align::Center)));
+        if let Some(words) = said {
+            let galley = below.painter().layout(words.to_owned(), kit::text(14.0), kit::pal::warm_white(), under.width() - 24.0);
+            let (line, response) = below.allocate_exact_size(vec2(galley.size().x + 24.0, SAID - kit::space::XS), Sense::hover());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+            below.painter().rect_filled(line, kit::radius::BUTTON, kit::look().ground);
+            below.painter().galley(line.center() - galley.size() / 2.0, galley, kit::pal::warm_white());
+        }
+        // Filled, so the page behind does not show through the buttons.
+        let close = kit::centred_row(&mut below, "close", |ui| {
             let behind = ui.painter().add(egui::Shape::Noop);
-            let close = kit::small_button(ui, "Close", true);
+            let close = extra(ui, Extra::Row(shape));
+            let close = kit::small_button(ui, "Close", true) || close;
             ui.painter().set(behind, egui::Shape::rect_filled(ui.min_rect(), kit::radius::BUTTON, kit::look().ground));
             close
         });
@@ -396,11 +419,17 @@ pub(super) fn card(ctx: &egui::Context, place: &Place, you: Option<&You>, tags: 
         (drawn.pressed, close)
     });
     let (pressed, close) = modal.inner;
-    let send = match pressed {
-        Some(Pressed::Send(treat)) => Some(treat),
-        _ => None,
-    };
-    (!(close || modal.should_close()), send)
+    (!(close || modal.should_close()), pressed)
+}
+
+/// The buddy on the card makes `play`, as after "Say hi".
+pub(super) fn play(ctx: &egui::Context, play: Play) {
+    let since = ctx.input(|i| i.time);
+    ctx.data_mut(|d| {
+        if let Some(state) = d.get_temp::<State>(state_id()) {
+            d.insert_temp(state_id(), State { play, since, ..state });
+        }
+    });
 }
 
 /// How much shorter the standing card is for what it doesn't have.
@@ -584,9 +613,9 @@ fn flip_mark(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32) -> bool {
 }
 
 /// The level badge in a square `side` across.
-fn emblem(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, side: f32, standing: &Standing) {
+fn emblem(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, side: f32, standing: &Standing, branch: Branch) {
     let rect = fit.rect(x, y, side, side);
-    levels::emblem(ui.painter(), rect, &levels::rank_of(standing));
+    levels::emblem(ui.painter(), rect, standing, branch, false);
     let response = ui.interact(rect, ui.scope_id().with("emblem"), Sense::hover());
     let words = levels::words(standing);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &words));
@@ -812,7 +841,7 @@ fn standing(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData, foot: &Foo
     let badge = if data.standing.is_some() { badge } else { 0.0 };
     fit.title(&painter, 44.0, 104.0, Align::Min, 150.0_f32.min(w * 0.208), size.x - 44.0 - badge - 20.0, &data.name);
     if let Some(standing) = &data.standing {
-        emblem(ui, fit, size.x - 12.0 - badge, 12.0, badge, standing);
+        emblem(ui, fit, size.x - 12.0 - badge, 12.0, badge, standing, data.dressed.branch());
     }
 
     if data.dressed.buddy.aura.is_none() {
@@ -934,7 +963,7 @@ fn lying(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData, foot: &Foot, 
     fit.title(&painter, x, 56.0, Align::Min, 82.0, wide - badge - 8.0, &data.name);
     let mut y = 114.0;
     if let Some(standing) = &data.standing {
-        emblem(ui, fit, x + wide - badge + 6.0, 10.0, badge, standing);
+        emblem(ui, fit, x + wide - badge + 6.0, 10.0, badge, standing, data.dressed.branch());
         level_row(ui, fit, x, y + 16.0, wide, (28.0, 18.0), standing, data);
         level_bar(fit, &painter, x, y + 34.0, wide, 11.0, standing, data, glow);
         levels_link(ui, fit.rect(x, y, wide, 56.0), foot, pressed);
@@ -963,7 +992,7 @@ fn strip(ui: &mut egui::Ui, fit: Fit, size: Vec2, data: &CardData) {
     let badge = if data.standing.is_some() { 66.0 } else { 0.0 };
     fit.title(&painter, x, 44.0, Align::Min, 60.0, wide - badge - 6.0, &data.name);
     if let Some(standing) = &data.standing {
-        emblem(ui, fit, x + wide - badge, 16.0, badge, standing);
+        emblem(ui, fit, x + wide - badge, 16.0, badge, standing, data.dressed.branch());
         let level = fit.words(&painter, x, 98.0, Align::Min, text_strong, 20.0, 0.0, kit::pal::warm_white(), wide, &levels::words(standing));
         let rank = dressed.branch().rank(ranks::level_of(standing));
         let rank = if standing.envelope.is_some() { "" } else { rank };
@@ -1340,8 +1369,10 @@ mod tests {
         assert!(CardData::of(&place, None, &[]).line.contains("alien"));
     }
 
-    fn card_of(ctx: &egui::Context, friend: &Friend, outing: &Outing) -> (bool, Option<Option<Treat>>) {
-        card(ctx, &of_friend(friend, false, 100), None, &[], true, outing)
+    fn card_of(ctx: &egui::Context, friend: &Friend, outing: &Outing) -> (bool, Option<Pressed>) {
+        let data = CardData::of(&of_friend(friend, false, 100), None, &[]);
+        let foot = Foot::Friend(SendFoot::of(outing, &friend.key, friend.treats));
+        card(ctx, &data, &foot, true, None, &mut |_, _| false)
     }
 
     #[test]

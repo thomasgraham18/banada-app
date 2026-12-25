@@ -80,6 +80,11 @@ impl Me<'_> {
 }
 
 impl BuddyUi {
+    /// Which tab the page shows, once it has been arrived at.
+    pub(in crate::shell) fn show_tab(&mut self, tab: Tab) {
+        self.tab = tab;
+    }
+
     /// The page was left: a name not yet chosen is forgotten.
     pub fn left_page(&mut self) {
         self.all_guests = false;

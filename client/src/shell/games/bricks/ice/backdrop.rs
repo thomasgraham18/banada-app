@@ -22,7 +22,7 @@ fn grid(rows: &[Vec<(Pos2, Color32)>]) -> Shape {
 }
 
 /// A convex shape whose colour changes from point to point.
-fn fan(points: &[Pos2], color: impl Fn(Pos2) -> Color32) -> Shape {
+pub(super) fn fan(points: &[Pos2], color: impl Fn(Pos2) -> Color32) -> Shape {
     let middle = centre(points);
     let mut mesh = Mesh::default();
     mesh.vertices.push(Vertex::untextured(middle, color(middle)));

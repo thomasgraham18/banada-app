@@ -122,13 +122,19 @@ impl Table {
         let chips: Vec<rack::RackChip> = faces.iter().map(|(label, name)| rack::RackChip { label, name }).collect();
         let held = self.raise.held();
         let clicked = rack::rack(ui, places, &mut self.scene, &chips, held.unwrap_or(usize::MAX), some.is_some());
-        if let Some(i) = clicked {
-            if held == Some(i) {
-                self.raise.put_down();
-            } else {
+        match clicked {
+            Some(rack::Racked::Pick(i) | rack::Racked::Side(i, _)) => {
                 self.raise.take(i);
+                ui.ctx().request_repaint();
             }
-            ui.ctx().request_repaint();
+            // The chip in hand once more goes in the ring, as at Igloo 21.
+            Some(rack::Racked::Again(i)) => {
+                if let Some(legal) = some {
+                    self.size(input, &legal, Some(Spot::Rack(i as u8)), |r, l| r.ring(l));
+                }
+                ui.ctx().request_repaint();
+            }
+            None => {}
         }
         let high = some.and_then(|l| l.raise).map_or(0, |r| r.1);
         let to = some.and_then(|l| self.raise.to(&l)).unwrap_or(0);
@@ -167,7 +173,7 @@ impl Table {
         let mut pressed = None;
         let asks = input.ask && legal.is_some();
         if asks {
-            rack::ask_button(ui, places).then(|| pressed = Some(Pressed::Ask));
+            rack::ask_button(ui, places, true).then(|| pressed = Some(Pressed::Ask));
         } else if let Some(&last) = input.log.last().filter(|_| !lobby && !input.keys.iter().any(|k| k.corner)) {
             let keep = if places.poker.is_some_and(|p| p.tall) { 5 } else { 8 };
             let nets: Vec<i8> = input.log.iter().skip(input.log.len().saturating_sub(keep)).map(|n| n.signum() as i8).collect();

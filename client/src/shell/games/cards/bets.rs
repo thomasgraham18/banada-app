@@ -40,6 +40,9 @@ pub(super) enum Press {
     Ring(usize),
     /// A side bet's tab at a place.
     Tab(usize, usize),
+    /// A chip by its number with a side bet's key: (place, side, chip). The
+    /// picked chip stays.
+    Quick(usize, usize, usize),
     Undo,
     Clear,
     Double,
@@ -74,6 +77,8 @@ pub(super) struct Bets {
     pub again: bool,
     /// Where a chip was last put: what ×2 and Max go on.
     last: usize,
+    /// The hand the number keys feed: it glows. The arrows move it.
+    pub cursor: usize,
     /// The shells the player chose.
     meant: Option<[Meant; 3]>,
     /// Shells a chip when the bets were last looked at.
@@ -82,7 +87,7 @@ pub(super) struct Bets {
 
 impl Default for Bets {
     fn default() -> Self {
-        Bets { on: Default::default(), picked: 0, up: false, history: Vec::new(), again: false, last: MIDDLE, meant: None, unit: None }
+        Bets { on: Default::default(), picked: 0, up: false, history: Vec::new(), again: false, last: MIDDLE, cursor: MIDDLE, meant: None, unit: None }
     }
 }
 
@@ -175,6 +180,19 @@ impl Bets {
         None
     }
 
+    /// An arrow: to the next hand, and past the last one to a new one (on the
+    /// right while that is free).
+    pub fn step(&mut self, right: bool) {
+        let mut row: Vec<usize> = (0..3).filter(|&i| self.on[i].main > 0).collect();
+        match () {
+            _ if row.is_empty() => row.push(MIDDLE),
+            _ => row.extend([MIDDLE, 2, 0].into_iter().find(|&i| self.on[i].main == 0)),
+        }
+        let at = row.iter().position(|&i| i == self.cursor).or_else(|| row.iter().position(|&i| i == MIDDLE)).unwrap_or(0);
+        let next = if right { (at + 1).min(row.len() - 1) } else { at.saturating_sub(1) };
+        self.cursor = row[next];
+    }
+
     /// One press. `purse`: the chips there are in all, those on the table
     /// included. Returns what should shake, if nothing goes there.
     pub fn press(&mut self, press: Press, purse: u32) -> Option<Full> {
@@ -193,6 +211,7 @@ impl Bets {
                 if self.total() > 0 {
                     self.history.push(self.on);
                     self.on = Default::default();
+                    self.cursor = MIDDLE;
                     self.chose();
                 }
                 None
@@ -243,6 +262,13 @@ impl Bets {
                     spot,
                 );
                 None
+            }
+            Press::Quick(spot, side, chip) => {
+                let kept = (self.picked, self.up);
+                (self.picked, self.up) = (chip.min(CHIPS.len() - 1), true);
+                let full = self.press(Press::Tab(spot, side), purse);
+                (self.picked, self.up) = kept;
+                full
             }
             Press::Double => {
                 if self.can_double(purse) {
@@ -322,6 +348,7 @@ impl Bets {
     }
 
     fn put(&mut self, change: impl FnOnce(&mut [PlaceBet; 3]), spot: usize) {
+        self.cursor = spot;
         self.history.push(self.on);
         change(&mut self.on);
         self.last = spot;

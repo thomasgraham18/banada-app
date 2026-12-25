@@ -9,6 +9,7 @@ use super::{
     super::{says, Stage},
     place_of, Chair, Input, Phase, Table, Who,
 };
+use crate::shell::buddy::lineup;
 use crate::shell::games::{
     full_table::{ink, labels, places::Places, spot, Pile, Spot, Width},
     holdem::felt::acting,
@@ -152,6 +153,9 @@ impl Table {
             if who.tusk {
                 banada_ui::igloo_art::paint_tusk(ui.painter(), places.at(picture.right_bottom() - vec2(places.pick(16.0, 10.0), places.pick(30.0, 20.0))), places.len(places.pick(22.0, 15.0)));
             }
+        }
+        if let Some(key) = &who.key {
+            lineup::opens_card(ui, places.area(picture), key, &who.name);
         }
         if let Some(note) = who.note.filter(|_| !gone) {
             let style = labels::sans(places, places.pick(12.0, 11.0));

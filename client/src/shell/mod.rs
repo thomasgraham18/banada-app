@@ -103,6 +103,8 @@ pub enum Page {
 /// Something a page asks the shell to do (collected while drawing).
 pub enum Nav {
     Go(Page),
+    /// The buddy's page, on this tab (from its card).
+    BuddyTab(buddy::page::Tab),
     /// Back from a PC tool: Settings, on This PC.
     ThisPc,
     /// Something moved, put out or put away in Home's Arrange mode.
@@ -1457,7 +1459,7 @@ impl eframe::App for App {
         egui::Panel::top("shell-title-bar")
             .exact_size(TITLE_BAR_HEIGHT)
             .frame(egui::Frame::new().fill(kit::look().ground))
-            .show(ui, |ui| kit::window::title_bar(ui, pretend_mark));
+            .show(ui, |ui| kit::window::title_bar(ui, kit::window::Mark::Banada, pretend_mark));
 
         // Closed for work: the owner's words and nothing else. Updates still
         // arrive (they are not part of what is closed).
@@ -1707,8 +1709,20 @@ impl eframe::App for App {
 
         self.games.night_slip(&ctx, self.page);
 
+        // The player card, over whatever page asked for it.
+        if !wrapping {
+            let owner = self.content.owner().unwrap_or("the owner").to_owned();
+            let song = self.media.song();
+            let around = buddy::card_over::Around { friends: &self.friends, igloo: self.games.igloo.get(), owner: &owner, song };
+            nav = self.buddy.card_over(ui, &mut self.settings, &around).or(nav);
+        }
+
         match nav {
             Some(Nav::Go(page)) => self.go(page),
+            Some(Nav::BuddyTab(tab)) => {
+                self.go(Page::Buddy);
+                self.buddy.show_tab(tab);
+            }
             Some(Nav::ThisPc) => {
                 self.go(Page::Settings);
                 self.settings_ui.open(settings::Tab::Pc);

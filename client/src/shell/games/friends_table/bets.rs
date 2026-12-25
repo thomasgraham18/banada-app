@@ -20,6 +20,9 @@ pub(super) enum Press {
     Spot,
     /// A side bet's tab.
     Side(usize),
+    /// A chip by its number with a side bet's key: (side, chip). The picked
+    /// chip stays.
+    Quick(usize, usize),
     Double,
     /// True: the table takes side bets too.
     Max(bool),
@@ -193,6 +196,13 @@ impl Bets {
                 n if n == 0 || n > free || !self.up => return Err(No::Bet),
                 n => self.add(None, n),
             },
+            Press::Quick(side, chip) => {
+                let kept = (self.picked, self.up);
+                (self.picked, self.up) = (chip.min(CHIPS.len() - 1), true);
+                let put = self.press(Press::Side(side), purse);
+                (self.picked, self.up) = kept;
+                return put;
+            }
             Press::Side(i) => {
                 // A side bet with no bet under it brings the smallest chip to
                 // the circle, in the same step (one Undo takes both).

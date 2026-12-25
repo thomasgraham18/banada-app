@@ -239,6 +239,7 @@ impl FriendsSide {
         let out = view.seats.get(i).is_some_and(|s| s.out && s.stack == 0 && !s.all_in);
         drawn::Who {
             name: face.name.clone(),
+            key: friend.map(|f| f.key.clone()),
             look,
             standing: friend.and_then(|f| f.card.shown(f.standing)).map(|s| crate::shell::games::levels::words(&s)),
             // A friend's own deck; the buddies who are nobody's play with the
