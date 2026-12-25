@@ -617,6 +617,9 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
     let least = short - give + also_wide(&brief) + right + extra + button_gap + purse::least(ui, &sizes);
     let door = [door[0], door[1].min(edge - least)];
     let x = x.max(door[1]);
+    // "Leave" says enough where the whole purse has no room beside it.
+    let leave = row.extra.map(|name| if x + short + also_wide(&brief) + right + extra + button_gap + wants > edge { name.split(' ').next().unwrap_or(name) } else { name });
+    let extra = leave.map_or(0.0, |face| wide(face) + gap);
     // Room for the three keys beside the whole purse.
     let space = edge - x - button_gap - wants - right - extra;
     // In a small window two keys at their full length would lie on the arch in
@@ -651,9 +654,9 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
         painter.galley(rect.center() - galley.size() / 2.0, galley, kit::pal::text());
     }
     let left = left + book;
-    if let Some(name) = row.extra {
+    if let (Some(name), Some(face)) = (row.extra, leave) {
         let rect = Rect::from_min_size(pos2(left, middle - tall / 2.0), vec2(extra - gap, tall));
-        if action_button(ui, stage, rect, &Action::new(name, "", kit::pal::cyan()).quiet(), moves) {
+        if action_button(ui, stage, rect, &Action::new(name, "", kit::pal::cyan()).quiet().shows(face), moves) {
             pressed = Some(Top::Extra);
         }
     }

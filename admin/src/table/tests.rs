@@ -981,8 +981,12 @@ fn insurance_and_surrender_on_an_odd_bet_are_exact_too() {
     assert_eq!(exactly(&night.look("b")), (74, 72));
     assert_eq!((done.seats[0].gain, done.seats[0].gain_chips, done.seats[0].gain_halves), (Some(0), Some(-1), 2));
     assert_eq!((done.seats[1].gain, done.seats[1].gain_halves), (Some(-1), 0));
-    // Shown as the purse moves: with chips of 11 shells each half is 5.
-    assert_eq!(done.seats[0].came().unwrap().at(11u32.into()), (false, 1u32.into()));
+    // With chips of 11 shells each half paid for is 5, and what was paid comes
+    // back: even, as said and as the purse moves.
+    let seat = &done.seats[0];
+    assert_eq!(seat.came().unwrap().at(11u32.into()), (true, Default::default()));
+    let owed = &night.look("a").owed[0];
+    assert_eq!(owed.staked_in(11u32.into()), owed.back_in(11u32.into()));
 
     let mut night = Night::seated(&["a", "b"]);
     rig(&[10, 7]);
