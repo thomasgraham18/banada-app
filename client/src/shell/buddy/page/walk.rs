@@ -93,6 +93,15 @@ pub(super) fn walk_words(d: &Dressed) -> String {
     }
 }
 
+/// The room between two buddies on the line, their outlines too, in units.
+const APART: f32 = 16.0;
+
+/// How much smaller those on the line are, `each` apart, so that none touches
+/// the next: how far each reaches to its sides, and its size.
+pub(super) fn apart(all: &[((f32, f32), f32)], each: f32) -> f32 {
+    all.windows(2).map(|two| (each - APART) / (two[0].0 .1 * two[0].1 + two[1].0 .0 * two[1].1)).fold(1.0, f32::min)
+}
+
 /// A hover place over (x, y) units, `w` by `h`, that says `words`.
 fn told(ui: &mut egui::Ui, fit: Fit, middle: (f32, f32), size: (f32, f32), id: impl std::hash::Hash + std::fmt::Debug, words: &str) {
     let rect = fit.rect(middle.0 - size.0 / 2.0, middle.1 - size.1 / 2.0, size.0, size.1);
@@ -127,12 +136,15 @@ pub(super) fn behind(ui: &mut egui::Ui, fit: Fit, x: f32, width: f32, ground: f3
     let each = width / stages.len() as f32;
     // The hat it will wear once it can.
     let hat = me.save.wearing.filter(|h| me.save.hats.contains(h));
+    let then: Vec<Dressed> = stages.iter().map(|&stage| Dressed { stage, hat: hat.filter(|_| stage > Stage::Hatchling), night: false, ..me.dressed }).collect();
+    // Younger ones are smaller, and three have less room each.
+    let mut highs: Vec<f32> = (0..then.len()).map(|i| (tall * [0.82, 1.0, 1.0][i.min(2)]).min(each * 1.15)).collect();
+    let k = apart(&then.iter().zip(&highs).map(|(d, high)| (super::about::drawn_wide(d), *high)).collect::<Vec<_>>(), each);
+    highs.iter_mut().for_each(|high| *high *= k);
     for (i, &stage) in stages.iter().enumerate() {
-        let then = Dressed { stage, hat: hat.filter(|_| stage > Stage::Hatchling), night: false, ..me.dressed };
         let middle = x + each * (i as f32 + 0.5);
-        // Younger ones are smaller, and three have less room each.
-        let high = (tall * [0.82, 1.0, 1.0][i.min(2)]).min(each * 1.15);
-        alone(&painter, &then, fit.pos(middle, ground), fit.len(high), Pose::default());
+        let high = highs[i];
+        alone(&painter, &then[i], fit.pos(middle, ground), fit.len(high), Pose::default());
         dot(fit, &painter, middle, ground, kit::pal::mint());
         let under = match stage {
             Stage::Hatchling => "Day 1",

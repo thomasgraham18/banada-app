@@ -19,7 +19,7 @@ use banada_ui::{
     text, text_strong,
     tip::Tip as _,
 };
-use eframe::egui::{self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Key, Rect, Sense, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 
 use super::{
     names::NAMES,
@@ -217,26 +217,79 @@ const KEY_IN: f32 = 22.0;
 const KEY_UP: f32 = 67.0;
 const KEY_UP_LYING: f32 = 64.0;
 
-/// How large the buddy is in a room of `size`, and how far down its feet
-/// stand, in units. `tall` and `roams` are its own. It never touches the walls,
-/// whatever move it makes, nor goes behind the buttons (`keys`): it stands a
-/// little behind them, as far as it bends below its feet.
-fn stands(size: Vec2, lying: bool, keys: bool, line_y: f32, relative: f32, tall: f32, roams: f32) -> (f32, f32) {
-    /// How far a stretch reaches below the feet, of its size.
-    const BENDS: f32 = 0.07;
-    // Young ones stay a little smaller; the largest stay clear of the words
-    // while they wave.
-    let age = ((relative - 0.5) / 0.7).clamp(0.0, 1.0);
-    let of_room = (0.8 + 0.2 * age).min(0.915) / tall.max(0.92);
-    let sides = (size.x * 0.7).min((size.x / 2.0 - 12.0) / roams);
-    let front = if lying { 34.0 } else { 40.0 };
-    let floor = size.y - line_y - 26.0;
-    if !keys {
-        return (((floor - front) * of_room).min(sides), size.y - front);
+/// Where the buddy stands in its room and how large it is, in units or, once
+/// `on` the screen, in points.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::shell) struct Stands {
+    /// While it stands, sits or sleeps: its middle, its feet and its size.
+    rest: (Pos2, f32),
+    /// While it makes a big move: a step back, so that it never goes behind
+    /// the buttons or through a wall.
+    back: (Pos2, f32),
+}
+
+/// How long the step back takes, in seconds.
+const STEP: f32 = 0.25;
+
+impl Stands {
+    /// In a room of `size` with or without the buttons (`keys`), under words at
+    /// `line_y`.
+    fn new(size: Vec2, lying: bool, keys: bool, line_y: f32, d: &art::Dressed) -> Stands {
+        /// How far a stretch reaches below the feet, of its size.
+        const BENDS: f32 = 0.07;
+        // Young ones stay a little smaller; the largest stay clear of the words
+        // while they wave.
+        let age = ((d.relative_size() - 0.5) / 0.7).clamp(0.0, 1.0);
+        let of_room = (0.8 + 0.2 * age).min(0.915) / buddy3d::tall(d).max(0.92);
+        let floor = size.y - line_y - 26.0;
+        let front = if lying { 34.0 } else { 40.0 };
+        let (left, right) = buddy3d::wide(d);
+        let own = ((floor - front) * of_room).min(size.x * 0.7).min((size.x / 2.0 - 6.0) / left.max(right));
+        let sides = (size.x / 2.0 - 12.0) / buddy3d::roams(d);
+        let (own_back, up) = if keys {
+            let up = if lying { KEY_UP_LYING } else { KEY_UP } + 4.0;
+            let small = ((floor - up) * of_room / (1.0 + BENDS * of_room)).min(sides).min(own);
+            (small, up + BENDS * small)
+        } else {
+            (own.min(sides), front)
+        };
+        let at = |up: f32| pos2(size.x / 2.0, size.y - up);
+        Stands { rest: (at(front), own), back: (at(up), own_back) }
     }
-    let up = if lying { KEY_UP_LYING } else { KEY_UP } + 4.0;
-    let own = ((floor - up) * of_room / (1.0 + BENDS * of_room)).min(sides);
-    (own, size.y - up - BENDS * own)
+
+    fn on(self, fit: Fit) -> Stands {
+        let on = |(foot, own): (Pos2, f32)| (fit.pos(foot.x, foot.y), fit.len(own));
+        Stands { rest: on(self.rest), back: on(self.back) }
+    }
+
+    pub fn rest(&self) -> (Pos2, f32) {
+        self.rest
+    }
+
+    pub fn back(&self) -> (Pos2, f32) {
+        self.back
+    }
+
+    /// `t`: how far it has stepped back, 0 to 1.
+    fn at(&self, t: f32) -> (Pos2, f32) {
+        (self.rest.0.lerp(self.back.0, t), egui::lerp(self.rest.1..=self.back.1, t))
+    }
+
+    /// Where it is now, stepping back smoothly for a `big` move and forth
+    /// again after it.
+    pub fn now(&self, ui: &egui::Ui, big: bool) -> (Pos2, f32) {
+        self.at(ui.ctx().animate_bool_with_time_and_easing(ui.scope_id().with("steps-back"), big, STEP, step))
+    }
+}
+
+/// Slow at both ends.
+fn step(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// A move that reaches past where it stands. It walks on the spot.
+pub(super) fn is_big(play: Play) -> bool {
+    !matches!(play, Play::Idle | Play::Sleep | Play::Walk)
 }
 
 /// The neon name, the buddy, and what is pressed in the big room.
@@ -265,9 +318,9 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
 
     let dressed = &data.dressed;
     let relative = dressed.relative_size();
-    let (own, ground) = stands(size, lying, data.mine.is_some(), line_y, relative, buddy3d::tall(dressed), buddy3d::roams(dressed));
-    let own = fit.len(own);
-    let foot = fit.pos(middle, ground);
+    let stands = Stands::new(size, lying, data.mine.is_some(), line_y, dressed).on(fit);
+    let (foot, own) = stands.rest();
+    let ground = (foot.y - fit.pos(0.0, 0.0).y) / fit.k;
     let clip = ui.max_rect().shrink(fit.len(3.0)).intersect(ui.clip_rect());
     let inside = painter.with_clip_rect(clip.intersect(fit.rect(0.0, 0.0, size.x, size.y)));
     let away = data.online.as_ref().is_some_and(|(here, _)| !here);
@@ -278,10 +331,11 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
     });
     let asleep = away || data.mine.as_ref().is_some_and(|m| m.asleep);
     match how.buddy.as_mut() {
-        Some(paint) => paint(ui, &inside, foot, own / relative, play),
+        Some(paint) => paint(ui, &inside, &stands, play),
         None => {
             // Asleep, it sleeps on: nobody is there to wave back.
             let play = if asleep { Some((Play::Sleep, time.unwrap_or(0.0))) } else { play };
+            let (foot, own) = stands.now(ui, play.is_some_and(|(play, _)| is_big(play)));
             art::paint_stage(&inside, dressed, super::standing(dressed, foot, own), own / relative, Pose { play, ..Pose::default() }, time);
         }
     }
@@ -866,25 +920,33 @@ mod tests {
         let rooms = [(vec2(600.0, 548.0), false, 172.0), (vec2(600.0, 767.0), false, 330.0), (vec2(390.0, 390.0), true, 118.0)];
         let one = |species: Species| {
             let d = banada_ui::buddy::Dressed { stage: Stage::Grown, ..banada_ui::buddy::Dressed::plain(Buddy { species, ..Buddy::of("test") }) };
-            for play in Play::ALL.into_iter().filter(|p| *p != Play::Walk) {
+            for play in Play::ALL.into_iter().filter(|p| is_big(*p)) {
+                let length = buddy3d::length(&d, play);
+                let mut looked = 0;
                 for part in 1..4 {
-                    let t = buddy3d::length(&d, play) * f64::from(part) / 4.0;
+                    let t = length * f64::from(part) / 4.0;
+                    // Only once it has stepped back: a short one repeats.
+                    if t < f64::from(STEP) {
+                        continue;
+                    }
+                    looked += 1;
                     let (pixels, square) = buddy3d::picture(&d, SIDE, false, Some((play, t))).unwrap();
                     let feet = buddy3d::square_foot(&d, square);
                     for (size, lying, line_y) in rooms {
-                        let (own, ground) = stands(size, lying, true, line_y, d.relative_size(), buddy3d::tall(&d), buddy3d::roams(&d));
+                        let (foot, own) = Stands::new(size, lying, true, line_y, &d).back();
                         let k = own / square;
                         let key = size.y - if lying { KEY_UP_LYING } else { KEY_UP };
                         // The middle of each of its pixels.
                         for (i, _) in pixels.as_chunks::<4>().0.iter().enumerate().filter(|(_, p)| p[3] > 127) {
                             let x = ((i as u32 % SIDE) as f32 + 0.5 - SIDE as f32 / 2.0) * k;
-                            let y = ground + ((i as u32 / SIDE) as f32 + 0.5 - feet) * k;
+                            let y = foot.y + ((i as u32 / SIDE) as f32 + 0.5 - feet) * k;
                             let said = format!("{species:?} {play:?} {part} in {size}: {x} {y}");
                             assert!(x.abs() < size.x / 2.0, "wall: {said}");
                             assert!(y < key || x.abs() < size.x / 2.0 - KEY_IN - KEY.x, "button: {said}");
                         }
                     }
                 }
+                assert!(looked > 0, "{species:?} {play:?}: over before it has stepped back");
             }
         };
         std::thread::scope(|s| {

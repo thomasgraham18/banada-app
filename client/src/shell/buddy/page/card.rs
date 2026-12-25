@@ -10,7 +10,7 @@ use banada_ui::{
     fit::Fit,
     sprite::{Play, Pose},
 };
-use eframe::egui::{self, pos2, vec2, Painter, Pos2, Rect, Stroke};
+use eframe::egui::{self, pos2, vec2, Painter, Rect, Stroke};
 
 use super::{
     super::{face, jam, lineup::You, potter, profile, Act, *},
@@ -61,8 +61,8 @@ pub(super) fn show(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Rect, l
     let foot = foot(me);
     let moves = buddy.moves();
     let living: &BuddyUi = buddy;
-    let mut paint = |ui: &mut egui::Ui, painter: &Painter, ground: Pos2, full: f32, play: Option<(Play, f64)>| {
-        live(living, ui, painter, ground, full, play, &me.dressed, moves);
+    let mut paint = |ui: &mut egui::Ui, painter: &Painter, stands: &face::Stands, play: Option<(Play, f64)>| {
+        live(living, ui, painter, stands, play, &me.dressed, moves);
     };
     let how = profile::How { moves, closes: false, buddy: Some(&mut paint) };
     face::show(ui, fit, at, lying, &data, &foot, how).and_then(|pressed| {
@@ -81,10 +81,10 @@ const LIES: f32 = 0.45;
 
 /// The buddy on the card, as it feels now: its moods and what they bring, its
 /// habits and tricks, the jam, and the move "Say hi" asked for (`play`).
-/// `ground`: where it stands; `full`: a grown one's size.
+/// `stands`: where, and how large.
 #[allow(clippy::too_many_arguments)]
-fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, ground: Pos2, full: f32, play: Option<(Play, f64)>, d: &Dressed, moves: bool) {
-    let size = full * d.relative_size();
+fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, stands: &face::Stands, play: Option<(Play, f64)>, d: &Dressed, moves: bool) {
+    let (ground, size) = stands.rest();
     let asleep = buddy.asleep();
     if let Mood::Installing(done) = buddy.mood {
         let line = [ground - vec2(size * 0.45, -8.0), ground + vec2(size * 0.45, 8.0)];
@@ -115,29 +115,37 @@ fn live(buddy: &BuddyUi, ui: &mut egui::Ui, painter: &Painter, ground: Pos2, ful
     pose.play = play.or(pose.play);
     // The walls and the buttons are right beside it.
     act.x = act.x.clamp(-0.03 * size, 0.03 * size);
+    // What it holds stays where it is; the buddy steps back for a big move.
+    let (stood, full_size) = (ground, size);
+    let big = act.angle.abs() > 0.3 || act.lift > 0.0 || pose.dance.is_some() || pose.play.is_some_and(|(play, _)| face::is_big(play));
+    let (ground, size) = stands.now(ui, big);
     // On its back it lies to one side of its feet: it keeps to the middle.
-    let stood = ground;
-    let lying = act.angle.sin().max(0.0).powi(2);
-    let ground = stood - vec2(LIES, 0.06) * size * lying;
-    // What it made keeps clear of the wall, too.
+    let lies = vec2(LIES, 0.06);
+    let ground = ground - lies * size * act.angle.sin().max(0.0).powi(2);
+    // What it made keeps clear of the wall and the buttons, too: it lies
+    // where the buddy steps back to, and stays there.
+    let (behind, made) = stands.back();
     let home = match act.extra {
-        Some(potter::Extra::Angel(_)) => stood - vec2(LIES, 0.06) * size,
-        Some(potter::Extra::Snowball { .. }) => stood - vec2(0.2 * size, 0.0),
+        Some(potter::Extra::Angel(_)) => behind - lies * made,
+        Some(potter::Extra::Snowball { .. }) => behind - vec2(0.2 * made, 0.0),
+        Some(potter::Extra::Block { .. }) => behind,
         _ => stood,
     };
+    let made = if home == stood { size } else { made };
     let extra = |under: bool| {
         if let Some(extra) = act.extra.filter(|e| matches!(e, potter::Extra::Angel(_)) == under) {
-            potter::paint(painter, extra, home, pos2(ground.x + act.x, ground.y), size, act.turned);
+            potter::paint(painter, extra, home, pos2(ground.x + act.x, ground.y), made, act.turned);
         }
     };
     extra(true);
-    // A parcel and the lantern stand a little further back in the room.
+    // A parcel and the lantern stand further back in the room, clear of the
+    // buttons at its front.
     let back = matches!(buddy.mood, Mood::Update(_) | Mood::ServerAsleep);
-    let prop = |up: f32| paint_prop(painter, buddy.mood, buddy.visitor.as_ref(), ground - vec2(0.0, up), size, (size / 126.0).max(0.8), false);
+    let prop = |up: f32| paint_prop(painter, buddy.mood, buddy.visitor.as_ref(), stood - vec2(0.0, up), full_size, (full_size / 126.0).max(0.8), false);
     if back && !asleep {
-        prop(full * 0.05);
+        prop((full_size * 0.17).max(30.0));
     }
-    art::paint_stage(painter, d, standing(d, pos2(ground.x + act.x, ground.y - act.lift), size), full, pose, alive(ui, d, moves));
+    art::paint_stage(painter, d, standing(d, pos2(ground.x + act.x, ground.y - act.lift), size), size / d.relative_size(), pose, alive(ui, d, moves));
     extra(false);
     if buddy.jams() {
         jam::paint_notes(painter, d, ground, size, moves.then_some(time));

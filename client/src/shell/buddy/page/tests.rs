@@ -368,6 +368,23 @@ fn a_mood_never_cuts_its_buddy_off() {
     }
 }
 
+/// No tail or wing on the line reaches the one beside it, for any animal.
+#[test]
+fn the_ages_behind_it_keep_apart() {
+    for &species in Species::ALL {
+        let all: Vec<_> = [Stage::Hatchling, Stage::Fledgling, Stage::Grown]
+            .map(|stage| (about::drawn_wide(&Dressed { buddy: Buddy { species, ..dressed(stage).buddy }, ..dressed(stage) }), 120.0))
+            .to_vec();
+        for each in [90.0, 110.0, 170.0] {
+            let k = walk::apart(&all, each);
+            for two in all.windows(2) {
+                let ((_, right), (left, _)) = (two[0].0, two[1].0);
+                assert!(k <= 1.0 && k * 120.0 * (right + left) <= each - 15.9, "{species:?} at {each}");
+            }
+        }
+    }
+}
+
 /// One open and the next for sale, two, and all three.
 #[test]
 fn the_open_skins_fit() {
