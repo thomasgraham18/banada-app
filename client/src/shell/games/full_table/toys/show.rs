@@ -29,6 +29,7 @@ fn walls(places: &Places, friends: bool) -> Walls {
             tidy: strip.max.x,
             parts: vec![strip],
             off: vec![restack_room(places, strip.min)],
+            close: !friends,
             edge: edge(places),
         };
     }
@@ -92,6 +93,7 @@ fn walls(places: &Places, friends: bool) -> Walls {
         parts,
         tidy,
         off,
+        close: !friends,
         edge: edge(places),
     }
 }
@@ -508,6 +510,17 @@ mod tests {
             }
         }
         assert!(found.is_empty(), "{}", found.join("\n"));
+    }
+
+    #[test]
+    fn among_friends_your_piles_stand_together() {
+        for (w, h) in [(960.0, 660.0), (1366.0, 768.0)] {
+            let places = Places::friends(Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0)));
+            let mut heap = crate::shell::games::full_table::toys::heap::Heap::default();
+            heap.lay(&counts(1_185_561), walls(&places, true), places.pick(66.0, 46.0) * 0.92);
+            let row = heap.piles.iter().map(|p| heap.piles.iter().filter(|q| (q.at.y - p.at.y).abs() < 1.0).count()).max().unwrap_or(0);
+            assert!(row >= 3, "{w}x{h}: {:?}", heap.piles.iter().map(|p| p.at).collect::<Vec<_>>());
+        }
     }
 
     #[test]
