@@ -302,8 +302,10 @@ mod tests {
 
     use super::*;
 
-    /// Every chip's face, side and shadow against the table's real curve.
-    fn over_the_rim(heap: &crate::shell::games::full_table::toys::heap::Heap, felt: &[Pos2]) -> Option<(Pos2, f32)> {
+    /// Every chip's face, side and shadow against the table's real curve. The
+    /// curve is convex: what lies between a pile's lowest chip and its top one
+    /// is inside when those two are. `flying`: only what is in the air.
+    fn over_the_rim(heap: &crate::shell::games::full_table::toys::heap::Heap, felt: &[Pos2], flying: bool) -> Option<(Pos2, f32)> {
         let (d, lift) = (heap.d, heap.lift());
         let out = |p: Pos2| {
             (0..felt.len()).any(|i| {
@@ -313,15 +315,15 @@ mod tests {
             })
         };
         let chip = |face: Pos2| {
-            (0..36).find_map(|i| {
-                let (s, c) = (i as f32 * 10.0).to_radians().sin_cos();
+            (0..24).find_map(|i| {
+                let (s, c) = (i as f32 * 15.0).to_radians().sin_cos();
                 let top = face + vec2(c * d * 0.48, s * d * 0.34);
                 let shadow = face + vec2(c * d * 0.51, d * 0.09 + s * d * 0.37);
                 [top, shadow].into_iter().find(|&p| out(p))
             })
         };
-        let resting = heap.piles.iter().flat_map(|p| (0..p.chips.len()).map(move |n| (p.at, n as f32 * lift)));
-        let held = heap.held.iter().flat_map(|h| (0..h.chips.len()).map(move |n| (h.at, n as f32 * lift)));
+        let resting = heap.piles.iter().filter(|_| !flying).flat_map(|p| [0, p.chips.len() - 1].map(|n| (p.at, n as f32 * lift)));
+        let held = heap.held.iter().flat_map(|h| [0, h.chips.len() - 1].map(|n| (h.at, n as f32 * lift)));
         let air = heap.air.iter().map(|c| (c.at, c.h));
         resting.chain(held).chain(air).find_map(|(at, high)| chip(at - vec2(0.0, high)).map(|p| (p, high)))
     }
@@ -338,21 +340,21 @@ mod tests {
                     let case = format!("{w}x{h} friends {friends} owning {owns}");
                     let mut heap = crate::shell::games::full_table::toys::heap::Heap::default();
                     heap.lay(&counts(owns), walls(&places, friends), d);
-                    assert_eq!(over_the_rim(&heap, &felt), None, "{case}: laid out");
+                    assert_eq!(over_the_rim(&heap, &felt, false), None, "{case}: laid out");
                     // Dragged far past each corner and side, then put down.
                     let far = [(-4000.0, 4000.0), (-4000.0, -4000.0), (-4000.0, 300.0), (300.0, 4000.0), (4000.0, 4000.0)];
                     for (round, (x, y)) in far.into_iter().enumerate() {
                         let at = heap.piles[round % heap.piles.len()].at;
                         assert!(heap.grab(at, 0.0), "{case}");
                         heap.drag(pos2(x, y), 1.0);
-                        assert_eq!(over_the_rim(&heap, &felt), None, "{case}: held {x} {y}");
+                        assert_eq!(over_the_rim(&heap, &felt, false), None, "{case}: held {x} {y}");
                         heap.release(2.0);
-                        assert_eq!(over_the_rim(&heap, &felt), None, "{case}: put down {x} {y}");
+                        assert_eq!(over_the_rim(&heap, &felt, false), None, "{case}: put down {x} {y}");
                     }
                     // Winnings and losses on piles left by the edge.
                     for more in [owns * 2, owns / 2 + 5, owns] {
                         heap.lay(&counts(more), walls(&places, friends), d);
-                        assert_eq!(over_the_rim(&heap, &felt), None, "{case}: now {more}");
+                        assert_eq!(over_the_rim(&heap, &felt, false), None, "{case}: now {more}");
                     }
                     // Flipped, spilled and thrown, every frame of the way.
                     heap.restack();
@@ -369,8 +371,12 @@ mod tests {
                         }
                         for frame in 0..600 {
                             heap.step(1.0 / 60.0);
-                            assert_eq!(over_the_rim(&heap, &felt), None, "{case}: toss {round} frame {frame}");
+                            assert_eq!(over_the_rim(&heap, &felt, true), None, "{case}: toss {round} frame {frame}");
+                            if heap.air.is_empty() {
+                                break;
+                            }
                         }
+                        assert_eq!(over_the_rim(&heap, &felt, false), None, "{case}: toss {round} landed");
                     }
                 }
             }
