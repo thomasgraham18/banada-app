@@ -117,7 +117,7 @@ impl Tip for Response {
 
     fn note_on_click(self, color: Color32, title: &str, words: &str, font: egui::FontId, ink: Color32) -> Self {
         let anchor = self.ctx.layer_transform_to_global(self.layer_id).map_or(self.rect, |t| t * self.rect);
-        egui::Popup::menu(&self).align(egui::RectAlign::BOTTOM).frame(Frame::NONE).gap(GAP).width(WIDE + 80.0).show(|ui| {
+        egui::Popup::menu(&self).align(egui::RectAlign::TOP).frame(Frame::NONE).gap(GAP).width(WIDE + 80.0).show(|ui| {
             card(ui, color, anchor, |ui| {
                 let head = line(ui, title.to_uppercase(), mono(14.0), color, 1.5);
                 let body = balanced(ui, words, font, ink, 260.0);

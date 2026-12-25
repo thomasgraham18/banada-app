@@ -186,7 +186,7 @@ fn lay(area: Rect, window: Vec2, apart: &[bool], buddy: bool, folded: bool) -> P
 
     // The quiet icons: a row at the foot, or one over the other when folded.
     let roomy = area.width() >= ROOMY;
-    let help = if roomy { s.quiet * 2.25 } else { (s.quiet * 1.6).max(HELP_WIDE) };
+    let help = (s.quiet * if roomy { 2.25 } else { 1.6 }).max(HELP_WIDE);
     // The other three are squares, a little smaller where the row is narrow.
     let square = if roomy { s.quiet } else { s.quiet.min((area.width() - help - 20.0) / 3.0).floor() };
     let size = if folded { vec2(area.width(), 32.0) } else { Vec2::splat(square) };
@@ -589,7 +589,8 @@ impl App {
 
         let word = post.says_help();
         let bell = quiet_icon(ui, activity, Icon::Bell, kit::pal::amber(), "Activity", here == Under::Activity, None);
-        let corner = top_corner(bell.rect);
+        // Unfolded, Help stands right beside it: the count stays over the bell.
+        let corner = top_corner(bell.rect) - vec2(if word.is_some() { 5.0 } else { 0.0 }, 0.0);
         if unread > 0 {
             badge(ui.painter(), corner, unread);
         } else if busy {
@@ -707,7 +708,7 @@ mod tests {
                 assert!(last <= under || post.room.bottom() <= under + 0.1, "{what}: signs to {last}, {under} under them");
                 assert!(window.y < 600.0 || last <= post.room.bottom() + 1.0, "{what}: the signs scroll");
                 assert!(post.quiet.iter().all(|q| q.bottom() <= window.y), "{what}: icons off the foot");
-                assert!(folded || post.quiet[1].width() >= HELP_WIDE, "{what}: no room for the lifebuoy beside Help");
+                assert!(folded || post.quiet[1].width() >= HELP_WIDE - 0.1, "{what}: no room for the lifebuoy beside Help {}", post.quiet[1].width());
                 assert!(folded || post.quiet.windows(2).all(|w| w[0].right() <= w[1].left() + 0.1), "{what}: small buttons touch");
                 if let Some(snow) = post.snow {
                     assert!(post.quiet.iter().all(|q| q.top() + 4.0 >= snow.bottom()), "{what}: icons in the snow");

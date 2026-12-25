@@ -88,6 +88,8 @@ Semantic Versioning.
 
 ### Fixed
 - The first-start questions and every block of ice are drawn in neon blocks, no more old sticker art.
+- The first-start questions and the three blocks of ice stand in the middle and grow with a big window.
+- At the smallest size, the lantern note, the bell's count and the shell total in the game room keep clear of their neighbours.
 - Clicking your shells no longer pushes what stands beside the number.
 - Help keeps its lifebuoy beside it in small windows.
 - No leftover lines under the games in the game room.
