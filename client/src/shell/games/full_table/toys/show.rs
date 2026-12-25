@@ -312,7 +312,9 @@ fn play(
         }
         None => counts(owns / times),
     };
-    if heap.column != column && !heap.piles.is_empty() && moves {
+    // At another window size they are laid out anew: that isn't making way.
+    let same_table = heap.walls.edge == room.edge;
+    if heap.column != column && same_table && !heap.piles.is_empty() && moves {
         heap.shift(&owns, room, d);
     } else {
         heap.lay(&owns, room, d);
