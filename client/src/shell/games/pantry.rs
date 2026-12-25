@@ -1,8 +1,10 @@
 //! The Pantry: feed the buddy, fill the treat jar, learn tricks. It is never
 //! hungry and never minds waiting; treats are only ever a bit of fun.
 //!
-//! One kitchen on a `Fit` sheet: Nana Moss, the buddy, the jar with its tricks
-//! and the week, and under the line the shelf of treats (`shelf`).
+//! One stall of neon blocks on a `Fit` sheet (`stall`): Nana Moss, the buddy
+//! and the jar on the counter, the tricks and the week on a board beside them,
+//! and under the line the treats in the counter's bays (`shelf`). In a small
+//! window the tricks and the week come after the treats.
 
 use banada_core::open_games::{shelved, Game};
 use banada_core::shells::Shells;
@@ -10,7 +12,7 @@ use banada_ui::{
     fit::{self, Arrangement, Button, Part, Sheet, Tail},
     sprite::{Play, Pose},
 };
-use eframe::egui::{Align, Id, LayerId, Order};
+use eframe::egui::{layers::ShapeIdx, Align, Id, LayerId, Order};
 
 use super::*;
 use crate::{
@@ -20,6 +22,7 @@ use crate::{
 };
 
 mod shelf;
+mod stall;
 mod week;
 #[cfg(test)]
 mod tests;
@@ -51,24 +54,40 @@ pub struct Pantry {
 
 /// Where everything stands, in units.
 struct Kitchen {
-    small: bool,
-    /// Nana Moss's column, and the buddy's: left edge and width.
-    nana: (f32, f32),
-    middle: (f32, f32),
-    /// Where the feet are and the treats' line runs.
-    line: f32,
+    stall: stall::Stall,
+    /// The figures' size, of their usual one.
+    grown: f32,
+    /// Nana Moss's middle, the buddy's and the jar's, along the counter.
+    nana: f32,
+    buddy: f32,
+    jar: f32,
+    /// The board's left edge and width; nothing in a small window.
+    board: Option<(f32, f32)>,
 }
+
+/// Over Nana Moss's head, for what she says.
+const BUBBLE: f32 = 150.0;
+/// A figure's height at its usual size.
+const FIGURE: f32 = 450.0;
 
 impl Kitchen {
     fn of(sheet: &Sheet) -> Kitchen {
         let (size, small) = (sheet.size, sheet.arrangement == Arrangement::Small);
+        let width = size.x;
         if small {
-            let nana = (size.x * 0.29).min(330.0);
-            return Kitchen { small, nana: (0.0, nana), middle: (nana + 24.0, size.x - nana - 24.0), line: 0.0 };
+            let stall = stall::Stall { small, width, line: 640.0, sign: (112.0, 90.0) };
+            let grown = ((stall.line - stall.roof() - BUBBLE) / FIGURE).min(0.75);
+            return Kitchen { stall, grown, nana: width * 0.17, buddy: width * 0.48, jar: width * 0.79, board: None };
         }
-        // .62 of a share, one share, .72 of a share.
-        let share = (size.x - 80.0) / 2.34;
-        Kitchen { small, nana: (0.0, share * 0.62), middle: (share * 0.62 + 40.0, share), line: size.y - 290.0 }
+        // Room under the line for the counter and the words under it.
+        let line = size.y - 340.0;
+        // The stall is only as tall as what is in it: a tall window has more sky.
+        let top = (line - FIGURE - BUBBLE - 270.0).max(118.0);
+        let stall = stall::Stall { small, width, line, sign: (top, 150.0) };
+        let grown = ((line - stall.roof() - BUBBLE) / FIGURE).clamp(0.6, 1.0);
+        let wide = (width * 0.23).min(600.0);
+        let board = width - stall.post() - 24.0 - wide;
+        Kitchen { stall, grown, nana: board * 0.18, buddy: board * 0.45, jar: board * 0.77, board: Some((board, wide)) }
     }
 }
 
@@ -97,87 +116,101 @@ impl Pantry {
     /// The page under the bar. Returns how far down it reaches, in units.
     fn kitchen(&mut self, ui: &mut egui::Ui, sheet: &Sheet, desk: &mut Desk) -> f32 {
         let fit = sheet.fit;
-        let mut at = Kitchen::of(sheet);
-        let width = sheet.size.x;
+        let at = Kitchen::of(sheet);
+        let (stall, grown) = (at.stall, at.grown);
+        let (width, line, small) = (stall.width, stall.line, stall.small);
         let painter = ui.painter().clone();
-        let (mid_x, mid_w) = at.middle;
-        let middle = mid_x + mid_w / 2.0;
 
-        // The title and what it has to say.
-        let (title, size) = if at.small { (128.0, 62.0) } else { (142.0, 80.0) };
-        title_of(ui, fit, middle, title, size, mid_w - 10.0, "What's for dinner?");
+        painter.extend(stall.frame(fit));
+        // The title on the sign, and what it has to say.
+        let (sign, high) = stall.sign;
+        let (title, words_at, size, said) = if small { (sign + 32.0, sign + 70.0, 58.0, 24.0) } else { (sign + 56.0, sign + 118.0, 88.0, 29.0) };
+        debug_assert!(words_at < sign + high);
+        title_of(ui, fit, width / 2.0, title, size, width - 40.0, "What's for dinner?");
         let words = self.says.clone().unwrap_or_else(|| format!("{} watches your hands.", desk.name()));
-        let said = title + size * 0.9;
-        let more = fit.two_lines(&painter, middle, said, Align::Center, text, 29.0, kit::pal::warm_white(), mid_w - 20.0, &words);
-        let under_words = said + more + 30.0;
-
-        if at.small {
-            at.line = under_words + 560.0;
+        fit.words(&painter, width / 2.0, words_at, Align::Center, text, said, 0.0, kit::pal::warm_white(), width - 40.0, &words);
+        let roof = stall.roof();
+        if !small {
+            stall::lantern(&painter, fit, width * 0.62, roof, roof + 56.0, 1.0);
         }
-        let line = at.line;
-        let beside = sheet.beside;
-        // The shelf's glow and line go first: feet stand on them.
-        if !at.small {
-            fit.ledge(&painter, -beside, width + beside, line, kit::pal::amber());
-        }
+        // The counter is filled in once the treats say how far down they reach.
+        let counter = painter.add(egui::Shape::Noop);
+        fit.neon_line(&painter, 0.0, width, line, 4.0, kit::pal::amber());
 
         // Nana Moss.
-        let (nana_x, nana_w) = at.nana;
         let nana = self.nana.get_or_insert_with(|| tale::nana(desk.dressed().buddy.species, &desk.name(), &mut Dice::default())).clone();
         let moves = desk.moves && kit::smooth::watched(ui.ctx());
         let time = ui.input(|i| i.time);
         if moves {
             kit::smooth::next(ui.ctx());
         }
-        let foot = if at.small { line - 30.0 } else { line - 6.0 };
-        let (scale, high) = if at.small { (12.5, 250.0) } else { (17.5, 345.0) };
-        igloo_art::paint_nana(&painter, time, moves, fit.pos(nana_x + nana_w * 0.46, foot), fit.len(scale));
-        let (bubble_w, words_size) = (nana_w.min(640.0), if at.small { 22.0 } else { 26.0 });
+        let foot = line - 4.0;
+        igloo_art::paint_nana(&painter, time, moves, fit.pos(at.nana, foot), fit.len(23.0 * grown));
+        let (bubble_w, words_size) = if small { ((width * 0.36).min(380.0), 22.0) } else { (440.0, 26.0) };
         let tall = fit.bubble_height(&painter, bubble_w, words_size, "Nana Moss", &nana);
-        let top = (foot - high - 30.0 - tall).max(if at.small { 110.0 } else { 100.0 });
-        let bubble = fit.bubble(&painter, nana_x, top, bubble_w, words_size, kit::pal::amber(), Tail::Down(0.44), "Nana Moss", &nana);
+        let top = (foot - FIGURE * grown - 30.0 - tall).max(roof - 20.0);
+        let left = (at.nana - bubble_w * 0.44).max(stall.post());
+        let bubble = fit.bubble(&painter, left, top, bubble_w, words_size, kit::pal::amber(), Tail::Down(((at.nana - left) / bubble_w).clamp(0.1, 0.9)), "Nana Moss", &nana);
         let heard = ui.interact(bubble, ui.scope_id().with("nana-says"), Sense::hover());
         heard.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Nana Moss: {nana}")));
 
-        // The buddy, big, at its place on the line.
-        let stand = Rect::from_min_max(fit.pos(mid_x, under_words), fit.pos(mid_x + mid_w, line + 16.0));
-        let big = ((line - under_words) * 0.76).min(if at.small { 440.0 } else { 600.0 });
-        self.buddy(ui, fit, desk, stand, fit.pos(middle, line - 14.0), fit.len(big));
+        // The jar on the counter, its number over it.
+        let jar = desk.igloo.get().jar;
+        let k = grown * 1.05;
+        let (place, shapes) = stall::jar(fit, at.jar, line - 2.0, k, jar);
+        painter.extend(shapes);
+        let over = line - stall::JAR_TALL * k - 16.0;
+        fit.text(&painter, at.jar, over - 36.0, Align::Center, text_strong, if small { 44.0 } else { 64.0 }, kit::pal::warm_white(), &jar.to_string());
+        fit.label(&painter, at.jar, over - if small { 72.0 } else { 88.0 }, Align::Center, 19.0, kit::pal::amber(), "Treat jar");
+        let named = ui.interact(place, ui.scope_id().with("jar"), Sense::hover());
+        named.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Treat jar: {jar} in it")));
 
-        // The jar, the tricks and the week.
-        let shelf_at = if at.small {
+        // The buddy, on its own feet on the counter.
+        let half = width * 0.14;
+        let stand = Rect::from_min_max(fit.pos(at.buddy - half, roof), fit.pos(at.buddy + half, line + 16.0));
+        self.buddy(ui, fit, desk, stand, fit.pos(at.buddy, foot), fit.len(FIGURE * 1.08 * grown));
+
+        // The board: the tricks and the week.
+        if let Some((x, wide)) = at.board {
+            self.board(ui, fit, desk, x, wide, roof, line);
+        }
+
+        let shelf = self.treats(ui, sheet, desk, &stall, stand, counter);
+        let mut end = shelf;
+        if small {
+            // Side by side under everything.
             let each = (width - 40.0) / 2.0;
-            let top = line + 40.0;
-            let jar = week::jar(ui, fit, desk, 0.0, top);
-            let week = week::week(ui, fit, desk, 0.0, top + jar + 36.0, each);
-            let tricks = self.tricks(ui, fit, desk, each + 40.0, top, each);
-            let under = (jar + 36.0 + week).max(tricks);
-            let shelf_at = top + under + 70.0;
-            fit.ledge(&painter, 0.0, width, shelf_at, kit::pal::amber());
-            shelf_at
-        } else {
-            let x = mid_x + mid_w + 40.0;
-            let wide = (width - x).min(760.0);
-            let x = width - wide;
-            // Down the middle of the room over the line.
-            let tricks_tall = week::tricks_tall(desk);
-            let content = week::JAR + 36.0 + tricks_tall + 36.0 + week::week_tall(ui, fit, desk, wide);
-            let top = (102.0 + (line - 102.0 - content) / 2.0).max(96.0);
-            let jar = week::jar(ui, fit, desk, x, top);
-            let tricks = self.tricks(ui, fit, desk, x, top + jar + 36.0, wide);
-            week::week(ui, fit, desk, x, top + jar + 36.0 + tricks + 36.0, wide);
-            line
-        };
-        let end = self.treats(ui, sheet, desk, shelf_at, stand);
+            let tricks = self.tricks(ui, fit, desk, 0.0, end, each);
+            let week = week::week(ui, fit, desk, each + 40.0, end + 12.0, each);
+            end += tricks.max(week + 12.0) + 30.0;
+        }
         self.held(ui, fit);
         end
+    }
+
+    /// The tricks and the week on a block-edged board that hangs in the stall.
+    #[allow(clippy::too_many_arguments)]
+    fn board(&mut self, ui: &mut egui::Ui, fit: Fit, desk: &Desk, x: f32, wide: f32, roof: f32, line: f32) {
+        const PAD: f32 = 22.0;
+        let inner = wide - 2.0 * PAD;
+        let tricks = week::tricks_tall(desk);
+        let content = tricks + 24.0 + week::week_tall(ui, fit, desk, inner);
+        let top = (line - 30.0 - content - 2.0 * PAD).max(roof + 16.0);
+        let board = fit.rect(x, top, wide, content + 2.0 * PAD);
+        let violet = kit::pal::violet();
+        let painter = ui.painter();
+        painter.rect_filled(board.translate(fit.vec(9.0, -8.0)), 0.0, violet.gamma_multiply(0.25));
+        painter.rect_filled(board, 0.0, kit::look().ground);
+        fit.card(painter, board, 0.0, 3.0, violet, 0.6);
+        self.tricks(ui, fit, desk, x + PAD, top + PAD, inner);
+        week::week(ui, fit, desk, x + PAD, top + PAD + tricks + 24.0, inner);
     }
 
     /// The buddy, and what it is doing: eating, a trick, a wave.
     fn buddy(&mut self, ui: &mut egui::Ui, fit: Fit, desk: &Desk, stand: Rect, ground: Pos2, big: f32) {
         let dressed = desk.dressed();
-        // An aura hangs under the feet: up and smaller, clear of the shelf.
-        let (ground, big) = if dressed.buddy.aura.is_some() { (ground - vec2(0.0, big * 0.14), big * 0.76) } else { (ground, big) };
+        // It stands on the line whatever it wears: an aura hangs over the edge.
+        let big = if dressed.buddy.aura.is_some() { big * 0.86 } else { big };
         // Smaller while young, but never lost in its place.
         let size = big * (0.4 + 0.6 * dressed.relative_size().min(1.0));
         let full = size / dressed.relative_size();
