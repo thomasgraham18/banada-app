@@ -51,6 +51,7 @@ mod tape;
 mod balance;
 pub mod table_music;
 pub mod thock;
+pub mod felt_knock;
 pub mod brick_sounds;
 pub mod island_sounds;
 pub mod card_sounds;

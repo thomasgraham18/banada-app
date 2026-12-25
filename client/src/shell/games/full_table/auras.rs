@@ -330,6 +330,11 @@ impl Auras {
         }
     }
 
+    /// The rings that have just gone out are not wanted.
+    pub(super) fn drop_rings(&mut self) {
+        self.rings.clear();
+    }
+
     /// The rings run over the felt here, under what is painted after it.
     pub fn rings_under(&mut self, at: egui::layers::ShapeIdx) {
         self.under = Some(at);
@@ -988,6 +993,11 @@ impl Scene {
         let frame = self.auras.frame(places, dt);
         if fire::works() {
             ui.painter().add(fire::shape(places.rect, frame));
+        }
+        // Thomas wants no circles on a blackjack, the fire's own included: it
+        // catches, and rings, well after the number has struck.
+        if self.blackjack() {
+            self.auras.drop_rings();
         }
         self.auras.paint_lines(ui.painter(), places, dt);
         if self.auras.hot() {

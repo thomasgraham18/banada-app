@@ -693,7 +693,7 @@ impl Sticker {
             Sticker::QuizRod => Made { png: include_bytes!("../../../assets/places/quiz-rod.png"), size: [385.0, 340.0], foot: [185.304, 339.169], unit: 27.5 },
             Sticker::Salmon => Made { png: include_bytes!("../../../assets/places/salmon.png"), size: [256.0, 256.0], foot: [128.0, 246.0], unit: 18.232 },
             Sticker::Sardine => Made { png: include_bytes!("../../../assets/places/sardine.png"), size: [256.0, 256.0], foot: [128.0, 246.0], unit: 18.35 },
-            Sticker::Shell => Made { png: include_bytes!("../../../assets/places/shell.png"), size: [478.0, 329.0], foot: [241.1, 245.0], unit: 25.159 },
+            Sticker::Shell => Made { png: include_bytes!("../../../assets/places/shell.png"), size: [384.0, 262.0], foot: [192.0, 252.0], unit: 20.211 },
             Sticker::SignFiles => Made { png: include_bytes!("../../../assets/places/sign-files.png"), size: [256.0, 256.0], foot: [128.0, 246.0], unit: 13.054 },
             Sticker::SignMinecraft => Made { png: include_bytes!("../../../assets/places/sign-minecraft.png"), size: [256.0, 256.0], foot: [128.0, 246.0], unit: 13.028 },
             Sticker::SignMods => Made { png: include_bytes!("../../../assets/places/sign-mods.png"), size: [256.0, 256.0], foot: [128.0, 246.0], unit: 12.683 },

@@ -196,7 +196,7 @@ impl App {
         let ctx = ui.ctx().clone();
         let owner = self.owner();
         self.close_blocked_banner(ui);
-        self.help.show(ui, &owner, &mut self.notes);
+        self.help.show(ui, &owner, &mut self.notes, false);
         self.update_banner(ui);
         ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
         let ids: Vec<&str> = self.features.iter().map(|f| f.id()).collect();

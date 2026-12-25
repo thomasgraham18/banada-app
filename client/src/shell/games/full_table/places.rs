@@ -278,6 +278,8 @@ pub(in crate::shell::games) struct Places {
     pub crowd: bool,
     /// Poker's own measures; `None` on every other table.
     pub poker: Option<Poker>,
+    /// The most cards any hand on the table holds: sets a packed row's size.
+    pub longest: u8,
 }
 
 impl Places {
@@ -329,6 +331,7 @@ impl Places {
             long: false,
             crowd: false,
             poker: None,
+            longest: 5,
         }
     }
 
@@ -652,9 +655,11 @@ impl Places {
     /// The cards of a hand of yours.
     pub fn hand_fan(&self, at: HandAt, n: usize) -> Fan {
         let room = self.hand_room(at);
-        // Packed, the whole row has one card size, small enough that five
-        // cards still show each number whole.
-        let w = if self.packed(at) { self.mine_w.min(room / 3.24) } else { self.mine_w };
+        // Packed, the whole row has one card size, as big as leaves every
+        // number whole in its longest hand. Room for a third card is always
+        // kept, so the first hit moves nothing.
+        let gaps = f32::from(self.longest.clamp(3, 5) - 1);
+        let w = if self.packed(at) { self.mine_w.min(room / (1.0 + 0.56 * gaps)) } else { self.mine_w };
         self.fan(n, self.hand_x(at), self.mine_y - self.lift(at.place), w, room, false)
     }
 

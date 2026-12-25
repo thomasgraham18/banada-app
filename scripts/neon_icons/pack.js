@@ -17,4 +17,8 @@ for(const k of ['snowballs','spyglass','plinth','ledger','founding','year','glob
     for(let i=0;i<kinds.length;i++)await shot(icon(k,256,0,i),256,NAMES[k]+'-part'+i+'.png')}
   fs.writeFileSync(path.join(out,'moving.json'),JSON.stringify(moving));
   await shot(cube('banada',256),256,'icon-bricks.png');await shot(cube('banada',128,40),128,'icon-bricks.small.png');
+  // The shell is round, not a block: its own drawing, and a picture wider than it is tall.
+  const {shell}=require('./shell.js');
+  for(const [small,px,file] of [[0,384,'shell.png'],[1,160,'shell.small.png']]){const s=shell(small),h=Math.round(px*s.ratio);
+    await p.setViewportSize({width:px,height:h});await p.evaluate(v=>document.body.innerHTML=v,s.svg(px));await p.screenshot({path:path.join(out,file),omitBackground:true})}
   await b.close()})()

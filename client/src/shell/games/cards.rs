@@ -65,6 +65,9 @@ pub(super) const REST: f64 = 0.7;
 pub(super) const STANDS: f64 = 2.5;
 pub(super) const SPLIT_STANDS: f64 = 2.5;
 pub(super) const SKIP_AFTER: f64 = 0.35;
+/// A side bet's win stays up this much longer, while the game goes on under it
+/// (Thomas: it was so easy to miss).
+pub(super) const SIDE_LINGERS: f64 = 1.75;
 /// Which Igloo 21 is on screen.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Mode {

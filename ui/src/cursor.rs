@@ -18,7 +18,9 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use eframe::egui::{Context, CursorIcon, CustomCursorImage, FullOutput, Plugin, Response};
+use eframe::egui::{
+    pos2, vec2, Color32, ColorImage, Context, CursorIcon, CustomCursorImage, FullOutput, Id, LayerId, Order, Plugin, Pos2, Rect, Response, TextureHandle, TextureOptions,
+};
 
 static MITTEN: AtomicBool = AtomicBool::new(false);
 
@@ -38,6 +40,32 @@ pub fn over_key(response: Response, enabled: bool) -> Response {
         response.ctx.set_cursor_icon(CursorIcon::NotAllowed);
     }
     response
+}
+
+/// The holding mitten drawn at `at`, for a frame in which the real pointer has
+/// run past what it holds and is being put back: it is hidden and this stands
+/// on the thing. With Windows' own pointer nothing is drawn.
+pub fn held_at(ctx: &Context, at: Pos2) {
+    if !MITTEN.load(Ordering::Relaxed) {
+        return;
+    }
+    let scale = ctx.native_pixels_per_point().unwrap_or(1.0);
+    let block = block(scale);
+    let id = Id::unique(("held mitten", block));
+    let picture = Mitten::Hold.picture(block);
+    let texture: TextureHandle = ctx.data_mut(|d| d.get_temp(id)).unwrap_or_else(|| {
+        let size = picture.size.map(usize::from);
+        let made = ctx.load_texture("held mitten", ColorImage::from_rgba_unmultiplied(size, &picture.rgba), TextureOptions::NEAREST);
+        ctx.data_mut(|d| d.insert_temp(id, made.clone()));
+        made
+    });
+    // In screen pixels, whatever the app's zoom.
+    let px = ctx.pixels_per_point();
+    let from = at - vec2(f32::from(picture.hotspot[0]), f32::from(picture.hotspot[1])) / px;
+    let area = Rect::from_min_size(from, vec2(f32::from(picture.size[0]), f32::from(picture.size[1])) / px);
+    let painter = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("held mitten")));
+    painter.image(texture.id(), area, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    ctx.set_cursor_icon(CursorIcon::None);
 }
 
 #[derive(Default)]
@@ -184,7 +212,7 @@ impl Mitten {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eframe::egui::{pos2, vec2, Event, Id, Rect, Sense};
+    use eframe::egui::{Event, Sense};
 
     /// What reaches the window after a frame that asked for `icon`.
     fn after(ctx: &Context, icon: CursorIcon) -> CursorIcon {

@@ -221,6 +221,9 @@ impl Fit {
                 }
                 (None, Part::Picture(what, _)) => {
                     let alpha = if enabled { 1.0 } else { 0.4 };
+                    if matches!(button.kind, Kind::Lit(fill) if fill == pal::coral()) {
+                        sticker::on_coral(painter, at, *what, alpha);
+                    }
                     sticker::paint_in(painter, at, *what, crate::sprite::Pose { alpha, ..Default::default() });
                 }
                 _ => {}

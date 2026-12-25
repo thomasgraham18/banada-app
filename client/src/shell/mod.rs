@@ -1634,7 +1634,7 @@ impl eframe::App for App {
         self.close_blocked_banner(ui);
 
         let owner = self.owner();
-        self.help.show(ui, &owner, &mut self.notes);
+        self.help.show(ui, &owner, &mut self.notes, self.games.whole_window(self.page));
 
         if !wrapping {
             if let Some(go) = self.update_banner(ui) {

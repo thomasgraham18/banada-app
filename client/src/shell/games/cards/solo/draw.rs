@@ -87,7 +87,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     // The printed rules fold away while a headline is up, or a hand needs
     // their room.
     let show = solo.show.as_ref().filter(|_| !betting);
-    let head = show.is_some_and(|s| s.side_head || s.stage >= At::Result && s.stage < At::Cleared) && !solo.numbered && !solo.scene.number_up() && !solo.owned_up;
+    let head = show.is_some_and(|s| solo.side_up(s, time) || s.stage >= At::Result && s.stage < At::Cleared) && !solo.numbered && !solo.scene.number_up() && !solo.owned_up;
     let dealt: Vec<Rect> = show.map_or_else(Vec::new, |s| {
         let dealt = (0..s.hands.len()).filter(|&h| !s.hands[h].cards.is_empty());
         dealt.flat_map(|h| {
@@ -358,7 +358,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
         let hand = ["left hand", "middle hand", "right hand"][at];
         if at != MIDDLE && on.main == 0 {
             let closed = (bets.mains() > 0 && free == 0).then_some("no shells");
-            if spot::add_hand(ui, places, place, &format!("Add a hand: {hand}"), open, closed) {
+            if spot::add_hand(ui, places, &solo.scene, place, &format!("Add a hand: {hand}"), open, closed) {
                 pressed = Some(Press::Ring(at));
             }
             continue;
@@ -630,8 +630,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         let fan = places.hand_fan(at, count);
         let mut here = Vec::new();
         for (i, (serial, card)) in hand.cards.iter().enumerate().filter(|_| !swept) {
-            solo.scene.glow(ui.painter(), places, Spot::Hand(at), places.card(at, count, i));
-            if solo.scene.card_covered(ui.painter(), places, (id, *serial, 9usize), places.card(at, count, i), Some(*card), dim, Cover::of(&fan, i)) {
+            if solo.scene.hand_card(ui.painter(), places, Spot::Hand(at), i, (id, *serial, 9usize), places.card(at, count, i), Some(*card), dim, Cover::of(&fan, i)) {
                 here.push(*card);
             }
         }
@@ -639,7 +638,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         if count > 0 && !swept {
             let live = show.stage == At::Play && ends.is_some_and(|h| !h.done);
             let name = if of == 1 { "You have".to_owned() } else { format!("Hand {}", h + 1) };
-            labels::total_badge(ui, places, &fan, &here, live, dim, &name);
+            labels::total_badge(ui, places, &solo.scene.leaning(Spot::Hand(at), &fan), &here, live, dim, &name);
         }
         if let Some(treat) = treat.filter(|_| show.stage < At::Home) {
             let d = places.len(places.width(Width::BET)) * 0.8;
@@ -669,8 +668,12 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     let big = reads.is_some_and(|r| r.1 > 0);
     if solo.owned_up {
         // The practice hand's loss was taken back.
-    } else if show.side_head {
-        if let Some(head) = side_head(&show, table, money, small).filter(|_| !big) {
+    } else if solo.side_up(&show, time) {
+        if time < solo.side_stays {
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(solo.side_stays - time));
+        }
+        if let Some(mut head) = side_head(&show, table, money, small).filter(|_| !big) {
+            head.beside_keys = true;
             labels::headline(ui, places, &mut solo.scene, id * 2, at, &head, true);
         }
     } else if !solo.numbered && (resulted || show.stage == At::Paid && small.is_some()) {

@@ -245,7 +245,9 @@ impl ColdBluff {
         let Some(step) = self.step else { return };
         let Some(&(says, more, click)) = WALRUS.get(step) else { return };
         let mut next = self.step;
-        let modal = egui::Modal::new(egui::Id::unique("cold bluff walkthrough")).show(ctx, |ui| {
+        let color = kit::accent();
+        let frame = kit::boxed::frame(color, kit::boxed::ROUND_BIG).inner_margin(egui::Margin { left: 30, right: 30, top: 24, bottom: 30 });
+        let modal = egui::Modal::new(egui::Id::unique("cold bluff walkthrough")).frame(frame).show(ctx, |ui| {
             ui.set_width(420.0);
             ui.label(RichText::new(format!("Mr. Walrus, {} of {}", step + 1, WALRUS.len())).font(text(13.0)).color(kit::pal::muted()));
             ui.label(RichText::new(says).font(kit::walrus::font(15.5)).color(kit::walrus::ink()));
@@ -260,6 +262,7 @@ impl ColdBluff {
                 }
             });
         });
+        kit::boxed::lip(&ctx.layer_painter(modal.response.layer_id), modal.response.rect, color, kit::boxed::ROUND_BIG);
         self.step = next.filter(|_| !modal.should_close());
     }
 

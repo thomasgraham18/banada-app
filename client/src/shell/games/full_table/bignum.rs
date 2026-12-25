@@ -323,6 +323,11 @@ impl Scene {
         }
     }
 
+    /// Is a blackjack being counted or lit?
+    pub(super) fn blackjack(&self) -> bool {
+        !self.naturals.is_empty() || self.count.as_ref().is_some_and(|c| c.name == "Blackjack")
+    }
+
     /// Is the number, its shake or a called hand moving?
     pub(super) fn number_moving(&self) -> bool {
         let now = self.real;
@@ -393,7 +398,9 @@ impl Counting {
         let heat = count.heat(now);
         let size = places.len(places.pick(88.0, 58.0) * (0.56 + 0.44 * heat));
         let burns = count.burning(shown);
+        let blackjack = self.name == "Blackjack";
         let color = match () {
+            _ if blackjack => ink::NEON,
             _ if burns => rgb(0xfff3d0),
             _ if shown as f64 >= top_bet => rgb(0xffd27a),
             _ => ink::MINT,
