@@ -60,29 +60,35 @@ These have a hard limit. Where it says test, the automatic test must exist and p
 | Item | It passes when |
 |---|---|
 | The L of the chip corner (#380) | Test: a chip dragged through every part of it at six sizes meets 0 stops inside. The mouse stops at the edge only while a chip is held, and is free at once on letting go, Escape or switching windows |
-| A chip let go (#381) | Test: off a pile, it stays within its own width of that spot |
+| A chip let go (#362, #381) | Test: off a pile, it stays within its own width of that spot. Test: a full pile exploded a hundred times never lands as a neat stack. This one came back once |
 | The flick (#382) | Ten normal flicks, ten throws |
 | Thrown chips (#383) | Film, frame by frame: no jump within one frame, some land on their side, none slides to the bottom of the screen |
 | The mess (#384) | Explode every stack, play three hands, come back: only the player's hand has stacked anything |
 | Double, Surrender, Split (#385) | Test for every mix of the three at six sizes: the normal gap, the group centred, the slide about 0.2 seconds, a press never lands on another key, no slide with less motion |
 | Hotkeys (#390) | Test over every button: no hotkey in a label, the label within a pixel of the centre |
-| Deal and the total bet (#377, #378) | Test: the label is exactly "Deal". The total fits its space with a bet of 5 and of 4.9 trillion. It stands still when animations are off |
+| Deal and the total bet (#377, #378) | Test: the label is exactly "Deal". The total fits its space with a bet of 5 and of 4.9 trillion, and with nothing bet no number shows. It stands still when animations are off |
+| Electric purple (#413) | Test: the total bet, the blackjack light, its win number and the plus take their colour from one place in the code. No yellow in any of the four |
 | One more hand (#386) | A plus sign and no word, beside the picked sketch |
-| A blackjack (#394) | No circles. Film beside the picked sketch, alone and with friends |
-| The felt click (#375, #387) | The balance test: about 3 dB under one chip landing, fast knocking never above one, at least 6 dB under Mr. Walrus. Then Thomas's ears |
+| A blackjack (#394) | Fan and light, no circles. Film beside the approved one, alone, with split hands and with friends. Still when animations are off |
+| The win box (#410) | Main bet, side bets, blackjack, split, loss, push and huge amounts at six sizes: the parts add up to the total, and the shell stands beside it |
+| The side bet's payout (#411) | Test: it stays 1.5 to 2 seconds longer than it did, and the next hand can start as soon as before |
+| Asking for a tip (#414, #415) | Test: the grumble never comes before 5 seconds, after a tip, over another line or in the next hand. Over a thousand asks without a tip it is rare and never twice running |
+| Raised arms (#412) | Test over every frame of every move and every blend between two: no arm nearly straight above the shoulder |
+| The felt click (#375, #387) | The balance test: one knock as loud as in the take Thomas picked, fast knocking no louder than one knock. Then Thomas's ears |
 | His line when you keep knocking (#376) | Knock for 30 seconds: a look first, one line, then a long pause. The clips have passed the accent check |
 | One volume (#388) | Test: every sound the app can play follows the slider and is silent at mute, one that skips it fails. A new player starts at full, with the mix unchanged |
 | The Sound panel (#389) | At six sizes it drops from its button and covers no bet and no card |
+| The Sound page in Settings (#409) | Test: each kind follows its own slider and mute and no other. Untouched, the mix is exactly today's |
 | Plinko's music (#395) | The balance test: about 2 dB up, fire and wind unmoved, nothing clips with many chips landing |
-| Plinko's end notes (#408) | Test: every slot has its own end note, fuller the more it pays. A recording with a chip in each slot, then Thomas's ears |
+| Plinko's end notes (#408) | Test: 2x and up end on a note that is fuller the more it pays, 1x on the approved low note, 0.2 and 0.4 on none. A recording with a chip in each slot, then Thomas's ears |
 | Brick by Brick's old bricks (#374) | A minute of fast clicking on full ice: 0 bricks in sight vanish near the mouse |
 | Buddy names (#367, #368) | Test over every kind and age: no age named before it is reached, a capital on every word of a name |
 | The buddy page's tabs (#369) | At six sizes beside the picked sketch: all four are found at a glance, Today still leads |
-| Buddy voices (#370) | Test: no Driftish clip is packed once the new ones are in, every voice the player can pick has every line |
+| Buddy voices (#370) | Test: no Driftish clip is packed once the new ones are in, every voice the player can pick has every line at all four ages. Someone listens to each: nothing breathy, no baby like a real child |
 | Buying one level (#273) | It asks when the price is over half the shells. A double press buys nothing, because "Not now" lies where the first press was |
 | The black chip (#99, #283) | Zoomed in, in all eight sets: truly black, no grey glint across it, told apart from the other four at a glance |
 | The shell icon (#393) | Beside the picked drawing at every size it is used. Search the code: no old shell left |
-| The game page (#371, #372) | Beside the picked sketch at six sizes, with nobody and with friends online. The table on it is the one from the game |
+| The game page (#371, #372) | Beside the approved sketch at six sizes, with nobody and with friends online. The table and cards are the ones from the game. Film: no flicker, Mr. Walrus never touches the table, the room changes with each game |
 | The line that was cut (#373) | Test: its words are nowhere in the app |
 | Every new look (#391) | Thomas's yes to its sketch, with the message id, is older than the commit that built it |
 

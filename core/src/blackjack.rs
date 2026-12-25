@@ -40,10 +40,22 @@ pub fn in_shells(chips: u64, unit: Shells) -> Shells {
     unit.max(Shells::from(1u32)).times(chips)
 }
 
-/// The shells in half a chip, rounded down: half of an odd chip is not there
-/// to give.
+/// The shells in half a chip, rounded down: what a player pays for one.
 pub fn half_chip(unit: Shells) -> Shells {
     unit.max(Shells::from(1u32)).div_rem(2).0
+}
+
+/// The shell that rounding in the player's favour adds: 1 where a chip is an
+/// odd number of shells.
+fn spare_shell(unit: Shells) -> Shells {
+    Shells::from(u32::from(unit.max(Shells::from(1u32)).div_rem(2).1 != 0))
+}
+
+/// What a player is paid for `halves` half chips of one hand: there is no half
+/// a shell, so it rounds up. Paying for them rounds down (`half_chip`).
+pub fn halves_paid(halves: u32, unit: Shells) -> Shells {
+    let whole = half_chip(unit).times(halves.into());
+    if halves == 0 { whole } else { whole + spare_shell(unit) }
 }
 
 /// How many such chips a purse holds.
@@ -481,6 +493,8 @@ impl Round {
         let odd = i64::from(self.odd_half());
         if self.insured > 0 {
             gain.halves += if natural(&self.dealer) { 2 * odd } else { -odd };
+            // Back comes what was paid and twice the exact half.
+            gain.rounded_up += if natural(&self.dealer) { odd } else { 0 };
         }
         for hand in &self.hands {
             let Some(outcome) = hand.outcome else { continue };
@@ -502,6 +516,7 @@ impl Round {
                         Stake::Shells(n) => {
                             gain.shells += i64::from(n * 3 / 2);
                             gain.halves += odd;
+                            gain.rounded_up += odd;
                         }
                         Stake::Sardine => (gain.sardines, gain.salmon) = (gain.sardines - 1, gain.salmon + 1),
                         Stake::Salmon => gain.salmon += 1,
@@ -526,6 +541,9 @@ pub struct Gain {
     pub shells: i64,
     /// Half chips on top of them (see `Round::half`).
     pub halves: i64,
+    /// Hands whose half chip is paid to the player: each rounds up to a whole
+    /// shell (see `halves_paid`).
+    pub rounded_up: i64,
     pub sardines: i64,
     pub salmon: i64,
 }
@@ -537,13 +555,14 @@ impl Gain {
         let half = half_chip(unit);
         let side = |chips: i64, halves: i64| in_shells(chips.max(0).unsigned_abs(), unit) + half.times(halves.max(0).unsigned_abs());
         let (won, lost) = (side(self.shells, self.halves), side(-self.shells, -self.halves));
+        let won = won + spare_shell(unit).times(self.rounded_up.max(0).unsigned_abs());
         if won >= lost { (true, won.saturating_sub(lost)) } else { (false, lost.saturating_sub(won)) }
     }
 }
 
 impl std::iter::Sum for Gain {
     fn sum<I: Iterator<Item = Gain>>(all: I) -> Gain {
-        all.fold(Gain::default(), |a, b| Gain { shells: a.shells + b.shells, halves: a.halves + b.halves, sardines: a.sardines + b.sardines, salmon: a.salmon + b.salmon })
+        all.fold(Gain::default(), |a, b| Gain { shells: a.shells + b.shells, halves: a.halves + b.halves, rounded_up: a.rounded_up + b.rounded_up, sardines: a.sardines + b.sardines, salmon: a.salmon + b.salmon })
     }
 }
 

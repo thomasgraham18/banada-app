@@ -146,7 +146,7 @@ impl BuddyUi {
             Arrangement::Full => (0.0, (today::left_width(sheet) + 20.0).min(580.0)),
         };
         let names = Tab::ALL.map(Tab::label);
-        if let Some(i) = fit.segmented(ui, fit.rect(x, y, wide, TABS_TALL), &names, self.tab as usize) {
+        if let Some(i) = fit.segmented(ui, fit.rect(x, y, wide, TABS_TALL), &names, &kit::fit::tab_colors(), self.tab as usize) {
             self.tab = Tab::ALL[i];
             self.story.play = None;
             ui.ctx().request_repaint();

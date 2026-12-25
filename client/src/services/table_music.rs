@@ -33,6 +33,8 @@ pub const HAVE: bool = !MUSIC.is_empty();
 
 /// Under the cards and the voices, and over Home's wind and fire.
 const SOFT: f32 = 0.44;
+/// At Plinko it is this much louder (2 dB), over the igloo's wind and fire.
+pub const AT_PLINKO: f32 = 1.26;
 /// What is left of it while somebody speaks.
 const ASIDE: f32 = 0.6;
 /// This long with nothing else playing before it starts, so that a player that
@@ -225,7 +227,7 @@ struct Band {
 }
 
 impl Band {
-    fn tick(&mut self, ctx: &egui::Context, notch: Option<u8>, paused: bool, talking: bool) {
+    fn tick(&mut self, ctx: &egui::Context, notch: Option<u8>, lift: f32, paused: bool, talking: bool) {
         let now = ctx.input(|i| i.time);
         let free = notch.filter(|_| HAVE);
         if free.is_none() {
@@ -236,7 +238,7 @@ impl Band {
             ctx.request_repaint_after(Duration::from_secs_f64(waits));
         }
         // Pausing isn't leaving: the key starts it again at once.
-        let heard = free.filter(|_| !paused && waits <= 0.0).map(|notch| level(notch) * SOFT * if talking { ASIDE } else { 1.0 });
+        let heard = free.filter(|_| !paused && waits <= 0.0).map(|notch| level(notch) * SOFT * lift * if talking { ASIDE } else { 1.0 });
         if heard == self.level {
             return;
         }
@@ -260,22 +262,22 @@ thread_local! {
 }
 
 /// Every frame: `notch` is its volume, `None` when it may not be heard here and
-/// now. `paused`: the player's own pause. `talking`: somebody speaks, and it
+/// now. `lift`: 1, or `AT_PLINKO`. `paused`: the player's own pause. `talking`: somebody speaks, and it
 /// gives way.
-pub fn tick(ctx: &egui::Context, notch: Option<u8>, paused: bool, talking: bool) {
-    BAND.with_borrow_mut(|b| b.tick(ctx, notch, paused, talking));
+pub fn tick(ctx: &egui::Context, notch: Option<u8>, lift: f32, paused: bool, talking: bool) {
+    BAND.with_borrow_mut(|b| b.tick(ctx, notch, lift, paused, talking));
 }
 
 /// Track `n` from `from` seconds in, as it is heard at `notch` once it has come
 /// in, with somebody speaking or not in each 60th of a second: for `balance`.
 #[cfg(test)]
-pub fn heard(n: usize, from: f64, talking: &[bool], notch: u8) -> Option<Vec<i16>> {
+pub fn heard(n: usize, from: f64, talking: &[bool], notch: u8, lift: f32) -> Option<Vec<i16>> {
     let mut desk = Desk::new(track(n)?, (from * RATE as f64) as u64);
-    desk.set(Some(level(notch) * SOFT));
+    desk.set(Some(level(notch) * SOFT * lift));
     desk.fade = 1.0;
     let mut out = vec![0; talking.len() * RATE as usize / 60 * 2];
     for (block, &talking) in out.chunks_mut(RATE as usize / 60 * 2).zip(talking) {
-        desk.set(Some(level(notch) * SOFT * if talking { ASIDE } else { 1.0 }));
+        desk.set(Some(level(notch) * SOFT * lift * if talking { ASIDE } else { 1.0 }));
         desk.render(block);
     }
     Some(out)

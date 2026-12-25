@@ -21,7 +21,7 @@ use crate::{
     games::economy::{holdem as money, pot},
     services::holdem::Problem,
     shell::{
-        buddy::tale,
+        buddy::{lineup, tale},
         games::full_table::{labels, places::Places},
     },
 };
@@ -241,7 +241,7 @@ impl FriendsSide {
         let out = view.and_then(|v| v.seats.get(i)).is_some_and(|s| s.out && s.stack == 0 && !s.all_in);
         drawn::Who {
             name: face.name.clone(),
-            key: friend.map(|f| f.key.clone()),
+            card: friend.map(|f| (f.key.clone(), lineup::owner(f).to_owned())),
             look,
             standing: friend.and_then(|f| f.card.shown(f.standing)).map(|s| crate::shell::games::levels::words(&s)),
             // A friend's own deck; the buddies who are nobody's play with the

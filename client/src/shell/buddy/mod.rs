@@ -1807,7 +1807,15 @@ pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: O
     } else {
         (pos2(if tip.x < rect.center().x { rect.left() } else { rect.right() }, tip.y), vec2(0.0, 8.0))
     };
-    painter.add(egui::Shape::line(vec![base - along, tip, base + along], Stroke::new(1.0, line)));
+    // With no room but over its speaker, a pointer would run across the words.
+    if !rect.shrink(1.0).contains(tip) {
+        // Filled over the box's edge where it leaves, so no line crosses it.
+        let inward = (rect.center() - base) * along.yx();
+        let inward = inward / inward.length().max(f32::EPSILON) * 2.0;
+        let mouth = along * (7.0 / 8.0);
+        painter.add(egui::Shape::convex_polygon(vec![base - mouth + inward, tip, base + mouth + inward], kit::look().ground, Stroke::NONE));
+        painter.add(egui::Shape::line(vec![base - along, tip, base + along], Stroke::new(1.0, line)));
+    }
     let at = rect.min + vec2(12.0, 10.0);
     let words_h = galley.size().y;
     painter.galley(at, galley, kit::pal::text());
@@ -2285,5 +2293,28 @@ mod tests {
         let m = &settings.get().buddy.memories;
         assert_eq!(m.news, [("feat".to_owned(), "unpacked".to_owned())]);
         assert_eq!(m.old_moments("2027-04-01").count(), 1);
+    }
+
+    #[test]
+    fn a_speech_tags_pointer_opens_its_edge_and_never_crosses_its_words() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let area = Rect::from_min_size(pos2(100.0, 100.0), vec2(192.0, 60.0));
+        // (the pointer's fill, its outline) as drawn with the pointer ending at `tip`.
+        let pointer = |tip: Pos2| {
+            let mut drawn = ctx.run_ui(egui::RawInput::default(), |ui| {
+                speech_tag(ui, area, tip, "Hello.", None, false);
+            });
+            drawn.textures_delta.clear();
+            std::mem::take(&mut drawn.shapes).into_iter().filter_map(|s| match s.shape {
+                egui::Shape::Path(path) if path.points.len() == 3 && path.points.contains(&tip) => Some(path),
+                _ => None,
+            }).collect::<Vec<_>>()
+        };
+        let below = pointer(pos2(190.0, 200.0));
+        assert_eq!(below.len(), 2);
+        assert!(below[0].closed && below[0].fill != egui::Color32::TRANSPARENT);
+        assert!(below[0].points.iter().filter(|p| p.y < area.bottom()).count() == 2, "it covers the edge it leaves by");
+        assert!(pointer(area.center()).is_empty());
     }
 }

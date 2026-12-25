@@ -14,7 +14,7 @@ use banada_core::{
     village::{clean_spot, Decor, Once},
     song::Song,
 };
-use banada_ui::{self as kit, buddy3d, buddy::Dressed, text_strong};
+use banada_ui::{self as kit, buddy3d, buddy::Dressed, text_strong, Item};
 use eframe::egui::{self, vec2, Rect, RichText, Sense, Stroke};
 
 use crate::{
@@ -67,6 +67,8 @@ pub struct You {
     key: String,
     card: Card,
     standing: Standing,
+    /// The Snow Market thing it has on. Friends aren't told of it.
+    wear: Option<Item>,
     /// Read by the tests of what may go out; no card shows it any more.
     #[cfg_attr(not(test), allow(dead_code))]
     pc: Option<PcCard>,
@@ -89,6 +91,7 @@ pub fn you(settings: &Settings, igloo: &IglooSave, rides: &[NightBest], pc: impl
         key: super::key(settings),
         card,
         standing: crate::games::levels::standing(igloo),
+        wear: super::of(settings).wear,
         played: settings.buddy.played,
         pc: post.pc,
         news: post.news,
@@ -107,6 +110,8 @@ pub(super) struct Place<'a> {
     pub(super) key: &'a str,
     pub(super) owner: &'a str,
     pub(super) card: &'a Card,
+    /// The player's own only: a friend's card doesn't say.
+    pub(super) wear: Option<Item>,
     pub(super) here: bool,
     pub(super) status: Option<Doing>,
     /// Sitting at Igloo 21's friends' table.
@@ -158,7 +163,7 @@ impl Place<'_> {
     }
 
     pub(super) fn dressed(&self) -> Dressed {
-        Dressed { crown: self.crown, star: self.star, ..Dressed::from_card(self.card) }
+        Dressed { crown: self.crown, star: self.star, wear: self.wear, ..Dressed::from_card(self.card) }
     }
 }
 
@@ -199,7 +204,7 @@ pub(super) fn cocoa_line(from: &[String]) -> Option<String> {
 /// Game Night's.
 pub(super) fn own_place<'a>(y: &'a You, save: &VillageSave, talk: &'a Shown, crowns: (bool, bool, bool)) -> Place<'a> {
     let (crown, tusk, star) = crowns;
-    Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, standing: Some(y.standing), tusk, news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: save.for_friends(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star, at: None, holds: &talk.holds, court: talk.court.iter().any(String::is_empty) }
+    Place { key: "", owner: "You", card: &y.card, wear: y.wear, here: true, status: None, at_table: false, at_holdem: false, standing: Some(y.standing), tusk, news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: save.for_friends(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star, at: None, holds: &talk.holds, court: talk.court.iter().any(String::is_empty) }
 }
 
 /// A friend's place. `court`: a ruling is about them today.
@@ -208,6 +213,7 @@ pub(super) fn of_friend(f: &Friend, court: bool, now: u64) -> Place<'_> {
         key: &f.key,
         owner: owner(f),
         card: &f.card,
+        wear: None,
         here: f.here,
         status: f.status,
         at_table: f.at_table && f.here,
@@ -254,15 +260,46 @@ pub(in crate::shell) fn ask_card(ctx: &egui::Context, key: &str) {
 }
 
 /// A buddy drawn in `rect` (a seat at a table, a guest) is a button: it
-/// opens its card. `whose`: who it belongs to, for the tip.
+/// opens its card (an empty `key`: your own). `whose`: who it belongs to, for
+/// the tip.
 pub(in crate::shell) fn opens_card(ui: &egui::Ui, rect: Rect, key: &str, whose: &str) {
     use banada_ui::tip::Tip as _;
+    let words = if key.is_empty() { "Your card".to_owned() } else { format!("{whose}'s card") };
     let response = ui.interact(rect, ui.scope_id().with(("whose-card", key)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{whose}'s card")));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words.clone()));
     if response.clicked() {
         ask_card(ui.ctx(), key);
     }
-    response.tip(whose);
+    response.tip(if key.is_empty() { &words } else { whose });
+}
+
+/// What paints your buddy at a table: while it is away from its place it is on
+/// a layer over everything, as the keys are painted after it.
+pub(in crate::shell) fn carried_over(ui: &egui::Ui, held: (egui::Vec2, bool)) -> egui::Painter {
+    let mut painter = ui.painter().clone();
+    if held != Default::default() {
+        painter.set_layer_id(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("your-buddy-carried")));
+    }
+    painter
+}
+
+/// Your own buddy at a table, drawn in `rect`: a click opens your card, and it
+/// can be picked up. Gives how far the mouse has taken it, and whether it
+/// still has it.
+pub(in crate::shell) fn your_buddy(ui: &egui::Ui, rect: Rect, moves: bool) -> (egui::Vec2, bool) {
+    let id = ui.scope_id().with("my-buddy");
+    let held_at = ui.data(|d| d.get_temp::<egui::Vec2>(id)).unwrap_or_default();
+    let response = ui.interact(rect.translate(held_at), id, Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Your card"));
+    if response.clicked() {
+        ask_card(ui.ctx(), "");
+    }
+    // Anywhere on the table that keeps all of it in sight.
+    let screen = ui.clip_rect();
+    let room = Rect::from_min_max((screen.min - rect.min).to_pos2(), (screen.max - rect.max).to_pos2());
+    let held = super::at_home::picked_up(ui, &response, room, moves);
+    ui.data_mut(|d| d.insert_temp(id, held.0));
+    held
 }
 
 /// Whose card is open.
@@ -326,10 +363,10 @@ pub fn days_until(next: Stage, days: u32, points: u32) -> usize {
     by_points.max(next.least_days().saturating_sub(days)) as usize
 }
 
-fn facts(card: &Card, d: &Dressed) -> Vec<String> {
+pub(super) fn facts(card: &Card, d: &Dressed) -> Vec<String> {
     let mut lines = vec![format!("{} · day {}", d.age_name(), card.days.max(1))];
     if let Some(next) = d.stage.next().filter(|_| !d.night) {
-        lines.push(format!("{} in {} or sooner", d.stage_name(next), kit::plural(days_until(next, card.days, growth(card.days, card.extra)), "day")));
+        lines.push(format!("A surprise in {} or sooner", kit::plural(days_until(next, card.days, growth(card.days, card.extra)), "day")));
     }
     if !card.feats.is_empty() {
         let won: Vec<Feat> = Feat::ALL.iter().copied().filter(|f| card.feats.iter().any(|w| w == f.word())).collect();
@@ -448,6 +485,19 @@ mod tests {
     }
 
     #[test]
+    fn your_card_keeps_what_you_bought_at_the_snow_market() {
+        let mut settings = Settings { install_id: "0".repeat(32), ..Settings::default() };
+        settings.buddy.name = "Pixel".into();
+        for &item in Item::ALL.iter() {
+            settings.buddy.wear = Some(item);
+            let (village, talk) = (VillageSave::default(), Shown::default());
+            let me = you(&settings, &IglooSave::default(), &[], || None, None, 0).unwrap();
+            let place = own_place(&me, &village, &talk, (false, false, false));
+            assert_eq!(place.dressed().wear, Some(item), "{item:?}");
+        }
+    }
+
+    #[test]
     fn the_igloo_wakes_for_a_friend_who_is_here() {
         assert!(!anyone_here(&[]));
         let mut friends = [friend("Jo", 0), friend("Sam", 0)];
@@ -461,7 +511,7 @@ mod tests {
         use banada_core::village::Out;
         use crate::services::village::Site;
         let card = friend("Sam", 0).card;
-        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, standing: None, tusk: false, at: None, holds: &[], court: false, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false, star: false };
+        let place = |key: &'static str| Place { key, owner: "x", card: &card, wear: None, here: true, status: None, at_table: false, at_holdem: false, standing: None, tusk: false, at: None, holds: &[], court: false, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false, star: false };
         let mut places = [place(""), place("sam"), place("jo")];
         let out = |thing, by: &str, left| Out { id: "p".into(), thing, by: by.into(), left };
         let news = banada_core::village::News {
@@ -499,7 +549,7 @@ mod tests {
     fn progress_in_plain_words() {
         let f = friend("Sam", 1980);
         let d = Dressed::from_card(&f.card);
-        let [grown, elder] = [Stage::Grown, Stage::Elder].map(|s| s.name(d.buddy.species));
-        assert_eq!(facts(&f.card, &d), [&format!("{grown} · day 31"), &format!("{elder} in 149 days or sooner"), &format!("1 of {} achievements", super::super::feats_shown(&[]).count()), "Wearing its toque"]);
+        let grown = Stage::Grown.name(d.buddy.species);
+        assert_eq!(facts(&f.card, &d), [&format!("{grown} · day 31"), "A surprise in 149 days or sooner", &format!("1 of {} achievements", super::super::feats_shown(&[]).count()), "Wearing its toque"]);
     }
 }

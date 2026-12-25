@@ -3,6 +3,7 @@
 //! one task, a file at a time, so it shows in Activity with Cancel.
 
 mod outbox;
+mod pack;
 mod view;
 
 use std::{
@@ -133,13 +134,11 @@ fn run(r: &Reporter, items: &[Item], batch: &str, note: &str, owner: &str, tell:
     let mut arrived = 0;
     let mut last_problem = String::new();
     for (n, item) in items.iter().enumerate() {
-        let start = Start {
-            upload: item.upload.clone(),
-            batch: batch.to_owned(),
-            name: item.name.clone(),
-            size: item.size,
-            note: note.to_owned(),
-        };
+        // A folder is packed here, and what was packed goes away with this turn.
+        let packed = item.folder.then(|| {
+            r.progress(Some(if total == 0 { 0.0 } else { before as f32 / total as f32 }), format!("Packing {}", item.name));
+            pack::zip(&item.path, &item.upload, &|| r.is_cancelled())
+        });
         let sender = upload::Sender {
             server: &server,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -151,17 +150,24 @@ fn run(r: &Reporter, items: &[Item], batch: &str, note: &str, owner: &str, tell:
             all => format!("Sending {} ({} of {all})", item.name, n + 1),
         };
         // The sending blocks, so it gets a thread, and this one reports.
-        let result = thread::scope(|s| {
-            let sending = s.spawn(|| sender.send(&item.path, &start));
-            while !sending.is_finished() {
-                if r.is_cancelled() {
-                    sender.cancel.store(true, Ordering::Relaxed);
+        let result = packed.transpose().and_then(|zip| {
+            let (path, name, size) = match &zip {
+                Some(zip) => (zip.path.as_path(), format!("{}.zip", item.name), zip.size),
+                None => (item.path.as_path(), item.name.clone(), item.size),
+            };
+            let start = Start { upload: item.upload.clone(), batch: batch.to_owned(), name, size, note: note.to_owned() };
+            thread::scope(|s| {
+                let sending = s.spawn(|| sender.send(path, &start));
+                while !sending.is_finished() {
+                    if r.is_cancelled() {
+                        sender.cancel.store(true, Ordering::Relaxed);
+                    }
+                    let sent = before + sender.sent.load(Ordering::Relaxed);
+                    r.progress(Some(if total == 0 { 1.0 } else { sent as f32 / total as f32 }), status.as_str());
+                    thread::sleep(Duration::from_millis(100));
                 }
-                let sent = before + sender.sent.load(Ordering::Relaxed);
-                r.progress(Some(if total == 0 { 1.0 } else { sent as f32 / total as f32 }), status.as_str());
-                thread::sleep(Duration::from_millis(100));
-            }
-            sending.join().unwrap_or(Err(SendError::Offline("it crashed".into())))
+                sending.join().unwrap_or(Err(SendError::Offline("it crashed".into())))
+            })
         });
         before += item.size;
         if matches!(result, Err(SendError::SignInFirst)) {

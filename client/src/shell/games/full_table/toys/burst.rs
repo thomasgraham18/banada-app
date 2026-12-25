@@ -4,7 +4,7 @@
 
 use eframe::egui::{epaint::Shadow, vec2, Color32, Painter, Rect, Shape, Stroke};
 
-use crate::shell::games::full_table::{chips, draw, Places, Spot};
+use crate::shell::games::full_table::{auras::on_felt, chips, draw, Places, Spot};
 
 const CHIPS: u32 = 30;
 /// All of it, in seconds: a chip is in the air for 1.15 at the longest, the
@@ -47,6 +47,8 @@ pub(in crate::shell::games) fn burst(
             // It tumbles as it goes, and fades at the end.
             let flat = 0.35 + 0.65 * (t * (roll(i, 5) - 0.5) * 20.0).cos().abs();
             let fade = if t < 0.75 { 1.0 } else { (1.0 - t) * 4.0 };
+            // At poker your stack lies by the edge: none flies out over the rim.
+            let fade = if places.long { fade * on_felt(places, places.at(at)) } else { fade };
             let colour = chips::color((i % 5) as usize).gamma_multiply(fade);
             let ring = draw::ellipse(places.at(at), size / 2.0, size / 2.0 * flat);
             painter.add(Shape::closed_line(

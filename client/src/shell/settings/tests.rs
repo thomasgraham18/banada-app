@@ -125,3 +125,13 @@ fn found_by_everyday_words() {
         assert!(list.iter().any(|o| o.title == title && o.found(word, o.tab.name("Bartholomew"))), "{word}");
     }
 }
+
+/// #292: the report card and Credits are found too, though they're no options.
+#[test]
+fn the_report_and_the_credits_are_found() {
+    let found = |find: &str| -> Vec<Tab> { beside(find).into_iter().map(|b| b.0).collect() };
+    assert_eq!(found("report"), [Tab::Help]);
+    assert_eq!(found("bug"), [Tab::Help]);
+    assert_eq!(found("credits"), [Tab::Credits]);
+    assert!(found("volume").is_empty());
+}

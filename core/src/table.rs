@@ -12,7 +12,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
 use crate::{
-    blackjack::{half_chip, in_shells, Card, Gain, Hand, Round, Side, SideKind, Stake, Table, MAX_HANDS},
+    blackjack::{half_chip, halves_paid, in_shells, Card, Gain, Hand, Round, Side, SideKind, Stake, Table, MAX_HANDS},
     fair::{Proof, Seal},
     hands::{self, Play, Word},
     shells::Shells,
@@ -237,7 +237,9 @@ impl Chair {
 
     /// `gain` with its half chips.
     pub fn came(&self) -> Option<Gain> {
-        Some(Gain { shells: self.gain_chips.or(self.gain)?, halves: self.gain_halves.into(), ..Gain::default() })
+        // One hand at one place: half chips it won round up.
+        let rounded_up = i64::from(self.gain_halves > 0);
+        Some(Gain { shells: self.gain_chips.or(self.gain)?, halves: self.gain_halves.into(), rounded_up, ..Gain::default() })
     }
 
     /// Up (1), down (-1) or even (0), as the purse moves with chips of `unit`.
@@ -283,7 +285,7 @@ impl Settled {
 
     /// Everything that comes back.
     pub fn back_in(&self, unit: Shells) -> Shells {
-        in_shells(self.back.into(), unit) + half_chip(unit).times(self.back_halves.into())
+        in_shells(self.back.into(), unit) + halves_paid(self.back_halves, unit)
     }
 }
 
