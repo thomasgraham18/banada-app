@@ -439,7 +439,7 @@ Igloo 21's mixer are all in it; Windows' own output is not tested by it. The lev
 
 **`do` commands** (the features' own code paths, scratch data only):
 - `pages`, `page <id>`, `state`.
-- `solo <hand|lost|pushed|bust|blackjack|split|both|four|insurance|even|surrendered|sides|beside|pair|places|places-over|bets>`: that hand on Igloo 21's solo table (`places`: three places mid hand; `bets`: three places with bets, not dealt).
+- `solo <hand|lost|pushed|bust|blackjack|split|both|four|six|crowd|insurance|even|surrendered|sides|beside|pair|places|places-over|bets>`: that hand on Igloo 21's solo table (`places`: three places mid hand; `six`, `crowd`: every place with split hands and side bets; `bets`: three places with bets, not dealt).
 - `solo <win-good|win-big|win-huge|win-flip|win-blackjack|win-side|win-rare>`: a big win, as the approved page's scene buttons: the first four as his turn begins (`win-huge` burns, `win-flip` turns his card slowly), `win-blackjack` and `win-side` (a pair on the side, then your move) from the deal.
 - `chips <plain|a set's word>`: the chip set in use. With `shells <n>` during `solo bets` or `table betting`, chips get out of reach and come back.
 - `rare <none|some|all>`: Igloo 21's little book of rare hands, filled so far; `book`: open it over the table.
