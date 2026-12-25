@@ -9,7 +9,7 @@ use super::{kind_at, place_at, press_at, side_pile, side_spot, words, worth, Pre
 use crate::shell::games::full_table::{
     self as ft, ice, spot::At as Part,
     labels::{self, Head, Tone},
-    rack, spot, Cover, Draggable, Dropped, Move, Pile, Places, Spot, Width,
+    rack, sign, spot, Cover, Draggable, Dropped, Move, Pile, Places, Spot, Width,
 };
 use banada_core::blackjack::Table;
 use eframe::egui::{pos2, vec2};
@@ -269,6 +269,11 @@ fn hint(ui: &egui::Ui, places: &Places, words: &str) {
     tabletop::named(ui, r, words);
 }
 
+/// How many of your smallest chips `chips` come to: what colours the sign.
+fn riding(chips: u64) -> f32 {
+    chips as f32 / CHIPS[0] as f32
+}
+
 /// No hand is on: the chips, the places and Deal.
 fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     let Frame { places, save, money, time, .. } = *frame;
@@ -285,6 +290,9 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     let mut pressed = None;
 
     labels::title(ui, places, "Place your bet");
+    // What is riding, all hands and side bets together, in neon under it.
+    let total = bets.total();
+    sign::total(ui, places, frame.desk.moves, &money.whole(total), riding(total.into()));
     solo.log(ui, places);
     if save.table.untouched() {
         hint(ui, places, FIRST_HAND);
@@ -442,9 +450,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
         }
     }
 
-    // The one button.
-    let total = bets.total();
-    let words = if total == 0 { "Deal".to_owned() } else { format!("Deal {}", money.whole(total)) };
+    // The one button. What it would deal is in the sign.
     let cant = match () {
         _ if bets.mains() == 0 && empty => Some("your purse is empty".to_owned()),
         _ if bets.mains() == 0 => Some(String::new()),
@@ -496,7 +502,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
                 if solo.scene.flights.betting(solo.scene.now()) && rack::space_typed(ui) {
                     solo.scene.compress(0.08);
                 }
-                if rack::go(ui, places, &words, &under, bets.up, open && rested && cant.is_none()) {
+                if rack::go(ui, places, "Deal", &under, bets.up, open && rested && cant.is_none()) {
                     return Some(Pressed::Deal);
                 }
             }
@@ -587,6 +593,12 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
 
     // Once the chips leave for home, the cards are on their way to the pile.
     let swept = show.stage >= At::Home && !solo.practice;
+    // The total powers down into a small line while the hand is played; what
+    // the hand says when it ends takes its place.
+    if show.stage < At::Result && !show.side_head && !first.asks {
+        sign::dealt(ui, places, frame.desk.moves, &money.whole(show.taken as u32), riding(show.taken));
+    }
+
     // Mr. Walrus's cards.
     let n = show.dealer.max(2);
     let fan = places.dealer_fan(n);

@@ -16,6 +16,9 @@ pub(in crate::shell::games) mod ink {
     pub const CORAL: Color32 = Color32::from_rgb(0xff, 0x8a, 0x7a);
     pub const MINT: Color32 = Color32::from_rgb(0x5e, 0xf2, 0xc2);
     pub const AMBER: Color32 = Color32::from_rgb(0xff, 0xb3, 0x6b);
+    /// The table's electric purple, and the white-hot middle of a neon tube of it.
+    pub const NEON: Color32 = Color32::from_rgb(0xc4, 0x6b, 0xff);
+    pub const NEON_CORE: Color32 = Color32::from_rgb(0xff, 0xfd, 0xf6);
     pub const VIOLET: Color32 = Color32::from_rgb(0xb4, 0x9c, 0xff);
     pub const LINE: Color32 = Color32::from_rgb(0x5d, 0x67, 0x92);
     pub const WARM: Color32 = Color32::from_rgb(0xff, 0xf3, 0xe0);

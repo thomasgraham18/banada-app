@@ -26,6 +26,7 @@ pub(super) mod labels;
 mod lock;
 mod motion;
 pub(super) mod poker;
+pub(super) mod sign;
 mod toys;
 pub(super) mod places;
 pub(super) mod rack;

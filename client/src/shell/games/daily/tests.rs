@@ -126,7 +126,8 @@ fn a_hand_on_the_table_hides_the_walrus_card_until_it_ends() {
 fn the_last_hand_pays_once_and_leads_to_the_board() {
     let mut rig = Rig::new("last");
     let said = rig.settle();
-    assert!(said.contains("HAND 10 OF 10") && said.contains("DEAL 50\n"), "{said}");
+    // The button says only Deal: what it would deal is in the neon sign.
+    assert!(said.contains("HAND 10 OF 10") && said.contains("\nDEAL\n") && said.contains("TOTAL BET\n"), "{said}");
     assert_eq!(rig.igloo.get().shells, 100);
     let mut said = rig.play(Play::Deal(10));
     for play in [Play::Decline, Play::Stand] {
