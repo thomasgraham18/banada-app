@@ -112,10 +112,25 @@ fn a_visit_is_told_in_a_line() {
 #[test]
 fn shelves_take_what_does_not_fit_onto_the_next() {
     assert_eq!(shelves::split(1010.0, 4), (4, 1));
-    assert_eq!(shelves::split(1010.0, 14), (9, 2));
+    assert_eq!(shelves::split(1010.0, 14), (10, 2));
     assert_eq!(shelves::split(1010.0, 0), (1, 1));
     assert!(shelves::height(1010.0, 14, 140.0, 80.0) > shelves::height(1010.0, 4, 140.0, 80.0));
     assert!(shelves::height(1010.0, 0, 140.0, 80.0) < shelves::height(1010.0, 4, 140.0, 80.0));
+}
+
+#[test]
+fn no_word_on_a_shelf_is_broken() {
+    let thing = |name: &str| shelves::Thing { art: shelves::Art::Ledger, name: name.into(), under: String::new(), words: String::new(), goes: None };
+    let things = [thing("Isla's lighthouse"), thing("Mr. Walrus's ledger")];
+    crate::shell::sizes::named(egui::vec2(1720.0, 1300.0), |ui| {
+        let fit = Fit { origin: egui::Pos2::ZERO, k: 0.9 };
+        // The narrowest a thing on a full shelf gets.
+        let (per, _) = shelves::split(690.0, 7);
+        let each = 690.0 / per as f32;
+        let size = shelves::name_size(ui, fit, each, &things);
+        let word = ui.painter().layout_no_wrap("lighthouse".into(), fit.font(kit::text_strong, size), egui::Color32::WHITE);
+        assert!(word.size().x <= fit.len(each - 8.0), "{} in {}", word.size().x, fit.len(each));
+    });
 }
 
 #[test]

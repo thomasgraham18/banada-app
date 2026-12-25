@@ -269,10 +269,14 @@ pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, s
     let hats: Vec<Hat> = hats_shown(&me.save.hats).collect();
     let feats = nearest_first(me);
     let gap = 80.0;
-    let half = if small { width } else { (width - gap) / 2.0 };
-    let (won_words, kept_words) = (shelves::words(ui, fit, half, &won), shelves::words(ui, fit, half, &kept));
-    let won_tall = shelves::height(half, won.len(), PICTURE, won_words);
-    let kept_tall = shelves::height(half, kept.len(), PICTURE, kept_words);
+    let half = (width - gap) / 2.0;
+    // Half each, or by what stands on them where a half takes a second shelf.
+    let crowded = !small && [won.len(), kept.len()].iter().any(|n| shelves::split(half, *n).1 > 1);
+    let share = if crowded { (won.len() as f32 / (won.len() + kept.len()) as f32).clamp(0.35, 0.65) } else { 0.5 };
+    let (won_wide, kept_wide) = if small { (width, width) } else { ((width - gap) * share, (width - gap) * (1.0 - share)) };
+    let (won_words, kept_words) = (shelves::words(ui, fit, won_wide, &won), shelves::words(ui, fit, kept_wide, &kept));
+    let won_tall = shelves::height(won_wide, won.len(), PICTURE, won_words);
+    let kept_tall = shelves::height(kept_wide, kept.len(), PICTURE, kept_words);
     let shelf_tall = if small { won_tall + SECTION + UNDER_HEADING + kept_tall } else { won_tall.max(kept_tall) };
 
     let fits = (width / 145.0) as usize;
@@ -299,11 +303,11 @@ pub(super) fn show(buddy: &BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &Me, s
 
     // Trophies and keepsakes, side by side or one under the other.
     let top = head + air;
-    let (kx, ky) = if small { (0.0, top + UNDER_HEADING + won_tall + SECTION) } else { (half + gap, top) };
+    let (kx, ky) = if small { (0.0, top + UNDER_HEADING + won_tall + SECTION) } else { (won_wide + gap, top) };
     heading(ui, fit, 0.0, top, kit::accent(), "Trophies");
     heading(ui, fit, kx, ky, kit::accent(), "Keepsakes");
-    let mut nav = shelves::show(ui, fit, 0.0, top + UNDER_HEADING, half, PICTURE, kit::pal::amber(), won, "Win a game with friends and it stands here.");
-    let chosen = shelves::show(ui, fit, kx, ky + UNDER_HEADING, half, PICTURE, kit::pal::violet(), kept, "What you are given and build together is kept here.");
+    let mut nav = shelves::show(ui, fit, 0.0, top + UNDER_HEADING, won_wide, PICTURE, kit::pal::amber(), won, "Win a game with friends and it stands here.");
+    let chosen = shelves::show(ui, fit, kx, ky + UNDER_HEADING, kept_wide, PICTURE, kit::pal::violet(), kept, "What you are given and build together is kept here.");
     nav = chosen.or(nav);
     let mut y = top + UNDER_HEADING + shelf_tall + SECTION + air;
 

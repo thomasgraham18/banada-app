@@ -17,7 +17,7 @@ use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Painter, Rect, 
 use crate::shell::{games, Nav};
 
 /// A thing's least share of the width, and the gap to the shelf below, in units.
-const LEAST: f32 = 112.0;
+const LEAST: f32 = 98.0;
 const BETWEEN: f32 = 20.0;
 /// How tall a shelf with nothing on it is: just its words.
 const EMPTY: f32 = 70.0;
@@ -88,11 +88,20 @@ pub(super) fn split(width: f32, count: usize) -> (usize, usize) {
     (fit.min(count.max(1)), count.max(1).div_ceil(fit))
 }
 
+/// How big the names on shelves with `each` units a thing are: all alike, and
+/// so small that no word of them has to break.
+pub(super) fn name_size(ui: &egui::Ui, fit: Fit, each: f32, things: &[Thing]) -> f32 {
+    let wide = |word: &str| ui.painter().layout_no_wrap(word.to_owned(), fit.font(text_strong, NAME_SIZE), Color32::WHITE).size().x / fit.k;
+    let widest = things.iter().flat_map(|one| one.name.split(' ')).map(wide).fold(1.0, f32::max);
+    NAME_SIZE * ((each - 10.0) / widest).clamp(0.7, 1.0)
+}
+
 /// How far under its line the words on a shelf reach.
 pub(super) fn words(ui: &egui::Ui, fit: Fit, width: f32, things: &[Thing]) -> f32 {
     let each = width / split(width, things.len()).0 as f32;
+    let size = name_size(ui, fit, each, things);
     let reach = things.iter().map(|one| {
-        let name = fit.second_line(ui.painter(), text_strong, NAME_SIZE, each - 8.0, &one.name);
+        let name = fit.second_line(ui.painter(), text_strong, size, each - 8.0, &one.name);
         let under = fit.second_line(ui.painter(), text, UNDER_SIZE, each - 8.0, &one.under);
         NAME + UNDER + name + under + 14.0
     });
@@ -122,6 +131,7 @@ pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, pict
     let (per, shelves) = split(width, things.len());
     let each = width / per as f32;
     let step = picture + words(ui, fit, width, &things) + BETWEEN;
+    let size = name_size(ui, fit, each, &things);
     for n in 0..shelves {
         fit.neon_line(&painter, x, x + width, y + n as f32 * step + picture, 3.0, color);
     }
@@ -137,7 +147,7 @@ pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, width: f32, pict
         thing.art.paint(&painter, fit.rect(left + 3.0, top + 2.0 - lift, each - 6.0, picture));
         let middle = left + each / 2.0;
         let name = if over { kit::accent() } else { kit::pal::text() };
-        let more = fit.two_lines(&painter, middle, top + picture + NAME, Align::Center, text_strong, NAME_SIZE, name, each - 8.0, &thing.name);
+        let more = fit.two_lines(&painter, middle, top + picture + NAME, Align::Center, text_strong, size, name, each - 8.0, &thing.name);
         fit.two_lines(&painter, middle, top + picture + NAME + UNDER + more, Align::Center, text, UNDER_SIZE, kit::pal::muted(), each - 8.0, &thing.under);
         let role = if click { egui::Role::Button } else { egui::Role::Label };
         response.widget_info(|| egui::WidgetInfo::labeled(role, true, &thing.words));
