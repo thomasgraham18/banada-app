@@ -218,9 +218,11 @@ pub(in crate::shell::games) struct Slip {
 }
 
 impl Slip {
-    /// Rounded down, so that only a spotless night reads 100.
+    /// To the nearest whole, but only a spotless night reads 100.
     fn percent(&self) -> u32 {
-        self.right * 100 / self.moves.max(1)
+        let of = self.moves.max(1);
+        let near = (self.right * 200 + of) / (of * 2);
+        if self.right < self.moves { near.min(99) } else { near }
     }
 
     /// Draws the slip over whatever page is open. It takes no click away from
@@ -280,7 +282,13 @@ impl Slip {
         if let Some(words) = &self.remember {
             painter.hline(fit.pos(20.0, 0.0).x..=fit.pos(WIDE - 20.0, 0.0).x, fit.pos(0.0, y + 4.0).y, (1.0, kit::look().line));
             fit.label(&painter, mid, y + 20.0, Align::Center, 12.0, kit::pal::amber(), "To remember");
-            fit.two_lines(&painter, mid, y + 42.0, Align::Center, text, 14.0, body, WIDE - 44.0, words);
+            // What the book says has a line of its own, where that leaves two.
+            let room = WIDE - 44.0;
+            let words = match words.split_once(". ") {
+                Some((did, book)) if fit.second_line(&painter, text, 14.0, room, did) == 0.0 => format!("{did}.\n{book}"),
+                _ => words.clone(),
+            };
+            fit.two_lines(&painter, mid, y + 42.0, Align::Center, text, 14.0, body, room, &words);
         }
         let cross = fit.rect(WIDE - 46.0, 6.0, 40.0, 40.0);
         let response = ui.interact(cross, ui.scope_id().with("close"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
@@ -354,6 +362,9 @@ mod tests {
         night.choice(Judged::turn(&cards(&[9, 1]), Card(9), true, false, true, Move::Hit));
         let slip = night.get_up().expect("long enough");
         assert_eq!((slip.hands, slip.right, slip.moves, slip.percent()), (12, 2, 5, 40));
+        // 11 of 16 is 68.75; one miss in 400 isn't a spotless night.
+        let percent = |right, moves| Slip { right, moves, ..Slip::made_up(false) }.percent();
+        assert_eq!([percent(11, 16), percent(399, 400), percent(16, 16), percent(0, 0)], [69, 99, 100, 0]);
         assert_eq!(slip.remember.as_deref(), Some("Twice you stood on 12 against a 10. The book hits."));
         // 2+3+4+5+6 = 20 in five cards beats a two-card 17; a bust never counts.
         assert_eq!(slip.best.map(|b| b.name()), Some("20".to_owned()));

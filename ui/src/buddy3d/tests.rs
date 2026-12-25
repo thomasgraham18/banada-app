@@ -77,3 +77,20 @@ fn a_head_on_a_sign_is_never_cut_off() {
         }
     }
 }
+
+/// Pages with words over Mr. Walrus leave `WALRUS_REACHES` for him.
+#[test]
+fn mr_walrus_reaches_no_higher_than_the_pages_leave_him() {
+    let Some(f) = model_files::villager(Villager::Walrus) else { return };
+    let mut highest = f32::MIN;
+    // "special" is for a page of its own.
+    for clip in f.moves.names().filter(|clip| *clip != "special") {
+        for step in 0..=(f.moves.length(clip).unwrap_or(0.0) * 12.0) as u32 {
+            let stance = Stance { clip: Some((&f.moves, clip, step as f32 / 12.0)), ..Stance::default() };
+            let layers = f.model.layers(&paint_of(Glow::Violet, Glow::Amber), &stance, &f.model.hold(&stance), &[]);
+            Model::each_point(&layers, |[_, y]| highest = highest.max(y));
+        }
+    }
+    let reaches = crate::igloo_art::WALRUS_REACHES;
+    assert!((reaches - 0.5..=reaches).contains(&(highest + BORDER)), "{highest}");
+}
