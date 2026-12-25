@@ -161,20 +161,27 @@ fn the_tip_box_is_not_over_the_walrus() {
     }
 }
 
+/// Whatever can be used, the keys over Hit and Stand stand joined in the
+/// middle: no hole where one that can't be used would be.
 #[test]
-fn every_move_has_its_own_place_and_never_leaves_it() {
+fn the_keys_that_are_shown_touch_and_are_centred() {
     for p in rooms() {
         let can = [Move::Double, Move::Hit, Move::Stand, Move::Split, Move::Surrender];
-        let all = p.moves(&can);
-        // Whatever else can be used, each stands where it did (#50).
+        let gap = p.pick(11.0, 9.0);
         for pick in 0..32_u32 {
             let some: Vec<Move> = can.iter().enumerate().filter(|(i, _)| pick & (1 << i) != 0).map(|(_, &m)| m).collect();
-            for (m, r) in some.iter().zip(p.moves(&some)) {
-                assert_eq!(Some(r), can.iter().position(|c| c == m).map(|i| all[i]), "{m:?} among {some:?}");
+            let at = p.moves(&some);
+            let (big, small): (Vec<_>, Vec<_>) = some.iter().zip(&at).partition(|(m, _)| m.big());
+            for (m, r) in big {
+                assert_eq!(*r, p.moves(&[*m])[0], "{m:?} moved among {some:?}");
             }
+            let Some(all) = small.iter().map(|(_, r)| **r).reduce(Rect::union) else { continue };
+            assert!((all.center().x - p.cx).abs() < 0.01, "{some:?} is off the middle");
+            for pair in small.windows(2) {
+                assert!((pair[1].1.left() - pair[0].1.right() - gap).abs() < 0.01, "a hole among {some:?}");
+            }
+            assert!(all.bottom() <= p.moves(&[Move::Hit])[0].top(), "{some:?}");
         }
-        assert!((all[0].union(all[4]).center().x - p.cx).abs() < 0.01 && all[0].bottom() <= all[1].top());
-        assert!(all[0].right() < all[3].left() && all[3].right() < all[4].left());
     }
 }
 

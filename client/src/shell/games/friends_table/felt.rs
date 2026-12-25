@@ -547,8 +547,9 @@ impl Felt<'_> {
             let offered = [(Move::Double, "Double", Play::Double), (Move::Hit, "Hit", Play::Hit), (Move::Stand, "Stand", Play::Stand), (Move::Split, "Split", Play::Split), (Move::Surrender, "Surrender", Play::Surrender)];
             let offered: Vec<_> = offered.into_iter().filter(|o| can(o.2)).collect();
             let kinds: Vec<Move> = offered.iter().map(|o| o.0).collect();
-            for ((which, name, what), rect) in offered.iter().zip(p.moves(&kinds)) {
-                if rack::move_button(ui, p, rect, *which, name, kinds.contains(&Move::Split), open) {
+            let slid = rack::slid_moves(ui, p, &kinds, self.moves);
+            for ((which, name, what), rect) in offered.iter().zip(slid) {
+                if rack::move_button(ui, p, rect, *which, name, kinds.contains(&Move::Split), open) && !rack::slid_under(ui, p, *which) {
                     play = Some(*what);
                 }
             }
