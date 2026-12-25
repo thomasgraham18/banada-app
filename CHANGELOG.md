@@ -7,14 +7,14 @@ Semantic Versioning.
 
 ## [Unreleased]
 
-## [0.130.0] - 2026-12-24
-
-<!-- release: big -->
-
 ### Added
 - **Your Discord profile tells on you:** it says which Banada game you're at, with a picture for each and a line from
   Mr. Walrus about your streaks, your blackjacks and who's at the table. A Get Banada button sits under it. The
   switch in Settings still turns it all off.
+
+## [0.130.0] - 2026-12-24
+
+<!-- release: big -->
 
 ### Changed
 - Igloo 21: after a hand the cards turn face down, slide together and go to a discard pile instead of vanishing. Space on a result hurries it all and puts the same bet back, so you can keep playing by tapping Space.
