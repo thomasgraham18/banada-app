@@ -28,13 +28,12 @@ Semantic Versioning.
 - At Igloo 21, split hands beside other places share one row, so none lies over another, off the table or in your chips.
 - At Igloo 21's friends' table you get your full time to bet, even when a friend bets the moment a round ends.
 - **A mitten for a mouse:** it points, opens over anything you can pick up and closes when you hold it. Settings > Look turns it off.
-- **While you were out:** come home and what your crew cut counts up, each job says what it brought, and Collect (or Space) sends the shells flying into your purse.
 - At Igloo 21's friends' table, Place your bet waits until the last round's cards are swept away.
 - Playing Igloo 21 by the book now says what it paid, quietly under your shells.
 - Your chip stack no longer turns all one colour at some purse sizes.
 - At Igloo 21 the Tip button keeps clear of Mr. Walrus's doorway, and your chips keep off the used cards' spot.
 - At Igloo 21's friends' table the React key keeps clear of the other keys, friends' names sit under their buddies' paws, and a split of yours no longer hides a friend's total.
-- Igloo 21 in a tall window keeps a big stack on your left: smaller chips and many more piles, among friends along the top of the felt too.
+- Igloo 21 in a tall window keeps a big stack on your left: smaller chips and many more piles, among friends too.
 - **Twelve new name tag frames** in the Snow Market, such as Tactical, Night Ops and Night Drive. Point at one and your buddy's sign wears it.
 - Igloo 21 has things to play with while you think: bend a card's corner, poke Mr. Walrus or your buddy, knock on the felt (each part of the table has its own note), and a flipped chip from your stack now tumbles.
 - **Chips you can't afford yet** at Igloo 21 are empty spots with a ring that fills as you get closer, and the chip drops in once it's yours. The Tactical set keeps them classified, with a black bar over the number.
@@ -87,12 +86,12 @@ Semantic Versioning.
 - Downloads: the "Downloaded before" list and the "Use Downloads folder" button. What you have now says "Downloaded" where it stands.
 
 ### Fixed
-- Hats, glasses, scarves and bows sit properly on the megalodon, crab, narwhal, mammoth, griffin and puffin.
-- Your player card shows what you bought at the Snow Market.
-- Your buddy at Igloo 21 and a visitor on the buddy page open their player card when clicked.
-- A picked-up buddy dangles and kicks, and you can pick yours up on the player card, the buddy page and at Igloo 21 too.
-- Buddies cast a shadow you can see: a longer one on Home, and a soft one on the player card and at Igloo 21.
-- The snowball, snow angel, ice carving and spyglass are drawn properly instead of as outlines.
+- King's Bounty at Igloo 21 says what wins: two cards worth 10 each.
+- At the friends' Igloo 21 table, the reactions stand on a panel of their own, and Escape or a click beside it puts them away. In a tall window they no longer cover a friend.
+- Watching a full Igloo 21 table, the clock shows its seconds.
+- At Igloo 21 and Hold'em, a very large shell count stays on one line in the smallest window, in figures and in words.
+- Hold'em's fire goes quiet when you leave a big win, and its Fair games link opens Hold'em's page.
+- A buddy can be called Cummings or Peniston.
 - The first-start questions and every block of ice are drawn in neon blocks, no more old sticker art.
 - The first-start questions and the three blocks of ice stand in the middle and grow with a big window.
 - At the smallest size, the lantern note, the bell's count and the shell total in the game room keep clear of their neighbours.
@@ -141,7 +140,13 @@ Semantic Versioning.
 - Igloo 21: you can bet the left or right hand first, or alone.
 - Igloo 21 friends' table: your buddy, its words and the React button keep clear of the rim and of the friend beside you.
 - Igloo 21: in some window sizes the discard pile, the card box, the rules and the friends' totals no longer lie over each other, and Bounty stays inside its arc.
-- Igloo 21: your buddy and the friends' words stay off the table's rim, the room's lines no longer cross the friends' felt, and a huge purse stays on one line in a narrow window.
+- Igloo 21: your buddy and the friends' words stay off the table's rim, and the room's lines no longer cross the friends' felt.
+- Hats, glasses, scarves and bows sit properly on the megalodon, crab, narwhal, mammoth, griffin and puffin.
+- Your player card shows what you bought at the Snow Market.
+- Your buddy at Igloo 21 and a visitor on the buddy page open their player card when clicked.
+- A picked-up buddy dangles and kicks, and you can pick yours up on the player card, the buddy page and at Igloo 21 too.
+- Buddies cast a shadow you can see: a longer one on Home, and a soft one on the player card and at Igloo 21.
+- The snowball, snow angel, ice carving and spyglass are drawn properly instead of as outlines.
 - A speech bubble's pointer is no longer crossed by the bubble's own edge, and never runs across the words.
 - A tilting buddy's paws no longer dip through the snow it stands on, and no "Pet" tip hangs over one you're carrying.
 

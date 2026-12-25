@@ -261,7 +261,7 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
     banada_ui::buddy3d::paint_contact(ui.painter(), pos2(foot.x + by.x, foot.y), size, -by.y);
     stands += by;
     (pose.lifted, pose.up) = (lifted, (-by.y).max(0.0));
-    art::paint_buddy(ui.painter(), &d, stands, size, pose);
+    art::paint_buddy(&crate::shell::buddy::lineup::carried_over(ui, (by, lifted)), &d, stands, size, pose);
     solo.emotes.wheel(ui, &d, frame.time);
 }
 

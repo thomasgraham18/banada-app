@@ -76,6 +76,21 @@ fn read(shape: &egui::Shape, words: &mut String) {
 }
 
 #[test]
+fn escape_or_a_click_beside_it_puts_the_reactions_away() {
+    let mut rig = Rig::new("picking");
+    rig.settle();
+    let key = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let press = egui::Event::PointerButton { pos: pos2(500.0, 300.0), button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() };
+    for shut in [key, press] {
+        rig.table.reacting = true;
+        assert!(rig.frames(2).to_uppercase().contains("OH NO"));
+        rig.send(vec![egui::Event::PointerMoved(pos2(500.0, 300.0)), shut]);
+        assert!(!rig.table.reacting);
+        assert!(!rig.frames(2).to_uppercase().contains("OH NO"));
+    }
+}
+
+#[test]
 fn someone_new_at_the_table_is_asked_about_once() {
     let mut rig = Rig::new("picking");
     rig.settle();
@@ -236,8 +251,10 @@ fn no_buddy_or_name_lies_on_a_bet_ring() {
             let p = Places::friends(Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32 - 36.0)));
             let rings = [0, 1, 2, 3].map(|i| Rect::from_center_size(p.seat(i).chip, p.friend_ring() * 2.0));
             for slot in 0..4 {
-                let (foot, size) = (p.seat(slot).buddy, p.pick(96.0, 62.0));
-                let buddy = Rect::from_min_max(foot - vec2(size * 0.36, size * 0.76), foot + vec2(size * 0.36, 0.0));
+                let (foot, size) = p.seat_buddy(slot);
+                let wide = size * crate::shell::games::full_table::places::BUDDY_WIDE + 1.0;
+                let buddy = Rect::from_min_max(foot - vec2(wide, size), foot + vec2(wide, 0.0));
+                let foot = p.seat(slot).buddy;
                 let (top, high) = (foot.y + p.pick(8.0, 4.0), p.pick(18.2, 15.6));
                 let (left, right) = p.name_reach(Some(slot), top + high / 2.0, high);
                 let half = (right - left).min(110.0) / 2.0;

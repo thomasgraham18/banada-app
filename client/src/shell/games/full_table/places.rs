@@ -165,11 +165,11 @@ impl Move {
     }
 }
 
+/// How far a buddy's sprite reaches to a side, tail and all, in its sizes.
+pub(in crate::shell::games) const BUDDY_WIDE: f32 = 0.55;
+
 /// The drawing's pictures of the buddies are boxes `b` wide with air in them:
 /// `paint_buddy` of this size, on this foot, stands as large as they do.
-/// How far a buddy's sprite reaches to a side, tail and all, in its sizes.
-const BUDDY_WIDE: f32 = 0.55;
-
 fn buddy(at: Pos2, b: f32) -> (Pos2, f32) {
     (at + vec2(0.0, 0.05 * b), 0.76 * b)
 }
@@ -731,8 +731,9 @@ impl Places {
             cards: if far { at(-self.pick(18.0, if narrow { -6.0 } else { 0.0 })) } else { at(near.0) },
             chip: if far { at(self.pick(106.0, 72.0)) } else { at(near.1) },
             buddy: if far {
-                // Clear of the ring beside it, and its name under that.
-                let clear = if narrow { vec2(5.0, 22.0) } else { Vec2::ZERO };
+                // Clear of the ring beside it, tail and all, and its name under
+                // that.
+                let clear = if narrow { vec2(8.0, 22.0) } else { Vec2::ZERO };
                 pos2(self.cx + side * (self.rx - self.pick(58.0, 38.0) + clear.x), cards_y + self.pick(106.0, 74.0) + clear.y)
             } else {
                 pos2(self.cx + side * self.rx * self.pick(0.8, 0.86), self.pick(800.0, 546.0) + self.spot - self.pick(636.0, 425.0))

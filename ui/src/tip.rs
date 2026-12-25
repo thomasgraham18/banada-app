@@ -292,7 +292,7 @@ fn side_bet_words(kind: SideKind) -> (Color32, &'static str, &'static str) {
     match kind {
         SideKind::Pairs => (Color32::from_rgb(0xff, 0x7e, 0xb6), "Pairs", "Your first two cards match."),
         SideKind::Poker => (Color32::from_rgb(0xb4, 0x9c, 0xff), "21+3", "Your two cards and the Walrus\u{2019}s open card make a poker hand."),
-        SideKind::Bounty => (Color32::from_rgb(0xff, 0xd2, 0x7a), "King\u{2019}s Bounty", "Your first two cards make 20."),
+        SideKind::Bounty => (Color32::from_rgb(0xff, 0xd2, 0x7a), "King\u{2019}s Bounty", "Your first two cards are both worth 10."),
         SideKind::Bust => (Color32::from_rgb(0xff, 0xd2, 0x7a), "Bust", "The Walrus goes over 21. The more cards it takes him, the more it pays. Paid when the round ends."),
         SideKind::Lucky => (Color32::from_rgb(0xff, 0xd2, 0x7a), "Lucky Three", "Your two cards and the Walrus\u{2019}s open card, added up."),
         SideKind::Match => (Color32::from_rgb(0xff, 0xd2, 0x7a), "Match the Walrus", "Your cards of the same rank as his open card. Two matches add up."),
@@ -316,9 +316,9 @@ pub fn side_bet_rows(kind: SideKind) -> &'static [(&'static str, Hand)] {
             ("Two star kings", &[("K", 3), ("K", 3)]),
             ("Two kings of one suit", &[("K", 2), ("K", 2)]),
             ("Suited pair", &[("Q", 1), ("Q", 1)]),
-            ("Suited 20", &[("J", 0), ("Q", 0)]),
+            ("Two of one suit", &[("J", 0), ("Q", 0)]),
             ("Two kings", &[("K", 0), ("K", 2)]),
-            ("Any other 20", &[("10", 1), ("J", 2)]),
+            ("Any other two", &[("10", 1), ("J", 2)]),
         ],
         SideKind::Bust => &[
             ("8 or more cards", &[("A", 0), ("A", 1), ("A", 2), ("2", 0), ("2", 1), ("2", 2), ("3", 3), ("K", 1)]),

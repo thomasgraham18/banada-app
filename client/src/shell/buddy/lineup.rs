@@ -271,6 +271,16 @@ pub(in crate::shell) fn opens_card(ui: &egui::Ui, rect: Rect, key: &str, whose: 
     response.tip(whose);
 }
 
+/// What paints your buddy at a table: while it is away from its place it is on
+/// a layer over everything, as the keys are painted after it.
+pub(in crate::shell) fn carried_over(ui: &egui::Ui, held: (egui::Vec2, bool)) -> egui::Painter {
+    let mut painter = ui.painter().clone();
+    if held != Default::default() {
+        painter.set_layer_id(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("your-buddy-carried")));
+    }
+    painter
+}
+
 /// Your own buddy at a table, drawn in `rect`: a click opens your card, and it
 /// can be picked up. Gives how far the mouse has taken it, and whether it
 /// still has it.

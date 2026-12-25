@@ -361,7 +361,13 @@ impl Games {
             Page::Igloo21 => self.cards.show(ui, &mut desk, friends, self.crown),
             Page::Bricks => self.bricks.show(ui, &mut desk, friends),
             Page::Plinko => self.plinko.show(ui, &mut desk),
-            Page::Holdem => self.holdem.show(ui, &mut desk, friends),
+            Page::Holdem => {
+                let nav = self.holdem.show(ui, &mut desk, friends);
+                if matches!(nav, Some(Nav::Go(Page::Fair))) {
+                    self.fair.about_holdem();
+                }
+                nav
+            }
             Page::Levels => self.levels.show(ui, &mut desk),
             Page::GameNight => {
                 // Igloo 21's row says the same of the hands of the day as Home does.

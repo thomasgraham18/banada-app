@@ -44,7 +44,7 @@ pub(super) fn side_words_of(kind: SideKind) -> (&'static str, &'static str, &'st
     match kind {
         SideKind::Pairs => ("Pairs", "Your first two cards are a pair.", "8 or 25 to 1"),
         SideKind::Poker => ("21+3", "Your two cards and the Walrus's open one, as a poker hand.", "up to 100 to 1"),
-        SideKind::Bounty => ("King's Bounty", "Your first two cards make 20.", "up to 500 to 1"),
+        SideKind::Bounty => ("King's Bounty", "Your first two cards are both worth 10.", "up to 500 to 1"),
         SideKind::Bust => ("Bust", "The Walrus goes over 21: the more cards it takes him, the more it pays. Decided when the round ends.", "up to 250 to 1"),
         SideKind::Lucky => ("Lucky Three", "Your two cards and the Walrus's open one make 19, 20 or 21.", "up to 500 to 1"),
         SideKind::Match => ("Match the Walrus", "Your cards of the same rank as his open one. Two matches add up.", "up to 28 to 1"),

@@ -287,6 +287,11 @@ impl SoloTable {
         self.lesson.go(step);
     }
 
+    /// The friends' table is on screen instead.
+    pub fn put_aside(&mut self) {
+        self.table.put_aside();
+    }
+
     /// The page is opened anew: a finished game gives way to the choice.
     pub fn choose_again(&mut self) {
         self.choosing = true;

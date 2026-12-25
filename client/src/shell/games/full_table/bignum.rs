@@ -70,6 +70,18 @@ pub(super) struct Counting {
     cells_of: (String, u32, [i32; 2]),
 }
 
+/// A table that goes away under a count takes the count's sound with it.
+impl Drop for Counting {
+    fn drop(&mut self) {
+        if self.burning {
+            igloo_sound::burn(false);
+            if !self.struck {
+                igloo_sound::bed(1.0, 1.6);
+            }
+        }
+    }
+}
+
 /// A rare hand called out.
 pub(super) struct Call {
     name: &'static str,
@@ -254,6 +266,16 @@ impl Scene {
     pub fn drop_count(&mut self) {
         self.unburn();
         (self.count, self.call, self.quake) = (None, None, None);
+    }
+
+    /// The page turns to another table: what was being counted lies there
+    /// finished when this one is opened again, and is heard no more.
+    pub fn put_aside(&mut self) {
+        if self.counting() {
+            igloo_sound::cancel();
+            igloo_sound::bed(1.0, 1.6);
+        }
+        self.drop_count();
     }
 
     fn unburn(&mut self) {
