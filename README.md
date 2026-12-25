@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/mr-walrus/mr-walrus-512.png" alt="Mr. Walrus, Banada's icon" width="160">
+  <img src="assets/brand/neon-cubes/banada-512.png" alt="Banada's icon: an igloo on a neon block" width="160">
 </p>
 
 <p align="center">
