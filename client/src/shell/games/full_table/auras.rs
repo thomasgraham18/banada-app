@@ -612,7 +612,9 @@ impl Auras {
         // How much quicker the heat cools here, by how near the thing is:
         // so quick close by that nothing gets there, however hot it was.
         for area in &self.shy {
-            let Some(d) = self.own.iter().find(|b| area.distance_to_pos(b.at) < b.d * 5.0).map(|b| b.d) else { continue };
+            // Your stack and your bet both burn.
+            let mut fires = self.own.iter().chain(self.bets.iter().filter(|b| b.0 != Kind::Theirs).map(|b| &b.1));
+            let Some(d) = fires.find(|b| area.distance_to_pos(b.at) < b.d * 5.0).map(|b| b.d) else { continue };
             let (a, b) = ((area.min - places.rect.min) * k, (area.max - places.rect.min) * k);
             let far = d * k.y * SHY;
             let across = |v: f32, most: usize| (v.max(0.0) as usize).min(most);

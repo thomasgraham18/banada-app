@@ -110,6 +110,14 @@ fn flames_end_before_what_they_may_not_reach() {
     // The heat a flame loses on its way up, from all of it (1).
     let lost: f32 = (((480.0 * k[1]) as usize + 1)..(590.0 * k[1]) as usize).map(|y| f32::from(m.cells[y * m.size[0] + (200.0 * k[0]) as usize][3]) / 255.0).sum();
     assert!(lost > 1.0, "{lost}");
+    // The same over a bet, however far off your stack lies.
+    let mut a = Auras::default();
+    a.chip(pos2(200.0, 600.0), 60.0, 5.0);
+    a.bet(Kind::Main, pos2(925.0, 540.0), 60.0, 5.0);
+    a.shy_of(Rect::from_min_max(pos2(900.0, 400.0), pos2(950.0, 480.0)));
+    a.mask(&p, true, &[]);
+    let m = &a.mask;
+    assert!(m.cells[(440.0 * k[1]) as usize * m.size[0] + (925.0 * k[0]) as usize][3] > 240);
 }
 
 #[test]
