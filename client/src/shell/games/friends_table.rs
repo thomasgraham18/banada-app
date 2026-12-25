@@ -580,7 +580,7 @@ impl FriendsTable {
         let held = match state {
             "asking" | "picking" | "ready" | "rich" => Some(fake::ROUND),
             "split" => Some(fake::ROUND),
-            "over" | "bonus" | "win-huge" | "win-flip" | "win-rare" => Some(fake::DONE),
+            "over" | "bonus" | "win-huge" | "win-flip" | "win-rare" | "win-blackjack" => Some(fake::DONE),
             _ => None,
         };
         igloo.update(|i| {

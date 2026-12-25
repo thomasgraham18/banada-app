@@ -424,6 +424,12 @@ a server folder whose Java is `scripts/fake_java.py` (`scripts/fake_pack.py` wri
 updates run for real: in the server folder, `start-seconds` slows a start, and a mod with
 "crasher" in its name makes it fail.
 
+**The app's own sound:** a cloud PC has no sound card, but the app can write down what it plays. Build with
+`BANADA_SOUNDS`, start the client with `BANADA_UI_TEST_TAPE=<empty folder>`, play, then
+`python3 scripts/ui_tape.py <folder> out.wav [from] [to]` mixes it (needs numpy). First run `ui_tape.py focus`: songs, rooms
+and voices play only in the window in use, and are missing from the recording without it. Card, chip, voice and click sounds and
+Igloo 21's mixer are all in it; Windows' own output is not tested by it.
+
 **`do` commands** (the features' own code paths, scratch data only):
 - `pages`, `page <id>`, `state`.
 - `solo <hand|lost|pushed|bust|blackjack|split|both|four|insurance|even|surrendered|sides|beside|pair|places|places-over|bets>`: that hand on Igloo 21's solo table (`places`: three places mid hand; `bets`: three places with bets, not dealt).
@@ -446,7 +452,7 @@ updates run for real: in the server folder, `start-seconds` slows a start, and a
 - `wipe [everything]`: the owner's buddy wipe arrives: the hatch again.
 - `hands <intro|playing|insurance|over|last|board|picked|yesterday|off|signed-out|live>`: the hands of the day in Igloo 21,
   against a made-up site; `live` goes back to the real one. `crown [off]`: the player wears yesterday's crown.
-- `table <empty|seated|betting|asking|picking|ready|split|over|bonus|full|off|win-huge|win-flip|win-rare|live>`: Igloo 21's friends' table against a
+- `table <empty|seated|betting|asking|picking|ready|split|over|bonus|full|off|win-huge|win-flip|win-rare|win-blackjack|live>`: Igloo 21's friends' table against a
   made-up site (it also puts the held shells in the igloo, and seats two friends for Home's line). `win-*`: your own big
   win as his turn begins (`win-huge` burns, `win-flip` turns his card slowly and he draws twice, `win-rare` three sevens).
 - `chess <new|picked|check|promote|capture|won|clocks>`: a table against the first friend's buddy, set up in that
