@@ -213,8 +213,10 @@ fn arc(painter: &Painter, points: [Pos2; 4], stroke: Stroke) {
 /// How it lies in the snow (`Pose::angle`, `Pose::lies`): its head to the
 /// right and its face to you, on snow seen from a little above.
 pub const LAID: (f32, f32) = (1.45, 0.95);
-/// Where the middle of it is then at home, from where it stands, of its size.
-pub const LAID_AT: Vec2 = vec2(0.42, -0.06);
+/// How large the snow angel is, of the buddy's size.
+pub const ANGEL: Vec2 = vec2(1.15, 0.62);
+/// How far in front of it the snow it pokes flies, of its size.
+pub const SPRAY: f32 = 0.38 + 14.0 / GROWN;
 
 /// Draw what a habit brought out. `home`: on the ground where it stands at
 /// home; `buddy`: on the ground under it now; `right`: which way it faces;
