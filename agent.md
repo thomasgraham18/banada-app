@@ -115,7 +115,8 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - `history.rs`: `downloads.json`, last 50, `pack_id`/version.
 - `features/minecraft/`:
   - `page.rs` (with `page/`): the page, drawn on a `Fit` sheet: the pack's sign, its island (`banada_ui::island`:
-    built as far as the download is; friends playing stand on it, `crowd`), the one button (the sign's chain) and the
+    built as far as the download is, dug and built on with the game's own clicks, heard through `services/island_sounds.rs`;
+    friends playing stand on it, `crowd`), the one button (the sign's chain) and the
     questions (`page/ask.rs`). `made_up.rs`: its states for tests and `do minecraft`.
   - `mod.rs`: state; install/update/repair/remove of `Banada-<id>` as tasks; get Prism. Repair leaves changed settings alone (`minecraft::is_normal_change`, `leaving`) unless the player resets them, and names mods that aren't the pack's.
   - `servers.rs`: asks the packs' servers for their status every minute (`mccp_core::mcping`).

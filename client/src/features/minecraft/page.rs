@@ -20,7 +20,7 @@ use banada_ui::{
         Arrangement, Button, Fit, Part, Sheet, Under,
     },
     human_size,
-    island::{self, Digs, Land, Spot},
+    island::{self, Isle, Kind, Spot, Thing},
     mono_bold, pal,
     sprite::{Play, Pose},
     sticker::{self, Sticker},
@@ -31,15 +31,14 @@ use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, CursorIcon, Painter
 use super::{server_of, servers, setting_parts, sign, Action, Installed, Job, List, Minecraft, Pack, PRISM_TASK};
 use crate::{
     features::{Cx, SignState},
+    services::island_sounds,
     shell::buddy::{self, lineup},
 };
 
 /// What the page remembers for itself.
 #[derive(Default)]
 pub struct Show {
-    digs: Digs,
-    /// A buddy that was clicked, and when.
-    hop: Option<(String, f64)>,
+    isle: Isle,
     /// Whether the game ran when last looked.
     in_game: Option<bool>,
     /// When it started under the player's eyes: their buddy runs in.
@@ -73,25 +72,26 @@ pub fn crowd<'a>(friends: &'a [Friend], server: Option<servers::State>, joins: b
     Crowd { friends, more }
 }
 
-const fn spot(x: f32, y: f32, w: f32, h: f32) -> Spot {
+const fn spot(x: usize, y: usize, w: f32, h: f32) -> Spot {
     Spot::new(x, y, w, h).from(0.96)
 }
 
 /// Where friends stand, in the order they take their places.
-const SPOTS: [Spot; MOST] = [spot(5.8, 1.3, 118.0, 128.0), spot(1.0, 4.2, 100.0, 124.0), spot(0.9, 5.6, 100.0, 118.0), spot(5.5, 2.8, 100.0, 118.0), spot(4.9, 4.9, 96.0, 112.0)];
-const SNOWMAN: Spot = spot(6.0, 4.0, 80.0, 96.0).low(8.0);
-const ME: Spot = Spot::new(4.0, 6.0, 132.0, 120.0);
+const SPOTS: [Spot; MOST] = [spot(5, 1, 118.0, 128.0), spot(1, 4, 100.0, 124.0), spot(2, 7, 100.0, 118.0), spot(2, 2, 100.0, 118.0), spot(5, 5, 96.0, 112.0)];
+const SNOWMAN: Spot = spot(6, 4, 80.0, 96.0).low(8.0);
+const ME: Spot = Spot::new(4, 6, 132.0, 120.0);
 
-fn scenery(awake: bool) -> impl Iterator<Item = (Sticker, Spot)> {
-    let igloo = if awake { Sticker::IglooAwake } else { Sticker::IglooAsleep };
+/// The trees, the flag and the fire, all of blocks: their pictures were drawn
+/// for this island.
+fn scenery(awake: bool) -> impl Iterator<Item = (Sticker, Thing)> {
+    let thing = |who: &str, spot, gives| Thing { who: who.to_owned(), spot, gives };
     [
-        (igloo, Spot::new(2.0, 2.3, 262.0, 168.0).low(34.0).from(0.8)),
-        (Sticker::GreatSpruce, Spot::new(3.0, 0.0, 140.0, 160.0).low(14.0).from(0.55)),
-        (Sticker::Spruce, Spot::new(0.0, 3.0, 92.0, 134.0).low(12.0).from(0.6)),
-        (Sticker::FlagMint, Spot::new(0.0, 5.0, 58.0, 84.0).from(0.7)),
+        (Sticker::BlockGreatSpruce, thing("great spruce", Spot::new(3, 0, 100.0, 140.0).low(5.0).from(0.55), Some(Kind::Wood))),
+        (Sticker::BlockSpruce, thing("spruce", Spot::new(0, 3, 100.0, 112.0).low(5.0).from(0.6), Some(Kind::Wood))),
+        (Sticker::BlockFlag, thing("flag", Spot::new(0, 5, 40.0, 80.0).low(5.0).from(0.7), None)),
     ]
     .into_iter()
-    .chain(awake.then(|| (Sticker::CampfireA, Spot::new(3.7, 3.7, 86.0, 80.0).low(12.0).from(0.9))))
+    .chain(awake.then(|| (Sticker::BlockFireA, thing("fire", Spot::new(3, 3, 60.0, 56.0).low(6.0).from(0.9), Some(Kind::Lamp)))))
 }
 
 /// How the big button's place stands.
@@ -464,6 +464,13 @@ fn hero(show: &mut Show, ui: &mut egui::Ui, fit: Fit, place: Rect, seen: &Seen, 
     isle(show, ui, fit.rect(land.left(), land.top(), land.width(), land.height()), fit, seen);
 }
 
+/// What a thing on the island is drawn as.
+enum Look {
+    Scenery(Sticker),
+    Snowman,
+    Buddy(Dressed),
+}
+
 /// The island and everyone on it, fitted into `place` (points).
 fn isle(show: &mut Show, ui: &mut egui::Ui, place: Rect, fit: Fit, seen: &Seen) {
     let ctx = ui.ctx().clone();
@@ -471,92 +478,134 @@ fn isle(show: &mut Show, ui: &mut egui::Ui, place: Rect, fit: Fit, seen: &Seen) 
     let moves = crate::services::animations_on() && kit::smooth::watched(&ctx);
     let view = island::View::fit(place);
     let painter = ui.painter().clone();
-    let land = Land::new(seen.share, show.digs.out(now));
     let share = seen.share;
-    let scenery: Vec<(Sticker, Spot)> = scenery(seen.awake).filter(|s| share >= s.1.from).collect();
+    show.isle.visit(ctx.cumulative_pass_nr());
+    show.isle.build(share, now, moves);
 
-    // Who stands where: (name, buddy, spot).
-    let mut people: Vec<(String, Option<Dressed>, Spot)> = seen.crowd.friends.iter().zip(SPOTS).map(|(f, spot)| (lineup::owner(f).to_owned(), Some(Dressed::from_card(&f.card)), spot)).collect();
+    // Who and what stands where. A buddy's name is its tag; the player's is "".
+    let mut all: Vec<(Look, Thing)> = scenery(seen.awake).map(|(what, thing)| (Look::Scenery(what), thing)).collect();
+    let person = |look, who: String, spot| (look, Thing { who, spot, gives: None });
+    all.extend(seen.crowd.friends.iter().zip(SPOTS).map(|(f, spot)| person(Look::Buddy(Dressed::from_card(&f.card)), lineup::owner(f).to_owned(), spot)));
     if seen.crowd.more > 0 && seen.awake {
-        people.push((format!("{} more", seen.crowd.more), None, SNOWMAN));
+        all.push(person(Look::Snowman, format!("{} more", seen.crowd.more), SNOWMAN));
     }
-    people.retain(|p| share >= p.2.from);
+    all.retain(|t| share >= t.1.spot.from);
     if let Some(me) = seen.me {
-        people.push((String::new(), Some(me), ME));
+        all.push(person(Look::Buddy(me), String::new(), ME));
     }
-    people.sort_by(|a, b| (a.2.x + a.2.y).total_cmp(&(b.2.x + b.2.y)));
-    let covered = |column| scenery.iter().map(|s| &s.1).chain(people.iter().map(|p| &p.2)).any(|s| s.covers(column));
+    all.sort_by_key(|t| t.1.spot.x + t.1.spot.y);
+    let (looks, things): (Vec<Look>, Vec<Thing>) = all.into_iter().unzip();
 
     // The whole island is one thing to the pointer; which block is worked out.
-    let ground = place.shrink2(vec2(place.width() * 0.1, 0.0));
-    let response = ui.interact(ground, ui.scope_id().with("mc-island"), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Dig the island"));
-    let under = response.hover_pos().and_then(|p| land.pointed(view.back(p))).filter(|&c| !covered(c));
-    island::paint(&painter, view, &land, seen.awake, under);
-    if let Some(column) = under {
-        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-        if response.clicked() {
-            show.digs.dig(&land, column, now, moves);
+    let response = ui.interact(view.rect(island::BOX).intersect(place), ui.scope_id().with("mc-island"), Sense::click_and_drag());
+    // Not a button to egui: its blocks have sounds of their own, not the tap.
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Dig and build on the island"));
+    let pointer = ctx.input(|i| i.pointer.latest_pos()).map(|p| view.back(p));
+    let mut heard = Vec::new();
+    // A buddy is pressed on itself, unless a tower stands before it.
+    for (n, (look, thing)) in looks.iter().zip(&things).enumerate() {
+        let tower = pointer.is_some_and(|p| thing.spot.body(&show.isle.land).contains(p) && show.isle.over(p, &things) != Some(n));
+        if !matches!(look, Look::Buddy(_)) || tower {
+            continue;
+        }
+        let name = thing.who.as_str();
+        let hit = view.rect(thing.spot.body(&show.isle.land));
+        let buddy = ui.interact(hit, ui.scope_id().with(("mc-buddy", name)), Sense::click());
+        buddy.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, if name.is_empty() { "Your buddy" } else { name }));
+        if buddy.clicked() || buddy.secondary_clicked() {
+            show.isle.shake(name, now);
             ctx.request_repaint();
         }
+        buddy.on_hover_cursor(CursorIcon::PointingHand);
     }
-
-    for &(what, spot) in &scenery {
-        spot.shadow(&painter, view, &land);
-        let mut rect = sticker::fitted(view.rect(spot.place(&land)), what, 1.0);
-        if what == Sticker::CampfireA && moves {
-            let flicker = ((now * std::f64::consts::TAU / 3.4).sin() as f32 + 1.0) / 2.0;
-            rect = Rect::from_min_max(pos2(rect.left() - rect.width() * 0.025 * flicker, rect.top() + rect.height() * 0.05 * flicker), pos2(rect.right() + rect.width() * 0.025 * flicker, rect.bottom()));
-        }
-        sticker::paint_in(&painter, rect, what, Pose::default());
-    }
-
-    let hopping = show.hop.as_ref().map(|(name, at)| (name.clone(), (now - at) as f32 / 0.55)).filter(|h| h.1 < 1.0);
-    let came = show.came.map(|at| (now - at) as f32 / 0.8).filter(|t| *t < 1.0 && moves);
-    for (name, dressed, spot) in &people {
-        spot.shadow(&painter, view, &land);
-        let rect = view.rect(spot.place(&land));
-        let Some(d) = dressed else {
-            sticker::paint_in(&painter, sticker::fitted(rect, Sticker::Snowman, 1.0), Sticker::Snowman, Pose::default());
-            continue;
-        };
-        let mine = name.is_empty();
-        let size = rect.height() * 1.12 * (0.8 + 0.2 * d.relative_size().min(1.0));
-        let mut ground = pos2(rect.center().x, rect.bottom() - 4.0 * view.k);
-        // Those at the right look in.
-        let mut pose = Pose { flip: !mine && spot.x > spot.y, play: moves.then_some((Play::Idle, now)), ..Pose::default() };
-        if let Some((_, t)) = hopping.as_ref().filter(|h| h.0 == *name) {
-            let high = if *t < 0.6 { 46.0 * (t / 0.6 * std::f32::consts::PI).sin() } else { 14.0 * ((t - 0.6) / 0.4 * std::f32::consts::PI).sin() };
-            if moves {
-                ground.y -= high * view.k;
-                pose.play = Some((Play::Happy, f64::from(*t) * 0.55));
+    let here = response.contains_pointer() || response.is_pointer_button_down_on();
+    if let Some(p) = pointer.filter(|_| response.contains_pointer()) {
+        for button in [egui::PointerButton::Primary, egui::PointerButton::Secondary, egui::PointerButton::Middle] {
+            if ctx.input(|i| i.pointer.button_pressed(button)) {
+                heard.extend(show.isle.press(button, p, &things, now, moves));
+                ctx.request_repaint();
             }
         }
-        if let Some(t) = came.filter(|_| mine) {
-            // Runs in from the signpost, over in an arc.
-            let (start, over) = (vec2(-420.0, 160.0), vec2(-180.0, -150.0));
-            let from = if t < 0.5 { start + (over - start) * (t * 2.0) } else { over * (2.0 - t * 2.0) };
-            ground += from * view.k;
-        }
-        art::paint_buddy(&painter, d, buddy::standing(d, ground, size), size, pose);
-        let hit = Rect::from_center_size(rect.center(), rect.size() * vec2(0.5, 0.7));
-        let response = ui.interact(hit, ui.scope_id().with(("mc-buddy", name)), Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, if mine { "Your buddy" } else { name }));
-        if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-            show.hop = Some((name.clone(), now));
-            ctx.request_repaint();
-        }
     }
-    let flying = show.digs.paint(&painter, view, now);
+    let down = |right| ctx.input(|i| i.pointer.button_down(if right { egui::PointerButton::Secondary } else { egui::PointerButton::Primary }));
+    let again = show.isle.hold(pointer.filter(|_| here), down, &things, now, moves);
+    if again.is_some() {
+        ctx.request_repaint();
+    }
+    heard.extend(again);
+    for sound in heard {
+        island_sounds::play(sound, now);
+    }
+
+    let (highs, riding) = show.isle.settle(&things, now, moves);
+    let pointer = pointer.filter(|_| response.contains_pointer() || here && ctx.input(|i| i.pointer.any_down()));
+    let lit = pointer.and_then(|p| show.isle.lit(p, &things));
+    if pointer.is_some_and(|p| show.isle.clickable(p, &things)) {
+        ctx.set_cursor_icon(CursorIcon::PointingHand);
+    }
+    let came = show.came.map(|at| (now - at) as f32 / 0.8).filter(|t| *t < 1.0 && moves);
+    let island = &show.isle;
+    island.paint(&painter, view, now, seen.awake, lit, &things, |n| {
+        let (thing, high) = (&things[n], highs[n]);
+        let spot = thing.spot;
+        let shaken = island.shaken(&thing.who, now).filter(|_| moves);
+        // Art hops when shaken; what is made of blocks bends.
+        let hop = shaken.map_or(0.0, |t| {
+            let up = if t < 0.6 { 46.0 * (t / 0.6 * std::f32::consts::PI).sin() } else { 14.0 * ((t - 0.6) / 0.4 * std::f32::consts::PI).sin() };
+            up * view.k
+        });
+        spot.shadow(&painter, view, high, if matches!(looks[n], Look::Scenery(_)) { spot.w * 0.8 } else { spot.w });
+        let rect = view.rect(spot.place(high));
+        match &looks[n] {
+            &Look::Scenery(mut what) => {
+                if what == Sticker::BlockFireA && moves {
+                    // Shaken, it burns faster.
+                    let time = now + 0.9 * f64::from(shaken.unwrap_or(0.0));
+                    what = [Sticker::BlockFireA, Sticker::BlockFireB, Sticker::BlockFireC][(time / FLICKER) as usize % 3];
+                }
+                let lean = shaken.map_or(0.0, |t| (t * 22.0).sin() * 0.07 * (1.0 - t));
+                sticker::bent(&painter, rect.center_bottom(), view.k, what, lean);
+                if thing.gives == Some(Kind::Lamp) {
+                    island::halo(&painter, view, spot.ground(high) - vec2(0.0, 14.0), if shaken.is_some() { 150.0 } else { 110.0 }, 0.3);
+                }
+            }
+            Look::Snowman => {
+                let rect = sticker::fitted(rect, Sticker::Snowman, 1.0).translate(vec2(0.0, -hop));
+                sticker::paint_in(&painter, rect, Sticker::Snowman, Pose::default());
+            }
+            Look::Buddy(d) => {
+                let mine = thing.who.is_empty();
+                let size = rect.height() * 1.12 * (0.8 + 0.2 * d.relative_size().min(1.0));
+                let mut ground = pos2(rect.center().x, rect.bottom() - 4.0 * view.k - hop);
+                // Those at the right look in.
+                let mut pose = Pose { flip: !mine && spot.x > spot.y, play: moves.then_some((Play::Idle, now)), ..Pose::default() };
+                if let Some(t) = shaken {
+                    pose.play = Some((Play::Happy, f64::from(t) * 0.55));
+                }
+                if let Some(t) = came.filter(|_| mine) {
+                    // Runs in from the signpost, over in an arc.
+                    let (start, over) = (vec2(-420.0, 160.0), vec2(-180.0, -150.0));
+                    let from = if t < 0.5 { start + (over - start) * (t * 2.0) } else { over * (2.0 - t * 2.0) };
+                    ground += from * view.k;
+                }
+                art::paint_buddy(&painter, d, buddy::standing(d, ground, size), size, pose);
+            }
+        }
+    });
+    if let Some(p) = pointer {
+        show.isle.paint_hand(&painter, view, p);
+    }
 
     // The names, the lowest first: one that would cover another goes over it.
-    let mut named: Vec<(&str, Color32, egui::Pos2)> = people
+    let mut named: Vec<(&str, Color32, egui::Pos2)> = looks
         .iter()
+        .zip(&things)
+        .zip(&highs)
         // The player's own name shows once they are in.
-        .filter(|p| !p.0.is_empty() || seen.playing)
-        .map(|(name, _, spot)| {
-            let (words, edge) = if name.is_empty() { ("You're in", pal::mint()) } else { (name.as_str(), pal::cyan()) };
-            (words, edge, view.pos(spot.name_at()) - vec2(0.0, 4.0))
+        .filter(|((look, thing), _)| !matches!(look, Look::Scenery(_)) && (!thing.who.is_empty() || seen.playing))
+        .map(|((_, thing), &high)| {
+            let (words, edge) = if thing.who.is_empty() { ("You're in", pal::mint()) } else { (thing.who.as_str(), pal::cyan()) };
+            (words, edge, view.pos(thing.spot.place(high).center_top()) - vec2(0.0, 4.0))
         })
         .collect();
     named.sort_by(|a, b| b.2.y.total_cmp(&a.2.y));
@@ -566,15 +615,20 @@ fn isle(show: &mut Show, ui: &mut egui::Ui, place: Rect, fit: Fit, seen: &Seen) 
         tag(&painter, fit, at, words, (color, edge), place, &mut placed);
     }
 
-    if flying || hopping.is_some() || came.is_some() {
+    if show.isle.moving() || riding || came.is_some() {
         ctx.request_repaint();
-    } else if moves && (people.iter().any(|p| p.1.is_some()) || scenery.iter().any(|s| s.0 == Sticker::CampfireA)) {
+    } else if moves && looks.iter().any(|l| matches!(l, Look::Buddy(_))) {
         kit::smooth::next(&ctx);
+    } else if moves && things.iter().any(|t| t.gives == Some(Kind::Lamp)) {
+        ctx.request_repaint_after(Duration::from_secs_f64(FLICKER - now % FLICKER));
     }
-    if let Some(wait) = show.digs.back_in(now) {
+    if let Some(wait) = show.isle.again_in(now) {
         ctx.request_repaint_after(Duration::from_secs_f64(wait));
     }
 }
+
+/// Seconds each picture of the fire shows.
+const FLICKER: f64 = 0.25;
 
 /// A name over a head: its foot at `at`, or higher than the names `placed`
 /// that it would cover, and kept inside `place`.
