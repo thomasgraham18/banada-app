@@ -70,6 +70,9 @@ impl FriendsTable {
         let style = felt::mono(p, p.pick(13.0, 11.5));
         // Under the top row, which lies over the table.
         let at = p.at(pos2(left, p.pick(152.0, 100.0)));
+        // And under the result's sign, which stands up here too.
+        let high = p.len(p.pick(18.0, 15.0));
+        let at = labels::clear_of_headline(ui, p, egui::Rect::from_min_size(at - vec2(0.0, high / 2.0), vec2(p.len(160.0), high))).left_center();
         let fair = top::words(painter, at, Align2::LEFT_CENTER, p.len(160.0), "Fair deal", &style, kit::pal::cyan());
         painter.hline(fair.x_range(), fair.bottom(), Stroke::new(1.0, kit::pal::cyan().gamma_multiply(0.5)));
         ui.interact(fair.expand(4.0), ui.scope_id().with("fair"), Sense::hover())
@@ -106,7 +109,7 @@ impl FriendsTable {
         });
         let head = head.or_else(|| bonus.as_ref().map(|_| Head::new("All ahead", "", Tone::Win)));
         if let Some(head) = head {
-            labels::headline(ui, p, &mut self.anim.scene, answer.round, p.headline(true), &head, false);
+            labels::headline(ui, p, &mut self.anim.scene, answer.round, p.headline(), &head, false);
         }
         if let Some(words) = bonus {
             felt.waiting(ui, &words);
