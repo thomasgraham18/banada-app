@@ -361,7 +361,7 @@ macro_rules! every_page {
 fn every_page_not_about_buddies_can_be_reached() {
     use Page::*;
     let pages = every_page!(
-        Home, Feature(0), Activity, CheckPc, Space, Hours, Settings, Buddy, SnowRun, PolarPulse, Igloo21, Holdem, Bricks, Levels,
+        Home, Feature(0), Activity, CheckPc, Space, Hours, Settings, Buddy, SnowRun, PolarPulse, Igloo21, Holdem, Bricks, Plinko, Levels,
         GameNight, Fair, Pantry, SnowMarket
     );
     let ids = ["mods", "minecraft", "downloads", "send", "winutil", "requests"];
@@ -369,7 +369,7 @@ fn every_page_not_about_buddies_can_be_reached() {
     // The first screen, and the switch behind "Settings".
     reached.extend([Home, Settings, Activity]);
     for page in pages {
-        let buddys = matches!(page, Buddy | SnowRun | PolarPulse | Igloo21 | Holdem | Bricks | Levels | GameNight | Fair | Pantry | SnowMarket);
+        let buddys = matches!(page, Buddy | SnowRun | PolarPulse | Igloo21 | Holdem | Bricks | Plinko | Levels | GameNight | Fair | Pantry | SnowMarket);
         let there = match page {
             Feature(_) => (0..ids.len()).all(|i| reached.contains(&Feature(i))),
             _ => reached.contains(&page),

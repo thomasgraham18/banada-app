@@ -21,6 +21,7 @@ mod market;
 mod stall;
 pub(in crate::shell) mod tabletop;
 mod pantry;
+mod plinko;
 mod pictures;
 mod pulse;
 mod pulse_view;
@@ -72,6 +73,7 @@ pub struct Games {
     cards: cards::Cards,
     pulse: pulse::Pulse,
     bricks: bricks::Bricks,
+    pub(super) plinko: plinko::Plinko,
     holdem: holdem::Holdem,
     levels: levels::Levels,
     fair: fair::Fair,
@@ -139,7 +141,7 @@ impl Games {
         if *igloo.loaded() != Loaded::CouldNotRead && settings.get().buddy.wear.is_some_and(|w| !igloo.get().owned.contains(&w)) {
             settings.update(|s| s.buddy.wear = None);
         }
-        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse, bricks: Default::default(), holdem: Default::default(), levels: Default::default(), fair: Default::default(), village: Default::default(), stall, crown: false, room }
+        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse, bricks: Default::default(), plinko: Default::default(), holdem: Default::default(), levels: Default::default(), fair: Default::default(), village: Default::default(), stall, crown: false, room }
     }
 
     /// The owner's buddy wipe (`Igloo::wipe`): the pages start afresh too.
@@ -209,6 +211,9 @@ impl Games {
     /// The game room and Game Night, on every page. Returns what to pop up.
     pub fn poll_room(&mut self, ctx: &egui::Context, signed_in: bool, friends: &[Friend], notes: &mut Notifications) -> Vec<room::News> {
         self.igloo.save_again(SAVE_AGAIN);
+        if let Some(left) = self.igloo.write_due() {
+            ctx.request_repaint_after(left);
+        }
         self.room.poll(ctx, signed_in, &mut self.igloo, friends, notes)
     }
 
@@ -313,6 +318,7 @@ impl Games {
             }
             Page::Igloo21 => self.cards.left(),
             Page::Bricks => self.bricks.left(),
+            Page::Plinko => self.plinko.left(&mut self.igloo),
             Page::Holdem => self.holdem.left(),
             Page::Levels => self.levels.left(),
             // A running simulation stops with it.
@@ -335,6 +341,9 @@ impl Games {
     #[allow(clippy::too_many_arguments)]
     pub fn show(&mut self, page: Page, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &[Friend], rides: &[NightBest], notes: &mut Notifications, moves: bool) -> Option<Nav> {
         let stall = self.stall.shelf();
+        let plinko = self.room.plinko_open();
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(PLINKO_OPEN), plinko));
+        self.fair.plinko = plinko;
         let mut desk = Desk { igloo: &mut self.igloo, settings, notes, moves, village: &mut self.village };
         match page {
             Page::Pantry => {
@@ -345,6 +354,7 @@ impl Games {
             Page::SnowMarket => self.market.show(ui, &mut desk, &stall),
             Page::Igloo21 => self.cards.show(ui, &mut desk, friends, self.crown),
             Page::Bricks => self.bricks.show(ui, &mut desk, friends),
+            Page::Plinko => self.plinko.show(ui, &mut desk),
             Page::Holdem => self.holdem.show(ui, &mut desk, friends),
             Page::Levels => self.levels.show(ui, &mut desk),
             Page::GameNight => {
@@ -361,7 +371,7 @@ impl Games {
 
     /// The game on `page` has the whole window: no signpost beside it.
     pub fn whole_window(&self, page: Page) -> bool {
-        matches!(page, Page::Igloo21 | Page::Holdem | Page::Bricks) || page == Page::GameNight && self.room.whole_table().is_some()
+        matches!(page, Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Plinko) || page == Page::GameNight && self.room.whole_table().is_some()
     }
 
     /// A pretend friend's rank, as the owner picked it.
@@ -613,7 +623,7 @@ pub use stall::{draw as draw_stall, fitted as fit_stall, on_hand as stall_on_han
 /// the buddy itself, in this order, but for those in Mr. Walrus's game room
 /// (`IN_THE_ROOM`) and Levels, which is on the buddy's own page. A game at the shared table is not a place: it
 /// is a `Look` line with a picture in `room/screens.rs`, and nothing else.
-pub const PLACES: [(Page, &str, &str); 9] = [
+pub const PLACES: [(Page, &str, &str); 10] = [
     (Page::GameNight, "Mr. Walrus's game room", "Games with the boys"),
     (Page::PolarPulse, "Polar Pulse", "A music run over the ice"),
     (Page::SnowRun, "Snow Run", "A slide for fish"),
@@ -621,6 +631,7 @@ pub const PLACES: [(Page, &str, &str); 9] = [
     (Page::Levels, "Levels", "Show how far you've come"),
     (Page::Igloo21, "Igloo 21", "Cards with Mr. Walrus"),
     (Page::Holdem, "Igloo Hold'em", "Poker with your buddies"),
+    (Page::Plinko, "Plinko", "Chips down the ice"),
     (Page::Pantry, "Pantry", "Treats and tricks"),
     (Page::SnowMarket, "Snow Market", "Things for shells"),
 ];
@@ -684,8 +695,8 @@ impl Who {
 /// The colour a place has in the menu: each game its own, and the shops theirs.
 fn place_color(page: Page) -> Color32 {
     match page {
-        // The line colour, as it has always been lit.
-        Page::PolarPulse => kit::accent(),
+        // The line colour, as it has always been lit; Plinko's ice blue too.
+        Page::PolarPulse | Page::Plinko => kit::accent(),
         Page::Igloo21 => kit::pal::cards(),
         Page::SnowRun => kit::pal::run(),
         Page::Bricks => kit::pal::bricks(),
@@ -699,7 +710,11 @@ fn place_color(page: Page) -> Color32 {
 }
 
 /// Mr. Walrus's game room and the games with pages of their own inside it.
-const IN_THE_ROOM: [Page; 5] = [Page::GameNight, Page::Igloo21, Page::Holdem, Page::PolarPulse, Page::SnowRun];
+const IN_THE_ROOM: [Page; 6] = [Page::GameNight, Page::Igloo21, Page::Holdem, Page::Plinko, Page::PolarPulse, Page::SnowRun];
+
+/// Set on the context by `Games::show`, for the room's strip: a game held
+/// back has no tab.
+const PLINKO_OPEN: &str = "plinko-open";
 
 /// Set on the context when "All games" was pressed, for the game room to show
 /// its list rather than the table it was at.
@@ -743,8 +758,9 @@ pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who, purse: Op
 
     if IN_THE_ROOM.contains(&here) && here != Page::GameNight {
         ui.add_space(space::S);
-        let games = [("All games", Page::GameNight), ("Igloo 21", Page::Igloo21), ("Igloo Hold'em", Page::Holdem), ("Polar Pulse", Page::PolarPulse), ("Snow Run", Page::SnowRun)];
-        let games: Vec<_> = games.into_iter().filter(|g| !shelved_page(g.1)).collect();
+        let games = [("All games", Page::GameNight), ("Igloo 21", Page::Igloo21), ("Igloo Hold'em", Page::Holdem), ("Plinko", Page::Plinko), ("Polar Pulse", Page::PolarPulse), ("Snow Run", Page::SnowRun)];
+        let plinko = ui.ctx().data(|d| d.get_temp(egui::Id::unique(PLINKO_OPEN))).unwrap_or(false);
+        let games: Vec<_> = games.into_iter().filter(|g| !shelved_page(g.1) && (plinko || g.1 != Page::Plinko)).collect();
         let items: Vec<_> = games.iter().map(|&(label, page)| {
             let hint = PLACES.iter().find(|(p, ..)| *p == page && page != Page::GameNight).map(|(_, _, about)| (*about).to_owned());
             kit::MenuItem { label, color: place_color(page), enabled: who.opened.has(page), hint }
@@ -1215,7 +1231,7 @@ mod tests {
                 games.igloo.update(|s| s.shells = Shells::pow10(40));
             }
             for size in [vec2(700.0, 600.0), vec2(1300.0, 900.0)] {
-                for page in [Page::Pantry, Page::SnowMarket, Page::Igloo21, Page::Holdem, Page::PolarPulse, Page::Bricks, Page::Levels, Page::GameNight, Page::Fair] {
+                for page in [Page::Pantry, Page::SnowMarket, Page::Igloo21, Page::Holdem, Page::PolarPulse, Page::Bricks, Page::Plinko, Page::Levels, Page::GameNight, Page::Fair] {
                     for _ in 0..3 {
                         let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                         let mut out = ctx.run_ui(input, |ui| {
@@ -1228,5 +1244,61 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Leaving a game is not quitting: whatever is played after it is kept,
+    /// also when Banada is not closed properly.
+    #[test]
+    fn what_is_played_after_leaving_a_game_is_kept() {
+        use crate::games::blackjack::{self, SideKind};
+        let dir = std::env::temp_dir().join(format!("banada-games-left-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let (mut settings, mut notes, mut time) = (settings(), Notifications::default(), 0.0);
+        let mut games = Games::new(Some(dir.clone()), &mut settings);
+        games.igloo.update(|s| s.shells = 250_000u32.into());
+        let mut drops = |games: &mut Games, settings: &mut SettingsStore| {
+            for down in [None, Some(true), Some(false), None] {
+                time += 0.05;
+                let events = down.map(|pressed| egui::Event::Key { key: egui::Key::Space, physical_key: None, pressed, repeat: false, modifiers: Default::default() });
+                let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 810.0))), time: Some(time), focused: true, events: events.into_iter().collect(), ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let mut desk = Desk { igloo: &mut games.igloo, settings: &mut *settings, notes: &mut notes, moves: true, village: &mut games.village };
+                    games.plinko.show(ui, &mut desk);
+                });
+                out.textures_delta.clear();
+            }
+        };
+        let every = [Page::Plinko, Page::Igloo21, Page::Bricks, Page::Holdem, Page::PolarPulse, Page::Levels, Page::GameNight, Page::Fair, Page::Pantry, Page::SnowMarket, Page::Plinko];
+        for (round, page) in every.into_iter().enumerate() {
+            drops(&mut games, &mut settings);
+            games.left(page);
+            games.igloo.update(|s| {
+                blackjack::deal_at_home_places(s, &[(10, [0; 3])], &[1], SideKind::Bounty, || round as u64).unwrap();
+                while s.table.playing() {
+                    blackjack::decline(s);
+                    blackjack::stand(s);
+                }
+            });
+            drops(&mut games, &mut settings);
+            games.left(Page::Plinko);
+            let since = std::time::Instant::now();
+            while !games.igloo.on_disk() {
+                assert!(since.elapsed().as_secs() < 5, "nothing is saved any more after leaving game page {round}");
+                std::thread::yield_now();
+            }
+            // As another Banada would find it now, without this one closing.
+            let (now, found) = (games.igloo.get().clone(), Igloo::open(Some(dir.clone()), &settings.get().install_id));
+            assert_eq!((found.get().shells, &found.get().plinko, &found.get().table), (now.shells, &now.plinko, &now.table), "after leaving game page {round}");
+        }
+        assert_eq!(games.igloo.get().plinko.dropped, 2 * every.len() as u64);
+        drops(&mut games, &mut settings);
+        let now = games.igloo.get().clone();
+        drop(games);
+        let again = Igloo::open(Some(dir.clone()), &settings.get().install_id);
+        assert_eq!((again.get().shells, &again.get().plinko), (now.shells, &now.plinko));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

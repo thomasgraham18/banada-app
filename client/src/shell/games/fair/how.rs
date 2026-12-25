@@ -98,9 +98,19 @@ impl Fair {
                 ],
                 "holdem/deck.rs",
             ),
+            Game::Plinko => (
+                &[
+                    "The path is drawn before the chip falls, and the fall is drawn to match.",
+                    "At each of the 12 rows it goes left or right, an even chance each way.",
+                    "Every path comes from one random number that Windows gave your PC at your first drop, and from how many you have dropped. Closing Banada draws no other.",
+                    "The draw is never told your chip, your shells or how your luck has been.",
+                ],
+                "plinko.rs",
+            ),
         };
+        let drops = self.game == Game::Plinko;
         let painter = ui.painter().clone();
-        fit.label(&painter, x, y + 8.0, Align::Min, 16.0, kit::accent(), "How the cards are dealt");
+        fit.label(&painter, x, y + 8.0, Align::Min, 16.0, kit::accent(), if drops { "How the chip falls" } else { "How the cards are dealt" });
         let columns = if small { 2 } else { 4 };
         let each = (wide - 40.0 * (columns - 1) as f32) / columns as f32;
         let mut top = y + 40.0;
@@ -113,7 +123,7 @@ impl Fair {
             }
             top = foot + 24.0;
         }
-        let words = "Read the dealing code on GitHub";
+        let words = if drops { "Read the drawing code on GitHub" } else { "Read the dealing code on GitHub" };
         let rect = fit.words(&painter, x, top + 10.0, Align::Min, text, 24.0, 0.0, kit::accent(), wide, words);
         painter.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, kit::accent()));
         let response = ui.interact(rect.expand(fit.len(6.0)), ui.scope_id().with("dealing-code"), Sense::click());

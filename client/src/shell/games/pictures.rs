@@ -83,3 +83,8 @@ pub fn chess(painter: &Painter, rect: Rect, color: Color32) {
 pub fn walrus_cut(painter: &Painter, rect: Rect, color: Color32) {
     sticker_tile(painter, rect, Sticker::WalrusCut, color);
 }
+
+/// A chip over blocks of ice.
+pub fn plinko(painter: &Painter, rect: Rect, color: Color32) {
+    sticker_tile(painter, rect, Sticker::Plinko, color);
+}
