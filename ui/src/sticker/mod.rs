@@ -7,6 +7,7 @@
 //! from the same picture (`finish::recolor_sticker`).
 
 mod files;
+pub mod moving;
 mod small;
 
 use eframe::egui::{
@@ -74,6 +75,9 @@ pub fn join(foot: Pos2, per_unit: f32, right: f32, up: f32) -> Pos2 {
 /// In place of a finish: the picture as a faint blue plan of the thing.
 const GHOST: u8 = u8::MAX;
 
+/// Or only its shape, in white, to be inked.
+const SHAPE: u8 = GHOST - 1;
+
 /// Drawn towards blue by its own brightness, so it reads as not there yet.
 fn ghost(rgba: &mut [u8]) {
     for p in rgba.as_chunks_mut::<4>().0 {
@@ -96,6 +100,8 @@ fn texture(ctx: &Context, what: Sticker, coat: u8, wide: f32) -> TextureHandle {
     let mut picture = eframe::icon_data::from_png_bytes(small.unwrap_or(what.made().png)).expect("a sticker is a PNG");
     if coat == GHOST {
         ghost(&mut picture.rgba);
+    } else if coat == SHAPE {
+        picture.rgba.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[..3].fill(255));
     } else if coat > 0 {
         finish::recolor_sticker(&mut picture.rgba, picture.width, coat);
     }
@@ -122,6 +128,13 @@ pub fn paint(painter: &Painter, rect: Rect, what: Sticker) {
 /// Standing with its foot at `foot`, a unit `per_unit` points long.
 pub fn place(painter: &Painter, foot: Pos2, per_unit: f32, what: Sticker, pose: Pose) {
     paint_in(painter, what.placed(foot, per_unit), what, pose);
+}
+
+/// Like `place`, bent sideways: its foot stays, and every point goes `lean`
+/// times its height to the left.
+pub fn bent(painter: &Painter, foot: Pos2, per_unit: f32, what: Sticker, lean: f32) {
+    let warp = |p: Pos2| pos2(p.x + lean * (p.y - foot.y), p.y);
+    paint_warped(painter, what.placed(foot, per_unit), what, Color32::WHITE, warp);
 }
 
 /// Standing with the bottom middle of its picture at `at`, `height` tall.
@@ -222,6 +235,12 @@ fn ice_light(painter: &Painter, rect: Rect, what: Sticker, tint: Color32, warp: 
 pub(crate) fn paint_ghost(painter: &Painter, rect: Rect, what: Sticker, alpha: f32) {
     let texture = texture(painter.ctx(), what, GHOST, rect.width());
     painter.add(quad(&texture, rect, Color32::WHITE.gamma_multiply(alpha), &|p| p));
+}
+
+/// Its shape alone over `rect`, in one colour.
+pub(crate) fn paint_shape(painter: &Painter, rect: Rect, what: Sticker, color: Color32) {
+    let texture = texture(painter.ctx(), what, SHAPE, rect.width());
+    painter.add(quad(&texture, rect, color, &|p| p));
 }
 
 fn quad(texture: &TextureHandle, rect: Rect, tint: Color32, warp: &impl Fn(Pos2) -> Pos2) -> Shape {

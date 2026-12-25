@@ -311,6 +311,11 @@ impl BuddyUi {
         if std::mem::take(&mut self.preview_menu) {
             lineup::ask_card(ui.ctx(), "");
         }
+        #[cfg(debug_assertions)]
+        if let Some(side) = self.preview_side.take() {
+            lineup::ask_card(ui.ctx(), "");
+            super::face::turn(ui.ctx(), "", side, &settings.get().buddy.name);
+        }
         if response.clicked() {
             lineup::ask_card(ui.ctx(), "");
         }

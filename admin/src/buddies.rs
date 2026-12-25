@@ -33,6 +33,7 @@ use banada_core::{
     aura::Aura,
     buddy::{growth, or_default, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, Standing, Wipe, Worn, MAX_GOT, NAME_CHARS, NightBest, Reroll},
     identity::clean_name,
+    naming,
     visit::{is_back_id, Ask, Kind, Reply, Word, MAX_KEY},
     hands::{self as daily, Answer},
     hatch,
@@ -543,7 +544,7 @@ fn set_worn(gifts: &[Gift], got: &[String]) -> Option<Worn> {
 fn tidy(card: Card, now: u64) -> Option<Card> {
     let mut card = card.honest(now);
     let name: String = clean_name(&card.name)?.chars().take(NAME_CHARS).collect();
-    card.name = name.trim().to_owned();
+    card.name = naming::shown(name.trim().to_owned());
     (card.night, card.worn) = (None, None);
     card.best = card.best.min(MAX_METRES);
     card.buddy.aura = card.buddy.aura.map(Aura::tidy);

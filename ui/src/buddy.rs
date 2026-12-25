@@ -205,7 +205,8 @@ impl Dressed {
 
     /// What people read for its age: "Grown fox", "Elder fox", "Starborn fox".
     pub fn age_name(&self) -> String {
-        if self.night {
+        // A special skin is a secret: it never names itself.
+        if self.night && self.look == 0 {
             self.stage_name(Stage::Elder).replacen("Elder", "Starborn", 1)
         } else {
             self.stage_name(self.stage).to_owned()
@@ -596,6 +597,13 @@ pub fn paint_hat(painter: &Painter, rect: Rect, hat: Hat, earned: bool) {
     let pose = Pose { alpha: if earned { 1.0 } else { 0.35 }, ..Pose::default() };
     let rect = rect.shrink2(rect.size() * 0.06);
     crate::sticker::paint_in(painter, crate::sticker::fitted(rect, what, 0.5), what, pose);
+}
+
+/// Only its shape: a hat still to be won.
+pub fn paint_hat_shape(painter: &Painter, rect: Rect, hat: Hat, color: Color32) {
+    let what = hat.sticker();
+    let rect = rect.shrink2(rect.size() * 0.06);
+    crate::sticker::paint_shape(painter, crate::sticker::fitted(rect, what, 0.5), what, color);
 }
 
 /// Each achievement's picture, as the Collection's drawing has them.

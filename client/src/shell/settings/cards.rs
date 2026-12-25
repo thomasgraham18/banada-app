@@ -155,14 +155,16 @@ fn seen_by(ui: &mut egui::Ui, size: Size, desk: &mut Desk) {
         if !cut(Cut::PcCard) {
             seen(ui, size, s.share_pc_card, Sticker::IconPc, "842 out of 1000", "Ryzen 7, RTX 4070, 32 GB, SSD");
         }
-        seen(ui, size, !s.skip_games_talk, Sticker::SnowWalrus, "Lost four hands in a row to Kim", "Mr. Walrus, in Thaw & Order");
+        if !cut(Cut::Thaw) {
+            seen(ui, size, !s.skip_games_talk, Sticker::SnowWalrus, "Lost four hands in a row to Kim", "Mr. Walrus, in Thaw & Order");
+        }
         ui.spacing_mut().item_spacing.y = size.px(12.0);
     }
     ui.add_space(size.px(20.0) - ui.spacing().item_spacing.y);
     head(ui, size, "On your Discord profile");
     ui.add_space(size.px(8.0));
     ui.spacing_mut().item_spacing.y = 0.0;
-    seen(ui, size, !s.hide_from_discord, Sticker::IconHome, "Playing Banada", "or your Minecraft pack");
+    seen(ui, size, !s.hide_from_discord, Sticker::IconHome, "Playing Banada", "your game and how it's going");
     seen(ui, size, s.discord_show_game && !s.hide_from_discord, Sticker::Igloo21, "Playing Balatro", "from Steam");
 }
 
