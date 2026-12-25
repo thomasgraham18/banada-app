@@ -12,6 +12,7 @@ Semantic Versioning.
 ### Added
 - **Brick by Brick:** when the ice is full, a loose brick you can't see melts first, not one you just knocked out by the pointer.
 - **Buddy names**: more unkind words are turned down.
+- **A new shell:** your shells are a pink and violet scallop now, everywhere they show.
 - **This PC**: a chosen app shows a real tick.
 - A blackjack on an odd bet of 1-shell chips pays the half shell, rounded your way (25 pays 38).
 - In very tall, narrow windows your chip stack stands up the left, not along the bottom.

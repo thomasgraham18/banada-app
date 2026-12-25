@@ -66,6 +66,7 @@ pub(super) fn small(what: Sticker) -> Option<&'static [u8]> {
         Sticker::Plinko => include_bytes!("../../../assets/places/plinko.small.png"),
         Sticker::Salmon => include_bytes!("../../../assets/places/salmon.small.png"),
         Sticker::Sardine => include_bytes!("../../../assets/places/sardine.small.png"),
+        Sticker::Shell => include_bytes!("../../../assets/places/shell.small.png"),
         Sticker::SignFiles => include_bytes!("../../../assets/places/sign-files.small.png"),
         Sticker::SignMinecraft => include_bytes!("../../../assets/places/sign-minecraft.small.png"),
         Sticker::SignMods => include_bytes!("../../../assets/places/sign-mods.small.png"),
