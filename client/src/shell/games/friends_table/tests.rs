@@ -625,6 +625,8 @@ fn a_win_counts_to_the_sites_gain_whatever_comes_between() {
         let dealt = deal(&mut roll);
         let site = Arc::new(Mutex::new(dealt.played.clone()));
         let mut rig = Rig::new("seated");
+        // (Every round turned slowly, so that all of these are tried on one.)
+        rig.table.big.reveal.sure = true;
         rig.table.service = Service::fake(held_site(site.clone()));
         rig.igloo.update(|s| {
             (s.shells, s.held, s.counted.table) = (1000u32.into(), Some(Held { round: 99, shells: dealt.staked, unit: 1u32.into(), halves: 0 }), 0);

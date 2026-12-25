@@ -168,8 +168,7 @@ pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &
                 flights.fly(Flight::new(insurance.into(), Spot::Pay, home, now).widths(Width::SIDE, Width::both(22.0)).ms(620.0));
             }
         }
-        Step::Peek => scene.play(Clip::Peek),
-        Step::SidesSaid | Step::Walrus | Step::Lift | Step::Open | Step::Turned | Step::Count | Step::Clear => {}
+        Step::Peek | Step::SidesSaid | Step::Walrus | Step::Lift | Step::Open | Step::Turned | Step::Count | Step::Clear => {}
     }
 }
 

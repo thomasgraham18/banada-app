@@ -10,6 +10,7 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- At Igloo 21, Mr. Walrus's slow card turn is saved for rounds that could go either way, and he only sometimes peeks under his hidden card.
 - At Igloo 21: Repeat shows its R, Space answers No thanks, Ask Mr. Walrus answers during insurance, and a push reads "last 0".
 - At Igloo 21, holding a chip lights the Tip box instead of laying a box over Mr. Walrus.
 - At Igloo 21 your spare chips stand up the whole left side while nothing lies on the left place.

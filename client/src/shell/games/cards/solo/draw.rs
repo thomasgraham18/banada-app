@@ -560,7 +560,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     // Mr. Walrus's cards.
     let n = show.dealer.max(2);
     let fan = places.dealer_fan(n);
-    let lift = solo.peek_since.filter(|_| !show.open()).map_or(0.0, |since| crate::shell::games::full_table::lifted(time - since));
+    let lift = solo.peek_since.filter(|_| !show.open()).map_or(0.0, |(since, long)| crate::shell::games::full_table::lifted(time - since, long));
     let mut here = Vec::new();
     for (i, &card) in first.dealer.iter().enumerate().take(if swept { 0 } else { show.dealer }) {
         let face = show.face_up(i).then_some(card);
