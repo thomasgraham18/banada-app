@@ -53,8 +53,6 @@ Semantic Versioning.
 - **A new card box** at Igloo 21 that empties as you play. When it runs low a penguin in a bow tie swaps it,
   and Deal waits five seconds while the cards are reshuffled. Your chips can go down meanwhile.
 
-### Changed
-
 ## [0.110.0] - 2026-12-24
 
 <!-- release: big -->
