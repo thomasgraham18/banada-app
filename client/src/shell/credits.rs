@@ -139,6 +139,9 @@ pub fn show(ui: &mut egui::Ui, size: Size) -> Option<usize> {
         ui.add_space(size.px(10.0));
         ui.add(egui::Label::new(egui::RichText::new(MUSIC).font(size.font(text, 17.0)).color(kit::pal::muted())).wrap());
     }
+    // The last thing on the page, for friends to come across.
+    ui.add_space(size.px(48.0));
+    super::settings::centred_muted(ui, size, "Dedicated to The Boys of Banada");
     asked
 }
 

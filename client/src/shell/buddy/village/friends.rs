@@ -241,6 +241,12 @@ pub(super) fn names(people: &[Person], placed: &[Placed]) -> Vec<Rect> {
     theirs.filter_map(|p| placed.get(p.plate)).map(|on| on.rect).filter(Rect::is_positive).collect()
 }
 
+/// Where they and their names are, for what must not lie on them.
+pub(super) fn kept_clear(people: &[Person], placed: &[Placed]) -> Vec<Rect> {
+    let bodies = people.iter().filter_map(|p| p.body);
+    placed.iter().map(|on| on.rect).chain(bodies).filter(Rect::is_positive).collect()
+}
+
 /// Marks, and with `clicks` the clicks and what pointing tells. Returns the key
 /// of whoever was clicked.
 pub(super) fn after(ui: &mut egui::Ui, people: Vec<Person>, places: &[lineup::Place], placed: &[Placed], clicks: bool) -> Option<String> {

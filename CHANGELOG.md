@@ -41,6 +41,7 @@ Semantic Versioning.
 
 ### Fixed
 - A buddy's ribbon aura no longer ends in a straight edge beside its face.
+- On Home, what your buddy says no longer lies over a name, a sign or a face.
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
 - The sharp crack in Igloo 21's room sound and in the campfire on Home is gone. The rest of the fire sounds as it did.
 - The chips that burst out on a blackjack at Igloo 21 fly every way now, not in two clumps.
