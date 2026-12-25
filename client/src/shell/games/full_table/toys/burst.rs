@@ -11,13 +11,14 @@ const CHIPS: u32 = 30;
 /// cards glow this long.
 const LONG: f64 = 1.2;
 
-/// A number from 0 to 1 that is always the same for chip `i` and `k`.
+/// A number from 0 to 1 that is always the same for chip `i` and `k`. The
+/// shifts matter: without them one chip's numbers are a step from the last
+/// one's, and all of them fly as a clump.
 fn roll(i: u32, k: u32) -> f32 {
-    (i.wrapping_mul(2_654_435_761)
-        .wrapping_add(k.wrapping_mul(1_013_904_223))
-        .wrapping_mul(2_246_822_519)
-        >> 16) as f32
-        / 65_536.0
+    let n = i.wrapping_mul(2_654_435_761).wrapping_add(k.wrapping_mul(1_013_904_223)).wrapping_add(0x6D2B_79F5);
+    let n = (n ^ (n >> 16)).wrapping_mul(2_246_822_519);
+    let n = (n ^ (n >> 13)).wrapping_mul(3_266_489_917);
+    ((n ^ (n >> 16)) >> 16) as f32 / 65_536.0
 }
 
 pub(in crate::shell::games) fn burst(
@@ -88,5 +89,19 @@ mod tests {
     fn the_glow_rises_fast_and_goes_slowly() {
         assert_eq!((reach(0.0), reach(1.2), reach(5.0)), (0.0, 0.0, 0.0));
         assert!((reach(0.36) - 1.0).abs() < 1e-3 && reach(0.18) > 0.45 && reach(0.8) < reach(0.5));
+    }
+
+    /// They came out as two clumps in 0.130.0.
+    #[test]
+    fn the_chips_spray_out_every_way() {
+        for k in 1..=5 {
+            let rolls: Vec<f32> = (0..CHIPS).map(|i| roll(i, k)).collect();
+            for part in 0..4 {
+                let (from, to) = (part as f32 / 4.0, (part + 1) as f32 / 4.0);
+                assert!(rolls.iter().filter(|r| (from..to).contains(*r)).count() >= 3, "{k}: {rolls:?}");
+            }
+            let near = rolls.windows(2).filter(|w| (w[0] - w[1]).abs() < 0.03).count();
+            assert!(near < 8, "{k}: next chips are alike: {rolls:?}");
+        }
     }
 }
