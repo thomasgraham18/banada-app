@@ -582,10 +582,18 @@ impl Places {
         if self.crowd { apart.min((reach + 4.0) / f32::from(at.k)) } else { apart }
     }
 
-    /// Do these hands, however long, stay right of your stack's column, with
-    /// felt between the two?
+    /// How far right the solo stack's tall column reaches: beside the keys, and
+    /// over them. Two piles wide at the least, where the window leaves that.
+    pub fn tall_stack(&self) -> (f32, f32) {
+        let least = self.cx - self.rx + 8.0 + self.pick(130.0, 100.0);
+        let wide = (self.cx - self.pick(422.0, 264.0)).max(least);
+        (wide, (self.cx - self.pick(400.0, 308.0)).max(wide))
+    }
+
+    /// Do these hands, however long, stay right of that column, with felt
+    /// between the two?
     pub fn leaves_the_column(&self, hands: &[HandAt]) -> bool {
-        let edge = self.cx - self.pick(400.0, 308.0) + self.pick(16.0, 14.0);
+        let edge = self.tall_stack().1 + 14.0;
         hands.iter().all(|&at| self.hand_fan(at, 6).x0 > edge && self.hand_x(at) - self.r > edge)
     }
 

@@ -129,16 +129,14 @@ fn column(places: &Places) -> Walls {
     let foot = places.cy + places.ry - places.rim - 8.0;
     let top = places.yb + p(18.0, 14.0);
     let low = places.spot + p(14.0, 8.0);
-    // Two piles wide at the least, where the window leaves that beside the keys.
-    let wide = (places.cx - p(422.0, 264.0)).max(left + p(130.0, 100.0));
-    let high = (places.cx - p(400.0, 308.0)).max(left + p(130.0, 100.0));
+    let (wide, high) = places.tall_stack();
     let ring = places.ring(Place::Left);
     let mut off = vec![restack_room(places, pos2(left, top)), tray(places), Rect::from_center_size(ring, vec2(places.r, places.r) * 2.3)];
     off.extend(places.rack_buttons().map(|key| key.expand(4.0)));
     Walls {
         // (The top one first: Restack stands in its corner.)
-        parts: vec![Rect::from_min_max(pos2(left, top), pos2(high.max(wide), low)), Rect::from_min_max(pos2(left, low), pos2(wide, foot))],
-        tidy: high.max(wide),
+        parts: vec![Rect::from_min_max(pos2(left, top), pos2(high, low)), Rect::from_min_max(pos2(left, low), pos2(wide, foot))],
+        tidy: high,
         off,
         close: true,
         edge: edge(places),
