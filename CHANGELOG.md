@@ -64,6 +64,7 @@ Semantic Versioning.
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
 - The sharp crack in Igloo 21's room sound and in the campfire on Home is gone. The rest of the fire sounds as it did.
 - The chips that burst out on a blackjack at Igloo 21 fly every way now, not in two clumps.
+- Igloo 21 with friends: in a tall window, the cards of the friends beside you no longer lie over the next one's bet.
 - Igloo 21 with friends: the sign saying how it ended stands beside Mr. Walrus, no longer over your cards.
 - Igloo 21: on an odd bet, a blackjack, giving up and insurance pay the half chip too, instead of rounding it away. The friends' table still rounds down for now.
 - Igloo 21: your own chip stack stays on the felt round the table's curved corners.
