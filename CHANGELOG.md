@@ -11,6 +11,9 @@ Semantic Versioning.
 
 ### Added
 - **Chips you can't afford yet** at Igloo 21 are empty spots with a ring that fills as you get closer, and the chip drops in once it's yours. The Tactical set keeps them classified, with a black bar over the number.
+- **Your Discord profile tells on you:** it says which Banada game you're at, with a picture for each and a line from
+  Mr. Walrus about your streaks, your blackjacks and who's at the table. A Get Banada button sits under it. The
+  switch in Settings still turns it all off.
 
 ### Changed
 - **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.

@@ -255,8 +255,8 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
         Tab::Friends,
         group,
         "Show Banada",
-        "That you're in Banada, or which Minecraft pack you're playing and for how long.",
-        "While Discord is open on this PC, your profile can show that you're in Banada.",
+        "Which Banada game you're at and how it's going, or your Minecraft pack and for how long.",
+        "While Discord is open on this PC, your profile shows where you are in Banada, a line from Mr. Walrus and a Get Banada button.",
         "rich presence status discord",
     );
     for o in optins::offered().filter(|o| o.seen == Seen::OnDiscord) {

@@ -11,6 +11,7 @@ mod check_page;
 mod credits;
 mod home;
 mod optins_page;
+pub(crate) mod presence;
 pub(crate) mod pc_tools;
 mod player;
 mod settings;
@@ -175,6 +176,8 @@ pub struct App {
     past_help: History,
     /// What the player's Discord profile shows.
     discord: Discord,
+    /// What it says while the player is in Banada.
+    gossip: presence::Gossip,
     /// The game running on this PC, for Discord (opt-in).
     game_watch: GameWatch,
     /// The game hours counter, and their page.
@@ -335,6 +338,7 @@ impl App {
             pc_watch: Default::default(),
             past_help: Default::default(),
             discord: Default::default(),
+            gossip: Default::default(),
             game_watch: Default::default(),
             playtime: Default::default(),
             hours: Default::default(),
@@ -1136,12 +1140,17 @@ impl App {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())
         });
-        self.discord.show(discord_activity(shown, playing, self.game_watch.game(), !self.hidden, self.buddy_for_discord()));
+        let scene = self.games.discord_scene(self.page);
+        let (lines, again) = self.gossip.tell(scene, &self.games.igloo.get().stats, std::time::Instant::now());
+        if let Some(again) = again.filter(|_| shown) {
+            ctx.request_repaint_after(again);
+        }
+        self.discord.show(discord_activity(shown, playing, self.game_watch.game(), (!self.hidden).then_some(lines), self.buddy_for_discord()));
         if self.discord.has_shown() && !self.settings.get().discord_hint_shown {
             self.notes.push(
                 Level::Info,
                 "Your Discord profile shows Banada",
-                "Friends can see when you're in Banada or playing one of its packs. You can turn that off in Settings.",
+                "Friends can see what you're playing in Banada and how it's going. You can turn that off in Settings.",
             );
             self.settings.update(|s| s.discord_hint_shown = true);
         }
@@ -1157,7 +1166,7 @@ impl App {
         let b = buddy::of(settings).buddy;
         Some((
             format!("{}{}", discord::BUDDY_PICTURES, buddy_picture(&b)),
-            format!("{}, {}", settings.buddy.name, buddy::of(settings).animal()),
+            format!("{}, {} \u{b7} {}", settings.buddy.name, buddy::of(settings).animal(), standing_words(self.games.igloo.get().rank)),
         ))
     }
 
@@ -1860,14 +1869,24 @@ fn buddy_picture(b: &banada_core::buddy::Buddy) -> String {
     format!("{}-{}-{}.png", b.species.word(), b.glow.word(), b.accent.word())
 }
 
+/// The level or prestige, for the buddy's words on Discord.
+fn standing_words(rank: crate::games::levels::Rank) -> String {
+    match (rank.prestige, rank.master) {
+        (0, _) => format!("Level {}", rank.level),
+        (_, 0) => format!("Prestige {}, level {}", rank.prestige, rank.level),
+        (_, master) => format!("Master {master}"),
+    }
+}
+
 /// What the Discord profile says: Banada's pack being played, else another
-/// game on this PC (`game`, only there if the player opted in), else that
-/// Banada is open. The last isn't said while Banada only waits in the tray.
+/// game on this PC (`game`, only there if the player opted in), else where the
+/// player is in Banada (`here`). The last isn't said while Banada only waits
+/// in the tray.
 fn discord_activity(
     shown: bool,
     playing: Option<features::Playing>,
     game: Option<Game>,
-    open: bool,
+    here: Option<presence::Lines>,
     buddy: Option<(String, String)>,
 ) -> Option<discord::Activity> {
     if !shown {
@@ -1878,6 +1897,7 @@ fn discord_activity(
             details: format!("Playing {}", game.name),
             state: game.detail,
             since: Some(game.since),
+            art: Default::default(),
             buddy,
         }),
         None => match game {
@@ -1885,9 +1905,10 @@ fn discord_activity(
                 details: format!("Playing {}", game.name),
                 state: String::new(),
                 since: Some(game.since),
+                art: Default::default(),
                 buddy,
             }),
-            None => open.then(|| discord::Activity { details: "In the app".into(), state: String::new(), since: None, buddy }),
+            None => here.map(|here| discord::Activity { details: here.details, state: here.state, since: None, art: here.art, buddy }),
         },
     }
 }
@@ -2300,7 +2321,8 @@ mod tests {
     fn discord_shows_the_pack_first_then_another_game() {
         let pack = || Some(features::Playing { name: "The Pack".into(), detail: "Minecraft 26.4".into(), since: 5 });
         let other = || Some(Game { name: "Valheim".into(), since: 9 });
-        let says = |shown, pack, game, open| discord_activity(shown, pack, game, open, None).map(|a| (a.details, a.since));
+        let here = |open: bool| open.then(|| presence::Lines { details: "In the app".into(), state: "Looking very busy.".into(), art: Default::default() });
+        let says = |shown, pack, game, open| discord_activity(shown, pack, game, here(open), None).map(|a| (a.details, a.since));
         assert_eq!(says(true, pack(), None, true), Some(("Playing The Pack".into(), Some(5))));
         // Playing with Banada in the tray still counts; just sitting there doesn't.
         assert_eq!(says(true, pack(), None, false), Some(("Playing The Pack".into(), Some(5))));
@@ -2312,7 +2334,7 @@ mod tests {
         assert_eq!(says(true, pack(), other(), true), Some(("Playing The Pack".into(), Some(5))));
         assert_eq!(says(false, pack(), other(), true), None);
         let corner = Some(("https://example.com/b.png".to_owned(), "Biscuit".to_owned()));
-        let shown = discord_activity(true, None, other(), false, corner.clone()).unwrap();
+        let shown = discord_activity(true, None, other(), None, corner.clone()).unwrap();
         assert_eq!(shown.buddy, corner);
     }
 
