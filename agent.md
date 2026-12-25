@@ -447,8 +447,8 @@ updates run for real: in the server folder, `start-seconds` slows a start, and a
   made-up site (it also puts the held shells in the igloo, and seats two friends for Home's line).
 - `chess <new|picked|check|promote|capture|won|clocks>`: a table against the first friend's buddy, set up in that
   position (`clocks`: with the friends' live clocks). Squares are clickable by name, as "e2, White pawn".
-- `poker <new|turn|showdown|won|lost|locked|lesson [1-5]>`: Igloo Hold'em solo (`lesson`: the first-time explanation at that step).
-- `holdem <empty|seated|shells|turn|raise|waiting|runout|choosing|showdown|over|late|full|away|off|live>`: the Hold'em friends'
+- `poker <new|turn|showdown|won|lost|folded|allin|locked|lesson [1-5]>`: Igloo Hold'em solo (`lesson`: the first-time explanation at that step).
+- `holdem <empty|seated|shells|turn|raise|waiting|runout|choosing|showdown|over|late|full|away|off|six|live>`: the Hold'em friends'
   table against a made-up site (with the held shells, two friends for Home's line and one holding the Lucky Tusk); `live` goes
   back to the real one.
 - `board <walrus|icefall|under-the-ice|whiteout|cold-bluff|snow-doodle>`: a game room board against buddies, also a held one. `board whiteout <start|two|six|storm|last|drawn|many|over>`: Whiteout at a set moment.

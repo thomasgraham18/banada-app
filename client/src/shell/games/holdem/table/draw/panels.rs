@@ -38,7 +38,7 @@ impl Table {
     pub(super) fn picker(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input) -> Option<Pressed> {
         let (names, ready) = input.picker?;
         let key = places.ask();
-        let (w, h, g) = (places.pick(110.0, 96.0), places.pick(32.0, 27.0), places.pick(6.0, 4.0));
+        let (w, h, g) = (places.pick(132.0, 118.0), places.pick(32.0, 27.0), places.pick(6.0, 4.0));
         let at = pos2(key.left(), key.bottom() + g);
         let rows = names.len().div_ceil(3) as f32;
         let panel = places.area(Rect::from_min_size(at, vec2(3.0 * w + 4.0 * g, rows * (h + g) + g)));

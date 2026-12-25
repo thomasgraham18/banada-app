@@ -253,7 +253,7 @@ fn solo_rules(save: &IglooSave) -> Vec<(String, String)> {
 
 /// The states `do poker` knows.
 #[cfg(feature = "ui-testing")]
-pub const STATES: [&str; 7] = ["new", "turn", "showdown", "won", "lost", "locked", "lesson"];
+pub const STATES: [&str; 9] = ["new", "turn", "showdown", "won", "lost", "locked", "lesson", "folded", "allin"];
 
 /// The page under the top row, where no table is being played on: it grows
 /// with the window, and scrolls.

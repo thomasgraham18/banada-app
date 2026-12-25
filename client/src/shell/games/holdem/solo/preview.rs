@@ -39,7 +39,7 @@ pub fn set_up(state: &str, igloo: &mut Igloo, settings: &mut SettingsStore, frie
 #[cfg(any(debug_assertions, feature = "ui-testing"))]
 fn preview_game(state: &str, seed: u64, mut seats: Vec<Option<Pal>>) -> Option<Solo> {
     let duel = state == "won" || state == "lost";
-    if !matches!(state, "turn" | "showdown") && !duel {
+    if !matches!(state, "turn" | "showdown" | "folded" | "allin") && !duel {
         return None;
     }
     let mut solo = Solo::start(seed, std::mem::take(&mut seats));
@@ -65,7 +65,24 @@ fn preview_game(state: &str, seed: u64, mut seats: Vec<Option<Pal>>) -> Option<S
         let hand = game.hand()?;
         let Some(seat) = hand.turn() else { break };
         let legal = hand.legal(seat);
-        if state == "turn" && !hand.board().is_empty() {
+        // All in before the flop, and one of them calls: the rest of the board
+        // is still to come.
+        if state == "allin" && seat == ME {
+            solo.play(&mut game, seat, Move::Raise { to: legal.raise?.1 });
+            let mut called = false;
+            while let Some(other) = game.hand().and_then(|h| h.turn()) {
+                let mv = if called { Move::Fold } else { Move::Call };
+                called = true;
+                if !solo.play(&mut game, other, mv) {
+                    return None;
+                }
+            }
+            return game.hand()?.waiting_for_street().then_some(solo);
+        }
+        if state == "folded" && seat == ME && !hand.board().is_empty() {
+            return (solo.play(&mut game, seat, Move::Fold) && game.hand()?.turn().is_some()).then_some(solo);
+        }
+        if matches!(state, "turn" | "folded") && !hand.board().is_empty() {
             if seat == ME {
                 return (hand.bet() > 0 && legal.raise.is_some()).then_some(solo);
             }
