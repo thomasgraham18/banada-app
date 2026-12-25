@@ -9,6 +9,7 @@ Semantic Versioning.
 
 ### Changed
 - **The simple first screen looks new:** a little neon block world stands beside the button and builds itself while Minecraft downloads. Drag it to turn it, click a block to make it hop. Somebody is still stuck in the ice.
+- Igloo 21: the Rules list the keys at the solo and friends' tables.
 
 ## [0.130.0] - 2026-12-24
 
