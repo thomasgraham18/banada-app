@@ -215,8 +215,9 @@ impl Places {
             mine_w: own.cw,
             act: own.lo,
             wal: p(0.56, 0.36),
-            // The drawing places the box's corner; this is its foot.
-            shoe: pos2(cx + q(202.0, 126.0, 120.0) + p(59.0, 32.0), yb - p(48.0, 24.0) + p(45.0, 25.0)),
+            // Its foot. Higher than in the drawing, where a shared card that
+            // rises touched it.
+            shoe: pos2(cx + q(261.0, 158.0, 152.0), yb - p(15.0, 7.0)),
             purse: pos2(vw - p(170.0, 110.0), p(60.0, 36.0)),
             shoeless: false,
             long: true,
@@ -422,6 +423,11 @@ impl Places {
         Rect::from_min_size(pos2(left + k as f32 * (own.bw + own.bgap), own.board), vec2(own.bw, own.bw * 1.4))
     }
 
+    /// How far a shared card that counts rises out of the row.
+    pub fn board_rise(&self) -> f32 {
+        self.pick(8.0, 5.0)
+    }
+
     /// Your card 0 or 1.
     pub fn my_card(&self, c: usize) -> Rect {
         let own = self.own();
@@ -539,7 +545,8 @@ impl Places {
         // stand a little above them.
         let low = own.lo - p(8.0, 7.0);
         let (from, high) = if own.tall { (places.rack - 52.0, 96.0) } else { (places.makes().y + p(14.0, 11.0), p(112.0, 86.0)) };
-        let middle = (from + low) / 2.0;
+        // A little nearer to the keys: the pill has its own outline.
+        let middle = from + high / 2.0 + (low - from - high) * if own.tall { 0.5 } else { 0.68 };
         let cx = places.cx + if own.tall { 186.0 } else { p(430.0, 312.0) };
         let me = picture(pos2(cx, 0.0), p(104.0, 68.0));
         let left = places.cx - if own.tall { places.rx - 12.0 } else { p(356.0, 236.0) };

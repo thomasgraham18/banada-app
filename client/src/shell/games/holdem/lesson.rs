@@ -1,16 +1,16 @@
 //! The first-time explanation: five steps at the table itself, with a made-up
-//! hand drawn by the table's own code. What a step is about is lit and the
+//! hand drawn by the table's own code. What a step is about is bright and the
 //! rest is dimmed, and the player's buddy says what it is. Nothing here
 //! touches a game or the save: the page hears only that it has been read.
 
 use banada_ui::decks::Look;
-use std::time::Duration;
+use std::{ops::Range, time::Duration};
 
 use banada_core::{
     buddy::{Buddy, Glow, Species, Temper},
     holdem::{Card, Legal, Mine, Move, Spot, Street, TableView, SEATS},
 };
-use eframe::egui::text::{LayoutJob, TextFormat};
+use eframe::egui::{text::{LayoutJob, TextFormat}, layers::ShapeIdx, Shape};
 
 use super::{
     super::{
@@ -141,52 +141,53 @@ fn area(places: &Places, part: Part) -> Rect {
         Part::Hands => places.hands_key(),
         Part::Chips => places.your_ring_box().union(Rect::from_center_size(places.my_chips() + vec2(0.0, p(11.0, 8.0)), vec2(p(116.0, 84.0), p(26.0, 18.0)))),
         Part::Stack => {
-            // Under "Restack", as far as it is yours all the way down.
+            // Past the middle of "Restack", as far as it is yours all the way down.
             let mut all = places.poker.map_or(Rect::NOTHING, |own| own.felt.into_iter().skip(1).flatten().fold(own.felt[0].unwrap_or(Rect::NOTHING), |all, r| if own.tall { all.union(r) } else { r }));
-            all.min.y += p(76.0, 52.0);
+            all.min.y += p(25.0, 19.5);
             all
         }
         Part::Key(i) => places.move_keys()[i],
     }
 }
 
-/// The dark over the table, with soft-edged holes where `lights` are (on the
-/// screen, each this bright).
-fn dark(painter: &Painter, page: Rect, lights: &[(Rect, f32)], soft: f32) {
-    // Lines through every edge, so that a hole is as sharp as it should be
-    // however large the window.
-    let lines = |low: f32, high: f32, edges: &dyn Fn(Rect) -> [f32; 2]| {
-        let mut at = vec![low, high];
-        for (rect, _) in lights {
-            let [a, b] = edges(*rect);
-            at.extend((0..=6).flat_map(|k| [a - soft * k as f32 / 6.0, b + soft * k as f32 / 6.0]));
-        }
-        at.retain(|x| (low..=high).contains(x));
-        at.sort_by(f32::total_cmp);
-        at.dedup_by(|a, b| (*a - *b).abs() < 0.5);
-        at
+/// Darken `painted`, all but the things that lie where `lights` are (on the screen, each this bright). The felt round
+/// them stays as dark as the rest, so a light has no edge to see. `soft`: how
+/// far past its light a thing may reach. A card on its way (`Table::dealt_to`)
+/// is as bright as where it goes.
+fn dark(painter: &Painter, table: &Table, painted: Range<ShapeIdx>, lights: &[(Rect, f32)], soft: f32) {
+    let keep = |shape: &Shape, to: Option<Pos2>| {
+        let own = shape.visual_bounding_rect();
+        // Two lights over one thing: the brighter counts.
+        let light = lights.iter().filter(|(rect, _)| match to {
+            Some(to) => rect.contains(to),
+            None => rect.expand(soft).contains_rect(own) && rect.contains(own.center()),
+        });
+        1.0 - DARK * (1.0 - light.fold(0.0, |most: f32, l| most.max(l.1)))
     };
-    let xs = lines(page.left(), page.right(), &|r| [r.left(), r.right()]);
-    let ys = lines(page.top(), page.bottom(), &|r| [r.top(), r.bottom()]);
-    let mut mesh = egui::Mesh::default();
-    let across = xs.len() as u32;
-    for (j, &y) in ys.iter().enumerate() {
-        for (i, &x) in xs.iter().enumerate() {
-            // Two lights beside each other run into one.
-            let left = lights.iter().map(|&(rect, bright)| {
-                let far = (rect.distance_to_pos(pos2(x, y)) / soft).min(1.0);
-                1.0 - bright * (1.0 - far * far * (3.0 - 2.0 * far))
-            });
-            let left: f32 = left.product();
-            mesh.colored_vertex(pos2(x, y), Color32::from_rgb(2, 3, 15).gamma_multiply(DARK * left));
-            if i > 0 && j > 0 {
-                let at = j as u32 * across + i as u32;
-                mesh.add_triangle(at, at - 1, at - across);
-                mesh.add_triangle(at - 1, at - across, at - across - 1);
-            }
+    let layer = painter.layer_id();
+    painter.ctx().graphics_mut(|g| {
+        for i in painted.start.0..painted.end.0 {
+            let to = table.dealt_to(i);
+            g.entry(layer).mutate_shape(ShapeIdx(i), |s| dim(&mut s.shape, &|shape| keep(shape, to)));
         }
+    });
+}
+
+/// Each thing in `shape` as bright as `keep` says.
+fn dim(shape: &mut Shape, keep: &impl Fn(&Shape) -> f32) {
+    if let Shape::Vec(all) = shape {
+        all.iter_mut().for_each(|s| dim(s, keep));
+        return;
     }
-    painter.add(mesh);
+    let bright = keep(shape);
+    if bright < 1.0 {
+        let part = move |c: u8| (f32::from(c) * bright).round() as u8;
+        egui::epaint::shape_transform::adjust_colors(shape, move |c| {
+            if *c != Color32::PLACEHOLDER {
+                *c = Color32::from_rgba_premultiplied(part(c.r()), part(c.g()), part(c.b()), c.a());
+            }
+        });
+    }
 }
 
 /// The table as the made-up hand has it at `step`.
@@ -275,6 +276,9 @@ impl Lesson {
             card_look: look,
             lesson: true,
         };
+        // What lies behind the table is dark too.
+        ui.painter().rect_filled(ui.max_rect(), 0.0, Color32::from_rgb(2, 3, 15).gamma_multiply(DARK));
+        let from = ui.painter().add(Shape::Noop);
         if let Some(Pressed::Move(pressed)) = self.table.draw(ui, &places, &input) {
             let which = match pressed {
                 Move::Fold => 0,
@@ -290,7 +294,11 @@ impl Lesson {
             let bright = ui.ctx().animate_bool_with_time(egui::Id::unique(("holdem-lesson", i)), lit(part, self.step, tried), secs);
             (bright > 0.0).then(|| (places.area(area(&places, part)).expand(places.len(places.pick(4.0, 2.5))), bright))
         }).collect();
-        dark(ui.painter(), ui.max_rect(), &lights, places.len(places.pick(58.0, 38.0)));
+        let end = ui.painter().add(Shape::Noop);
+        // The wall, Mr. Walrus and his card box are never what a step is about,
+        // though a buddy may stand close to them.
+        dark(ui.painter(), &self.table, from..self.table.ground(), &[], 0.0);
+        dark(ui.painter(), &self.table, self.table.ground()..end, &lights, places.len(places.pick(24.0, 16.0)));
         self.teacher(ui, &places, &teach, buddy, name, moves, time)
     }
 
