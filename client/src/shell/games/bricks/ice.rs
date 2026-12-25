@@ -24,6 +24,7 @@ mod sim;
 #[cfg(test)]
 mod tests;
 mod tidy;
+mod melt;
 mod toys;
 mod world;
 

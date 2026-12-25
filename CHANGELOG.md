@@ -10,6 +10,7 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **Brick by Brick:** when the ice is full, a loose brick you can't see melts first, not one you just knocked out by the pointer.
 - **Buddy names**: more unkind words are turned down.
 - **This PC**: a chosen app shows a real tick.
 - In very tall, narrow windows your chip stack stands up the left, not along the bottom.
