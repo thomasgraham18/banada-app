@@ -799,9 +799,11 @@ impl Places {
 
     /// The tip button.
     pub fn tip(&self) -> Rect {
-        let off = if self.poker.is_some() { self.pick(212.0, 144.0) } else { self.pick(208.0, 134.0) };
-        let c = pos2(self.cx - off, self.yb - self.pick(36.0, 27.0));
-        Rect::from_center_size(c, self.pick(vec2(66.0, 36.0), vec2(54.0, 28.0)))
+        let off: f32 = if self.poker.is_some() { self.pick(212.0, 144.0) } else { self.pick(208.0, 134.0) };
+        let size = self.pick(vec2(66.0, 36.0), vec2(54.0, 28.0));
+        // Clear of the doorway's frame, wherever the arch is that wide.
+        let off = off.max(self.arch + self.pick(24.0, 15.0) + size.x / 2.0 + self.pick(10.0, 8.0));
+        Rect::from_center_size(pos2(self.cx - off, self.yb - self.pick(36.0, 27.0)), size)
     }
 
     /// Where a chip of the rack dragged onto the Walrus tips him.

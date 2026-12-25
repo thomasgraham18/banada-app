@@ -10,6 +10,9 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- Playing Igloo 21 by the book now says what it paid, quietly under your shells.
+- Your chip stack no longer turns all one colour at some purse sizes.
+- At Igloo 21 the Tip button keeps clear of Mr. Walrus's doorway, and your chips keep off the used cards' spot.
 - At Igloo 21's friends' table the React key keeps clear of the other keys, friends' names sit under their buddies' paws, and a split of yours no longer hides a friend's total.
 - Igloo 21 in a tall window keeps a big stack on your left: smaller chips and many more piles, among friends along the top of the felt too.
 - **Twelve new name tag frames** in the Snow Market, such as Tactical, Night Ops and Night Drive. Point at one and your buddy's sign wears it.

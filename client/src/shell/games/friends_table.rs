@@ -468,6 +468,11 @@ impl FriendsTable {
         if let Some(purse) = top::purse_place(ui) {
             places.purse = ((purse.center() - rect.min) / places.s).to_pos2();
         }
+        // The book's little pay for this round, as it comes in.
+        let (round, paid) = desk.igloo.get().by_book.seat;
+        if round == answer.round {
+            full_table::labels::by_book(ui, &places, paid);
+        }
         self.anim.begin(time, desk.moves);
         self.anim.clearing(bare);
         self.anim.scene.look = desk.card_look();

@@ -3,6 +3,7 @@
 //! results.
 
 use banada_core::blackjack::{self as rules, Card};
+use banada_core::shells::Shells;
 use banada_ui as kit;
 use eframe::egui::{self, epaint::Shadow, pos2, text::LayoutJob, vec2, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
@@ -119,6 +120,20 @@ pub(in crate::shell::games) fn badge_x(places: &Places, fan: &Fan, wide: f32) ->
 
 /// How much of a card's width its corner rank takes ("10" the widest).
 pub(in crate::shell::games) const RANK: f32 = 0.6;
+
+/// What playing by the book just paid, said quietly under the purse, so that
+/// a purse that goes up after a lost hand says why.
+pub(in crate::shell::games) fn by_book(ui: &egui::Ui, places: &Places, paid: Shells) {
+    let Some(purse) = top::purse_place(ui).filter(|_| paid > Shells::ZERO) else { return };
+    let words = format!("+{} by the book", paid.short());
+    let font = kit::mono_bold(places.label(places.pick(12.0, 11.0)));
+    let color = kit::pal::mint().gamma_multiply(0.8);
+    let painter = ui.painter();
+    let galley = painter.layout_no_wrap(words.clone(), font, color);
+    let area = Rect::from_min_size(pos2(purse.right() - galley.size().x, purse.bottom() + places.len(2.0)), galley.size());
+    painter.galley(area.min, galley, color);
+    top::named(ui, area, &words);
+}
 
 /// A small tag under a hand, its middle at `c` (units): "Win", "insured 25".
 pub(in crate::shell::games) fn tag(ui: &egui::Ui, places: &Places, c: Pos2, words: &str, tone: Tone) {
