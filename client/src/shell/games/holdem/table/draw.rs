@@ -237,6 +237,8 @@ pub struct Table {
     dealt: Vec<(Range<egui::layers::ShapeIdx>, Pos2)>,
     /// Who says what in this frame, and until when (`None`: you).
     chats: Vec<(Option<usize>, String, f64)>,
+    /// Where each of them was put, and on what table: it stays there.
+    chat_boxes: Vec<(Option<usize>, f64, Places, Rect)>,
     /// Every face painted this frame, and whose chair it is.
     #[cfg(test)]
     pub faces: Vec<(usize, banada_core::holdem::Card)>,
@@ -245,7 +247,7 @@ pub struct Table {
 impl Default for Table {
     /// Shows what is there at once: a visit, a game taken up again.
     fn default() -> Table {
-        Table { scene: Default::default(), show: Show::default(), raise: Raise::default(), pending: Vec::new(), clears: f64::NEG_INFINITY, building: Vec::new(), ghosts: Vec::new(), list: false, game: 0, settle: true, cheered: 0, ground: egui::layers::ShapeIdx(0), dealt: Vec::new(), chats: Vec::new(), #[cfg(test)] faces: Vec::new() }
+        Table { scene: Default::default(), show: Show::default(), raise: Raise::default(), pending: Vec::new(), clears: f64::NEG_INFINITY, building: Vec::new(), ghosts: Vec::new(), list: false, game: 0, settle: true, cheered: 0, ground: egui::layers::ShapeIdx(0), dealt: Vec::new(), chats: Vec::new(), chat_boxes: Vec::new(), #[cfg(test)] faces: Vec::new() }
     }
 }
 

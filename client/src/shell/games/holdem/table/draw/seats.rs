@@ -127,12 +127,18 @@ impl Table {
 
     /// What everybody says, over the fire on your chips.
     pub(super) fn chatter(&mut self, ui: &egui::Ui, places: &Places) {
-        for (at, words, until) in std::mem::take(&mut self.chats) {
-            let (mid, above, sides) = match at {
-                Some(at) => (places.poker_seat(at).chat, places.poker_seat(at).above, places.chat_sides(at)),
-                None => (places.my_words().0, false, places.my_words().1),
-            };
-            labels::chat_bubble(ui, places, &mut self.scene, mid, above, sides, &words);
+        let mut chats = std::mem::take(&mut self.chats);
+        // Yours has one place only, so the others keep clear of it.
+        chats.sort_by_key(|c| c.0.is_some());
+        self.chat_boxes.retain(|b| b.2 == *places && chats.iter().any(|c| (c.0, c.2) == (b.0, b.1)));
+        for (at, words, until) in chats {
+            let put = self.chat_boxes.iter().find(|b| (b.0, b.1) == (at, until)).map(|b| b.3).unwrap_or_else(|| {
+                let others: Vec<Rect> = self.chat_boxes.iter().map(|b| b.3).collect();
+                let put = places.chat_box(at, &labels::chat_sizes(ui, places, &words), &others);
+                self.chat_boxes.push((at, until, *places, put));
+                put
+            });
+            labels::chat_bubble(ui, places, &mut self.scene, put, &words);
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((until - self.scene.now()).max(0.0)));
         }
     }

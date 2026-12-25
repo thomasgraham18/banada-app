@@ -99,6 +99,7 @@ Semantic Versioning.
 - Hold'em's fire goes quiet when you leave a big win, and its Fair games link opens Hold'em's page.
 - A buddy can be called Cummings or Peniston.
 - At Igloo Hold'em, your own buddy, a friend's buddy at the solo table and the names of the month's winners open their player card too, and the game waits while you read one.
+- At Igloo Hold'em, what a buddy says no longer covers the dealer's button, a bet or anyone's cards, in any window.
 - A big win's rings of light and flying chips stay on the felt at Igloo Hold'em, and run under the cards and buddies. At Igloo 21 the rings stay on the felt too.
 - The first-start questions and every block of ice are drawn in neon blocks, no more old sticker art.
 - The first-start questions and the three blocks of ice stand in the middle and grow with a big window.
