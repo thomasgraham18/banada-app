@@ -22,7 +22,6 @@ const GROUND_HEX: &str = "#070b1f";
 const CY: &str = "#7ff0ff";
 const CO: &str = "#ff8a7a";
 const MI: &str = "#5ef2c2";
-const AM: &str = "#ffb36b";
 const VI: &str = "#b49cff";
 const WW: &str = "#fff3e0";
 
@@ -297,7 +296,8 @@ pub fn paint_buddy(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: 
     paint_body(painter, d, foot, size, pose, None);
 }
 
-fn square(foot: Pos2, size: f32) -> Rect {
+/// Where one of `size` is drawn, its drawing's lower edge at `foot`.
+pub fn square(foot: Pos2, size: f32) -> Rect {
     Rect::from_min_size(pos2(foot.x - size / 2.0, foot.y - size), Vec2::splat(size))
 }
 
@@ -544,35 +544,10 @@ fn bear(ground: &str) -> String {
     )
 }
 
-/// The parcel it carries while an update waits (40 x 40): solid, like the
-/// stickers it stands among, so it reads as a box and not as a missing picture.
-pub fn paint_parcel(painter: &Painter, rect: Rect) {
-    const BOX: &str = "M4 14 H36 V20 H34 V36 H6 V20 H4 Z";
-    const BOW: &str = "M20 14 C14 3 6 4 8 9 C9 13 15 14 20 14 C25 14 31 13 32 9 C34 4 26 3 20 14 Z";
-    sprite::paint(painter, "parcel", [0.0, 0.0, 40.0, 40.0], 16.0, rect, Pose::default(), |f| {
-        let edge = f.glow(4.0, crate::pal::amber(), &format!(r##"<g stroke="{AM}" stroke-width="6" stroke-linejoin="round" fill="{AM}"><path d="{BOX}"/><path d="{BOW}"/></g>"##));
-        format!(r##"{edge}<g stroke="{GROUND_HEX}" stroke-width="1.6" stroke-linejoin="round"><rect x="6" y="19" width="28" height="17" fill="#c98a54"/><rect x="4" y="14" width="32" height="6" fill="#e3ab74"/><path d="M17 14 H23 V36 H17 Z" fill="{CO}"/><path d="{BOW}" fill="{CO}"/></g>"##)
-    });
-}
-
 /// The wrapped parcel by the door on Home, for Banada Wrapped.
 pub fn paint_gift(painter: &Painter, rect: Rect) {
     sprite::paint(painter, "gift", [0.0, 0.0, 60.0, 60.0], 20.0, rect, Pose::default(), |f| {
         f.glow(5.0, crate::pal::coral(), &format!(r##"<g fill="{GROUND_HEX}" stroke="{CO}" stroke-width="2.2" stroke-linejoin="round"><rect x="7" y="20" width="46" height="36"/><path d="M30 20 V56 M7 36 H53"/><path d="M30 20 Q17 2 11 14 Q15 22 30 20 Q45 22 49 14 Q43 2 30 20"/></g>"##))
-    });
-}
-
-/// The round "Founding friend, winter 2026" stamp, the same for everyone.
-pub fn paint_stamp(painter: &Painter, rect: Rect) {
-    sprite::paint(painter, "founding", [0.0, 0.0, 170.0, 170.0], 14.0, rect, Pose::default(), |f| {
-        f.glow(4.0, crate::pal::amber(), &format!(r##"<g fill="none" stroke="{AM}" stroke-width="2"><circle cx="85" cy="85" r="78"/><circle cx="85" cy="85" r="49" stroke-dasharray="3 5"/><path d="M61 101 Q61 62 85 62 Q109 62 109 101 Z M78 101 V91 Q78 84 85 84 Q92 84 92 91 V101 M55 101 H115"/></g><path id="top" d="M22 85 A63 63 0 0 1 148 85" fill="none"/><path id="bottom" d="M13 85 A72 72 0 0 0 157 85" fill="none"/><g font-family="DM Mono" font-size="12" letter-spacing="2.5" fill="{AM}" text-anchor="middle"><text><textPath href="#top" startOffset="50%">FOUNDING FRIEND</textPath></text><text><textPath href="#bottom" startOffset="50%">WINTER 2026</textPath></text></g>"##))
-    });
-}
-
-/// The lantern it holds while the server sleeps (34 x 48).
-pub fn paint_lantern(painter: &Painter, rect: Rect) {
-    sprite::paint(painter, "lantern", [0.0, 0.0, 34.0, 48.0], 24.0, rect, Pose::default(), |f| {
-        f.glow(8.0, crate::pal::amber(), &format!(r##"<g fill="none" stroke="{AM}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 Q17 0 25 14"/><rect x="7" y="14" width="20" height="26"/><path d="M17 22 Q12 30 17 34 Q22 30 17 22"/><path d="M5 40 H29"/></g>"##))
     });
 }
 
@@ -609,30 +584,30 @@ pub fn paint_hat_shape(painter: &Painter, rect: Rect, hat: Hat, color: Color32) 
 /// Each achievement's picture, as the Collection's drawing has them.
 fn feat_sticker(feat: Feat) -> Sticker {
     match feat {
-        Feat::Unpacked => Sticker::Hut,
-        Feat::IceLegs => Sticker::SnowRun,
-        Feat::Marathon => Sticker::Bell,
-        Feat::GoneFishing => Sticker::Salmon,
-        Feat::Regular => Sticker::FlagAmber,
-        Feat::ParcelService => Sticker::PlaceDepot,
-        Feat::OpenDoor => Sticker::HatChef,
-        Feat::FullIgloo => Sticker::IglooAwake,
-        Feat::Wardrobe => Sticker::HatToque,
-        Feat::Furniture => Sticker::DeckChair,
-        Feat::Avalanche => Sticker::GreatSpruce,
-        Feat::OutVisiting => Sticker::Mailbox,
-        Feat::Handy => Sticker::Spyglass,
-        Feat::NightWatch => Sticker::SnowLantern,
-        Feat::WeatherReport => Sticker::VanePost,
-        Feat::ClearSkies => Sticker::Balloon,
-        Feat::DugOut => Sticker::Snowballs,
-        Feat::Lookout => Sticker::Lighthouse,
-        Feat::MendedNet => Sticker::FishRack,
-        Feat::CalmWinter => Sticker::Snowman,
-        Feat::DealtIn => Sticker::Igloo21,
-        Feat::CardShark => Sticker::Holdem,
-        Feat::StoneFace => Sticker::StoneStack,
-        Feat::NorthernLights => Sticker::AuroraScarf,
+        Feat::Unpacked => Sticker::FeatUnpacked,
+        Feat::IceLegs => Sticker::FeatIceLegs,
+        Feat::Marathon => Sticker::FeatMarathon,
+        Feat::GoneFishing => Sticker::FeatGoneFishing,
+        Feat::Regular => Sticker::FeatRegular,
+        Feat::ParcelService => Sticker::FeatParcelService,
+        Feat::OpenDoor => Sticker::FeatOpenDoor,
+        Feat::FullIgloo => Sticker::FeatFullIgloo,
+        Feat::Wardrobe => Sticker::FeatWardrobe,
+        Feat::Furniture => Sticker::FeatFurniture,
+        Feat::Avalanche => Sticker::FeatAvalanche,
+        Feat::OutVisiting => Sticker::FeatOutVisiting,
+        Feat::Handy => Sticker::FeatHandy,
+        Feat::NightWatch => Sticker::FeatNightWatch,
+        Feat::WeatherReport => Sticker::FeatWeatherReport,
+        Feat::ClearSkies => Sticker::FeatClearSkies,
+        Feat::DugOut => Sticker::FeatDugOut,
+        Feat::Lookout => Sticker::FeatLookout,
+        Feat::MendedNet => Sticker::FeatMendedNet,
+        Feat::CalmWinter => Sticker::FeatCalmWinter,
+        Feat::DealtIn => Sticker::FeatDealtIn,
+        Feat::CardShark => Sticker::FeatCardShark,
+        Feat::StoneFace => Sticker::FeatStoneFace,
+        Feat::NorthernLights => Sticker::FeatNorthernLights,
     }
 }
 

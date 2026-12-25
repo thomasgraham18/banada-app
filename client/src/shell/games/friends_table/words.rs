@@ -6,13 +6,13 @@ use super::*;
 /// A chair's cards as a round of the rules, for its words and sums.
 pub(super) fn round_of(chair: &Chair, answer: &Answer) -> Round {
     let bet = if chair.bet > 0 { chair.bet } else { chair.past_bet };
-    Round { stake: Stake::Shells(bet), dealer: answer.walrus.clone(), hands: chair.hands.clone(), asks: chair.asks, insured: chair.insured, sides: Vec::new() }
+    Round { stake: Stake::Shells(bet), dealer: answer.walrus.clone(), hands: chair.hands.clone(), asks: chair.asks, insured: chair.insured, sides: Vec::new(), half: chair.half }
 }
 
 /// What a bet would bring by the rules, if the hand ended so.
 pub(super) fn gain_if(bet: u32, doubled: bool, outcome: Outcome) -> i64 {
     let hand = Hand { cards: Vec::new(), doubled, done: true, outcome: Some(outcome) };
-    Round { stake: Stake::Shells(bet), dealer: Vec::new(), hands: vec![hand], asks: false, insured: 0, sides: Vec::new() }.gain().shells
+    Round { stake: Stake::Shells(bet), dealer: Vec::new(), hands: vec![hand], asks: false, insured: 0, sides: Vec::new(), half: false }.gain().shells
 }
 
 /// What comes back from a hand: its own stake and what it won, by the rules.

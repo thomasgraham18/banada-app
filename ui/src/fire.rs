@@ -159,8 +159,10 @@ void main() {
     vec2 from = (p + vec2(sway * 0.55, u_rise)) / u_size, e = vec2(0.8, 0.0) / u_size;
     float h = texture(u_heat, from).r * 0.72 + (texture(u_heat, from + e).r + texture(u_heat, from - e).r) * 0.14;
     float bite = 0.35 + 1.5 * pow(noise(vec2(p.x * 0.17, p.y * 0.075 + t * 4.2)), 1.6) + 0.35 * noise(vec2(p.x * 0.42, p.y * 0.2 + t * 8.0));
-    h = max(0.0, h - u_cool * bite);
-    float f = texture(u_mask, uv).g * u_feed, lick = 0.55 + 0.6 * noise(vec2(p.x * 0.2, p.y * 0.2 + t * 3.0));
+    vec4 m = texture(u_mask, uv);
+    // Near what it may not reach it cools quicker, so it ends in points.
+    h = max(0.0, h - u_cool * bite - u_rise * m.a * (0.5 + bite));
+    float f = m.g * u_feed, lick = 0.55 + 0.6 * noise(vec2(p.x * 0.2, p.y * 0.2 + t * 3.0));
     color = vec4(max(h, min(1.0, f * lick)), 0.0, 0.0, 1.0);
 }
 ";

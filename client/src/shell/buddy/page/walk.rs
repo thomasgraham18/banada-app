@@ -9,14 +9,14 @@ use banada_core::buddy::{Moment, Stage, DAY_POINTS};
 use banada_ui::{
     self as kit,
     buddy::Dressed,
-    fit::{self, Fit},
+    fit::Fit,
     format::thousands,
     sealed::{self, Signal},
     sprite::Pose,
     sticker::{self, Sticker},
     text, text_strong,
 };
-use eframe::egui::{self, pos2, Align, Sense, Shape, Stroke, Vec2};
+use eframe::egui::{self, pos2, Align, Sense, Vec2};
 
 use super::{super::*, alone, heading, Me};
 
@@ -76,12 +76,30 @@ pub(super) fn away(next: Stage, days: u32, points: u32) -> String {
     }
 }
 
-/// "The walk to elder", or where it has got to.
+/// "The walk to elder", or where it has got to: what its kind
+/// is called then, as under the stage itself.
 pub(super) fn walk_words(d: &Dressed) -> String {
     match d.stage.next() {
-        Some(next) => format!("The walk to {}", next.label().to_lowercase()),
+        Some(next) => {
+            let name = d.stage_name(next);
+            match name.split_once(' ') {
+                Some(("Elder", _)) => "The walk to elder".to_owned(),
+                // "a young Fenrir": only its first word is made small.
+                Some((age, kind)) => format!("The walk to a {} {kind}", age.to_lowercase()),
+                None => format!("The walk to {}", name.to_lowercase()),
+            }
+        }
         None => "All grown up".to_owned(),
     }
+}
+
+/// The room between two buddies on the line, their outlines too, in units.
+const APART: f32 = 16.0;
+
+/// How much smaller those on the line are, `each` apart, so that none touches
+/// the next: how far each reaches to its sides, and its size.
+pub(super) fn apart(all: &[((f32, f32), f32)], each: f32) -> f32 {
+    all.windows(2).map(|two| (each - APART) / (two[0].0 .1 * two[0].1 + two[1].0 .0 * two[1].1)).fold(1.0, f32::min)
 }
 
 /// A hover place over (x, y) units, `w` by `h`, that says `words`.
@@ -102,8 +120,8 @@ fn dot(fit: Fit, painter: &egui::Painter, x: f32, ground: f32, color: egui::Colo
 /// A name and a line under a mark on the line.
 #[allow(clippy::too_many_arguments)]
 fn caption(fit: Fit, painter: &egui::Painter, x: f32, ground: f32, width: f32, name: &str, under: &str, color: egui::Color32) {
-    fit.words(painter, x, ground + 36.0, Align::Center, text_strong, 21.0, 0.0, kit::pal::text(), width, name);
-    fit.words(painter, x, ground + 63.0, Align::Center, text, 17.0, 0.0, color, width, under);
+    fit.words(painter, x, ground + 39.0, Align::Center, text_strong, 24.0, 0.0, kit::pal::text(), width, name);
+    fit.words(painter, x, ground + 70.0, Align::Center, text, 20.0, 0.0, color, width, under);
 }
 
 /// The ages behind it, standing on the line from `x` over `width` units.
@@ -118,12 +136,15 @@ pub(super) fn behind(ui: &mut egui::Ui, fit: Fit, x: f32, width: f32, ground: f3
     let each = width / stages.len() as f32;
     // The hat it will wear once it can.
     let hat = me.save.wearing.filter(|h| me.save.hats.contains(h));
+    let then: Vec<Dressed> = stages.iter().map(|&stage| Dressed { stage, hat: hat.filter(|_| stage > Stage::Hatchling), night: false, ..me.dressed }).collect();
+    // Younger ones are smaller, and three have less room each.
+    let mut highs: Vec<f32> = (0..then.len()).map(|i| (tall * [0.82, 1.0, 1.0][i.min(2)]).min(each * 1.15)).collect();
+    let k = apart(&then.iter().zip(&highs).map(|(d, high)| (super::about::drawn_wide(d), *high)).collect::<Vec<_>>(), each);
+    highs.iter_mut().for_each(|high| *high *= k);
     for (i, &stage) in stages.iter().enumerate() {
-        let then = Dressed { stage, hat: hat.filter(|_| stage > Stage::Hatchling), night: false, ..me.dressed };
         let middle = x + each * (i as f32 + 0.5);
-        // Younger ones are smaller, and three have less room each.
-        let high = (tall * [0.82, 1.0, 1.0][i.min(2)]).min(each * 1.15);
-        alone(&painter, &then, fit.pos(middle, ground), fit.len(high), Pose::default());
+        let high = highs[i];
+        alone(&painter, &then[i], fit.pos(middle, ground), fit.len(high), Pose::default());
         dot(fit, &painter, middle, ground, kit::pal::mint());
         let under = match stage {
             Stage::Hatchling => "Day 1",
@@ -156,18 +177,13 @@ pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead,
     let next = d.stage.next();
     let amber = kit::pal::amber();
     if let Some(left) = next_moment(days, points) {
-        // Halfway to the next stage. A dark globe: something is in it.
+        // Halfway to the next stage. A dim globe: something is in it.
         let x = (from + to - next.map_or(0.0, |_| tall * 0.55)) / 2.0;
-        let foot = fit.pos(x, ground - 18.0);
-        fit::pool(&painter, foot - Vec2::new(0.0, fit.len(50.0)), fit.vec(62.0, 62.0), amber.gamma_multiply(0.35));
-        sticker::stand(&painter, foot, fit.len(100.0), Sticker::SnowGlobe, Pose { alpha: 0.25, ..Pose::default() });
-        fit.text(&painter, x, ground - 76.0, Align::Center, text_strong, 32.0, amber, "?");
-        let c = fit.pos(x, ground + 1.0);
-        let r = fit.len(13.0);
-        let corners = vec![c - Vec2::new(r, 0.0), c - Vec2::new(0.0, r), c + Vec2::new(r, 0.0), c + Vec2::new(0.0, r)];
-        painter.add(Shape::convex_polygon(corners, kit::look().ground, Stroke::new(fit.len(2.5).max(1.0), amber)));
-        fit.words(&painter, x, ground + 39.0, Align::Center, text_strong, 21.0, 0.0, amber, 180.0, &days_to_go(left));
-        fit.words(&painter, x, ground + 65.0, Align::Center, text, 17.0, 0.0, kit::pal::muted(), 180.0, "A surprise");
+        let foot = fit.pos(x, ground - 14.0);
+        sticker::stand(&painter, foot, fit.len(130.0), Sticker::KeepGlobe, Pose { alpha: 0.28, ..Pose::default() });
+        fit.text(&painter, x, ground - 74.0, Align::Center, text_strong, 40.0, amber, "?");
+        dot(fit, &painter, x, ground, amber);
+        caption(fit, &painter, x, ground, 190.0, &days_to_go(left), "A surprise", kit::pal::muted());
         told(ui, fit, (x, ground), (40.0, 40.0), "moment", "Something small, later.");
     }
 
@@ -188,7 +204,7 @@ pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead,
     let far = away(next, days, points);
     // Its words stay on the page.
     let middle = x.min(to - 90.0);
-    caption(fit, &painter, middle, ground, 2.0 * (to - middle), name, &far, amber);
+    caption(fit, &painter, middle, ground, 2.0 * (to - middle), name, &far, kit::pal::muted());
     told(ui, fit, (middle, ground + 50.0), (180.0, 56.0), "next-words", &format!("{name}, {}. {}", far.to_lowercase(), next.brings()));
 }
 

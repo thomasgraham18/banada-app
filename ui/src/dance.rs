@@ -20,6 +20,8 @@ pub struct Step {
     pub moves: Vec<(&'static str, Move)>,
     /// Turned on top of how it faces, radians.
     pub turn: f32,
+    /// What its face shows meanwhile, and a little after.
+    pub mood: Option<crate::model::Mood>,
 }
 
 #[derive(Default)]
@@ -270,7 +272,7 @@ fn pose(part: usize, t: f32, four: bool, reach: Reach) -> Step {
         lift += 4.8 * rear.sin();
     }
     p.joint("body").lift += lift;
-    Step { moves: p.0, turn }
+    Step { moves: p.0, turn, mood: None }
 }
 
 #[cfg(test)]

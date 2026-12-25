@@ -170,6 +170,20 @@ fn mittens_make_taps_half_as_strong_again_each_level() {
     assert_eq!(tap_power(&s, 3), sh(4 * 2 * 5 / 2));
 }
 
+/// With a baby buddy a tap is one shell, and half of that is lost in rounding.
+#[test]
+fn no_pair_of_mittens_does_nothing() {
+    for (stage, warm) in (0..4).flat_map(|s| [(s, false), (s, true)]) {
+        let mut s = IglooSave { shells: 1_000_000u32.into(), ..Default::default() };
+        s.bricks.warm_mittens = warm;
+        for _ in 0..TOOL_LEVELS {
+            let before = tap_power(&s, stage);
+            assert!(buy_tool(&mut s, Tool::Mittens));
+            assert!(tap_power(&s, stage) > before, "stage {stage}");
+        }
+    }
+}
+
 #[test]
 fn tool_prices_follow_the_village_and_the_ice_pick_lengthens_the_flurry() {
     let mut s = with_crew(Crew::Kiln, 10);

@@ -43,7 +43,8 @@ const ALL_INS: u64 = 30;
 const CHART_FROM: u64 = 10;
 /// The names of the same sizes for Plinko.
 const DROPS: [&str; 3] = ["100 drops", "10,000 drops", "1 million drops"];
-const SOURCE: &str = "https://github.com/thomasgraham18/banada-app/blob/main/core/src/";
+/// The files that deal, for anyone to read: `scripts/publish-github.ps1` copies them there.
+const SOURCE: &str = "https://github.com/thomasgraham18/banada-downloads/blob/main/dealing/";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 enum Game {

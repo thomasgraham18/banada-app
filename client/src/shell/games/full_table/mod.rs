@@ -24,6 +24,7 @@ pub(in crate::shell) mod keys;
 pub(super) mod labels;
 mod lock;
 mod motion;
+pub(super) mod poker;
 mod toys;
 pub(super) mod places;
 pub(super) mod rack;
@@ -57,6 +58,11 @@ pub(super) use why::Why;
 pub(super) use places::{Fan, HandAt, Move, Place, Places, Spot, Width};
 pub(super) use cards::Cover;
 pub(super) use toys::stack as play_stack;
+pub(super) use toys::felt as felt_toys;
+pub(super) use toys::poker_stack;
+
+/// What the rack's five chips are worth, in chips: the same at every table.
+pub(in crate::shell::games) const CHIPS: [u32; 5] = [5, 10, 25, 50, 100];
 
 /// The chips of a full rack. A screen with fewer says so in `Places::chips`.
 pub(super) const RACK: usize = 5;
@@ -141,10 +147,18 @@ pub(super) struct Scene {
     drag: Option<drag::Drag>,
     /// Your own stack, to play with.
     heap: toys::Heap,
+    /// The chips of poker's piles, as they were laid.
+    poker_laid: poker::Laid,
     /// Your bets in play, tossed.
     juggles: toys::Juggles,
     /// Blackjacks bursting into chips: where, and since when.
     bursts: Vec<(Spot, f64)>,
+    /// Knocks on the felt, pokes, a card's corner held, and when a chip was
+    /// last in the air.
+    knocks: toys::Knocks,
+    pokes: toys::Pokes,
+    grip: Option<toys::Grip>,
+    aloft: Option<f64>,
     /// Fire on your chips.
     pub auras: auras::Auras,
     faces: Vec<String>,
@@ -202,6 +216,11 @@ impl Scene {
         self.laid.clear();
     }
 
+    /// Is a chip in the air, off your stack or your bet?
+    fn chips_up(&self) -> bool {
+        !self.heap.air.is_empty() || self.juggles.up()
+    }
+
     /// Something big lands `after` seconds from now: a tiny freeze and a shake.
     pub fn blow(&mut self, after: f64, blow: Blow) {
         if self.moves {
@@ -245,7 +264,7 @@ impl Scene {
 
     /// Is anything on its way? (Mr. Walrus's breathing aside.)
     pub fn moving(&self) -> bool {
-        self.motion.moving() || self.flights.moving(self.now) || self.sweep.moving(self.now) || !self.bursts.is_empty() || self.number_moving()
+        self.motion.moving() || self.flights.moving(self.now) || self.sweep.moving(self.now) || !self.bursts.is_empty() || self.knocks.moving() || self.number_moving()
     }
 
     /// Mr. Walrus begins a move, from its start even if he is in one.
@@ -273,6 +292,11 @@ impl Scene {
     /// The discard pile, `gone` cards out of the shoe and off the table.
     pub fn discards(&self, painter: &Painter, places: &Places, gone: usize) {
         sweep::pile(painter, places, &self.look, gone.saturating_sub(self.sweep.flying(self.now)));
+    }
+
+    /// Are cards still on their way to the discard pile?
+    pub fn sweeping(&self) -> bool {
+        self.sweep.moving(self.now)
     }
 
     /// How many cards the last sweep took.
@@ -304,14 +328,33 @@ impl Scene {
         }
         let painter = ui.painter();
         let size = places.font(places.pick(14.0, 12.0));
-        let text = painter.layout_no_wrap(words.clone(), kit::mono_bold(size), ink::TEXT);
+        // Poker's ring has cards, a bet and keys close round it: there it says
+        // so on two short lines, in a tall window above your cards.
+        let short = match words.match_indices(' ').map(|(i, _)| i).min_by_key(|&i| i.abs_diff(words.len() / 2)) {
+            Some(i) if places.poker.is_some() => format!("{}\n{}", &words[..i], &words[i + 1..]),
+            _ => words.clone(),
+        };
+        let mut job = egui::text::LayoutJob::simple(short, kit::mono_bold(size), ink::TEXT, f32::INFINITY);
+        job.halign = egui::Align::Center;
+        let text = painter.layout_job(job);
         let pad = vec2(places.len(12.0), places.len(7.0));
-        let over = places.at(places.spot_at(*at)) - vec2(0.0, places.len(places.r * 1.25));
         let half = text.size() / 2.0 + pad;
-        let x = over.x.clamp(places.rect.left() + half.x, (places.rect.right() - half.x).max(places.rect.left() + half.x));
+        let mut over = places.at(places.spot_at(*at)) - vec2(0.0, places.len(places.r * 1.25));
+        let mut right = places.rect.right();
+        if let Some(poker) = places.poker {
+            let (cards, gap) = (places.my_card(0).union(places.my_card(1)), places.len(10.0));
+            let top = places.at(cards.center_top());
+            if poker.tall {
+                over = egui::pos2(top.x, top.y - gap - half.y);
+            } else {
+                over.y -= text.size().y / 4.0 + places.len(8.0);
+                right = places.at(cards.min).x - gap;
+            }
+        }
+        let x = over.x.clamp(places.rect.left() + half.x, (right - half.x).max(places.rect.left() + half.x));
         let area = Rect::from_center_size(egui::pos2(x, over.y), half * 2.0);
         painter.rect(area, places.len(10.0), draw::rgb(0x070b1f), egui::Stroke::new(places.len(1.6), ink::WARM), egui::StrokeKind::Inside);
-        painter.galley(area.min + pad, text, ink::TEXT);
+        painter.galley(egui::pos2(area.center().x, area.top() + pad.y), text, ink::TEXT);
         crate::shell::games::tabletop::named(ui, area, words);
         ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(*until - self.real));
     }
@@ -407,6 +450,7 @@ impl Scene {
             card_sounds::play(Cue::Turn, self.now);
         }
         let mut narrow = self.motion.flip(motion::key("card-turn", id), rect.center(), face.is_none());
+        let before = self.grip.as_ref().filter(|g| g.rest == rest).map(|_| painter.ctx().graphics(|g| g.get(painter.layer_id()).map_or(ShapeIdx(0), |list| list.next_idx())));
         let pose = slow.map(|s| {
             narrow = 1.0;
             self.motion.busy_until(s.since + s.long);
@@ -422,6 +466,9 @@ impl Scene {
         }
         if !cards::themed(painter, places.area(rect), xf, &self.look, face) {
             draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face, cover), xf);
+        }
+        if let (Some(from), Some(grip)) = (before, &self.grip) {
+            grip.fold(painter, places, from);
         }
         // It has arrived, and may be counted.
         deal.shift.length() < 6.0
@@ -450,7 +497,13 @@ impl Scene {
     pub fn pile(&mut self, painter: &Painter, places: &Places, pile: Pile, total: u64, spot: Spot, width: Width, say: &dyn Fn(u64) -> String, plain: bool) {
         let shake = self.motion.shake(Nudge::Pile(pile).key());
         let lying = self.flights.lying(pile, total, self.now);
-        if lying == 0 || self.holds(pile) {
+        let poker = places.poker.is_some();
+        // At poker your raise comes off what you have bet already.
+        let held = self.held(pile);
+        if lying == 0 {
+            self.poker_laid.forget(pile);
+        }
+        if lying == 0 || held.is_some_and(|n| !poker || n >= lying) {
             return;
         }
         let rest = places.spot_at(spot);
@@ -458,11 +511,18 @@ impl Scene {
         let slid = self.motion.slide(motion::key("pile", pile), pos2(rest.x, 0.0), 0.25);
         let at = places.at(pos2(slid.x + shake, rest.y));
         let d = places.len(places.width(width));
-        let words = if plain { String::new() } else { say(lying) };
-        let mut stack = chips::stack(lying, &self.flights.values);
+        let shown = lying - held.unwrap_or(0);
+        let words = if plain { String::new() } else { say(shown) };
+        let mut stack = if poker { self.poker_laid.of(pile, lying, &self.flights.values) } else { chips::stack(lying, &self.flights.values) };
+        let mut off = held.unwrap_or(0);
+        while off > 0 {
+            let Some(chip) = stack.pop() else { break };
+            off = off.saturating_sub(self.flights.values[chip]);
+        }
         // Side bets keep low in their arcs, a friend's bet lower than yours.
         let high = match pile {
             Pile::Side(..) => places.pick(3, 2),
+            Pile::Seat(_) if poker => 3,
             Pile::Seat(_) => 4,
             _ => stack.len(),
         };
@@ -478,7 +538,8 @@ impl Scene {
         }
         // The aura is told where its top is and how high its side.
         let kind = match pile {
-            Pile::Seat(_) => auras::Kind::Theirs,
+            // No fire on the pot: it is not yours yet.
+            Pile::Seat(_) | Pile::Pot => auras::Kind::Theirs,
             Pile::Side(..) => auras::Kind::Side,
             _ => auras::Kind::Main,
         };
@@ -526,7 +587,12 @@ impl Scene {
         self.juggles.finish(ui, places, self.look.chips, self.now, self.moves);
         self.tick_count(places);
         self.flights.paint(ui.painter(), places, self.now, say);
+        // At poker what your stack has in the air lies over the cards.
+        if places.poker.is_some() {
+            toys::loose(ui.painter(), places, self);
+        }
         toys::burst(ui.painter(), places, &mut self.bursts, self.now);
+        self.knocks.paint(ui.painter(), places, self.now);
         self.paint_count(ui, places, say);
         self.jolt(ui);
         self.paint_note(ui, places);

@@ -613,6 +613,59 @@ fn no_key_reaches_the_table_under_the_emote_wheel_and_a_deal_ends_an_emote() {
     assert_eq!(cards.solo.emotes.picked(), None);
 }
 
+#[test]
+fn your_buddy_answers_the_result_by_itself_and_not_before() {
+    use crate::shell::games::full_table::emotes::{reaction, Ended};
+    use egui::{Event, Key};
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let (mut cards, mut igloo) = (Cards::default(), Igloo::open(None, "x"));
+    let (mut settings, mut notes) = (super::super::super::tests::settings(), Notifications::default());
+    igloo.update(|s| s.shells = Shells::pow10(6));
+    cards.solo.bets.on[1] = PlaceBet { main: 125, sides: [0, 0, 0] };
+    cards.solo.bets.keep(economy::bet_unit(igloo.get()));
+    let screen = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0));
+    let key = |key: Key, pressed: bool| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+    let (mut time, mut seen, mut rounds) = (10.0, 0, 0);
+    for n in 0..1200 {
+        time += 0.1;
+        // Deal with Space, then stand on whatever comes.
+        let events = match n % 10 {
+            0 if cards.solo.betting() && !cards.solo.dealing() => vec![key(Key::Space, true), key(Key::Space, false)],
+            5 if !cards.solo.betting() => vec![key(Key::S, true), key(Key::S, false)],
+            _ => vec![],
+        };
+        let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut Default::default() };
+        let d = desk.dressed();
+        let input = egui::RawInput { screen_rect: Some(screen), time: Some(time), events, ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            cards.show(ui, &mut desk, &[], false);
+        });
+        out.textures_delta.clear();
+        let table = &igloo.get().table;
+        let told = cards.solo.resulting() && cards.solo.show.as_ref().is_some_and(|s| s.told);
+        let does = cards.solo.emotes.reacting().or(cards.solo.emotes.picked());
+        if !told {
+            // Nothing by itself while cards are out and nothing is said yet.
+            assert_eq!(does.filter(|_| !cards.solo.betting()), None, "frame {n}");
+            continue;
+        }
+        let net = super::words::net_of(table, igloo.get().table_unit);
+        let four = kit::buddy3d::four_legged(&d);
+        let may: Vec<Option<kit::emote::Emote>> = match net {
+            0 => vec![None],
+            n if n > 0 => vec![reaction(d.buddy.temper, four, Ended::Won, cards.solo.hand), reaction(d.buddy.temper, four, Ended::Big, cards.solo.hand)],
+            _ => vec![reaction(d.buddy.temper, four, Ended::Lost, cards.solo.hand), None],
+        };
+        if let Some(does) = does {
+            assert!(may.contains(&Some(does)), "frame {n}: {does:?} after {net}");
+            seen += 1;
+        }
+        rounds += 1;
+    }
+    assert!(rounds > 0 && seen > 0, "{rounds} frames with a result, {seen} with an answer");
+}
+
 /// Every mix of filled and empty hands, dealt and played out: the purse moves
 /// by exactly what the table says was won or lost.
 #[test]
@@ -625,7 +678,8 @@ fn no_shell_is_made_or_lost_whichever_hands_are_bet() {
             igloo.update(|s| (s.shells, s.table_unit) = (Shells::pow10(9), 1u32.into()));
             let before = igloo.get().shells;
             cards.solo.bets.at(1u32.into(), 1_000_000);
-            cards.solo.bets.press(super::Press::Chip(2), 1_000_000);
+            // Five chips and twenty-five: odd bets, whose halves must come out.
+            cards.solo.bets.press(super::Press::Chip([0, 2][seed as usize % 2]), 1_000_000);
             for &spot in &spots {
                 cards.solo.bets.press(super::Press::Ring(spot), 1_000_000);
                 cards.solo.bets.press(super::Press::Tab(spot, seed as usize % 3), 1_000_000);
@@ -637,9 +691,15 @@ fn no_shell_is_made_or_lost_whichever_hands_are_bet() {
             igloo.update(|s| {
                 while s.table.playing() {
                     if s.table.asking() {
-                        rules::decline(s);
+                        if seed % 4 < 2 && rules::can_insure(s) {
+                            rules::insure(s);
+                        } else {
+                            rules::decline(s);
+                        }
                     } else if seed % 2 == 0 && rules::can_split(s) {
                         rules::split(s);
+                    } else if seed % 7 == 0 && rules::can_surrender(s) {
+                        rules::surrender(s);
                     } else if seed % 3 == 0 && rules::can_double(s) {
                         rules::double(s);
                     } else {
@@ -648,12 +708,29 @@ fn no_shell_is_made_or_lost_whichever_hands_are_bet() {
                 }
             });
             let save = igloo.get();
-            let net = save.table.gain().shells;
-            // The table counts in chips.
-            let moved = rules::in_shells(net.unsigned_abs(), economy::bet_unit(save));
-            let (now, then) = if net < 0 { (save.shells, before.saturating_sub(moved)) } else { (save.shells.saturating_sub(moved), before) };
+            // The table counts in chips and half chips.
+            let (up, moved) = save.table.gain().at(economy::bet_unit(save));
+            let (now, then) = if up { (save.shells.saturating_sub(moved), before) } else { (save.shells, before.saturating_sub(moved)) };
             assert_eq!(now, then, "{spots:?} seed {seed}");
         }
     }
+}
+
+#[test]
+fn a_pile_with_a_half_chip_says_it_on_the_way_home_too() {
+    let unit = banada_core::shells::Shells::from(5u32);
+    let mut save = IglooSave::default();
+    rules::set_up(&mut save, Stake::Shells(25), &[8, 24], &[&[13, 11]]);
+    save.table.round.as_mut().unwrap().half = true;
+    rules::stand(&mut save);
+    let mut before = Show::default();
+    before.forward(&save.table, Some(super::Step::Home));
+    let mut after = Show::default();
+    after.forward(&save.table, None);
+    let mut solo = super::Solo::default();
+    solo.scene.begin(1.0, true, &[1, 2, 5]);
+    super::fly::send(&mut solo.scene, super::Step::Home, &before, &after, &save.table, unit);
+    // 25 and three halves of it, 62 and a half chips of 5.
+    assert_eq!(solo.scene.flights.said(), [(62, Some(312u32.into()))]);
 }
 

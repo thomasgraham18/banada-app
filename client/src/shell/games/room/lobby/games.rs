@@ -245,6 +245,8 @@ fn block(choice: Choice) -> Option<Sticker> {
 /// What the board needs to know of each game.
 pub struct Marks<'a> {
     pub opened: Opened,
+    /// Hold'em has no table for this player yet (`no_holdem`).
+    pub no_holdem: bool,
     /// The buddy's name, for when a closed one opens.
     pub buddy: &'a str,
     /// The game on the table.
@@ -264,7 +266,7 @@ pub struct Pointed {
 pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, how: &Shelf, tiles: &[Tile], marks: &Marks) -> Pointed {
     let mut pointed = Pointed::default();
     let painter = ui.painter().clone();
-    let opened = |choice: Choice| !matches!(choice, Choice::Page(page) if !marks.opened.has(page));
+    let opened = |choice: Choice| !matches!(choice, Choice::Page(page) if !marks.opened.has(page) || page == Page::Holdem && marks.no_holdem);
     for (i, one) in tiles.iter().enumerate() {
         let top = y + i as f32 * how.row;
         let open = opened(one.choice);

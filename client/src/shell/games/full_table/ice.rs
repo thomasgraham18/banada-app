@@ -34,7 +34,8 @@ fn built(painter: &Painter, places: &Places) -> Arc<Built> {
     let id = Id::unique("full-table-ice");
     let pixels = painter.ctx().pixels_per_point();
     // The doorway too: Kings of the Ice stands a smaller one in the same room.
-    let same = |b: &Built| (b.places.rect, b.places.yb, b.places.arch, b.places.long) == (places.rect, places.yb, places.arch, places.long) && b.pixels == pixels;
+    let shape = |p: &Places| (p.rect, p.yb, p.arch, p.long, p.poker.is_some());
+    let same = |b: &Built| shape(&b.places) == shape(places) && b.pixels == pixels;
     if let Some(built) = painter.ctx().data(|d| d.get_temp::<Arc<Built>>(id)).filter(|b| same(b)) {
         return built;
     }
@@ -151,7 +152,8 @@ pub(in crate::shell::games) fn board(ui: &egui::Ui, places: &Places, friends: bo
         ("The Walrus stands on 17", &small, rgb(0x8294c8)),
         ("Insurance pays 2 to 1", &small, rgb(0x8294c8)),
     ];
-    let room = places.len(wide - 8.0);
+    // A margin at each side, however narrow the sign has to stand.
+    let room = places.len(wide - places.pick(28.0, 18.0));
     let galleys: Vec<_> = lines
         .iter()
         .map(|&(words, font, color)| {
@@ -266,6 +268,14 @@ fn door(places: &Places, r: f32) -> Vec<Pos2> {
     }
     points.push(pos2(cx + r, places.yb + 20.0));
     points
+}
+
+/// Where the doorway's frame first stands at the height of a line whose
+/// middle is `y` (on the screen), from the left; none below the line.
+pub(in crate::shell::games) fn door_reach(places: &Places, y: f32) -> f32 {
+    let frame = door(places, places.arch + places.pick(24.0, 15.0));
+    // Its two feet are left out: they are under the table's edge.
+    frame[1..frame.len() - 1].iter().map(|p| places.at(*p)).filter(|p| p.y <= y + 8.0).map(|p| p.x - 6.0).fold(f32::INFINITY, f32::min)
 }
 
 /// How high up the doorway reaches `dx` from its middle.

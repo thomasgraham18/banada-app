@@ -31,38 +31,11 @@ fn svg(painter: &Painter, key: &str, view: [f32; 2], rect: Rect, alpha: f32, bod
 
 const CY: &str = "#7ff0ff";
 const MI: &str = "#5ef2c2";
-const AM: &str = "#ffb36b";
 const VI: &str = "#b49cff";
-const CO: &str = "#ff8a73";
-
-/// A string of five lights, `dot` drawing each.
-fn string(dot: impl Fn(u32, u32, &str) -> String) -> String {
-    let dots: String = [(10, 18, AM), (21, 23, MI), (32, 25, CY), (43, 23, VI), (54, 18, CO)].iter().map(|(x, y, c)| dot(*x, *y, c)).collect();
-    format!(r##"<path d="M4 14Q32 34 60 14" stroke="#a3acd6"/>{dots}"##)
-}
 
 /// The things the drawing draws as lines; the others are stickers.
 fn lines(item: Item) -> Option<String> {
     Some(match item {
-        Item::StringLights => string(|x, y, c| format!(r#"<circle cx="{x}" cy="{}" r="4.5" fill="{c}" stroke="none"/>"#, y + 7)),
-        Item::LanternRow => string(|x, y, c| {
-            format!(r#"<rect x="{}" y="{}" width="9" height="13" rx="4" fill="{c}" stroke="none"/>"#, f64::from(x) - 4.5, y + 3)
-        }),
-        Item::AuroraLights => format!(
-            r#"<path d="M6 40C16 8 26 46 36 18S52 34 58 12" stroke="{MI}" stroke-width="6"/><path d="M6 48C16 16 26 54 36 26S52 42 58 20" stroke="{VI}" stroke-width="4"/>"#
-        ),
-        Item::IcicleLights => {
-            let icicles: String = [10, 21, 32, 43, 54]
-                .iter()
-                .enumerate()
-                .map(|(i, x)| format!(r#"<path d="M{} 16h8l-4 {}z" fill="{CY}" stroke="none"/>"#, x - 4, 16 + (i % 2) * 10))
-                .collect();
-            format!(r##"<path d="M4 14H60" stroke="#a3acd6"/>{icicles}"##)
-        }
-        Item::PathLamps => [14, 32, 50]
-            .iter()
-            .map(|x| format!(r##"<path d="M{x} 48V28" stroke="#a3acd6"/><circle cx="{x}" cy="21" r="6" fill="{AM}" stroke="none"/>"##))
-            .collect(),
         Item::FloeColours => format!(
             r#"<path d="M8 40l8-10h32l8 10-8 8H16z" fill="{VI}" fill-opacity=".33" stroke="{VI}"/><path d="M14 20l6-8h24l6 8-6 6H20z" fill="{MI}" fill-opacity=".33" stroke="{MI}"/>"#
         ),
@@ -71,9 +44,6 @@ fn lines(item: Item) -> Option<String> {
         ),
         Item::RunTrail => format!(
             r#"<path d="M4 20C20 8 34 30 60 18" stroke="{MI}"/><path d="M4 30C20 18 34 40 60 28" stroke="{CY}"/><path d="M4 40C20 28 34 50 60 38" stroke="{VI}"/>"#
-        ),
-        Item::TagFrame => format!(
-            r#"<rect x="5" y="16" width="54" height="25" rx="5" stroke="{VI}"/><rect x="10" y="21" width="44" height="15" rx="2" stroke="{MI}" stroke-width="1.5"/>"#
         ),
         _ => return None,
     })

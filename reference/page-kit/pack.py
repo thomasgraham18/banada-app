@@ -30,7 +30,8 @@ for name in sorted(words):
     key = name if '/' in name else f'places/{name}'
     file = here / 'art' / f'{key[4:]}.webp' if key.startswith('kit/') else assets / f'{key}.png'
     if file.is_file():
-        used[key] = picture(file)
+        # Pictures made for a drawing are already the size it needs.
+        used[key] = 'data:image/webp;base64,' + base64.b64encode(file.read_bytes()).decode() if key.startswith('kit/') else picture(file)
 css = re.sub(r'url\(([^)]+\.ttf)\)', font, (here / 'kit.css').read_text())
 felt = base64.b64encode((here / 'art' / 'felt.webp').read_bytes()).decode()
 css = css.replace('url(art/felt.webp)', f'url(data:image/webp;base64,{felt})')

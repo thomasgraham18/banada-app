@@ -490,3 +490,10 @@ fn a_tape_of_the_page() {
     let floats: Vec<u8> = tape.out.iter().flat_map(|s| s.to_le_bytes()).collect();
     std::fs::write(to, floats).unwrap();
 }
+
+/// While Auto runs its key says what a press does.
+#[test]
+fn the_auto_key_says_stop_while_it_runs() {
+    let said = [(false, false, false), (false, true, false), (false, true, true), (true, false, false)].map(|(line, auto, resting)| super::auto_words(line, auto, resting));
+    assert_eq!(said, ["Auto", "Stop", "Waiting", "Stop"]);
+}

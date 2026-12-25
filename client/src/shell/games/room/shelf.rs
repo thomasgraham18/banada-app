@@ -6,7 +6,6 @@
 //! until it has one it is a cup.
 
 use banada_core::{
-    open_games::{shelved, Game},
     talk::{self, EVERY_FRIEND, EVERY_GAME, NIGHT_CROWN, THREE_NIGHTS, TUSK},
 };
 use banada_ui::{self as kit, igloo_art::paint_tusk, sprite::Pose, sticker::Sticker};
@@ -115,15 +114,33 @@ pub fn paint_trophy(painter: &Painter, rect: Rect, word: &str) -> Option<String>
     Some(one.words)
 }
 
-/// The name under a trophy on the Collection's shelf, and the line under it.
+/// `paint_trophy` for the buddy page's own shelves, where the Night Crown and
+/// the Lucky Tusk are blocks like the rest.
+pub fn paint_shelved(painter: &Painter, rect: Rect, word: &str) -> Option<String> {
+    let what = match word {
+        NIGHT_CROWN => Sticker::KeepCrown,
+        TUSK => Sticker::KeepTusk,
+        _ => return paint_trophy(painter, rect, word),
+    };
+    kit::sticker::paint_in(painter, kit::sticker::fitted(rect, what, 1.0), what, Pose::default());
+    trophy(word).map(|one| one.words)
+}
+
+/// What a trophy is and how it was earned.
+pub fn told(word: &str) -> Option<String> {
+    trophy(word).map(|one| one.words)
+}
+
+/// The name under a trophy on the Collection's shelf, and the line under it,
+/// which is short enough for a full shelf: `told` says it whole.
 pub fn named(word: &str) -> Option<(&'static str, &'static str)> {
     let one = trophy(word)?;
     let special = match word {
-        TUSK => Some(("Lucky Tusk", "Last Hold'em game")),
-        NIGHT_CROWN => Some(("Night Crown", "Last Game Night")),
-        EVERY_FRIEND => Some(("Every friend", "Beat them all")),
-        EVERY_GAME => Some(("Every game", "Won at each")),
-        THREE_NIGHTS => Some(("Three Nights", "Won three")),
+        TUSK => Some(("Lucky Tusk", "Last win")),
+        NIGHT_CROWN => Some(("Night Crown", "Last win")),
+        EVERY_FRIEND => Some(("Every friend", "All beaten")),
+        EVERY_GAME => Some(("Every game", "All won")),
+        THREE_NIGHTS => Some(("Three Nights", "3 wins")),
         _ => None,
     };
     special.or_else(|| {
@@ -131,24 +148,11 @@ pub fn named(word: &str) -> Option<(&'static str, &'static str)> {
             Some(Metal::Bronze) => "First win",
             Some(Metal::Silver) => "10 wins",
             Some(Metal::Gold) => "50 wins",
-            None => "Won the last one",
+            None => "Last win",
         };
-        Some((lines::title(&one.game)?, how))
-    })
-}
-
-/// "Silver at Kings of the Ice, 10 wins": the next one the newest trophy
-/// short of gold leads to.
-pub fn next_to_win(holds: &[String]) -> Option<String> {
-    // Nothing leads on to a game that is put away.
-    let away = |game: &str| talk::night_game(game).is_some_and(|g| shelved(Game::Table(g)));
-    holds.iter().filter_map(|w| trophy(w)).filter(|one| !away(&one.game)).find_map(|one| {
-        let (metal, wins) = match one.metal? {
-            Metal::Bronze => ("Silver", 10),
-            Metal::Silver => ("Gold", 50),
-            Metal::Gold => return None,
-        };
-        Some(format!("{metal} at {}, {wins} wins", lines::title(&one.game)?))
+        // Without its "The", so that a long one keeps to two lines.
+        let title = lines::title(&one.game)?;
+        Some((title.strip_prefix("The ").unwrap_or(title), how))
     })
 }
 
@@ -171,14 +175,9 @@ mod tests {
     }
 
     #[test]
-    fn a_trophy_has_a_name_and_leads_to_the_next() {
-        assert_eq!(named("night_crown"), Some(("Night Crown", "Last Game Night")));
+    fn a_trophy_has_a_name() {
+        assert_eq!(named("night_crown"), Some(("Night Crown", "Last win")));
         assert_eq!(named("chess_bronze"), Some((lines::title("chess").unwrap(), "First win")));
         assert_eq!(named("chess_tin"), None);
-        let holds = words(&["night_crown", "fleet_gold", "chess_bronze"]);
-        // Every game with a trophy of its own is put away for now.
-        assert!(shelved(Game::Table(banada_core::gamenight_result::NightGame::Chess)));
-        assert_eq!(next_to_win(&holds), None);
-        assert_eq!(next_to_win(&words(&["fleet_gold"])), None);
     }
 }
