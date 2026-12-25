@@ -58,7 +58,7 @@ pub const NOTCHES: usize = 5;
 pub const USUAL_NOTCH: u8 = 2;
 
 /// How loud notch `n` is, as a share of the recording. The last one stays under
-/// full scale: a table's sounds, the music and a voice add up.
+/// full scale: a table's sounds, the music and a voice add up (`balance`).
 pub(super) fn level(notch: u8) -> f32 {
     [0.12, 0.25, 0.45, 0.62, 0.8][usize::from(notch).min(NOTCHES - 1)]
 }

@@ -1399,9 +1399,10 @@ impl eframe::App for App {
             Music::Table => (music.filter(|_| !self.hidden), false),
             Music::Own => (None, false),
         };
-        table_music::tick(ctx, notch, paused);
+        let talking = voices::talking(ctx.input(|i| i.time));
+        table_music::tick(ctx, notch, paused, talking);
+        igloo_sound::talk(talking);
         let room = (looking && !s.skip_room_sound).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
-        igloo_sound::talk(voices::talking(ctx.input(|i| i.time)));
         let shown = at_igloo && ctx.input(|i| i.viewport().minimized != Some(true));
         igloo_sound::tick(ctx, shown.then_some(igloo_sound::Want { song: music, room, hits: card_notch }));
         let notch = (looking && !s.skip_voices).then(|| s.voice_volume.unwrap_or(card_sounds::USUAL_NOTCH));

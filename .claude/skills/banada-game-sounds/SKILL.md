@@ -69,6 +69,8 @@ The page Thomas approved and the app they play are two different things. Check t
 - **Recorded or bought files never go into the public repo**, unless their licence is free like the cards'. They lie in the release PC's sounds folder under `igloo21`, are listed in `client/sounds.txt`, and `client/build.rs` packs them in. Copies for building in the cloud: `/mnt/project-files/banada/sounds/app` (`BANADA_SOUNDS`).
 - The song follows Table music in Settings, the effects Card and chip sounds, the room Igloo room sound. New sounds go under one of these.
 - Listen to the whole mix without a sound card: `BANADA_SOUNDS=... cargo test -p client app_mix -- --ignored` writes a sound file.
+- A recording of the running app without a sound card: `BANADA_UI_TEST_TAPE` and `scripts/ui_tape.py` (`agent.md`, "The app's own sound").
+- **The balance is a test** (`client/src/services/balance.rs`): every page's worst moment through the real services, for clipping at every volume and for the order wind, music, clicks, voices, wins. A new sound gets into a scene there (`balance/scenes.rs`). Every page's numbers: `BANADA_SOUNDS=... cargo test -p client balance -- --ignored --nocapture`; `BANADA_BALANCE=<folder>` writes the sound too.
 
 ## Saying how far it is
 

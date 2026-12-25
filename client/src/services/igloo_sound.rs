@@ -248,6 +248,19 @@ fn unpack(give: &Sender<(&'static str, Song)>) {
     }
 }
 
+/// The band with everything unpacked: for `balance`.
+#[cfg(test)]
+pub fn rehearsal() -> Option<Mixer> {
+    if !has_song() {
+        return None;
+    }
+    let (give, given) = mpsc::channel();
+    unpack(&give);
+    let mut mixer = Mixer::new(21);
+    given.try_iter().for_each(|(name, song)| mixer.give(name, song));
+    Some(mixer)
+}
+
 /// Passes on one word. `played`: how much of the mixer's frames has been
 /// heard; `None` without an output, when a hit has nowhere to go.
 fn pass_on(mixer: &mut Mixer, word: Word, played: Option<u64>, now: Instant) {

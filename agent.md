@@ -433,7 +433,8 @@ updates run for real: in the server folder, `start-seconds` slows a start, and a
 `BANADA_SOUNDS`, start the client with `BANADA_UI_TEST_TAPE=<empty folder>`, play, then
 `python3 scripts/ui_tape.py <folder> out.wav [from] [to]` mixes it (needs numpy). First run `ui_tape.py focus`: songs, rooms
 and voices play only in the window in use, and are missing from the recording without it. Card, chip, voice and click sounds and
-Igloo 21's mixer are all in it; Windows' own output is not tested by it.
+Igloo 21's mixer are all in it; Windows' own output is not tested by it. The levels themselves are tested by `cargo test -p client balance`
+(with `BANADA_SOUNDS`, or the recordings are missing): a new sound gets into one of its scenes.
 
 **`do` commands** (the features' own code paths, scratch data only):
 - `pages`, `page <id>`, `state`.
