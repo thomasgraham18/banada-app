@@ -663,7 +663,11 @@ pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &Top
 
     // Room for the three keys beside the whole purse.
     let space = edge - x - button_gap - wants - right;
-    let (book, book_words, face): (f32, &str, &[&str]) = if long + also_wide(row.also) <= space {
+    // In a small window two keys at their full length would lie on the arch in
+    // the middle of the page.
+    let (book, book_words, face): (f32, &str, &[&str]) = if stage.small && row.also.len() > 1 {
+        (short, "Hands", &brief[..])
+    } else if long + also_wide(row.also) <= space {
         (long, "Rare hands", row.also)
     } else if short + also_wide(row.also) <= space {
         (short, "Hands", row.also)
