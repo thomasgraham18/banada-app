@@ -281,7 +281,7 @@ impl Felt<'_> {
         banada_ui::buddy3d::paint_contact(painter, pos2(foot.x + held.0.x, foot.y), size, -held.0.y);
         stands += held.0;
         (pose.lifted, pose.up) = (held.1, (-held.0.y).max(0.0));
-        art::paint_buddy(painter, d, stands, size, pose);
+        art::paint_buddy(&lineup::carried_over(ui, held), d, stands, size, pose);
         let Some(what) = reaction.map(|r| r.what) else { return };
         if what == Emote::Facepalm {
             let (eyes, reach) = art::eyes(d);

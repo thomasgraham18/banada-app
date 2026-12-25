@@ -150,11 +150,7 @@ impl Table {
         if let Some(d) = &who.look {
             let alpha = if who.away { 0.42 } else { 1.0 };
             let held = lineup::your_buddy(ui, places.area(places.my_picture()), self.scene.moves());
-            // In your hand it is over everything: the keys are painted later.
-            let mut over = ui.painter().clone();
-            if held != Default::default() {
-                over.set_layer_id(egui::LayerId::new(egui::Order::Middle, Id::unique("poker-my-buddy")));
-            }
+            let over = lineup::carried_over(ui, held);
             self.paint(&over, places, places.my_picture(), who, d, false, alpha, held);
             if who.tusk {
                 self.tusk(&over, places, places.my_picture().translate(held.0 / places.s));
