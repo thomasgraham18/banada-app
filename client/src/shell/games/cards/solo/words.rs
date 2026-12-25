@@ -14,7 +14,8 @@ pub(in crate::shell::games) fn worth(money: Money, n: u64) -> String {
 /// (An old treat round counts its sardines and salmon.)
 pub(in crate::shell::games) fn net_of(table: &Table) -> i64 {
     let gain = table.gain();
-    gain.shells + gain.sardines + gain.salmon
+    // In halves, so that half a chip still tips it.
+    2 * (gain.shells + gain.sardines + gain.salmon) + gain.halves
 }
 
 /// The headline: what you are up or down, and one short line only where the
@@ -26,10 +27,7 @@ pub(in crate::shell::games) fn head_of(table: &Table, money: Money) -> ft::label
     let net = net_of(table);
     let hands: Vec<_> = table.rounds().flat_map(|r| &r.hands).collect();
     let all = |want: Outcome| !hands.is_empty() && hands.iter().all(|h| h.outcome == Some(want));
-    let amount = match gain.shells {
-        0 => amount_of(gain, money),
-        n => worth(money, n.unsigned_abs()),
-    };
+    let amount = if (gain.shells, gain.halves) == (0, 0) { amount_of(gain, money) } else { money.change(gain) };
     if net > 0 {
         // No hand brought home more than was on it: the side bets did it.
         let beside = hands.iter().all(|h| matches!(h.outcome, Some(Outcome::Lose | Outcome::Bust | Outcome::Surrender | Outcome::Push)));

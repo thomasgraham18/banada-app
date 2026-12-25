@@ -377,7 +377,7 @@ mod book_tests {
 
     fn round(outcomes: &[Outcome]) -> Round {
         let hands = outcomes.iter().map(|&o| crate::blackjack::Hand { cards: Vec::new(), doubled: false, done: true, outcome: Some(o) }).collect();
-        Round { stake: Stake::Shells(5), dealer: Vec::new(), hands, asks: false, insured: 0, sides: Vec::new() }
+        Round { stake: Stake::Shells(5), dealer: Vec::new(), hands, asks: false, insured: 0, sides: Vec::new(), half: false }
     }
 
     #[test]

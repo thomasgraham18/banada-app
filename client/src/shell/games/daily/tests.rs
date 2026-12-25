@@ -15,7 +15,7 @@ use banada_core::hands::Move;
 fn played(dealer: &[u8], hands: &[&[u8]], moves: &[(Play, usize, &[u8])]) -> Played {
     let hand = |cards: &&[u8]| rules::Hand { cards: cards.iter().copied().map(Card).collect(), doubled: false, done: true, outcome: None };
     Played {
-        round: Round { stake: rules::Stake::Shells(50), dealer: dealer.iter().copied().map(Card).collect(), hands: hands.iter().map(hand).collect(), asks: false, insured: 0, sides: Vec::new() },
+        round: Round { stake: rules::Stake::Shells(50), dealer: dealer.iter().copied().map(Card).collect(), hands: hands.iter().map(hand).collect(), asks: false, insured: 0, sides: Vec::new(), half: false },
         moves: moves.iter().map(|(play, hand, cards)| Move { play: *play, hand: *hand, cards: cards.iter().copied().map(Card).collect(), total: 0 }).collect(),
         gain: 0,
     }
