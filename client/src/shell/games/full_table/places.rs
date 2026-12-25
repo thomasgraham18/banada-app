@@ -191,6 +191,11 @@ impl Fan {
     }
 
     /// The whole row's width.
+    /// All its cards at once.
+    pub fn rect_all(&self) -> Rect {
+        self.rect(0).union(self.rect(self.n.saturating_sub(1)))
+    }
+
     pub fn all(&self) -> f32 {
         self.w + self.step * self.n.saturating_sub(1) as f32
     }
@@ -884,6 +889,29 @@ impl Places {
     /// The type of the rules board: its first line's and the others'.
     pub fn board_type(&self) -> (f32, f32) {
         (self.label(self.pick(16.0, 11.5)), self.label(self.pick(13.0, 9.5)))
+    }
+
+    /// Where the solo table's rules board stands clear of `hands`: its own
+    /// place, or narrower, or lifted over them. `None`: there is no room.
+    pub fn board_clear(&self, hands: &[Rect]) -> Option<Rect> {
+        let mut area = self.board_rect(false);
+        let met = |area: Rect| hands.iter().filter(|h| h.expand(4.0).intersects(area)).copied().collect::<Vec<_>>();
+        let reach = met(area).iter().map(|h| h.right() + 8.0).fold(area.left(), f32::max);
+        if area.right() - reach >= 135.0 {
+            area.min.x = reach;
+        }
+        let over = met(area);
+        if over.is_empty() {
+            return Some(area);
+        }
+        let top = over.iter().map(|h| h.top() - 6.0).fold(f32::MAX, f32::min) - area.height();
+        let mut lifted = area.translate(vec2(0.0, top - area.top()));
+        // Up there it stands beside the card box, not on it.
+        let shoe = super::shoe::bounds(self);
+        if !self.shoeless && lifted.intersects(shoe) {
+            lifted.min.x = shoe.right() + 4.0;
+        }
+        (top >= self.yb - 2.0 && lifted.width() >= 125.0 && met(lifted).is_empty()).then_some(lifted)
     }
 
     /// What the rules board covers, in units. It keeps off the card box: with

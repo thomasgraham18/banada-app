@@ -79,17 +79,11 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     // their room.
     let show = solo.show.as_ref().filter(|_| !betting);
     let head = show.is_some_and(|s| s.side_head || s.stage >= At::Result && s.stage < At::Cleared) && !solo.numbered && !solo.scene.number_up() && !solo.owned_up;
-    let crowded = show.is_some_and(|s| s.hands_at(2).len() > usize::from(!places.small) || s.hands_at(MIDDLE).len() > 2);
-    // In a narrow window a hand at the right reaches the board on its own.
-    let (x, _, wide) = places.board(false);
-    let crowded = crowded || show.is_some_and(|s| {
-        (0..s.hands.len()).any(|h| {
-            let fan = places.hand_fan(s.at(h), s.hands[h].cards.len());
-            !s.hands[h].cards.is_empty() && fan.x0 + fan.all() + places.pick(14.0, 10.0) > x - wide / 2.0
-        })
+    let dealt: Vec<Rect> = show.map_or_else(Vec::new, |s| {
+        (0..s.hands.len()).filter(|&h| !s.hands[h].cards.is_empty()).map(|h| places.hand_fan(s.at(h), s.hands[h].cards.len()).rect_all()).collect()
     });
-    if !head && !crowded {
-        ice::board(ui, places, false, 1.0);
+    if let Some(stands) = places.board_clear(&dealt).filter(|_| !head) {
+        ice::board_in(ui, places, stands, 1.0);
     }
     let says = solo.scene.poked().map_or_else(|| walrus_says(&frame, solo, aside), str::to_owned);
     // The penguin walks where he speaks.
