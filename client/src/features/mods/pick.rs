@@ -63,13 +63,20 @@ fn card(mods: &Mods, ui: &mut Ui, size: Size, row: &Row, drag: &mut Drag, action
         (Status::UpdateAvailable { .. }, Some(changes)) => Some(changes.summary()),
         _ => None,
     };
-    if let Some(version) = &version {
-        say(ui, size, &format!("Version {version}"), mono, 16.0, pal::muted());
-    }
-    if let Some(change) = change {
-        say(ui, size, &change, mono, 16.0, pal::muted());
-    } else if let Some(info) = &view.info {
-        say(ui, size, &human_size(info.size), mono, 16.0, pal::muted());
+    let version = version.map(|v| format!("Version {v}"));
+    let weight = change.or_else(|| view.info.as_ref().map(|i| human_size(i.size)));
+    let facts: Vec<String> = version.into_iter().chain(weight).collect();
+    // Side by side where they fit, else one under the other.
+    let together = facts.join("   ");
+    let wide = ui.painter().layout_no_wrap(together.clone(), size.font(mono, 16.0), pal::muted()).size().x;
+    if wide <= ui.available_width() {
+        if !together.is_empty() {
+            say(ui, size, &together, mono, 16.0, pal::muted());
+        }
+    } else {
+        for fact in &facts {
+            say(ui, size, fact, mono, 16.0, pal::muted());
+        }
     }
     if let Some(also) = view.info.as_ref().and_then(|i| i.installs_to.strip_prefix("game folder + ")) {
         say(ui, size, &format!("Also puts files in {also}"), text, 15.5, pal::muted());

@@ -296,6 +296,14 @@ impl App {
                 self.test_trophies();
                 self.test_state()
             }
+            // The Mods page in a drawn state, with made-up mods.
+            "mods" => {
+                let i = self.features.iter().position(|f| f.id() == "mods").ok_or("No Mods feature.")?;
+                let mut cx = Cx { tasks: &mut self.tasks, notes: &mut self.notes, settings: &mut self.settings, egui: ctx, friends: &[] };
+                self.features[i].test_show(first.unwrap_or_default(), &mut cx)?;
+                self.go(Page::Feature(i));
+                self.test_state()
+            }
             // The Minecraft page in a drawn state, with made-up packs and friends.
             "minecraft" => {
                 let i = self.features.iter().position(|f| f.id() == "minecraft").ok_or("No Minecraft feature.")?;

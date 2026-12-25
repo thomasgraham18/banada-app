@@ -4,6 +4,8 @@
 //! shelves), pick.rs (the picked mod's card); view.rs says what there is to show.
 
 mod job;
+#[cfg(feature = "ui-testing")]
+mod made_up;
 mod page;
 mod pick;
 #[cfg(test)]
@@ -679,6 +681,11 @@ fn question(rows: &[Row]) -> Option<&Row> {
 }
 
 impl Feature for Mods {
+    #[cfg(feature = "ui-testing")]
+    fn test_show(&mut self, state: &str, _cx: &mut Cx) -> Result<(), String> {
+        self.pretend(state).then_some(()).ok_or_else(|| format!("Which state? One of: {}.", made_up::STATES.join(", ")))
+    }
+
     fn id(&self) -> &'static str {
         ID
     }

@@ -160,7 +160,9 @@ pub(super) fn state(painter: &Painter, size: Size, at: Pos2, align: Align, units
 /// or is empty.
 fn nothing(ui: &mut Ui, size: Size, games: &GameList) {
     ui.vertical_centered(|ui| {
-        ui.add_space(size.px(90.0));
+        // In the middle of what the window shows.
+        let room = ui.clip_rect().bottom() - ui.cursor().top();
+        ui.add_space(((room - size.px(300.0)) / 2.0).max(size.px(30.0)));
         let (rect, _) = ui.allocate_exact_size(vec2(size.px(150.0), size.px(150.0)), Sense::hover());
         crate_art::paint_crate(ui.painter(), Stand::in_rect(rect), "", Crate::Shut);
         ui.add_space(size.px(14.0));
@@ -360,9 +362,15 @@ fn game_head(mods: &Mods, ui: &mut Ui, size: Size, rows: &[Row], id: &str, name:
 fn rack(mods: &mut Mods, ui: &mut Ui, size: Size, packs: &[&Row], drag: &mut Drag, action: &mut Option<Action>) {
     let measure = measure(size.shape);
     let room = ui.available_width();
-    let each = size.px(measure.item).min(room);
+    let mut each = size.px(measure.item).min(room);
+    // A shelf that all but fits stands a little closer rather than leave one
+    // crate on a row of its own.
+    let all = room / packs.len().max(1) as f32;
+    if all < each && all >= each * 0.86 {
+        each = all;
+    }
     let picture = size.px(measure.picture).min(each - size.px(12.0));
-    let across = ((room / each) as usize).max(1);
+    let across = ((room / each + 0.01) as usize).max(1);
     for (n, line) in packs.chunks(across).enumerate() {
         if n > 0 {
             ui.add_space(size.px(22.0));

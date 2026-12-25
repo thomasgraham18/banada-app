@@ -106,7 +106,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `features/mods/`:
   - `mod.rs`: state and task adapter, `busy`.
   - `worker.rs`: the one worker thread, commands and events (`Refresh { quiet }`, `changes()`).
-  - The page is drawn on `fit` (approved drawing): `page.rs` (every game's shelf of crates on one wall, the question), `pick.rs` (the picked mod's card, an install's progress), `job.rs` (one install's state), `view.rs` (what there is to show). Art: `ui/src/crate_art.rs`; shared page parts: `ui/src/fit/parts.rs` (hanging sign, facts, care buttons, state dot), `ui/src/keycap.rs` (the keys and the page's coral button) and `fit/ask.rs` (a question card).
+  - The page is drawn on `fit` (approved drawing): `page.rs` (every game's shelf of crates on one wall, the question), `pick.rs` (the picked mod's card, an install's progress), `job.rs` (one install's state), `view.rs` (what there is to show), `made_up.rs` (`do "mods some|job|none|lost|broken|empty"` of the screen tests). Art: `ui/src/crate_art.rs`; shared page parts: `ui/src/fit/parts.rs` (hanging sign, facts, care buttons, state dot), `ui/src/keycap.rs` (the keys and the page's coral button) and `fit/ask.rs` (a question card).
 - `features/send/`: the Send files page and its task; `outbox.rs` keeps the list (waiting and sent) in `<data>\sent.json`, with each file's upload id so it resumes after a restart.
 - `features/downloads/`:
   - `mod.rs`: page and state.
