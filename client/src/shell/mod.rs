@@ -1317,7 +1317,8 @@ impl eframe::App for App {
         let looking = ctx.input(|i| i.focused && i.viewport().minimized != Some(true));
         let notch = (looking && !s.skip_place_sounds).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         place_sounds::tick(ctx, notch);
-        let in_igloo = looking && !self.hidden && self.page == Page::Igloo21 && !s.skip_room_sound;
+        let in_room = self.page == Page::Igloo21 || self.page == Page::Holdem && self.games.at_solo_holdem();
+        let in_igloo = looking && !self.hidden && in_room && !s.skip_room_sound;
         place_sounds::room(in_igloo.then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH)));
         // The tables' music steps back for whatever else plays on this PC.
         let at_table = looking && !self.hidden && matches!(self.page, Page::Igloo21 | Page::Holdem);

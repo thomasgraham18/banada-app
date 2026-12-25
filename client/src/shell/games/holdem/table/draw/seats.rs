@@ -86,13 +86,13 @@ impl Table {
         }
     }
 
-    /// Your own buddy, by your cards, looking in at the table. Not while you
+    /// Your own buddy by your cards, facing as the drawing has it. Not while you
     /// watch.
     fn own_buddy(&mut self, ui: &egui::Ui, places: &Places, input: &Input, chats: &mut Vec<(Option<usize>, String, f64)>) {
         let Some(who) = input.me.and_then(|c| input.chairs.get(c)).and_then(Chair::who) else { return };
         if let Some(d) = &who.look {
             let alpha = if who.away { 0.42 } else { 1.0 };
-            self.paint(ui, places, places.my_picture(), who, d, true, alpha);
+            self.paint(ui, places, places.my_picture(), who, d, false, alpha);
         }
         if let Some((words, since)) = &who.said {
             if (0.0..CHAT).contains(&(self.scene.now() - since)) {

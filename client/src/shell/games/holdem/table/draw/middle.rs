@@ -150,6 +150,7 @@ impl Table {
         let inside = match () {
             _ if total > 0 || sum > 0 => spot::Inside::Nothing,
             _ if gone > 0 => spot::Inside::InPot(&amount),
+            _ if matches!(input.phase, Phase::Lobby { .. }) => spot::Inside::Nothing,
             _ => spot::Inside::YourBet,
         };
         let name = format!("Your bet: {}", if sum > 0 { number(sum) } else { "nothing yet".to_owned() });

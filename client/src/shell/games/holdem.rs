@@ -40,13 +40,15 @@ pub struct Holdem {
     solo: solo::SoloTable,
     /// Solo's rules are open.
     rules: bool,
+    /// Solo's drawn table is what the page shows.
+    at_table: bool,
     /// Its shells are settled on every page (`poll`).
     friends: friends::FriendsSide,
 }
 
 impl Holdem {
     pub fn left(&mut self) {
-        (self.list, self.rules) = (false, false);
+        (self.list, self.rules, self.at_table) = (false, false, false);
         self.solo = Default::default();
         // A game that is over gives way to the choice of the next.
         self.solo.choose_again();
@@ -87,6 +89,7 @@ impl Holdem {
             let open = side == Side::Solo && opened.solo_holdem();
             let learning = open && solo::SoloTable::learning(desk);
             let at_table = open && solo::SoloTable::at_table(desk);
+            self.at_table = at_table;
             if at_table {
                 if self.rules && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                     self.rules = false;
@@ -115,6 +118,10 @@ impl Holdem {
             }
         });
         nav
+    }
+
+    pub fn at_solo_table(&self) -> bool {
+        self.at_table
     }
 
     /// The top row. Solo's table has Igloo 21's, over its own room.

@@ -151,11 +151,14 @@ impl SoloTable {
         };
         if !self.live.as_ref().is_some_and(|l| l.is_of(&solo)) {
             let mut again = solo.clone();
-            let Some(game) = again.resume() else {
+            let Some(mut game) = again.resume() else {
                 desk.igloo.update(|s| s.poker.solo = None);
                 (self.live, self.drawn) = (None, None);
                 return;
             };
+            // Nobody moves in a game that is over: its last shared cards are
+            // dealt here, so the end shows the whole hand.
+            while again.over() && rules::street(&mut game) {}
             self.live = Some(Live { game, seed: again.seed, hand: again.hand_no, moves: again.moves.len() });
             // A new game is dealt card by card.
             if again.hand_no == 1 && again.moves.is_empty() {

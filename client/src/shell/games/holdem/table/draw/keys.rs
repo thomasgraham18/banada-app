@@ -168,7 +168,7 @@ impl Table {
             let amount = thousands(u32::try_from(last.unsigned_abs()).unwrap_or(u32::MAX));
             labels::log(ui, places, &nets, &format!("{sign}{amount}"));
         }
-        if let Some(amount) = input.tip.filter(|_| legal.is_none() && !lobby && !input.leaving) {
+        if let Some(amount) = input.tip.filter(|_| legal.is_none() && !input.leaving) {
             if rack::tip_button(ui, places, amount).clicked() {
                 pressed = Some(Pressed::Tip);
             }

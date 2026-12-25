@@ -133,9 +133,9 @@ impl Places {
             pos2(cx + (rx - p(112.0, 90.0)).min(p(540.0, 330.0)), p(682.0, 440.0) + row(0.42, 0.42, 0.0))
         };
         // A tall table's top row is full once Leave game is in it, so the key
-        // for the list stands over to the right, above the pot.
+        // for the list stands to the right of the pot, under the headline.
         let pot = q(424.0, 273.0, 350.0) + row(0.38, 0.38, 0.22);
-        let hands = if tall { pos2(cx + 130.0, pot - 32.0) } else { pos2(cx + p(196.0, 126.0), p(554.0, 351.0) + row(0.47, 0.47, 0.0)) };
+        let hands = if tall { pos2(cx + 86.0, pot + 35.0) } else { pos2(cx + p(196.0, 126.0), p(554.0, 351.0) + row(0.47, 0.47, 0.0)) };
         let me = if tall { pos2(cx + 218.0, 660.0 + row(0.0, 0.0, 0.55)) } else { pos2(print.x, p(856.0, 584.0) + row(0.8, 0.8, 0.0)) };
         let left = cx - rx + 8.0;
         let top = q(522.0, 352.0, 516.0) + row(0.3, 0.3, 0.28);
