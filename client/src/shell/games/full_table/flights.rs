@@ -42,7 +42,6 @@ pub(in crate::shell::games) enum Pile {
     /// A friend's bet.
     Seat(u8),
     /// Poker's pot.
-    #[allow(dead_code)] // Poker's drawer.
     Pot,
 }
 
@@ -99,12 +98,10 @@ impl Flight {
         self.long = long;
         self
     }
-    #[allow(dead_code)] // Poker's drawer.
     pub fn via(mut self, spot: Spot) -> Flight {
         self.via = Some(spot);
         self
     }
-    #[allow(dead_code)] // Poker's drawer.
     pub fn plain(mut self) -> Flight {
         self.plain = true;
         self

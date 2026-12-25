@@ -6,7 +6,7 @@ use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Rect, Sense, Stroke, St
 use banada_ui as kit;
 
 use super::heap::Walls;
-use super::stack::{counts, WORTH};
+use super::stack::{counts, poker_counts, WORTH};
 use super::Heap;
 use crate::services::card_sounds::{self, Cue};
 use crate::shell::games::full_table::{auras::Auras, chips, draw, Places, Scene, Spot};
@@ -97,7 +97,6 @@ pub(in crate::shell::games) fn stack(
 /// Poker's stack, worth `chips`. `ring_open`: it is your turn and you may
 /// raise. Returns what of it was dropped into your ring, and from where: the
 /// screen adds it to the raise, or says why not.
-#[allow(dead_code)] // Poker's drawer.
 pub(in crate::shell::games) fn poker_stack(
     ui: &mut egui::Ui,
     places: &Places,
@@ -122,7 +121,14 @@ fn play(
     // Once the chips are worth ten times as much, so is each of the stack's.
     let times = poker.map_or(1, |_| (scene.flights.values.first().copied().unwrap_or(5) / WORTH[0]).max(1));
     let heap = &mut scene.heap;
-    heap.lay(&counts(owns / times), walls(places, friends), d);
+    let owns = match poker {
+        Some(p) => {
+            heap.high = 7;
+            poker_counts(owns, if p.tall { 60 } else { 130 })
+        }
+        None => counts(owns / times),
+    };
+    heap.lay(&owns, walls(places, friends), d);
     if heap.chips() == 0 {
         return None;
     }

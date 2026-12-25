@@ -333,7 +333,6 @@ pub(in crate::shell::games) struct Clock {
 
 /// What is written in your ring at poker.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[allow(dead_code)] // Poker's drawer.
 pub(in crate::shell::games) enum Inside<'a> {
     /// Chips lie there.
     Nothing,
@@ -368,7 +367,6 @@ fn time_left(painter: &Painter, places: &Places, c: Pos2, r: f32, clock: Clock) 
 
 /// Draw your ring. True: pressed. Shake it with `Nudge::Ring(Place::Middle)`;
 /// its chips are `Pile::Bet(Place::Middle)` at `Spot::Bet(Place::Middle)`.
-#[allow(dead_code)] // Poker's drawer.
 pub(in crate::shell::games) fn your_ring(ui: &mut egui::Ui, places: &Places, scene: &mut Scene, look: &YourRing) -> bool {
     let shape = shape_of(places, Place::Middle, At::Ring);
     let response = press(ui, motion::key("your-ring", 0), Rect::from_points(&shape), look.name, look.enabled);
@@ -424,7 +422,6 @@ pub(in crate::shell::games) fn your_ring(ui: &mut egui::Ui, places: &Places, sce
 
 /// The ring round a buddy's bet at poker (`at`: 0 to 4), faint until it is to
 /// play.
-#[allow(dead_code)] // Poker's drawer.
 pub(in crate::shell::games) fn seat_ring(painter: &Painter, places: &Places, at: usize, turn: bool, clock: Option<Clock>) {
     let c = places.at(places.poker_seat(at).bet);
     let r = places.seat_ring_box(at).width() / 2.0;

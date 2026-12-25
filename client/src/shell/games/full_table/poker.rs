@@ -12,14 +12,20 @@
 //!   `Flight::via(Spot::UnderCards / Spot::AboveCards)`.
 //! - A chip dragged from the rack to your ring and your raise dragged off it
 //!   are `Scene::drag`, with `(Place::Middle, spot::At::Ring)` for the ring.
-// Its drawer is not written yet: until then only the tests call most of this.
-#![allow(dead_code)]
 
 use std::collections::HashMap;
 
-use eframe::egui::{pos2, vec2, Pos2, Rect, Vec2};
+use banada_core::blackjack::Card;
+use eframe::egui::{pos2, vec2, Painter, Pos2, Rect, Vec2};
 
-use super::{chips, flights::Pile, places::Places};
+use super::{
+    cards::{self, Cover},
+    chips,
+    draw::{self, Xf},
+    flights::Pile,
+    places::{Places, Spot},
+    Scene,
+};
 
 /// The sizes of the drawing's three tables.
 const BIG: Vec2 = vec2(1320.0, 900.0);
@@ -126,7 +132,10 @@ impl Places {
         } else {
             pos2(cx + (rx - p(112.0, 90.0)).min(p(540.0, 330.0)), p(682.0, 440.0) + row(0.42, 0.42, 0.0))
         };
-        let hands = if tall { pos2(vw - 330.0, 29.0) } else { pos2(cx + p(196.0, 126.0), p(554.0, 351.0) + row(0.47, 0.47, 0.0)) };
+        // A tall table's top row is full once Leave game is in it, so the key
+        // for the list stands over to the right, above the pot.
+        let pot = q(424.0, 273.0, 350.0) + row(0.38, 0.38, 0.22);
+        let hands = if tall { pos2(cx + 130.0, pot - 32.0) } else { pos2(cx + p(196.0, 126.0), p(554.0, 351.0) + row(0.47, 0.47, 0.0)) };
         let me = if tall { pos2(cx + 218.0, 660.0 + row(0.0, 0.0, 0.55)) } else { pos2(print.x, p(856.0, 584.0) + row(0.8, 0.8, 0.0)) };
         let left = cx - rx + 8.0;
         let top = q(522.0, 352.0, 516.0) + row(0.3, 0.3, 0.28);
@@ -143,7 +152,7 @@ impl Places {
             board: q(256.0, 168.0, 180.0) + e,
             bw: q(80.0, 50.0, 56.0),
             bgap: p(11.0, 7.0),
-            pot: q(424.0, 273.0, 350.0) + row(0.38, 0.38, 0.22),
+            pot,
             pot_d: p(64.0, 44.0),
             head: q(388.0, 245.0, 290.0) + row(0.38, 0.38, 0.17),
             mine: q(480.0, 303.0, 440.0) + row(0.47, 0.47, 0.3),
@@ -301,6 +310,7 @@ impl Places {
     }
 
     /// Your ring's box.
+    #[cfg(test)]
     pub fn your_ring_box(&self) -> Rect {
         let own = self.own();
         Rect::from_center_size(own.ring, vec2(2.0 * own.r, 1.74 * own.r))
@@ -439,6 +449,29 @@ impl Places {
 
 fn picture(feet: Pos2, b: f32) -> Rect {
     Rect::from_min_size(feet - vec2(b / 2.0, 0.91 * b), Vec2::splat(b))
+}
+
+impl Scene {
+    /// Cards thrown in: a back on its way from `from` (units) to Mr. Walrus,
+    /// `t` of the way (0 to 1), turning `turn` radians.
+    pub fn muck(&self, painter: &Painter, places: &Places, from: Rect, t: f32, turn: f32) {
+        let to = places.spot_at(Spot::Walrus);
+        let rect = places.area(from);
+        let shift = (to - from.center()) * (t * t) * places.s;
+        let xf = Xf { shift, angle: turn * t, scale: Vec2::splat(1.0 - 0.3 * t), alpha: (2.5 * (1.0 - t)).min(1.0), ..Xf::about(rect.center()) };
+        draw::paint(painter, cards::shapes(painter, rect, places.s, None, Cover::No), xf);
+    }
+}
+
+/// A card as a picture, in `rect` (points): the list of hands. `faint`: it
+/// does not count.
+pub(in crate::shell::games) fn small_card(painter: &Painter, places: &Places, rect: Rect, card: Card, faint: bool) {
+    let mut painter = painter.clone();
+    if faint {
+        painter.multiply_opacity(0.34);
+    }
+    let s = rect.width() / 80.0;
+    draw::paint(&painter, cards::shapes(&painter, rect, s.max(places.s * 0.3), Some(card), Cover::No), Xf::about(rect.center()));
 }
 
 /// The very chips that were put on a pile: more go on top, and what is taken

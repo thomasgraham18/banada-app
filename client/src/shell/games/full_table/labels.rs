@@ -112,14 +112,19 @@ pub(in crate::shell::games) fn total_badge(ui: &egui::Ui, places: &Places, fan: 
 
 /// A small tag under a hand, its middle at `c` (units): "Win", "insured 25".
 pub(in crate::shell::games) fn tag(ui: &egui::Ui, places: &Places, c: Pos2, words: &str, tone: Tone) {
+    tag_in(ui, places, c, words, tone.color());
+}
+
+/// The same in a colour of its own: poker has more words than hands go.
+pub(in crate::shell::games) fn tag_in(ui: &egui::Ui, places: &Places, c: Pos2, words: &str, color: Color32) {
     let painter = ui.painter();
     let size = places.pick(13.0, 11.0);
     let font = kit::mono_bold(places.label(size));
-    let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), font.clone(), tone.color(), 0.06));
+    let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), font.clone(), color, 0.06));
     let pad = vec2(places.len(places.pick(10.0, 7.0)), places.len(places.pick(5.0, 3.0)));
     let area = Rect::from_center_size(places.at(c), galley.size() + 2.0 * pad);
-    painter.rect(area, places.len(9.0), rgba(0x070b_1ff2), Stroke::new(places.len(1.5).max(1.0), tone.color()), StrokeKind::Inside);
-    painter.galley(area.min + pad, galley, tone.color());
+    painter.rect(area, places.len(9.0), rgba(0x070b_1ff2), Stroke::new(places.len(1.5).max(1.0), color), StrokeKind::Inside);
+    painter.galley(area.min + pad, galley, color);
     top::named(ui, area, words);
 }
 
@@ -267,6 +272,22 @@ pub(in crate::shell::games) fn buddy_bubble_at(ui: &egui::Ui, places: &Places, s
     let mut job = kit::spaced_job(says, font.clone(), ink::TEXT, 0.0);
     job.sections.iter_mut().for_each(|s| s.format.line_height = Some(font.size * 1.25));
     boxed_words(ui, places, scene, at, says, job);
+}
+
+/// A buddy's words centred on `mid`'s x, their top there, or their foot when
+/// `above`; kept between `left` and `right` (units).
+pub(in crate::shell::games) fn chat_bubble(ui: &egui::Ui, places: &Places, scene: &mut Scene, mid: Pos2, above: bool, (left, right): (f32, f32), says: &str) {
+    let font = sans(places, places.pick(15.0, 12.0)).font;
+    let mut job = kit::spaced_job(says, font.clone(), ink::TEXT, 0.0);
+    job.sections.iter_mut().for_each(|s| s.format.line_height = Some(font.size * 1.25));
+    let most = places.pick(220.0, 172.0);
+    let pad = places.pick(13.0, 9.0) + 1.0;
+    let mut probe = job.clone();
+    probe.wrap.max_width = places.len(most - 2.0 * pad).max(1.0);
+    let size = ui.painter().layout_job(probe).size() / places.s + vec2(2.0 * pad, 2.0 * (places.pick(9.0, 6.0) + 1.0));
+    let x = (mid.x - size.x / 2.0).min(right - size.x).max(left);
+    let y = if above { mid.y - size.y } else { mid.y };
+    boxed_words(ui, places, scene, (pos2(x, y), most), says, job);
 }
 
 fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str, mut job: LayoutJob) {

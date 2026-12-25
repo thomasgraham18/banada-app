@@ -170,6 +170,29 @@ fn quiet_key(ui: &mut egui::Ui, places: &Places, rect: Rect, face: &str, why: &s
     response.clicked() && enabled
 }
 
+/// A thin key beside the table with its letter in it: "Hands", "Skip ahead".
+/// `on`: what it opens is open. Its letter presses it.
+pub(in crate::shell::games) fn quiet_box(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str, (key, letter): (Letter, &str), name: &str, on: bool) -> bool {
+    let area = places.area(rect);
+    let response = press(ui, id(("box", name)), area, name, true);
+    let typed = typed(ui, key);
+    let painter = ui.painter();
+    let round = places.len(places.pick(12.0, 10.0));
+    let edge = if on || response.hovered() { ink::CYAN } else { ink::LINE };
+    let color = if on || response.hovered() { ink::CYAN } else { ink::TEXT };
+    painter.rect(area, round, rgb(0x0a1130), Stroke::new(places.len(1.0).max(1.0), edge), StrokeKind::Inside);
+    let style = mono(places, places.pick(13.0, 11.5), 0.08, true);
+    let cap = kbd_size(painter, places, letter);
+    let gap = places.len(places.pick(9.0, 6.0));
+    let room = area.width() - cap.x - gap - places.len(8.0);
+    let said = top::words(painter, pos2(area.center().x - (cap.x + gap) / 2.0, area.center().y), Align2::CENTER_CENTER, room, words, &style, color);
+    kbd(painter, places, pos2(said.right() + gap + cap.x / 2.0, area.center().y), letter, color, ink::GROUND);
+    if response.has_focus() {
+        painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
+    }
+    response.clicked() || typed
+}
+
 /// A plain quiet key: Rules-like things beside the table's own.
 pub(in crate::shell::games) fn out_button(ui: &mut egui::Ui, places: &Places, rect: Rect, face: &str, name: &str, enabled: bool) -> bool {
     quiet_key(ui, places, rect, face, "", name, enabled)
@@ -297,18 +320,12 @@ pub(in crate::shell::games) mod letter {
     /// Undo, Clear, ×2 and Max, in the order they are drawn.
     pub const RACK: [(Key, &str); 4] = [(Key::Z, "Z"), (Key::C, "C"), (Key::X, "X"), (Key::F, "F")];
     pub const REPEAT: Key = Key::R;
-    /// Poker's; its drawer is the one to use most of them.
-    #[allow(dead_code)]
+    /// Poker's.
     pub const FOLD: (Key, &str) = (Key::S, "S");
-    #[allow(dead_code)]
     pub const CALL: (Key, &str) = (Key::W, "W");
-    #[allow(dead_code)]
     pub const RAISE: (Key, &str) = (Key::D, "D");
-    #[allow(dead_code)]
     pub const HANDS: (Key, &str) = (Key::H, "H");
-    #[allow(dead_code)]
     pub const SHOW: (Key, &str) = (Key::V, "V");
-    #[allow(dead_code)]
     pub const SKIP: (Key, &str) = (Key::Space, "Space");
     /// Undo, Clear, ×2, Half, Pot, Max.
     pub const SMALL: [(Key, &str); 6] = [(Key::Z, "Z"), (Key::C, "C"), (Key::X, "X"), (Key::A, "A"), (Key::Q, "Q"), (Key::F, "F")];
@@ -335,7 +352,6 @@ pub(in crate::shell::games) struct PokerKey<'a> {
 pub(in crate::shell::games) const GREY: Color32 = Color32::from_rgb(0x8b, 0x97, 0xc6);
 
 /// Draw it. True: pressed, by the pointer or by its letter.
-#[allow(dead_code)] // Poker's drawer.
 pub(in crate::shell::games) fn poker_key(ui: &mut egui::Ui, places: &Places, look: &PokerKey) -> bool {
     let PokerKey { rect, letter, words, lit, picked, enabled, .. } = *look;
     let area = places.area(rect);
@@ -403,7 +419,6 @@ pub(in crate::shell::games) enum SmallKey {
 
 /// Undo, Clear, ×2 and Half, Pot, Max. `picked`: what sized the raise, which
 /// stays lit. Returns the one pressed.
-#[allow(dead_code)] // Poker's drawer.
 pub(in crate::shell::games) fn small_keys(ui: &mut egui::Ui, places: &Places, enabled: [bool; 6], picked: Option<SmallKey>) -> Option<SmallKey> {
     use SmallKey::*;
     let keys = [(Undo, "Undo"), (Clear, "Clear"), (Double, "×2"), (Half, "Half"), (Pot, "Pot"), (Max, "Max")];

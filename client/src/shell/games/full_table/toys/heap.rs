@@ -88,6 +88,8 @@ pub struct Heap {
     walls: Walls,
     /// A chip's width.
     pub d: f32,
+    /// A pile's height where it is not `TALL`: 0 for the usual.
+    pub high: u64,
     /// What was last laid out.
     owns: Vec<(usize, u64)>,
     seed: u32,
@@ -107,6 +109,10 @@ impl Heap {
 
     pub fn lift(&self) -> f32 {
         self.d * LIFT
+    }
+
+    fn tall(&self) -> u64 {
+        if self.high == 0 { TALL } else { self.high }
     }
 
     pub fn walls(&self) -> &Walls {
@@ -164,12 +170,13 @@ impl Heap {
         }
         self.piles.retain(|p| !p.chips.is_empty());
         let mut slots = self.slots(self.piles.len() + 8).into_iter();
+        let tall = self.tall();
         for (colour, mut n) in short {
             while n > 0 {
                 if let Some(pile) = self
                     .piles
                     .iter_mut()
-                    .find(|p| p.chips.last() == Some(&colour) && (p.chips.len() as u64) < TALL)
+                    .find(|p| p.chips.last() == Some(&colour) && (p.chips.len() as u64) < tall)
                 {
                     pile.chips.push(colour);
                 } else {
@@ -185,7 +192,7 @@ impl Heap {
                             if let Some(pile) = self
                                 .piles
                                 .iter_mut()
-                                .filter(|p| (p.chips.len() as u64) < TALL)
+                                .filter(|p| (p.chips.len() as u64) < tall)
                                 .min_by_key(|p| p.chips.len())
                             {
                                 pile.chips.push(colour);
@@ -214,7 +221,7 @@ impl Heap {
         for &(colour, n) in &self.owns {
             let mut left = n;
             while left > 0 {
-                let take = left.min(TALL);
+                let take = left.min(self.tall());
                 piles.push(vec![colour; take as usize]);
                 left -= take;
             }

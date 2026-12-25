@@ -52,7 +52,6 @@ pub(super) use why::Why;
 pub(super) use places::{Fan, HandAt, Move, Place, Places, Spot, Width};
 pub(super) use cards::Cover;
 pub(super) use toys::stack as play_stack;
-#[allow(unused_imports)] // Poker's drawer, which comes next.
 pub(super) use toys::poker_stack;
 
 /// The chips of a full rack. A screen with fewer says so in `Places::chips`.

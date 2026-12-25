@@ -101,13 +101,10 @@ pub(in crate::shell::games) enum Spot {
     /// A friend's bet.
     Seat(u8),
     /// Poker's pot.
-    #[allow(dead_code)] // Poker's drawer.
     Pot,
     /// The ways round your cards at poker: chips from the rack pass below
     /// them, chips from your ring to the pot rise over them first.
-    #[allow(dead_code)] // Poker's drawer.
     UnderCards,
-    #[allow(dead_code)] // Poker's drawer.
     AboveCards,
 }
 
@@ -133,9 +130,7 @@ impl Width {
     /// A friend's bet.
     pub const SEAT: Width = Width::new(42.0, 32.0);
     /// A buddy's bet at poker, and poker's pot.
-    #[allow(dead_code)] // Poker's drawer.
     pub const SEAT_BET: Width = Width::new(44.0, 32.0);
-    #[allow(dead_code)] // Poker's drawer.
     pub const POT: Width = Width::new(64.0, 44.0);
     /// The same on both tables.
     pub const fn both(w: f32) -> Width {

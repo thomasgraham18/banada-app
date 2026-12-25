@@ -42,6 +42,34 @@ pub(super) fn counts(chips: u64) -> Vec<(usize, u64)> {
         .collect()
 }
 
+/// Poker's stack as the drawing lays it: the rack's five colours, no big one,
+/// and more of them for its size, since a game's stack is small.
+pub(super) fn poker_counts(chips: u64, most: u64) -> Vec<(usize, u64)> {
+    if chips < WORTH[0] {
+        return Vec::new();
+    }
+    let want = most.min((3.0 * (chips as f64).sqrt()).round() as u64);
+    let mut count = [0u64; 6];
+    let mut left = chips;
+    for colour in (0..BIG).rev() {
+        count[colour] = left / WORTH[colour];
+        left %= WORTH[colour];
+    }
+    // Changed down, the colour there is fewest of first.
+    while count.iter().sum::<u64>() < want {
+        let mut order: Vec<usize> = (0..BIG).collect();
+        order.sort_by_key(|&c| count[c]);
+        if !order.into_iter().any(|c| feed(&mut count, c)) {
+            break;
+        }
+    }
+    (0..BIG)
+        .rev()
+        .filter(|&c| count[c] > 0)
+        .map(|c| (c, count[c]))
+        .collect()
+}
+
 /// One more of `colour`, by breaking a larger chip into it.
 fn feed(count: &mut [u64; 6], colour: usize) -> bool {
     // The chip that is broken, and what it becomes.
@@ -86,6 +114,18 @@ mod tests {
                 "{chips}: {c:?}"
             );
         }
+    }
+
+    #[test]
+    fn pokers_stack_is_whole_and_mixed() {
+        for chips in (5..9_000).step_by(5) {
+            let c = poker_counts(chips, 60);
+            let worth: u64 = c.iter().map(|&(colour, n)| WORTH[colour] * n).sum();
+            assert_eq!(worth, chips, "{c:?}");
+        }
+        let c = poker_counts(1_000, 130);
+        assert!(c.len() >= 3, "{c:?}");
+        assert!(c.iter().map(|&(_, n)| n).sum::<u64>() >= 90, "{c:?}");
     }
 
     #[test]
