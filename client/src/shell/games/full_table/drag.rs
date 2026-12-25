@@ -155,7 +155,7 @@ impl Scene {
             if let Held::Chip(i) = held {
                 light(ui.painter(), places, &(look.takes)(i), p);
                 if look.tips {
-                    zone(ui.painter(), places, places.area(places.tip_zone()).contains(p));
+                    zone(ui.painter(), places, tips_him(places, p));
                 }
             }
         }
@@ -179,7 +179,7 @@ impl Scene {
                 if let Some((place, at)) = under(places, &(look.takes)(chip), p).filter(|_| open) {
                     return Some(Dropped::Put { chip, place, at, from });
                 }
-                if look.tips && places.area(places.tip_zone()).contains(p) {
+                if look.tips && tips_him(places, p) {
                     return Some(Dropped::Tip { chip, from });
                 }
                 // Back into the rack.
@@ -260,11 +260,17 @@ fn light(painter: &Painter, places: &Places, takes: &[(Place, At)], p: Pos2) {
     painter.add(draw::closed(shape, places.len(3.0), ink::VIOLET));
 }
 
-/// Where a chip in hand tips him: a quiet box, lit while the chip is over it.
+/// Does a chip let go at `p` tip him: on the Walrus, or on the Tip box?
+fn tips_him(places: &Places, p: Pos2) -> bool {
+    [places.tip_zone(), places.tip()].iter().any(|r| places.area(*r).contains(p))
+}
+
+/// While a chip is in hand the Tip box beside his window lights up, brighter
+/// while the chip would tip him. Nothing is laid over him.
 fn zone(painter: &Painter, places: &Places, over: bool) {
-    let area = places.area(places.tip_zone());
-    let color = if over { ink::AMBER } else { ink::LINE };
-    painter.rect(area, places.len(14.0), rgba(0x070b_1f66), egui::Stroke::new(places.len(if over { 3.0 } else { 1.5 }), color), egui::StrokeKind::Inside);
-    let at = egui::pos2(area.center().x, area.top() + places.len(16.0));
-    painter.text(at, egui::Align2::CENTER_CENTER, "TIP", banada_ui::mono_bold(places.label(places.pick(13.0, 11.0))), color);
+    let area = places.area(places.tip()).expand(places.len(3.0));
+    let color = if over { ink::AMBER } else { ink::VIOLET };
+    let round = places.len(places.pick(13.0, 11.0));
+    painter.rect_stroke(area.expand(places.len(3.0)), round, egui::Stroke::new(places.len(if over { 7.0 } else { 4.0 }), color.gamma_multiply(0.35)), egui::StrokeKind::Outside);
+    painter.rect_stroke(area, round, egui::Stroke::new(places.len(if over { 3.0 } else { 2.0 }), color), egui::StrokeKind::Outside);
 }
