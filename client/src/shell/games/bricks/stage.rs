@@ -52,10 +52,6 @@ impl Bricks {
             night: bricks.night(),
         };
         let area = lay.points(lay.stage);
-        // The second step of the tour points at the cube.
-        let side = area.width().min(area.height()) * 0.36;
-        let cube = Rect::from_center_size(pos2(area.center().x, area.top() + area.height() * 0.62), egui::Vec2::splat(side));
-        kit::guide::mark(ui, crate::shell::tour::CUBE, cube, kit::guide::Side::Above);
         self.ice.show(ui, area, &now)
     }
 

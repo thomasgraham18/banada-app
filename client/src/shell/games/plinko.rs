@@ -285,7 +285,7 @@ impl Plinko {
         let wide = painter.layout_no_wrap(many_words, brush::mono(brush.font(18.0)), egui::Color32::WHITE).size().x / lay.u + 14.0;
         let keys = over.keys(wide.clamp(58.0, 124.0));
         let line_words = if line > 0 { format!("{} left", logic::brief(line)) } else { format!("Drop {}", logic::brief(many)) };
-        let auto_words = if line > 0 { "Stop" } else if self.run.resting { "Waiting" } else { "Auto" };
+        let auto_words = auto_words(line > 0, self.run.auto, self.run.resting);
         self.rack.keys(ui, &brush, &keys, &line_words, auto_words, self.run.auto, line > 0, self.spaced, &mut acts);
         let can = [many > 10, many < 1000, !floor.is_zero(), true];
         self.rack.steps(ui, &brush, &keys, many, floor, can, &mut acts);
@@ -375,6 +375,15 @@ impl Plinko {
         if let Some((_, until)) = self.says {
             ctx.request_repaint_after(Duration::from_secs_f64((until - self.board.time).clamp(0.0, 3.0)));
         }
+    }
+}
+
+/// The A key: what pressing it does now, or what Auto waits for.
+fn auto_words(line: bool, auto: bool, resting: bool) -> &'static str {
+    match (line, auto, resting) {
+        (false, _, true) => "Waiting",
+        (true, ..) | (_, true, _) => "Stop",
+        _ => "Auto",
     }
 }
 

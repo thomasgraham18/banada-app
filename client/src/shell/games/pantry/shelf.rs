@@ -10,12 +10,33 @@ const GAP: f32 = 26.0;
 /// Where the treat comes from and what it does.
 fn about(treat: Treat) -> &'static str {
     match treat {
-        Treat::Sardine if shelved(Game::SnowRun) => "+1 in the jar. The village's fishing hut brings them.",
+        Treat::Sardine if shelved(Game::SnowRun) => "+1 in the jar. The fishing hut brings them.",
         Treat::Sardine => "+1 in the jar. Catch 25 fish in Snow Run to get one.",
         Treat::Salmon => "+3 in the treat jar.",
         Treat::Jelly if shelved(Game::PolarPulse) => "+5 in the jar. Not sold: you get one for growing up.",
         Treat::Jelly => "+5 in the jar. Not sold: grow up or clear Polar Pulse perfectly.",
     }
+}
+
+/// Units between a treat's words and its keys.
+const OVER_KEYS: f32 = 34.0;
+
+/// 1 while the tour points at Feed, 0 otherwise. Fed, the shelf glides back to
+/// its place instead of jumping there.
+fn pointed(ui: &egui::Ui) -> f32 {
+    let wanted = kit::guide::wanted(ui.ctx(), crate::shell::tour::FEED);
+    ui.ctx().animate_bool_with_time(Id::unique("pantry-pointed"), wanted, 0.6)
+}
+
+/// Units the tour's arrow needs over Feed besides; 0 while it points elsewhere.
+pub(super) fn arrow(ui: &egui::Ui, fit: Fit) -> f32 {
+    pointed(ui) * (kit::guide::room(ui.ctx()) / fit.k - OVER_KEYS + 10.0).max(0.0)
+}
+
+/// How far down the page goes, in units: no further than the window shows
+/// while the tour points at Feed.
+pub(super) fn foot(ui: &egui::Ui, sheet: &Sheet) -> f32 {
+    egui::lerp(sheet.size.y..=sheet.size.y.min(sheet.shown), pointed(ui))
 }
 
 impl Pantry {
@@ -41,7 +62,7 @@ impl Pantry {
         };
         let name = desk.name();
         let words = format!("{favourite} {name} doesn't need treats and never goes without. They fill the jar, teach it tricks, and it likes them.");
-        let y = if small { end + 40.0 } else { (end + 30.0).max(sheet.size.y - 34.0) };
+        let y = if small { end + 40.0 } else { (end + 30.0).max(foot(ui, sheet) - 34.0) };
         let painter = ui.painter().clone();
         let more = fit.two_lines(&painter, sheet.size.x / 2.0, y, Align::Center, text, 23.0, kit::pal::muted(), sheet.size.x, &words);
         let rect = Rect::from_min_max(fit.pos(0.0, y - 16.0), fit.pos(sheet.size.x, y + 16.0 + more));
@@ -111,8 +132,8 @@ impl Pantry {
 
         // Level with each other where the words allow.
         // Room over the keys while the tour points at Feed.
-        let pointed = if kit::guide::wanted(ui.ctx(), crate::shell::tour::FEED) { kit::guide::ROOM / fit.k } else { 0.0 };
-        let buttons = top + 42.0 + more.max(if small { 60.0 } else { 30.0 }) + 34.0 + pointed;
+        let pointed = arrow(ui, fit);
+        let buttons = top + 42.0 + more.max(if small { 60.0 } else { 30.0 }) + OVER_KEYS + pointed;
         let mut own = ui.new_child(egui::UiBuilder::new().id_salt(treat.label()).max_rect(ui.max_rect()));
         let tall = 58.0;
         let price = treat.price();

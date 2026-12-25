@@ -676,7 +676,7 @@ fn question(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Opt
     let even = round.even_money();
     let q = question_words(round, frame.money);
     let [no, offer] = places.answers();
-    kit::guide::mark(ui, crate::shell::tour::CARDS, places.area(no), kit::guide::Side::Above);
+    kit::guide::mark(ui, crate::shell::tour::CARDS, rack::with_letters(ui, places, no, false), kit::guide::Side::Above);
     rack::resting_keys(ui, places);
     let mut pressed = None;
     if rack::answer_button(ui, places, no, "No thanks", "", ready, false) {
@@ -711,9 +711,14 @@ fn moves(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Option
     // One arrow over Hit and Stand together: either one plays the hand out.
     let rects = places.moves(&kinds);
     if ready {
-        let pair = can.iter().zip(&rects).filter(|(c, _)| matches!(c.0, Turn::Hit | Turn::Stand)).map(|(_, r)| places.area(*r));
+        let pair = can.iter().zip(&rects).filter(|(c, _)| matches!(c.0, Turn::Hit | Turn::Stand)).map(|(_, r)| rack::with_letters(ui, places, *r, true));
         if let Some(both) = pair.reduce(Rect::union) {
-            kit::guide::mark(ui, crate::shell::tour::CARDS, both, kit::guide::Side::Above);
+            if kinds.len() > 2 {
+                // Other keys stand right over them: no room for a frame there.
+                kit::guide::arrow(ui, crate::shell::tour::CARDS, both, kit::guide::Side::Left);
+            } else {
+                kit::guide::mark(ui, crate::shell::tour::CARDS, both, kit::guide::Side::Above);
+            }
         }
     }
     let mut pressed = None;
