@@ -255,7 +255,7 @@ fn picker(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, picker: &Picker, des
     // Nothing to sort by while no game is ridden alone.
     if !games::shown(&Default::default(), room.closed.plinko, Filter::Solo).is_empty() {
         let chosen = Filter::ALL.iter().position(|f| f.0 == room.lobby.filter).unwrap_or(0);
-        if let Some(i) = fit.segmented(ui, fit.rect(x, y, wide, tall), &Filter::ALL.map(|f| f.1), chosen) {
+        if let Some(i) = fit.segmented(ui, fit.rect(x, y, wide, tall), &Filter::ALL.map(|f| f.1), &kit::fit::tab_colors(), chosen) {
             room.lobby.filter = Filter::ALL[i].0;
             ui.ctx().request_repaint();
         }

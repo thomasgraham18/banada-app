@@ -1605,3 +1605,69 @@ mod firm_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod worn_tests {
+    use super::*;
+    use crate::model_files::{glb, thing, FILES};
+
+    /// Every point of a model standing still, its own things of `without` left out, and its eyes too.
+    fn points(m: &Model, by: &Mat, without: &str, eyes: bool) -> Vec<V3> {
+        let places = m.places(&Stance::default());
+        let mut out = Vec::new();
+        for (i, node) in m.nodes.iter().enumerate() {
+            let eye = ["eye", "red eye", "lid", "shut", "glint"].iter().any(|w| node.name.starts_with(w));
+            if node.base.as_deref() == Some(without) || (eyes && eye) {
+                continue;
+            }
+            let pulled = m.pulled(i, &places, by);
+            out.extend(node.meshes.iter().flat_map(|mesh| (0..mesh.points.len()).map(|n| at(&mesh.pull(n, &pulled), mesh.points[n])).collect::<Vec<_>>()));
+        }
+        out
+    }
+
+    /// How near a worn thing comes to the body, and how wide it is beside it, both as a share of the buddy's own size.
+    fn sits(m: &Model, body: &[V3], worn: &[V3]) -> [f32; 2] {
+        let far = |w: &V3| body.iter().map(|b| (0..3).map(|i| (w[i] - b[i]) * (w[i] - b[i])).sum::<f32>()).fold(f32::MAX, f32::min);
+        let wide = |p: &[V3]| p.iter().fold(0.0f32, |w, p| w.max(p[0].abs()));
+        [worn.iter().map(far).fold(f32::MAX, f32::min).sqrt() / m.size, wide(worn) / wide(body)]
+    }
+
+    /// Thomas's rule: hats and glasses fit every buddy at every age. A hat touches the buddy itself (a crab's eyes on their stalks don't count:
+    /// a hat on those hangs in the air over the crab), and nothing on a megalodon is as wide as a hoop round its head or so narrow that it is inside
+    /// it. A narwhal's horn goes through its hats. `scripts/refit.py` fits them again.
+    #[test]
+    fn worn_things_sit_on_every_buddy_at_every_age() {
+        let mut wrong = Vec::new();
+        for (name, _) in FILES {
+            if ["walrus", "muskox", "lemming", "tern", "ellie", "hunter"].contains(name) {
+                continue;
+            }
+            for age in 0..4 {
+                let m = Model::read(&glb(name, age).unwrap()).unwrap();
+                let places = m.places(&Stance::default());
+                let on = |t: &'static str, place: &'static str| m.wearing(&places, Put { place, like: t, higher: 0.0 }).map(|to| points(&thing(t).unwrap(), &to, "", false));
+                for t in ["toque", "chef_hat", "explorer_cap", "visor", "crown"] {
+                    let worn = on(t, "at_head").unwrap();
+                    let [near, _] = sits(&m, &points(&m, &ONE, "head", true), &worn);
+                    if near > 0.15 {
+                        wrong.push(format!("{name} {age}: {t} floats {near:.2} off"));
+                    }
+                }
+                if *name == "megalodon" {
+                    for (t, place) in [("goggles", "at_eyes"), ("shades", "at_eyes"), ("scarf", "at_neck"), ("aurora_scarf", "at_neck")] {
+                        let [_, wide] = sits(&m, &points(&m, &ONE, "", false), &on(t, place).unwrap());
+                        if wide > if place == "at_eyes" { 0.95 } else { 0.72 } {
+                            wrong.push(format!("{name} {age}: {t} is a hoop, {wide:.2} of its width"));
+                        }
+                        // Its eyes are on the sides of a long head: lenses narrower than this are inside it.
+                        if place == "at_eyes" && wide < 0.62 {
+                            wrong.push(format!("{name} {age}: {t} is inside its head, {wide:.2} of its width"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+}

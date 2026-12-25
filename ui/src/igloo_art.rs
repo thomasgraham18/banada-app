@@ -236,6 +236,11 @@ pub fn paint_foreman(painter: &Painter, clip: &str, t: f64, moves: bool, foot: P
     crate::buddy3d::paint_villager(painter, crate::model_files::Villager::Hunter, clip, t, moves, foot, scale, 0.0, Pose::default());
 }
 
+/// Hunter's head, filling `rect`.
+pub fn paint_hunter_face(painter: &Painter, rect: Rect) {
+    crate::buddy3d::paint_villager_head(painter, crate::model_files::Villager::Hunter, rect, Pose::default());
+}
+
 /// And Pip's.
 pub fn paint_pip_face(painter: &Painter, rect: Rect) {
     let side = rect.width().min(rect.height());

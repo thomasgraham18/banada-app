@@ -2,12 +2,15 @@
 //! can be picked, what it costs, this month's winners and the button.
 
 use banada_ui as kit;
-use eframe::egui::{self, pos2, Align2, Color32, Key, Stroke};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Key, Rect, Stroke};
 
-use super::{super::says, keys::key, Input, Lobby, Phase, Pressed, Table};
-use crate::shell::games::{
-    full_table::{ink, labels, places::Places, rack},
-    tabletop as tt,
+use super::{super::says, keys::key, Input, Lobby, Phase, Pressed, Table, Winner};
+use crate::shell::{
+    buddy::lineup,
+    games::{
+        full_table::{ink, labels, places::Places, rack},
+        tabletop as tt,
+    },
 };
 
 /// Solo's choices answer to the number they say.
@@ -78,7 +81,7 @@ fn about(ui: &egui::Ui, places: &Places, (first, more): (&str, &str)) -> f32 {
 
 /// This month's winners, best first, as many as there is room for between `top`
 /// and the choices.
-fn wins(ui: &egui::Ui, places: &Places, top: f32, wins: &[(String, String, bool)]) {
+fn wins(ui: &mut egui::Ui, places: &Places, top: f32, wins: &[Winner]) {
     let (row, head, wide) = (places.pick(24.0, 17.0), places.pick(25.0, 17.0), places.pick(226.0, 144.0));
     // In a tall window the print stands over the keys.
     let tall = places.poker.is_some_and(|p| p.tall);
@@ -98,7 +101,7 @@ fn wins(ui: &egui::Ui, places: &Places, top: f32, wins: &[(String, String, bool)
     name_style.font = kit::text_strong(name_style.font.size);
     let score_style = labels::mono(places, places.pick(14.0, 12.0), 0.0, false);
     let (left, right) = (places.cx - wide / 2.0, places.cx + wide / 2.0);
-    for (i, (name, score, tusk)) in wins.iter().take(shown).enumerate() {
+    for (i, Winner { name, score, tusk, card }) in wins.iter().take(shown).enumerate() {
         let mid = y + head + row * (i as f32 + 0.5);
         let a = tt::words(ui.painter(), places.at(pos2(left, mid)), Align2::LEFT_CENTER, places.len(wide * 0.5), &says::clip(name), &name_style, ink::WARM);
         let b = tt::words(ui.painter(), places.at(pos2(right, mid)), Align2::RIGHT_CENTER, places.len(wide * 0.42), score, &score_style, ink::AMBER);
@@ -111,6 +114,12 @@ fn wins(ui: &egui::Ui, places: &Places, top: f32, wins: &[(String, String, bool)
             ui.painter().hline(places.at(pos2(left, 0.0)).x..=places.at(pos2(right, 0.0)).x, line, Stroke::new(places.len(1.0).max(1.0), Color32::from_rgb(0x2b, 0x3d, 0x74)));
         }
         let holds = if *tusk { ", holds the Lucky Tusk" } else { "" };
-        tt::named(ui, a.union(b), &format!("{name}: {score}{holds}"));
+        let whole = a.union(b);
+        tt::named(ui, whole, &format!("{name}: {score}{holds}"));
+        if let Some(key) = card {
+            // As high as the row, so it is easy to hit. They may sit here too.
+            let hit = Rect::from_center_size(whole.center(), vec2(whole.width(), places.len(row)));
+            ui.push_id("wins", |ui| lineup::opens_card(ui, hit, key, name));
+        }
     }
 }

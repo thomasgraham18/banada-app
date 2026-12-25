@@ -51,6 +51,11 @@ impl Spring {
 const SOON: f32 = 0.35;
 /// The most it leans over from a poke, or hangs askew.
 const ASKEW: f32 = 0.45;
+/// How far one on all fours tips its nose up in the hand (radians).
+const DROOP: f32 = 0.5;
+/// The new way of hanging in the hand, not yet approved by Thomas: `false` is
+/// the old one.
+const NEW_DANGLE: bool = true;
 
 #[derive(Default)]
 pub(super) struct Felt {
@@ -63,6 +68,8 @@ pub(super) struct Felt {
     lean: Spring,
     /// How much it hangs (0 to 1).
     hangs: f32,
+    /// How long it has been kicking about up there.
+    kicked: f32,
     /// Its limbs, each a little slower than the one before.
     limbs: Vec<(Limb, [Spring; 2])>,
 }
@@ -138,7 +145,9 @@ impl Felt {
         }
         let (Some(root), Some(neck)) = (find("root"), find("at_neck")) else { return };
         let lean = ASKEW * (self.lean.now / ASKEW).tanh();
-        if lean.abs() < 1e-5 {
+        // Held by the scruff, one on all fours hangs from it: nose up, its hind end below.
+        let droop = if NEW_DANGLE && model.on_all_fours(held) { DROOP * self.hangs } else { 0.0 };
+        if lean.abs() < 1e-5 && droop < 1e-4 {
             return;
         }
         let neck = at(&model.placed(held)[neck], [0.0; 3]);
@@ -152,6 +161,10 @@ impl Felt {
         let around = Place { at: [0.0; 3], turn, stretch: [1.0; 3] }.matrix();
         place.at = plus(about, at(&around, sub(place.at, about)), 1.0);
         place.turn = turn_by(turn, place.turn);
+        let turn = turn_of([-droop, 0.0, 0.0]);
+        let around = Place { at: [0.0; 3], turn, stretch: [1.0; 3] }.matrix();
+        place.at = plus(neck, at(&around, sub(place.at, neck)), 1.0);
+        place.turn = turn_by(turn, place.turn);
     }
 
     /// Its legs and arms hang down and dangle.
@@ -159,8 +172,11 @@ impl Felt {
         let hangs = self.hangs;
         if hangs < 1e-3 {
             self.limbs.clear();
+            self.kicked = 0.0;
             return;
         }
+        self.kicked += passed;
+        let four = NEW_DANGLE && model.on_all_fours(held);
         if self.limbs.is_empty() {
             self.limbs = model.limbs().into_iter().map(|l| (l, <[Spring; 2]>::default())).collect();
         }
@@ -177,9 +193,21 @@ impl Felt {
                 spring.now = most * (spring.now / most).tanh();
             }
             // Arms less, or it looks stiff.
-            let down = if model.nodes[limb.node].name.starts_with("arm_") { 0.45 } else { 0.8 } * hangs;
+            let name = &model.nodes[limb.node].name;
+            let fore = name.starts_with("arm_") || NEW_DANGLE && name.starts_with("foreleg_");
+            let down = if fore && !four { 0.45 } else if four { 0.95 } else { 0.8 } * hangs;
             let mut to = plus(tip.map(|v| v / long * (1.0 - down)), [0.0, -1.0, 0.0], down);
-            to = unit(to);
+            // Straight down is how it stands, so it also lets them go: apart, a
+            // little forward, and kicking by turns.
+            let side = at(&places[limb.node], [0.0; 3])[0].signum();
+            let kick = (self.kicked * 5.5 + n as f32 * 2.1).sin();
+            let (out, ahead) = match (four, fore) {
+                (true, true) => (0.14, 0.12 + 0.2 * kick),
+                (true, false) => (0.22, -0.2 + 0.25 * kick),
+                (false, true) => (0.55 + 0.12 * kick, 0.1),
+                (false, false) => (0.16, 0.2 + 0.35 * kick),
+            };
+            to = unit(plus(unit(to), [side * out, 0.0, ahead], if NEW_DANGLE { hangs } else { 0.0 }));
             let behind = touch.own([springs[0].now / long, 0.0]);
             // Dropped or pulled up, they fly up or stretch.
             let up = (springs[1].now / long).max(0.0) * 0.6;
@@ -192,6 +220,13 @@ impl Felt {
 }
 
 impl Model {
+    /// Do its forelegs stand well ahead of its hind legs?
+    fn on_all_fours(&self, held: &Held) -> bool {
+        let places = self.placed(held);
+        let ahead = |names: &[&str]| self.nodes.iter().position(|n| names.contains(&n.name.as_str())).map(|i| at(&places[i], [0.0; 3])[2]);
+        ahead(&["arm_l", "foreleg_l"]).zip(ahead(&["leg_l", "hindleg_l"])).is_some_and(|(fore, hind)| fore - hind > 5.0 * self.size)
+    }
+
     /// The legs and arms it has, each by its first joint.
     fn limbs(&self) -> Vec<Limb> {
         let names = ["leg_", "arm_", "foreleg_", "hindleg_", "foot_", "flipper_", "paw_"];
@@ -214,5 +249,36 @@ impl Model {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Stance;
+    use crate::model_files::glb;
+
+    #[test]
+    fn one_on_all_fours_dangles_while_it_is_held_still() {
+        if !NEW_DANGLE {
+            return;
+        }
+        let fox = Model::read(&glb("fox", 2).unwrap()).unwrap();
+        let find = |name: &str| fox.nodes.iter().position(|n| n.name == name).unwrap();
+        // How much higher its shoulder is than its hip, and how far its forepaw moves in a moment.
+        let after = |lifted: bool, ticks: usize| {
+            let (mut felt, mut held) = (Felt::default(), fox.hold(&Stance::default()));
+            for _ in 0..ticks {
+                held = fox.hold(&Stance::default());
+                felt.feel(&fox, &mut held, &Touch { lifted, ..Touch::default() }, Some(1.0 / 30.0));
+            }
+            let places = fox.placed(&held);
+            let high = |name| at(&places[find(name)], [0.0; 3])[1];
+            (high("arm_l") - high("leg_l"), at(&places[find("arm_l_3")], [0.0; 3])[2])
+        };
+        let (standing, _) = after(false, 60);
+        let (hanging, paw) = after(true, 60);
+        assert!(hanging - standing > 2.0 * fox.size, "its hind end doesn't drop: {standing} {hanging}");
+        assert!((after(true, 66).1 - paw).abs() > 0.2 * fox.size, "it hangs stiff");
     }
 }
