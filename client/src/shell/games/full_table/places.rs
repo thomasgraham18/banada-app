@@ -191,6 +191,11 @@ impl Fan {
     }
 
     /// The whole row's width.
+    /// All its cards at once.
+    pub fn rect_all(&self) -> Rect {
+        self.rect(0).union(self.rect(self.n.saturating_sub(1)))
+    }
+
     pub fn all(&self) -> f32 {
         self.w + self.step * self.n.saturating_sub(1) as f32
     }
@@ -569,7 +574,7 @@ impl Places {
 
     /// The room each of `count` packed hands has across.
     fn slot(&self, count: u8) -> f32 {
-        let half = self.pick(400.0_f32, 270.0).min(self.rx - self.pick(70.0, 50.0));
+        let half = self.pick(500.0_f32, 340.0).min(self.rx - self.pick(70.0, 50.0));
         (2.0 * half / f32::from(count.max(1))).min(self.pick(230.0, 160.0))
     }
 
@@ -582,9 +587,18 @@ impl Places {
         if self.crowd { apart.min((reach + 4.0) / f32::from(at.k)) } else { apart }
     }
 
-    /// Do these hands, however long, stay right of your stack's column?
+    /// How far right the solo stack's tall column reaches: beside the keys, and
+    /// over them. Two piles wide at the least, where the window leaves that.
+    pub fn tall_stack(&self) -> (f32, f32) {
+        let least = self.cx - self.rx + 8.0 + self.pick(130.0, 100.0);
+        let wide = (self.cx - self.pick(422.0, 264.0)).max(least);
+        (wide, (self.cx - self.pick(400.0, 308.0)).max(wide))
+    }
+
+    /// Do these hands, however long, stay right of that column, with felt
+    /// between the two?
     pub fn leaves_the_column(&self, hands: &[HandAt]) -> bool {
-        let edge = self.cx - self.pick(400.0, 308.0);
+        let edge = self.tall_stack().1 + 14.0;
         hands.iter().all(|&at| self.hand_fan(at, 6).x0 > edge && self.hand_x(at) - self.r > edge)
     }
 
@@ -830,6 +844,8 @@ impl Places {
     pub fn log(&self) -> Rect {
         let tall = self.poker.is_some_and(|p| p.tall);
         let x = self.cx - if tall { 292.0 } else { self.pick(500.0, 412.0) };
+        // It ends short of the tip button, which would lie over "last".
+        let x = if self.poker.is_none() { x.min(self.tip().left() - 8.0 - 300.0) } else { x };
         Rect::from_min_size(pos2(x, self.line()), vec2(if tall { 180.0 } else { 300.0 }, self.pick(36.0, 27.0)))
     }
 
@@ -873,6 +889,29 @@ impl Places {
     /// The type of the rules board: its first line's and the others'.
     pub fn board_type(&self) -> (f32, f32) {
         (self.label(self.pick(16.0, 11.5)), self.label(self.pick(13.0, 9.5)))
+    }
+
+    /// Where the solo table's rules board stands clear of `hands`: its own
+    /// place, or narrower, or lifted over them. `None`: there is no room.
+    pub fn board_clear(&self, hands: &[Rect]) -> Option<Rect> {
+        let mut area = self.board_rect(false);
+        let met = |area: Rect| hands.iter().filter(|h| h.expand(4.0).intersects(area)).copied().collect::<Vec<_>>();
+        let reach = met(area).iter().map(|h| h.right() + 8.0).fold(area.left(), f32::max);
+        if area.right() - reach >= 135.0 {
+            area.min.x = reach;
+        }
+        let over = met(area);
+        if over.is_empty() {
+            return Some(area);
+        }
+        let top = over.iter().map(|h| h.top() - 6.0).fold(f32::MAX, f32::min) - area.height();
+        let mut lifted = area.translate(vec2(0.0, top - area.top()));
+        // Up there it stands beside the card box, not on it.
+        let shoe = super::shoe::bounds(self);
+        if !self.shoeless && lifted.intersects(shoe) {
+            lifted.min.x = shoe.right() + 4.0;
+        }
+        (top >= self.yb - 2.0 && lifted.width() >= 125.0 && met(lifted).is_empty()).then_some(lifted)
     }
 
     /// What the rules board covers, in units. It keeps off the card box: with

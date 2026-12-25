@@ -138,11 +138,15 @@ fn surface(painter: &Painter, places: &Places) {
 /// sits over the far right seat. `alpha`: it folds away when a hand needs the
 /// room.
 pub(in crate::shell::games) fn board(ui: &egui::Ui, places: &Places, friends: bool, alpha: f32) {
+    board_in(ui, places, places.board_rect(friends), alpha);
+}
+
+/// The same, standing at `stands` (units).
+pub(in crate::shell::games) fn board_in(ui: &egui::Ui, places: &Places, stands: Rect, alpha: f32) {
     if alpha <= 0.0 {
         return;
     }
     let painter = ui.painter();
-    let stands = places.board_rect(friends);
     let wide = stands.width();
     let (head, small) = places.board_type();
     let (head, small) = (kit::mono_bold(head), kit::mono_bold(small));

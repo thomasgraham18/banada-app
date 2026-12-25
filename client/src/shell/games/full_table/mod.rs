@@ -94,9 +94,20 @@ pub(super) enum Clip {
 const GATHER: f64 = 0.55;
 const GATHERS: (f64, f64) = (1.29, 0.5);
 
-/// How high his hidden card's lifted corner is, `since` seconds into the look.
-pub(in crate::shell::games) fn lifted(since: f64) -> f32 {
-    let t = (since / 1.1) as f32;
+/// Showing an ace or a ten, Mr. Walrus sometimes looks under his hidden
+/// card: a habit of his, about every other such time, at random, so never on a
+/// count and never telling what is there. `roll` is any random number. When he
+/// does: how long he waits first, and how long the corner stays up (seconds).
+pub(in crate::shell::games) fn habit(roll: u64) -> Option<(f64, f64)> {
+    let wait = ((roll >> 8) % 70) as f64 / 100.0;
+    let long = 0.95 + ((roll >> 24) % 45) as f64 / 100.0;
+    roll.is_multiple_of(2).then_some((wait, long))
+}
+
+/// How high his hidden card's lifted corner is, `since` seconds into a look
+/// `long` seconds long.
+pub(in crate::shell::games) fn lifted(since: f64, long: f64) -> f32 {
+    let t = (since / long) as f32;
     (4.0 * t.min(1.0 - t)).clamp(0.0, 1.0)
 }
 
@@ -274,6 +285,13 @@ impl Scene {
     pub fn play(&mut self, clip: Clip) {
         if self.moves {
             (self.clip, self.since) = (clip, self.now);
+        }
+    }
+
+    /// Mr. Walrus begins a move `wait` seconds from now.
+    pub fn play_in(&mut self, clip: Clip, wait: f64) {
+        if self.moves {
+            (self.clip, self.since) = (clip, self.now + wait);
         }
     }
 

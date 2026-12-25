@@ -275,7 +275,8 @@ impl Cards {
     }
 
     /// Debug builds: `hand`, `lost`, `pushed`, `bust`, `blackjack`, `split` or
-    /// `both` (split, and over), `four` (hands), `insurance`, `even` or
+    /// `both` (split, and over), `four` (hands), `six` and `crowd`
+    /// (every place, split), `insurance`, `even` or
     /// `surrendered` on the table; with several places `places` (mid hand),
     /// `places-over`, `bets` (not dealt yet).
     #[cfg(debug_assertions)]
@@ -328,6 +329,20 @@ impl Cards {
                     rules::stand(s);
                 }
                 "four" => rules::set_up(s, Stake::Shells(25), &[5, 24], &[&[7, 28, 14, 16], &[20, 2, 40], &[33, 0], &[7, 17]]),
+                // Three places with every side bet on: two hands each, or four
+                // in the middle and one on either side.
+                "six" | "crowd" => {
+                    let hands: &[&[u8]] = if *word == "six" { &[&[7, 28, 14, 16], &[20, 2, 40]] } else { &[&[7, 28, 14, 16], &[20, 2, 40, 14], &[33, 0, 16], &[7, 17, 1]] };
+                    let mut place = |hands: &[&[u8]]| {
+                        rules::set_up(s, Stake::Shells(25), &[5, 24], hands);
+                        rules::set_sides(s, [5, 10, 25], third_now());
+                        s.table.round.clone()
+                    };
+                    let side = place(if *word == "six" { hands } else { &[&[9, 29, 15]] });
+                    let _ = place(hands);
+                    s.table.beside = side.iter().chain(&side).cloned().collect();
+                    s.table.spots = vec![1, 2, 0];
+                }
                 "insurance" | "even" => {
                     let mine: &[u8] = if *word == "even" { &[13, 11] } else { &[9, 33] };
                     rules::set_up(s, Stake::Shells(25), &[0, 24], &[mine]);

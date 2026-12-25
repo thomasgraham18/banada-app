@@ -127,11 +127,17 @@ pub(super) fn themed(painter: &Painter, rect: Rect, xf: draw::Xf, look: &Look, f
     let middle = xf.point(rect.center());
     let foot = pos2(middle.x, middle.y + rect.height() * scale.y / 2.0);
     let at = Rect::from_min_size(foot - vec2(rect.width() / 2.0, rect.height()), rect.size());
-    let pose = kit::sprite::Pose { angle: xf.angle, scale, alpha: xf.alpha * if xf.light < 1.0 { 0.5 } else { 1.0 }, ..Default::default() };
+    let pose = kit::sprite::Pose { angle: xf.angle, scale, alpha: xf.alpha, ..Default::default() };
     match face {
         Some(card) => decks::paint_face(painter, at, look, card.face(), card.suit(), pose),
         None => decks::paint_back(painter, at, look, pose),
+    };
+    // A hand out of play is darkened and stays solid: nothing shows through.
+    if xf.light < 1.0 {
+        let shade = eframe::egui::Color32::from_rgba_unmultiplied(7, 11, 31, (130.0 * xf.alpha) as u8);
+        painter.rect_filled(Rect::from_center_size(middle, rect.size() * scale), rect.width() * scale.x * 0.09, shade);
     }
+    true
 }
 
 /// A suit in a box `side` points across from `at`.

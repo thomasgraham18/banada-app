@@ -81,17 +81,11 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     // their room.
     let show = solo.show.as_ref().filter(|_| !betting);
     let head = show.is_some_and(|s| s.side_head || s.stage >= At::Result && s.stage < At::Cleared) && !solo.numbered && !solo.scene.number_up() && !solo.owned_up;
-    let crowded = show.is_some_and(|s| s.hands_at(2).len() > usize::from(!places.small) || s.hands_at(MIDDLE).len() > 2);
-    // In a narrow window a hand at the right reaches the board on its own.
-    let (x, _, wide) = places.board(false);
-    let crowded = crowded || show.is_some_and(|s| {
-        (0..s.hands.len()).any(|h| {
-            let fan = places.hand_fan(s.at(h), s.hands[h].cards.len());
-            !s.hands[h].cards.is_empty() && fan.x0 + fan.all() + places.pick(14.0, 10.0) > x - wide / 2.0
-        })
+    let dealt: Vec<Rect> = show.map_or_else(Vec::new, |s| {
+        (0..s.hands.len()).filter(|&h| !s.hands[h].cards.is_empty()).map(|h| places.hand_fan(s.at(h), s.hands[h].cards.len()).rect_all()).collect()
     });
-    if !head && !crowded {
-        ice::board(ui, places, false, 1.0);
+    if let Some(stands) = places.board_clear(&dealt).filter(|_| !head) {
+        ice::board_in(ui, places, stands, 1.0);
     }
     let down = solo.bets.mains() > 0 || solo.dealing() || solo.practice;
     solo.cleaned = ft::cleaned::look(ui.ctx(), betting, save.total(), MIN_BET, down);
@@ -284,6 +278,15 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
         hint(ui, places, FIRST_HAND);
     } else if gift.is_some() && bets.mains() == 0 {
         hint(ui, places, GIFT);
+    } else if bets.mains() > 0 {
+        // Short of a full bet on another hand: say what there is for it.
+        let left = purse.saturating_sub(bets.total());
+        if left < MAX_BET {
+            hint(ui, places, &match left {
+                0 => "Nothing left for another hand".to_owned(),
+                n => format!("{} left for your other hands", money.named(n)),
+            });
+        }
     }
 
     let faces = CHIPS.map(|v| (short(v), format!("{} chip", short(v))));
@@ -574,7 +577,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     // Mr. Walrus's cards.
     let n = show.dealer.max(2);
     let fan = places.dealer_fan(n);
-    let lift = solo.peek_since.filter(|_| !show.open()).map_or(0.0, |since| crate::shell::games::full_table::lifted(time - since));
+    let lift = solo.peek_since.filter(|_| !show.open()).map_or(0.0, |(since, long)| crate::shell::games::full_table::lifted(time - since, long));
     let mut here = Vec::new();
     for (i, &card) in first.dealer.iter().enumerate().take(if swept { 0 } else { show.dealer }) {
         let face = show.face_up(i).then_some(card);

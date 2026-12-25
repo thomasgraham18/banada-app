@@ -249,8 +249,9 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     let high = first_high + under.as_ref().map_or(0.0, |u| under_gap + u.size().y) + 2.0 * pad_y;
     let mut top_mid = places.at(top_at);
     // Wholly on the page.
-    let left = places.rect.left() + places.len(8.0) + wide / 2.0;
-    top_mid.x = top_mid.x.max(left).min(places.rect.right() - wide / 2.0 - places.len(8.0));
+    let margin = places.len(if poker { 8.0 } else { places.pick(28.0, 18.0) });
+    let left = places.rect.left() + margin + wide / 2.0;
+    top_mid.x = top_mid.x.max(left).min(places.rect.right() - wide / 2.0 - margin);
     let area = Rect::from_min_size(top_mid - vec2(wide / 2.0, 0.0), vec2(wide, high));
     // For the results line, which keeps out from under it.
     let frame = ui.ctx().cumulative_frame_nr();
