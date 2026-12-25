@@ -7,6 +7,7 @@ use banada_core::blackjack::SideKind;
 
 use super::{
     places::Place,
+    places::Move,
     rack, spot,
     spot::{At, PlaceLook, TabLook},
     *,
@@ -51,7 +52,9 @@ impl Table {
             let look = PlaceLook { name: "Your bet", empty: false, tabs: Some(tabs), enabled: true };
             pressed = spot::place(ui, &places, scene, Place::Middle, &look);
             let chips = [rack::RackChip { label: "5", name: "5 chip", near: near[0] }, rack::RackChip { label: "25", name: "25 chip", near: near[1] }, rack::RackChip { label: "100", name: "100 chip", near: near[2] }];
-            chip = rack::rack(ui, &places, scene, &chips, 1, true);
+            chip = rack::rack(ui, &places, scene, &chips, 1, true).map(|r| match r {
+                rack::Racked::Pick(i) | rack::Racked::Again(i) | rack::Racked::Side(i, _) => i,
+            });
             scene.pile(ui.painter(), &places, Pile::Bet(Place::Middle), 130, Spot::Bet(Place::Middle), Width::BET, &say, false);
             scene.card(ui.painter(), &places, 1, places.card(HandAt::ALONE, 2, 0), None, false);
             scene.finish(ui, &places, &say);
@@ -263,10 +266,10 @@ fn a_chip_is_dragged_to_a_spot_that_takes_it_and_a_bet_off_the_table() {
 /// Thomas, 0.120.0: after Mr. Walrus peeked, his card was dealt a second time.
 #[test]
 fn a_peeked_card_is_not_dealt_again() {
-    let mut table = Table::new(1600.0, 1000.0);
+    let table = Table::new(1600.0, 1000.0);
     let places = table.places();
     let rest = places.dealer_card(2, 1);
-    let mut draw = |scene: &mut Scene, time: f64, lift: Option<f32>| {
+    let draw = |scene: &mut Scene, time: f64, lift: Option<f32>| {
         let mut out = table.ctx.run_ui(Default::default(), |ui| {
             scene.begin(time, true, &[5]);
             match lift {
@@ -292,9 +295,9 @@ fn a_chip_you_cannot_afford_stays_until_you_can() {
     table.frame(vec![]);
     let p = table.places();
     let at = p.at(p.rack_chip(2));
-    let key = || vec![Event::Key { key: egui::Key::Num3, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }];
+    let three = || key(egui::Key::Num3, egui::Modifiers::NONE);
     assert_eq!(table.click(at).1, None);
-    assert_eq!(table.frame(key()).2, None);
+    assert_eq!(table.frame(three()).2, None);
     // It isn't picked up either.
     let press = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
     table.frame(vec![press(true)]);
@@ -311,5 +314,82 @@ fn a_chip_you_cannot_afford_stays_until_you_can() {
     // From the moment it is afforded, while it still drops into its place.
     table.near[2] = 1.0;
     assert_eq!(table.click(at).1, Some(2));
-    assert_eq!(table.frame(key()).2, Some(2));
+    assert_eq!(table.frame(three()).2, Some(2));
+}
+
+/// A key pressed and let go, with `modifiers` held.
+fn key(key: egui::Key, modifiers: egui::Modifiers) -> Vec<Event> {
+    let e = |pressed| Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers };
+    vec![Event::ModifiersChanged(modifiers), e(true), e(false)]
+}
+
+/// One frame of the rack with its second chip picked up, at `time`.
+fn racked(ctx: &egui::Context, scene: &mut Scene, time: f64, events: Vec<Event>) -> Option<rack::Racked> {
+    let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1000.0)));
+    let input = egui::RawInput { screen_rect: Some(places.rect), time: Some(time), events, ..Default::default() };
+    let mut said = None;
+    let mut out = ctx.run_ui(input, |ui| {
+        scene.begin(time, true, &[5]);
+        let chips = [rack::RackChip { label: "5", name: "5 chip", near: 1.0 }, rack::RackChip { label: "10", name: "10 chip", near: 1.0 }];
+        said = rack::rack(ui, &places, scene, &chips, 1, true);
+    });
+    out.textures_delta.clear();
+    said
+}
+
+#[test]
+fn a_number_picks_again_bets_and_a_modifier_goes_beside() {
+    use egui::{Key, Modifiers};
+    use rack::Racked;
+    let (ctx, mut scene) = (egui::Context::default(), Scene::default());
+    kit::setup(&ctx);
+    let mut typed = |k, m, t| racked(&ctx, &mut scene, t, key(k, m));
+    assert_eq!(typed(Key::Num1, Modifiers::NONE, 1.0), Some(Racked::Pick(0)));
+    assert_eq!(typed(Key::Num2, Modifiers::NONE, 2.0), Some(Racked::Again(1)));
+    assert_eq!(typed(Key::Num1, Modifiers::SHIFT, 3.0), Some(Racked::Side(0, 0)));
+    assert_eq!(typed(Key::Num2, Modifiers::COMMAND, 4.0), Some(Racked::Side(1, 1)));
+    assert_eq!(typed(Key::Num1, Modifiers::ALT, 5.0), Some(Racked::Side(0, 2)));
+    // AltGr is two at once: no side bet of ours.
+    assert_eq!(typed(Key::Num1, Modifiers::COMMAND | Modifiers::ALT, 6.0), None);
+}
+
+#[test]
+fn space_stands_only_on_a_landed_hand_after_a_rest() {
+    let (ctx, mut scene) = (egui::Context::default(), Scene::default());
+    kit::setup(&ctx);
+    let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1000.0)));
+    let mut frame = |time: f64, ready: bool, space: bool| {
+        let events = if space { key(egui::Key::Space, egui::Modifiers::NONE) } else { Vec::new() };
+        let input = egui::RawInput { screen_rect: Some(places.rect), time: Some(time), events, ..Default::default() };
+        let mut stood = false;
+        let mut out = ctx.run_ui(input, |ui| {
+            scene.begin(time, true, &[5]);
+            rack::watch_space(ui);
+            let rect = places.moves(&[Move::Stand])[0];
+            stood = rack::move_button(ui, &places, rect, Move::Stand, "Stand", false, ready);
+        });
+        out.textures_delta.clear();
+        stood
+    };
+    let mut t = 1.0;
+    // A burst through the deal and onto the fresh hand.
+    for i in 0..20 {
+        t += 0.1;
+        assert!(!frame(t, i >= 8, true), "press {i}");
+    }
+    // Still pressing: each press starts the rest again.
+    t += 0.4;
+    assert!(!frame(t, true, true));
+    // Quiet, then one press.
+    for _ in 0..6 {
+        t += 0.1;
+        assert!(!frame(t, true, false));
+    }
+    t += 0.1;
+    assert!(frame(t, true, true));
+    // Just landed: not yet, however quiet it was.
+    t += 2.0;
+    frame(t, false, false);
+    t += 1.0;
+    assert!(!frame(t, true, true));
 }

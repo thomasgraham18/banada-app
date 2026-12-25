@@ -314,8 +314,11 @@ impl FriendsTable {
             (format!("Add {face} shells to the bet"), face)
         });
         let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &chips[i].1, name: &chips[i].0, near: rack::near(affords.saturating_sub(self.bet.total()).into(), CHIPS[i]) });
-        if let Some(i) = rack::rack(ui, &p, &mut self.anim.scene, &chips, self.bet.lit(), free) {
-            press = Some((Press::Chip(i), Spot::Rack(i as u8)));
+        match rack::rack(ui, &p, &mut self.anim.scene, &chips, self.bet.lit(), free) {
+            Some(rack::Racked::Pick(i)) => press = Some((Press::Chip(i), Spot::Rack(i as u8))),
+            Some(rack::Racked::Again(i)) => press = Some((Press::Spot, Spot::Rack(i as u8))),
+            Some(rack::Racked::Side(chip, side)) if takes => press = Some((Press::Quick(side, chip), Spot::Rack(chip as u8))),
+            _ => {}
         }
         let most = self.bet.most(affords);
         let room = most.saturating_sub(self.bet.main);
@@ -476,7 +479,7 @@ impl FriendsTable {
     /// Say on the spot why `what` put nothing there.
     fn refuse(&mut self, what: Press, worth: &dyn Fn(u64) -> String) {
         let at = match what {
-            Press::Side(i) => Spot::Tab(Ring::Middle, i as u8),
+            Press::Side(i) | Press::Quick(i, _) => Spot::Tab(Ring::Middle, i as u8),
             _ => Spot::Bet(Ring::Middle),
         };
         let words = self.bet.why(what).words(&worth(MAX_BET.into()), &worth(rules::SIDE_MAX.into()));
@@ -510,7 +513,7 @@ impl FriendsTable {
         let can = |play| answer.can(play, shells);
         let round = words::round_of(chair, answer);
         let said = move_words(chair, &round, unit);
-        if ready && rack::ask_button(ui, &felt.places) {
+        if ready && rack::ask_button(ui, &felt.places, answer.phase != Phase::Asking) {
             self.ask(answer, &round, can(Play::Double), can(Play::Split), can(Play::Surrender));
         }
         let play = felt.move_row(ui, &round, answer.phase == Phase::Asking, &said, ready, can);

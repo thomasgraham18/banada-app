@@ -205,7 +205,7 @@ fn waiting(ui: &mut egui::Ui, room: &RoomView, faces: &[SeatFace]) {
             let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
             let room = rect.width() - tag - 4.0 - before;
             let left = at - egui::vec2((tag + 4.0 + before + whole.min(room)) / 2.0, 0.0);
-            levels::rank_tag(&painter, left, 18.0, standing);
+            levels::rank_tag(&painter, left, 18.0, standing, face.dressed.as_ref().map(kit::buddy::Dressed::branch));
             let bar = mark.and_then(|m| m.paint(&painter, left + egui::vec2(tag + 4.0, 0.0)));
             levels::classified_hover(ui, bar);
             kit::paint::text_elided(&painter, left + egui::vec2(tag + 4.0 + before, 0.0), &face.name, text_strong(13.0), kit::pal::warm_white(), room);

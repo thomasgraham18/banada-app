@@ -465,15 +465,10 @@ voices/mr-walrus/a30-noise-hum.ogg
 voices/mr-walrus/a31-noise-gasp.ogg
 voices/mr-walrus/b01-table-come-here-play-cards.ogg
 voices/mr-walrus/b02-table-bets-please.ogg
-voices/mr-walrus/b03-table-dealing-now.ogg
 voices/mr-walrus/b04-table-hit-or-stay.ogg
-voices/mr-walrus/b05-table-all-in-wow.ogg
 voices/mr-walrus/b06-table-fold-sorry-friend.ogg
 voices/mr-walrus/b07-table-i-think-youre-bluffing.ogg
 voices/mr-walrus/b08-table-no-cheating.ogg
-voices/mr-walrus/b09-table-big-pot.ogg
-voices/mr-walrus/b10-table-you-win.ogg
-voices/mr-walrus/b11-table-you-lose-sorry.ogg
 voices/mr-walrus/b12-table-one-more-game.ogg
 voices/mr-walrus/react-chuckle.ogg
 voices/mr-walrus/react-grumble.ogg

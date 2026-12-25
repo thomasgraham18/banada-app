@@ -381,7 +381,7 @@ impl Felt<'_> {
         let wide = rank + before + left_of.min(name.size().x);
         let start = p.at(middle) - vec2(wide / 2.0, 0.0);
         if let Some(standing) = face.standing.as_ref().filter(|_| rank > 0.0) {
-            levels::rank_tag(painter, start, tag_high, standing);
+            levels::rank_tag(painter, start, tag_high, standing, face.buddy.as_ref().map(Dressed::branch));
         }
         let bar = mark.and_then(|m| m.paint(painter, start + vec2(rank, 0.0)));
         levels::classified_hover(ui, bar);

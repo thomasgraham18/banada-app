@@ -79,6 +79,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
         labels::bubble(ui, places, &mut solo.scene, &says);
     }
     me(ui, &frame, solo);
+    rack::watch_space(ui);
     let pressed = if betting { bet_screen(ui, &frame, solo) } else { hands(ui, &frame, solo) };
     // The tip: between hands.
     let mut tipped = None;
@@ -236,9 +237,14 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
 
     let faces = CHIPS.map(|v| (short(v), format!("{} chip", short(v))));
     let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1, near: rack::near(purse.saturating_sub(bets.total()).into(), CHIPS[i]) });
-    if let Some(i) = rack::rack(ui, places, &mut solo.scene, &chips, bets.lit(), open) {
-        pressed = Some(Press::Chip(i));
+    match rack::rack(ui, places, &mut solo.scene, &chips, bets.lit(), open) {
+        Some(rack::Racked::Pick(i)) => pressed = Some(Press::Chip(i)),
+        Some(rack::Racked::Again(_)) => pressed = Some(Press::Ring(bets.cursor)),
+        Some(rack::Racked::Side(chip, side)) => pressed = Some(Press::Quick(bets.cursor, side, chip)),
+        None => {}
     }
+    // The arrows move the glow from hand to hand.
+    let arrow = [(egui::Key::ArrowLeft, false), (egui::Key::ArrowRight, true)].into_iter().find(|a| open && rack::typed(ui, a.0));
     // The tour: a chip first, then Deal.
     if bets.mains() == 0 && !empty {
         let chip = Rect::from_center_size(places.at(places.rack_chip(bets.picked)), Vec2::splat(places.len(places.rack_d)));
@@ -342,6 +348,17 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
             let pile = side_pile(at, kind);
             solo.scene.pile(ui.painter(), places, pile, on.sides[i].into(), Spot::Tab(place, kind_at(kind)), Width::SIDE, &say, false);
         }
+    }
+    // The hand the keys feed, and the side bet whose key is held.
+    let held = open.then(|| rack::held_side(ui)).flatten();
+    if open && (bets.cursor != MIDDLE || bets.outer() || held.is_some()) {
+        let place = place_at(bets.cursor);
+        let at = held.map_or(spot::At::Ring, |side| spot::At::Tab(side as u8));
+        spot::glow(ui.painter(), places, &spot::shape_of(places, place, at), 1.0);
+    }
+    if let Some((_, right)) = arrow {
+        solo.bets.step(right);
+        ui.ctx().request_repaint();
     }
     let read = solo.read(save);
     solo.scene.burn(ui, places, &read);
@@ -581,7 +598,8 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         ui.ctx().request_repaint_after(Duration::from_secs_f64((REST - (time - solo.answered)).max(0.0)));
     }
     let round = table.current()?;
-    let asked = choosing && rack::ask_button(ui, places);
+    // While he asks, E is the answer to him and not "Ask Mr. Walrus".
+    let asked = choosing && rack::ask_button(ui, places, !round.asks);
     let pressed = if round.asks {
         question(ui, frame, round, ready).map(Pressed::Reply)
     } else {

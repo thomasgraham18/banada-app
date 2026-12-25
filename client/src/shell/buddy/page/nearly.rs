@@ -7,6 +7,7 @@ use banada_core::{
 };
 use banada_ui::{
     self as kit,
+    badge::{self, Badge},
     buddy::{self as art, Hat},
     fit::Fit,
     text, text_strong,
@@ -14,7 +15,7 @@ use banada_ui::{
 use eframe::egui::{self, Align, Rect, Sense, Vec2};
 
 use super::{super::growth, super::shelved_feat, figures, in_words};
-use crate::{games::save::IglooSave, services::settings::BuddySave, shell::games::levels};
+use crate::{games::save::IglooSave, services::settings::BuddySave};
 
 /// What a card shows a picture of.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -119,7 +120,7 @@ pub(super) fn paint(ui: &mut egui::Ui, fit: Fit, rect: Rect, n: usize, one: &Nea
         Prize::Hat(hat) => art::paint_hat(&painter, picture, hat, true),
         Prize::Rank(standing) => {
             let square = Rect::from_center_size(picture.center(), Vec2::splat(picture.width().min(picture.height())));
-            levels::emblem(&painter, square, &levels::rank_of(&standing));
+            badge::paint(&painter, square, Badge::new(standing.prestige, standing.level), Some(standing.level));
         }
     }
     let bar = y + h - 100.0;

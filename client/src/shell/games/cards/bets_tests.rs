@@ -185,3 +185,24 @@ fn a_side_bet_brings_the_smallest_chip_to_its_hand() {
     assert_eq!(b.press(Press::Tab(2, 0), RICH), Some(Full::Ring(MIDDLE)));
     assert_eq!(b.total(), 0);
 }
+
+#[test]
+fn the_arrows_walk_the_hands_and_open_one_past_the_last() {
+    let mut bets = Bets::default();
+    // No hand yet: there is only the middle one.
+    bets.step(true);
+    assert_eq!(bets.cursor, MIDDLE);
+    bets.press(Press::Chip(0), 1000);
+    bets.press(Press::Ring(MIDDLE), 1000);
+    bets.step(true);
+    assert_eq!(bets.cursor, 2);
+    bets.press(Press::Ring(bets.cursor), 1000);
+    bets.step(true);
+    assert_eq!(bets.cursor, 0, "the right is taken: the free one");
+    bets.step(false);
+    bets.step(false);
+    assert_eq!(bets.cursor, MIDDLE);
+    // A side bet by its key: that chip, and the picked one stays.
+    assert_eq!(bets.press(Press::Quick(MIDDLE, 0, 2), 1000), None);
+    assert_eq!((bets.on[MIDDLE].sides[0], bets.picked), (CHIPS[2], 0));
+}
