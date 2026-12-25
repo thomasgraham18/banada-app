@@ -29,6 +29,12 @@ const CRACK: f64 = 0.7;
 /// What can be grabbed, and how each card leans, in degrees.
 const CARDS: [(Grab, f32); 4] = [(Grab::Hand, -3.0), (Grab::Rod, 2.0), (Grab::Compass, -2.0), (Grab::Cocoa, 3.0)];
 
+/// From the middle of the sun to the ends of its rays, on the board.
+const SUN: f32 = 32.0;
+/// How much further the cards lean that weren't grabbed, in degrees. More, and
+/// neighbours' corners meet.
+const LEAN_MORE: f32 = 2.0;
+
 /// Who the questions are for.
 pub enum For<'a> {
     /// The block of ice at the door.
@@ -298,10 +304,9 @@ impl Quiz {
         let night = ui.ctx().animate_value_with_time(ui.scope_id().with("stars"), if self.hour >= 4 { 1.0 } else { 0.0 }, glide);
         for (i, name) in HOURS.into_iter().enumerate() {
             let stop = quiz_art::sky_stop(i as f32);
-            let down = if i == 0 || i == 5 { 26.0 } else { -30.0 };
             let place = |p: Pos2| sky.min + p.to_vec2() * k;
             ui.painter().circle_filled(place(stop), 3.0, kit::pal::muted());
-            mono_at(ui, place(stop + vec2(0.0, down)), name, 11.0, kit::pal::muted(), 0.18);
+            hour_name(ui, place(stop), k, i, name);
         }
         quiz_art::paint_sky(ui.painter(), sky, at, night);
 
@@ -378,6 +383,26 @@ impl Quiz {
     }
 }
 
+/// An hour's name outside the arc, clear of it and of the sun that stops at
+/// `stop`; the first and the last under the ground.
+fn hour_name(ui: &egui::Ui, stop: Pos2, k: f32, i: usize, name: &str) {
+    let words = ui.painter().layout_job(kit::spaced_job(&name.to_uppercase(), mono(11.0), kit::pal::muted(), 0.18));
+    let at = hour_at(stop, k, i, words.size());
+    ui.painter().galley(at.min, words, kit::pal::muted());
+}
+
+fn hour_at(stop: Pos2, k: f32, i: usize, size: Vec2) -> Rect {
+    let sun = SUN * k + 4.0;
+    let at = match i {
+        0 | 5 => vec2(-size.x / 2.0, sun),
+        1 => vec2(-sun - 6.0 - size.x, -size.y),
+        2 => vec2(16.0 - size.x, -sun - size.y),
+        3 => vec2(-16.0, -sun - size.y),
+        _ => vec2(sun + 6.0, -size.y),
+    };
+    Rect::from_min_size(stop + at, size)
+}
+
 /// Small mono capitals around a point.
 fn mono_at(ui: &egui::Ui, middle: Pos2, words: &str, size: f32, color: Color32, spacing: f32) {
     let galley = ui.painter().layout_job(kit::spaced_job(&words.to_uppercase(), mono(size), color, spacing));
@@ -424,7 +449,7 @@ fn timer(ui: &egui::Ui, middle: Pos2, left: f32) {
 fn card(ui: &egui::Ui, rect: Rect, grab: Grab, lean: f32, picked: bool, hovered: bool, focused: bool, tip: f32) {
     let Some(thing) = Thing::of(grab) else { return };
     let seen = 1.0 - 0.6 * tip;
-    let angle = (lean + lean.signum() * 5.0 * tip).to_radians();
+    let angle = (lean + lean.signum() * LEAN_MORE * tip).to_radians();
     let middle = rect.center() + vec2(0.0, 10.0 * tip);
     let turn = Rot2::from_angle(angle);
     let place = |p: Pos2| middle + turn * (p - rect.center());
@@ -451,6 +476,33 @@ fn card(ui: &egui::Ui, rect: Rect, grab: Grab, lean: f32, picked: bool, hovered:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// At each stop the sun and the arc stay off the hour's name, and the
+    /// names off each other, in a big window and the smallest.
+    #[test]
+    fn the_sun_covers_no_hour() {
+        for k in [0.5, 0.75, 1.0] {
+            let size = vec2(76.0, 14.0);
+            let names: Vec<Rect> = (0..6).map(|i| hour_at((quiz_art::sky_stop(i as f32).to_vec2() * k).to_pos2(), k, i, size)).collect();
+            for (i, name) in names.iter().enumerate() {
+                for at in (0..=50).map(|t| (quiz_art::sky_stop(t as f32 / 10.0).to_vec2() * k).to_pos2()) {
+                    assert!(name.distance_to_pos(at) > 3.0, "the arc crosses name {i} at {k}");
+                }
+                let sun = (quiz_art::sky_stop(i as f32).to_vec2() * k).to_pos2();
+                assert!(name.distance_to_pos(sun) >= SUN * k, "the sun covers name {i} at {k}");
+                assert!(names[i + 1..].iter().all(|n| !n.intersects(*name)), "names meet at {k}");
+            }
+        }
+    }
+
+    /// The cards that weren't grabbed lean more, and their corners stay apart.
+    #[test]
+    fn leaning_cards_keep_apart() {
+        let half = |lean: f32| 172.0 / 2.0 * (lean + LEAN_MORE).to_radians().sin();
+        for pair in CARDS.windows(2) {
+            assert!(half(pair[0].1.abs()) + half(pair[1].1.abs()) < 18.0 - 2.0);
+        }
+    }
     use eframe::egui::{Event, Key};
 
     struct Player {

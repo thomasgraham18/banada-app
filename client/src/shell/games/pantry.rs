@@ -27,6 +27,9 @@ mod tests;
 /// How long it eats, and how long it is glad afterwards, in seconds.
 const EATING: f32 = 1.1;
 const GLAD: f32 = 2.4;
+/// The least room over the line for the buddy, in units, while the tour's
+/// arrow needs some of it.
+const LEAST_BUDDY: f32 = 380.0;
 /// How long a wave hello takes.
 const WAVE: f32 = 2.0;
 
@@ -72,6 +75,11 @@ impl Kitchen {
     }
 }
 
+/// The jar, the tricks and the week over each other, `wide` units wide.
+fn side_tall(ui: &egui::Ui, fit: Fit, desk: &Desk, wide: f32) -> f32 {
+    week::JAR + 36.0 + week::tricks_tall(desk) + 36.0 + week::week_tall(ui, fit, desk, wide)
+}
+
 impl Pantry {
     /// The second value: it was fed just now.
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> (Option<Nav>, bool) {
@@ -113,6 +121,12 @@ impl Pantry {
 
         if at.small {
             at.line = under_words + 560.0;
+        } else {
+            // The shelf is taller by the tour's arrow over Feed: up with it all,
+            // as far as the buddy can spare, or the page would scroll.
+            let side = 102.0 + side_tall(ui, fit, desk, (width - (mid_x + mid_w + 40.0)).min(760.0));
+            let up = sheet.size.y - shelf::foot(ui, sheet) + shelf::arrow(ui, fit);
+            at.line = (at.line - up).max(under_words + LEAST_BUDDY).max(side).min(at.line);
         }
         let line = at.line;
         let beside = sheet.beside;
@@ -160,8 +174,7 @@ impl Pantry {
             let wide = (width - x).min(760.0);
             let x = width - wide;
             // Down the middle of the room over the line.
-            let tricks_tall = week::tricks_tall(desk);
-            let content = week::JAR + 36.0 + tricks_tall + 36.0 + week::week_tall(ui, fit, desk, wide);
+            let content = side_tall(ui, fit, desk, wide);
             let top = (102.0 + (line - 102.0 - content) / 2.0).max(96.0);
             let jar = week::jar(ui, fit, desk, x, top);
             let tricks = self.tricks(ui, fit, desk, x, top + jar + 36.0, wide);

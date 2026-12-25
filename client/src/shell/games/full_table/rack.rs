@@ -190,6 +190,16 @@ fn kbd_size(painter: &egui::Painter, places: &Places, words: &str) -> Vec2 {
     vec2(side.max(said.x + places.len(6.0)), side)
 }
 
+/// Where `rect`'s key and the letters on its corners are, for an outline that
+/// runs round them all, as wide on both sides. `spaced`: Space is on its right
+/// corner.
+pub(in crate::shell::games) fn with_letters(ui: &egui::Ui, places: &Places, rect: Rect, spaced: bool) -> Rect {
+    let area = places.area(rect);
+    let one = kbd_size(ui.painter(), places, "S") / 2.0;
+    let side = if spaced { kbd_size(ui.painter(), places, "Space").x / 2.0 } else { one.x };
+    Rect::from_min_max(area.min - vec2(side, one.y), area.max + vec2(side, 0.0))
+}
+
 /// A key's letter in its little box, its middle at `c`.
 fn kbd(painter: &egui::Painter, places: &Places, c: Pos2, words: &str, color: Color32, fill: Color32) {
     let size = places.label(places.pick(10.0, 8.5));

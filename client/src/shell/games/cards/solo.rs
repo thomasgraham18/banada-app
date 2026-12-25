@@ -837,6 +837,11 @@ impl Cards {
         if let Some(purse) = tabletop::purse_place(ui) {
             places.purse = ((purse.center() - page.min) / places.s).to_pos2();
         }
+        // The book's little pay, once the purse shows it.
+        let save = desk.igloo.get();
+        if save.table.over() && self.solo.purse(save).shells == save.shells {
+            ft::labels::by_book(ui, &places, save.by_book.paid);
+        }
         let money = Money { unit: self.solo.unit(desk.igloo.get()), play: false };
         // The count goes up in whole chips; where it stops, the half shows too.
         let won = desk.igloo.get().table.gain();

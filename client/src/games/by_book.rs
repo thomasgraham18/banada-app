@@ -36,6 +36,8 @@ pub struct ByBook {
     picks: Vec<(u32, bool)>,
     /// What the solo table's last hand was paid, already in the purse.
     pub paid: Shells,
+    /// The last paid round of the friends' table, and what it was paid.
+    pub seat: (u64, Shells),
 }
 
 /// A choice at the solo table, for the place it was made at. `moved`: more
@@ -84,7 +86,11 @@ pub fn round_over(save: &mut IglooSave, round: u64) -> Shells {
         return Shells::ZERO;
     }
     let picks = std::mem::take(&mut save.by_book.picks);
-    pay(save, u32::from(!picks.is_empty() && picks.iter().all(|p| p.1)))
+    let paid = pay(save, u32::from(!picks.is_empty() && picks.iter().all(|p| p.1)));
+    if paid > Shells::ZERO {
+        save.by_book.seat = (round, paid);
+    }
+    paid
 }
 
 fn pay(save: &mut IglooSave, hands: u32) -> Shells {
@@ -217,6 +223,7 @@ mod tests {
         picked(&mut s, 7, 1, true, true);
         friends(&mut s, 10);
         assert_eq!((s.today.book_hands, s.shells), (1, Shells::pow10(6) + a_hand(1)), "the changed pick counts");
+        assert_eq!(s.by_book.seat, (7, a_hand(1)), "what the table shows");
         friends(&mut s, 10);
         assert_eq!(s.today.book_hands, 1);
         for (chips, right) in [(0, true), (10, false)] {

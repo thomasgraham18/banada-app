@@ -10,6 +10,9 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- Playing Igloo 21 by the book now says what it paid, quietly under your shells.
+- Your chip stack no longer turns all one colour at some purse sizes.
+- At Igloo 21 the Tip button keeps clear of Mr. Walrus's doorway, and your chips keep off the used cards' spot.
 - At Igloo 21's friends' table the React key keeps clear of the other keys, friends' names sit under their buddies' paws, and a split of yours no longer hides a friend's total.
 - Igloo 21 in a tall window keeps a big stack on your left: smaller chips and many more piles, among friends along the top of the felt too.
 - **Twelve new name tag frames** in the Snow Market, such as Tactical, Night Ops and Night Drive. Point at one and your buddy's sign wears it.
@@ -63,6 +66,11 @@ Semantic Versioning.
 - Downloads: the "Downloaded before" list and the "Use Downloads folder" button. What you have now says "Downloaded" where it stands.
 
 ### Fixed
+- Each pair of Mittens in Brick by Brick adds at least one shell a tap, for a young buddy too.
+- Mr. Walrus's tour points more clearly: the Pantry keeps its tabs and your shells on screen, and no pointer lies over a key's letter or the bricks.
+- The questions before your egg hatches: the sun and moon no longer cover an hour's name, and the tilted cards keep apart.
+- Plinko's Auto key says Stop while it drops and Waiting at your floor.
+- The game room no longer offers Hold'em with a big Play before there is a table for you.
 - Holding or pointing at a chip, a crate, a treat or anything else you can pick up shows the hand, not Windows' four arrows.
 - At the two loudest volume settings a huge win could crackle. It stays clean now.
 - A buddy could go missing after the window was resized; it stays now.

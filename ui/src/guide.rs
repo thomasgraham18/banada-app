@@ -3,7 +3,7 @@
 //! ([`want`]); a widget that can be one of them says where it is ([`mark`]),
 //! so the two never drift apart, at any window size or scroll.
 
-use eframe::egui::{self, pos2, vec2, Align, Color32, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2};
+use eframe::egui::{self, pos2, vec2, Color32, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2};
 
 /// One cube's step, and so how long and wide the chevrons are, in a
 /// full-sized window.
@@ -19,6 +19,15 @@ const BEAT: f64 = 0.9;
 const HOPS: f64 = 6.0 * BEAT;
 /// What a page leaves free beside a thing for the arrow to stand in.
 pub const ROOM: f32 = LONG + BOB + GAP;
+
+/// `ROOM` in this window: the arrow is smaller in a low one.
+pub fn room(ctx: &Context) -> f32 {
+    ROOM * small(ctx)
+}
+
+fn small(ctx: &Context) -> f32 {
+    (ctx.content_rect().height() / 900.0).clamp(0.75, 1.0)
+}
 
 /// Which side of the thing the arrow stands on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -111,15 +120,21 @@ pub fn wanted(ctx: &Context, key: &str) -> bool {
 /// `rect` is where `key` is. Glows and gets the arrow if it is wanted now;
 /// `side` is where the arrow would rather stand.
 pub fn mark(ui: &Ui, key: &'static str, rect: Rect, side: Side) {
-    point(ui, key, rect, Some(side));
+    point(ui, key, rect, Some(side), true);
 }
 
 /// The outline alone, where an arrow on any side would lie on words.
 pub fn outline(ui: &Ui, key: &'static str, rect: Rect) {
-    point(ui, key, rect, None);
+    point(ui, key, rect, None, true);
 }
 
-fn point(ui: &Ui, key: &'static str, rect: Rect, side: Option<Side>) {
+/// The arrow alone, for a thing that is no box: an outline would run across
+/// whatever lies round it.
+pub fn arrow(ui: &Ui, key: &'static str, rect: Rect, side: Side) {
+    point(ui, key, rect, Some(side), false);
+}
+
+fn point(ui: &Ui, key: &'static str, rect: Rect, side: Option<Side>, framed: bool) {
     let ctx = ui.ctx();
     let pass = ctx.cumulative_pass_nr();
     let now = ui.input(|i| i.time);
@@ -155,7 +170,10 @@ fn point(ui: &Ui, key: &'static str, rect: Rect, side: Option<Side>) {
         return;
     }
     if scroll {
-        ui.scroll_to_rect(rect, Some(Align::Center));
+        // Only as far as it takes, the arrow too, so that the page's top stays
+        // on screen where it can.
+        let arrow = side.map_or(Vec2::ZERO, |s| s.out() * room(ctx));
+        ui.scroll_to_rect(rect.union(rect.translate(arrow)).expand(GAP), None);
     }
     let calm = now - since >= HOPS;
     let moves = moves && !calm && crate::smooth::watched(ctx);
@@ -167,11 +185,13 @@ fn point(ui: &Ui, key: &'static str, rect: Rect, side: Option<Side>) {
     let lit = if calm { 0.75 } else { 1.0 };
     let screen = ctx.content_rect();
     let painter = ctx.layer_painter(LayerId::new(Order::Foreground, store()));
-    let k = (screen.height() / 900.0).clamp(0.75, 1.0);
+    let k = small(ctx);
     let seen = ui.clip_rect().intersect(screen);
 
     if seen.intersects(rect) {
-        glow(&painter, rect.intersect(seen).expand(4.0), lit);
+        if framed {
+            glow(&painter, rect.intersect(seen).expand(4.0), lit);
+        }
         let Some(side) = side else { return };
         let side = place(rect, screen, side, ROOM * k);
         let tip = edge(rect.expand(4.0), side) + side.out() * (GAP * k + BOB * k * (1.0 - beat));
