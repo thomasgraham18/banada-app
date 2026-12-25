@@ -1225,9 +1225,10 @@ impl App {
         let words = self.buddy.tray_line(&self.settings.get().buddy.name);
         let shown = self.tray_shows.as_ref();
         if shown.is_none_or(|(d, h, _)| (*d, *h) != (dressed, holding)) {
-            const SIZE: u32 = 32;
-            if let Some(rgba) = kit::buddy::tray_icon(&dressed, holding, SIZE) {
-                tray.set_picture(rgba, SIZE);
+            // As big as Windows shows it, so it isn't made smaller there.
+            let size = (16.0 * ctx.native_pixels_per_point().unwrap_or(1.0)).round().clamp(16.0, 64.0) as u32;
+            if let Some(rgba) = kit::buddy::tray_icon(&dressed, holding, size) {
+                tray.set_picture(rgba, size);
             }
         }
         if shown.is_none_or(|(.., w)| *w != words) {
