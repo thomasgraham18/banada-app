@@ -53,6 +53,8 @@ pub(in crate::shell::games) enum Knock {
     Chip,
     /// Winnings.
     Mint,
+    /// The pile gives, with no ring: one chip of a count.
+    Soft,
 }
 
 /// One flight. Start from `Flight::new`.
@@ -75,11 +77,13 @@ pub(in crate::shell::games) struct Flight {
     pub via: Option<Spot>,
     /// No number on the chips that fly.
     pub plain: bool,
+    /// A count's chip: its note is the sound it makes.
+    pub quiet: bool,
 }
 
 impl Flight {
     pub fn new(amount: u64, from: Spot, to: Spot, start: f64) -> Flight {
-        Flight { amount, from, to, from_width: Width::BET, to_width: Width::BET, onto: None, knock: Knock::None, start, long: FLY, via: None, plain: false }
+        Flight { amount, from, to, from_width: Width::BET, to_width: Width::BET, onto: None, knock: Knock::None, start, long: FLY, via: None, plain: false, quiet: false }
     }
     pub fn widths(mut self, from: Width, to: Width) -> Flight {
         (self.from_width, self.to_width) = (from, to);
@@ -92,6 +96,10 @@ impl Flight {
     }
     pub fn knock(mut self, knock: Knock) -> Flight {
         self.knock = knock;
+        self
+    }
+    pub fn quiet(mut self) -> Flight {
+        self.quiet = true;
         self
     }
     pub fn ms(mut self, long: f32) -> Flight {
@@ -150,9 +158,18 @@ impl Flights {
             (_, Spot::Walrus | Spot::RackMiddle | Spot::Pay) => Cue::Sweep,
             _ => Cue::Bet,
         };
-        card_sounds::play(cue, flight.lands());
+        if !flight.quiet {
+            card_sounds::play(cue, flight.lands());
+        }
         self.flying.push(flight);
         flight.lands()
+    }
+
+    /// A count is cut short: its chips still on the way are there now.
+    pub fn hurry(&mut self, now: f64) {
+        for f in self.flying.iter_mut().filter(|f| f.quiet && now < f.lands()) {
+            f.start = now - f64::from(f.long) / 1000.0 - 1e-6;
+        }
     }
 
     /// Knock a pile that lies at `at` (a side bet won).
@@ -207,6 +224,7 @@ impl Flights {
                 Knock::None => return None,
                 Knock::Chip => self.color(f.amount),
                 Knock::Mint => draw::ink::MINT,
+                Knock::Soft => Color32::TRANSPARENT,
             };
             Some(Hit { pile: f.onto?, at: f.to, width: f.to_width, color, time: f.lands() })
         });

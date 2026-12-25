@@ -148,6 +148,7 @@ impl Holdem {
             extra: (playing && !self.solo.leaving()).then_some("Leave game"),
             save: &shown,
             note: note.map(|n| (n, kit::pal::muted())),
+            book: None,
         };
         let pressed = if at_table { tt::top_row_bare(ui, stage, &row, desk.moves) } else { tt::top_row(ui, stage, &row, desk.moves) };
         match pressed {
@@ -174,7 +175,7 @@ impl Holdem {
                 self.solo.ask_to_leave();
                 ui.ctx().request_repaint();
             }
-            None => {}
+            Some(Top::Book) | None => {}
         }
         None
     }

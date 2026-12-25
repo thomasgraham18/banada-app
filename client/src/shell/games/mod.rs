@@ -329,7 +329,7 @@ impl Games {
 
     /// The game on `page` has the whole window: no signpost beside it.
     pub fn whole_window(&self, page: Page) -> bool {
-        matches!(page, Page::Igloo21 | Page::Holdem) || page == Page::GameNight && self.room.whole_table().is_some()
+        matches!(page, Page::Igloo21 | Page::Holdem | Page::Bricks) || page == Page::GameNight && self.room.whole_table().is_some()
     }
 
     /// A pretend friend's rank, as the owner picked it.
@@ -499,6 +499,30 @@ impl Games {
     pub fn test_solo(&mut self, word: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
         self.cards.test_solo();
         self.cards.preview(&[word], &mut self.igloo, settings, friends);
+    }
+
+    /// UI testing: `do rare <none|some|all>`, the little book filled so far
+    /// (`some` as on the approved page).
+    #[cfg(feature = "ui-testing")]
+    pub fn test_rare(&mut self, how: &str) {
+        use banada_core::rare::Rare;
+        self.igloo.update(|s| {
+            s.rare_hands.clear();
+            let times: &[u32] = match how {
+                "some" => &[4, 3, 2, 1],
+                "all" => &[41, 30, 19, 14, 9, 7, 5, 4, 3, 2, 1, 1],
+                _ => &[],
+            };
+            for (rare, times) in Rare::ALL.iter().zip(times) {
+                s.rare_hands.insert(rare.word().to_owned(), *times);
+            }
+        });
+    }
+
+    /// UI testing: `do book` opens it over Igloo 21.
+    #[cfg(feature = "ui-testing")]
+    pub fn test_book(&mut self) {
+        self.cards.test_book();
     }
 
     /// UI testing: `do hands <state>` (`Cards::show_hands`).

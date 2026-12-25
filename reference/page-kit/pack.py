@@ -32,6 +32,8 @@ for name in sorted(words):
     if file.is_file():
         used[key] = picture(file)
 css = re.sub(r'url\(([^)]+\.ttf)\)', font, (here / 'kit.css').read_text())
+felt = base64.b64encode((here / 'art' / 'felt.webp').read_bytes()).decode()
+css = css.replace('url(art/felt.webp)', f'url(data:image/webp;base64,{felt})')
 html = re.sub(r'<link rel="stylesheet" href="[^"]*kit\.css">', lambda m: f'<style>{css}</style><script>window.ART={json.dumps(used)}</script>', html)
 for script in scripts:
     html = re.sub(r'<script src="[^"]*' + re.escape(script.name) + '"></script>', lambda m: '<script>' + script.read_text().replace('</script', '<\\/script') + '</script>', html, count=1)

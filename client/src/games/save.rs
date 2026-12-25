@@ -24,6 +24,7 @@ use std::{
 use banada_core::{
     buddy::{Glow, NightBest},
     fair::{Broken, Promise, Proof},
+    rare::Rare,
     ranks::Envelope,
     seal::seal,
     stats::Stats,
@@ -286,6 +287,11 @@ pub struct IglooSave {
     /// like `stats`.
     #[serde(deserialize_with = "readable")]
     pub proofs: Vec<Kept>,
+    /// The little book: how often each rare hand of Igloo 21 was found, by
+    /// `Rare::word`. A newer Banada's words are kept as they are. It stays
+    /// like `stats`.
+    #[serde(deserialize_with = "tallies", skip_serializing_if = "BTreeMap::is_empty")]
+    pub rare_hands: BTreeMap<String, u32>,
 }
 
 impl IglooSave {
@@ -344,6 +350,11 @@ impl IglooSave {
         bests
     }
 
+    /// How often this rare hand was found.
+    pub fn found(&self, rare: Rare) -> u32 {
+        self.rare_hands.get(rare.word()).copied().unwrap_or(0)
+    }
+
     pub fn night(&self, i: usize) -> NightSave {
         self.nights.get(i).cloned().unwrap_or_default()
     }
@@ -364,6 +375,12 @@ fn count<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
 /// The default for something this version can't read.
 fn lenient<'de, T: DeserializeOwned + Default, D: Deserializer<'de>>(d: D) -> Result<T, D::Error> {
     Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
+}
+
+/// The counts that can be read, each by itself.
+fn tallies<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, u32>, D::Error> {
+    let all: BTreeMap<String, serde_json::Value> = lenient(d)?;
+    Ok(all.into_iter().filter_map(|(word, n)| Some((word, u32::try_from(n.as_u64()?).ok()?))).collect())
 }
 
 /// The entries this version can read, of a list or of anything else.
@@ -596,7 +613,7 @@ impl Igloo {
     pub fn wipe(&mut self, everything: bool) {
         let save = &self.save;
         // What was already put in stays known, so nothing counts twice.
-        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, last_paid: save.last_paid, room_paid: save.room_paid.clone(), stats: save.stats.clone(), counted: save.counted.clone(), proofs: save.proofs.clone(), muted: save.muted, edited: save.edited, ..IglooSave::default() };
+        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, last_paid: save.last_paid, room_paid: save.room_paid.clone(), stats: save.stats.clone(), counted: save.counted.clone(), proofs: save.proofs.clone(), rare_hands: save.rare_hands.clone(), muted: save.muted, edited: save.edited, ..IglooSave::default() };
         // What the village built is everybody's: it stays.
         new.village.built = save.village.built.clone();
         new.village.raised = save.village.raised.clone();
@@ -710,11 +727,18 @@ impl Igloo {
 }
 
 impl Drop for Igloo {
-    /// Quitting waits for the last save (a few milliseconds).
     fn drop(&mut self) {
+        self.flush();
+    }
+}
+
+impl Igloo {
+    /// Quitting waits for the last save (a few milliseconds).
+    pub fn flush(&mut self) {
         if self.unsent {
             self.send();
         }
+        self.unsent = false;
         if let Some((tx, thread)) = self.saver.take() {
             drop(tx);
             let _ = thread.join();
@@ -1269,6 +1293,21 @@ mod tests {
         igloo.update(|s| assert!(s.shells.pay(50u32)));
         igloo.hand_over_shells();
         assert_eq!(shells(igloo.take_notes()), [event(200, 50)]);
+    }
+
+    #[test]
+    fn the_little_book_loads_with_old_saves_and_keeps_newer_words() {
+        let none: IglooSave = serde_json::from_str(r#"{"shells": 7}"#).unwrap();
+        assert!(none.rare_hands.is_empty());
+        let save: IglooSave = serde_json::from_str(r#"{"rare_hands": {"thin_ice": 4, "polar_night": 2, "cold_snap": "odd"}}"#).unwrap();
+        assert_eq!((save.found(Rare::ThinIce), save.found(Rare::ColdSnap), save.rare_hands.get("polar_night")), (4, 0, Some(&2)));
+        let bad: IglooSave = serde_json::from_str(r#"{"shells": 7, "rare_hands": [1]}"#).unwrap();
+        assert_eq!((bad.shells, bad.rare_hands.len()), (7u32.into(), 0));
+        // It survives a buddy wipe, like the counters.
+        let mut igloo = Igloo::open(None, ID);
+        igloo.update(|s| s.rare_hands = save.rare_hands.clone());
+        igloo.wipe(true);
+        assert_eq!(igloo.get().rare_hands, save.rare_hands);
     }
 
     #[test]

@@ -74,6 +74,11 @@ fn unit(places: &Places) -> f32 {
     places.pick(0.78, 0.47)
 }
 
+/// How high the box reaches, in units from the room's top.
+pub(super) fn top(places: &Places) -> f32 {
+    places.shoe.y - 115.0 * unit(places)
+}
+
 /// Where a card leaves the box, in units.
 pub(super) fn mouth(places: &Places) -> Pos2 {
     places.shoe + vec2(-81.0, 19.0) * unit(places)

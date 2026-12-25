@@ -4,13 +4,13 @@
 
 use banada_core::blackjack::{self as rules, Card};
 use banada_ui as kit;
-use eframe::egui::{self, epaint::Shadow, pos2, text::LayoutJob, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
+use eframe::egui::{self, epaint::Shadow, pos2, text::LayoutJob, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
 use super::{
     draw::{self, ink, rgb, rgba, Xf},
     motion,
     places::{Fan, Places},
-    Scene,
+    shoe, Scene,
 };
 use crate::shell::games::tabletop::{self as top, Type, LEAST_LABEL, LEAST_WORDS};
 
@@ -249,21 +249,48 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
 
 /// What Mr. Walrus says, in its bubble; new words pop up.
 pub(in crate::shell::games) fn bubble(ui: &egui::Ui, places: &Places, scene: &mut Scene, says: &str) {
-    let (corner, mut most) = places.bubble();
-    // A long line spreads out, so it doesn't reach down to the card box.
-    if kit::walrus::long(says) {
-        most = (most * 1.2).min(places.vw - corner.x - 8.0).max(most);
+    let (mut corner, mut most) = places.bubble();
+    if !places.shoeless {
+        (corner, most) = bubble_fit(ui.painter(), places, says, corner, most);
     }
     bubble_at(ui, places, scene, (corner, most), says);
 }
 
-/// The same bubble somewhere else: its top left and the most it is wide.
-pub(in crate::shell::games) fn bubble_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, at: (Pos2, f32), says: &str) {
+/// Where the bubble goes and how wide it is for `says` to end above the card
+/// box: as usual, or a long line spread out to the right and lifted a little.
+fn bubble_fit(painter: &egui::Painter, places: &Places, says: &str, corner: Pos2, most: f32) -> (Pos2, f32) {
+    let bottom = shoe::top(places);
+    // No higher than this: the top row stands there.
+    let room = places.len(bottom - places.pick(90.0, 50.0));
+    let widest = (most * 2.4).min(places.vw - corner.x - 8.0).max(most);
+    let mut wide = most;
+    loop {
+        let mut job = walrus_job(places, says);
+        job.wrap.max_width = (places.len(wide) - 2.0 * bubble_pad(places).x).max(1.0);
+        job.wrap.max_rows = 8;
+        let high = painter.layout_job(job).size().y + 2.0 * bubble_pad(places).y;
+        if high <= room || wide >= widest {
+            return (pos2(corner.x, corner.y.min(bottom - high / places.s)), wide);
+        }
+        wide = (wide + 12.0).min(widest);
+    }
+}
+
+fn bubble_pad(places: &Places) -> Vec2 {
+    vec2(places.len(places.pick(13.0, 9.0) + 1.0), places.len(places.pick(9.0, 6.0) + 1.0))
+}
+
+fn walrus_job(places: &Places, says: &str) -> LayoutJob {
     let units = kit::walrus::units(says, places.pick(14.0, 12.5));
     let mut job = kit::walrus::job(says, places.font(units), f32::INFINITY);
     // The table is dark in every theme.
     job.sections.iter_mut().for_each(|s| s.format.color = ink::WARM);
-    boxed_words(ui, places, scene, at, says, job);
+    job
+}
+
+/// The same bubble somewhere else: its top left and the most it is wide.
+pub(in crate::shell::games) fn bubble_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, at: (Pos2, f32), says: &str) {
+    boxed_words(ui, places, scene, at, says, walrus_job(places, says));
 }
 
 /// The same box with a buddy's words in it, in the table's own letters.
@@ -292,7 +319,7 @@ pub(in crate::shell::games) fn chat_bubble(ui: &egui::Ui, places: &Places, scene
 
 fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str, mut job: LayoutJob) {
     let painter = ui.painter();
-    let pad = vec2(places.len(places.pick(13.0, 9.0) + 1.0), places.len(places.pick(9.0, 6.0) + 1.0));
+    let pad = bubble_pad(places);
     job.wrap.max_width = (places.len(most) - 2.0 * pad.x).max(1.0);
     // As many lines as the words take (the story's are long).
     job.wrap.max_rows = 8;
@@ -340,4 +367,30 @@ pub(in crate::shell::games) fn log(ui: &egui::Ui, places: &Places, nets: &[i8], 
     let at = pos2(area.right() - pad.x - words.size().x, area.center().y - words.size().y / 2.0);
     painter.galley(at, words, ink::MUTED);
     top::named(ui, area, &format!("Recent results, last {last}"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn his_long_lines_end_above_the_card_box() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let says = "Bolt's down ear heard them first, under the ice. I asked it to keep quiet.";
+        for (w, h) in [(960.0, 624.0), (1280.0, 684.0), (960.0, 1164.0), (1920.0, 1044.0)] {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                let places = Places::friends(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
+                let (corner, most) = places.bubble();
+                let mut job = walrus_job(&places, says);
+                let (corner, wide) = bubble_fit(ui.painter(), &places, says, corner, most);
+                assert!(corner.y >= places.pick(89.0, 49.0), "{w}x{h}: over the top row at {}", corner.y);
+                job.wrap.max_width = places.len(wide) - 2.0 * bubble_pad(&places).x;
+                let high = ui.painter().layout_job(job).size().y + 2.0 * bubble_pad(&places).y;
+                assert!(places.at(corner).y + high <= places.at(pos2(0.0, shoe::top(&places))).y, "{w}x{h}: {high} at {wide}");
+                assert!(corner.x + wide <= places.vw, "{w}x{h}: off the window");
+            });
+            out.textures_delta.clear();
+        }
+    }
 }

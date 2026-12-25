@@ -17,6 +17,7 @@ pub mod chip_sets;
 pub mod crate_art;
 pub mod dance;
 pub mod decks;
+pub mod emote;
 mod drawn;
 pub mod feel;
 pub mod felt;
@@ -180,8 +181,8 @@ fn apply_look(ctx: &egui::Context) {
     });
 }
 
-/// The small mark (Neon Script B) for the notification area, on its navy tile
-/// so it shows on a light taskbar too.
+/// The small drawing of Banada's cube for the notification area. Its sides are
+/// dark, so it shows on a light taskbar too.
 pub fn tray_icon() -> egui::IconData {
     egui::IconData {
         rgba: include_bytes!("../../assets/icon/banada-tray-64.rgba").to_vec(),
