@@ -73,7 +73,7 @@ pub struct Games {
     cards: cards::Cards,
     pulse: pulse::Pulse,
     bricks: bricks::Bricks,
-    plinko: plinko::Plinko,
+    pub(super) plinko: plinko::Plinko,
     holdem: holdem::Holdem,
     levels: levels::Levels,
     fair: fair::Fair,

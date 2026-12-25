@@ -162,7 +162,8 @@ pub fn pops(brush: &Brush, board: &Board) {
     for p in &board.pops {
         let age = (board.time - p.at) as f32;
         let born = (board.time - p.born) as f32;
-        let y = lay.slots - 26.0 - if born > 0.3 { 14.0 } else { born * 46.0 } - (age - 0.5).max(0.0) * 40.0;
+        // Every second one higher, so that neighbours never cover each other.
+        let y = lay.slots - 26.0 - (p.k % 2) as f32 * 34.0 - if born > 0.3 { 14.0 } else { born * 46.0 } - (age - 0.5).max(0.0) * 40.0;
         let alpha = ((1.1 - age) * 2.5).clamp(0.0, 1.0);
         let size = if PAYS[p.k] >= 100 { 26.0 } else { 19.0 } + 5.0 * board.keys[p.k].heat.min(2.0);
         let x = lay.slot_x(p.k).clamp(lay.cx - lay.half + 60.0, lay.cx + lay.half - 60.0);

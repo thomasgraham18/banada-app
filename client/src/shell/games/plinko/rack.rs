@@ -185,18 +185,20 @@ impl Rack {
         let size = super::brush::font_size(&brush.lay, 15.0 * grown);
         let galley = brush.painter.layout_job(kit::spaced_job(&words.to_uppercase(), mono(size), ink, 0.07));
         brush.painter.galley(cap.center() - galley.size() / 2.0, galley, ink);
-        self.letter(brush, cap.min + vec2(8.0, 8.0) * u, letter, ink, u);
+        // On the key's corner, a little outside it.
+        self.letter(brush, cap.min + vec2(7.0, 1.0) * u, letter, ink, u);
     }
 
+    /// Its letter in a little box with its middle at `at`.
     fn letter(&self, brush: &Brush, at: Pos2, letter: &str, ink: Color32, u: f32) {
         // Too small a window to read it in: the key still works.
         if 10.0 * u < 6.0 {
             return;
         }
         let galley = brush.painter.layout_no_wrap(letter.to_owned(), mono((10.0 * u).max(9.2)), ink);
-        let size = vec2((galley.size().x + 6.0 * u).max(15.0 * u), 15.0 * u);
-        let rect = Rect::from_min_size(at, size);
-        brush.painter.rect_stroke(rect, 4.0 * u, Stroke::new(1.0, ink.gamma_multiply(0.75)), egui::StrokeKind::Inside);
+        let size = vec2((galley.size().x + 8.0 * u).max(18.0 * u), 18.0 * u);
+        let rect = Rect::from_center_size(at, size);
+        brush.painter.rect(rect, 5.0 * u, BG, Stroke::new((1.4 * u).max(1.0), ink), egui::StrokeKind::Inside);
         brush.painter.galley(rect.center() - galley.size() / 2.0, galley, ink);
     }
 

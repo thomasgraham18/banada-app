@@ -84,11 +84,11 @@ impl Plinko {
     pub fn left(&mut self, igloo: &mut Igloo) {
         self.board.clear();
         (self.run, self.open, self.rules, self.says, self.shake) = (Run::default(), false, false, None, None);
-        self.rack.arcs.clear();
+        (self.rack.arcs, self.rack.heat, self.lights) = (Vec::new(), [0.0; 5], Lights::default());
         igloo.flush();
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> Option<Nav> {
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> Option<Nav> {
         let mut nav = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             let area = ui.max_rect();
@@ -131,7 +131,7 @@ impl Plinko {
         }
         if poured {
             self.crew.walrus("pleased", now);
-            sounds::play(Cue::Pour);
+            sounds::play(Cue::Pour, 0.0);
         }
     }
 
@@ -197,6 +197,7 @@ impl Plinko {
         if let Some(old) = self.lay.replace(lay) {
             if old != lay {
                 self.board.moved(&old, &lay);
+                self.lights.look_away();
                 self.rack.arcs.clear();
             }
         }
@@ -227,7 +228,7 @@ impl Plinko {
             self.act(desk, |t| t.tick(real));
         }
         self.arch(desk, real);
-        sounds::crowd(self.board.balls.len());
+        sounds::drawn(self.board.balls.len(), real);
 
         let save = desk.igloo.get();
         let held = self.board.held();

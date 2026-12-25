@@ -4,19 +4,37 @@
 //! notes clash. Nothing sharp and nothing that rings, so that an evening of it
 //! stays kind to the ears, and the more chips fall the softer each is.
 //!
-//! A sound is made the first time it is heard, and kept.
+//! It is the approved page's sound, note for note and through the same mixing
+//! desk (`banada_ui::sound_desk`): without that desk the notes drown under the
+//! thocks. `plinko_sounds/page.txt` is what the page plays for the same falls,
+//! and a test holds the two together (`scripts/plinko_page_sound.js`).
+//!
+//! Every sound is timed by when its chip touched, not by the frame it was
+//! noticed in, so the tune stays whole on a slow PC. A thread of its own feeds
+//! the output while the page is open.
 
-use std::{cell::RefCell, collections::HashMap, f32::consts::TAU, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    f32::consts::TAU,
+    sync::{
+        mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError},
+        Arc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
 
+use banada_ui::sound_desk::{Desk, Play, LOOKAHEAD};
 use eframe::egui;
 
 use super::{
-    card_sounds::level,
-    sound::{Player, Song},
+    card_sounds::{level, USUAL_NOTCH},
+    sound::{Stream, BLOCK},
     thock::{self, RATE},
 };
 
-/// What is heard. `side`: from -1 at the far left of the board to 1.
+/// What is heard. `side`: from -0.75 at the far left of the board to 0.75.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Cue {
     /// A chip on a block of row `row`, so many more steps right than left.
@@ -31,26 +49,23 @@ pub enum Cue {
     Close,
 }
 
-/// All of it together, against a card at the same notch.
-const SOFT: f32 = 0.62;
-/// Sounds that may ring at the same time.
-const VOICES: usize = 24;
 /// Two thocks closer together than this are one, in seconds.
 const APART: f64 = 0.03;
 /// Notes keep this far apart, and up to `CROWD` more the more chips fall.
 const NOTES: f64 = 0.045;
 const CROWD: f64 = 0.05;
-/// Places a sound is made for, from left to right.
-const PANS: i8 = 2;
+/// The output is fed 40 ms ahead: a little later than that, every sound can
+/// start on the dot.
+const LEAD: f64 = 0.045;
+/// A sound this late is not played any more.
+const LATE: f64 = 0.25;
+/// The thread goes when the page has not been drawn for this long.
+const GONE: Duration = Duration::from_secs(4);
+/// No sound output, or it was taken away: look again after this long.
+const RETRY: Duration = Duration::from_secs(3);
+const STUCK: Duration = Duration::from_secs(2);
 
-/// One kept sound: what, how loud (of `LOUD`), and where.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-struct Made {
-    what: What,
-    loud: u8,
-    pan: i8,
-}
-
+/// A sound that is made once and kept.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum What {
     /// A key: which, how many lifts up, and its weight in hundredths.
@@ -61,8 +76,23 @@ enum What {
     Thump(u8),
 }
 
-/// Steps of loudness a sound is kept in.
-const LOUD: f32 = 12.0;
+/// One sound to play, this long after its cue.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Sound {
+    late: f64,
+    what: What,
+    how: Play,
+}
+
+fn sound(late: f64, what: What, gain: f32, pan: f32) -> Sound {
+    let room = match what {
+        What::Thock(..) => 0.2,
+        What::Sing(_) => 0.45,
+        What::Tone(_) => 0.7,
+        What::Thump(_) => 0.25,
+    };
+    Sound { late, what, how: Play { gain, rate: 1.0, pan, room } }
+}
 
 /// The pentatonic scale from the D above middle C.
 fn pitch(step: i32) -> f32 {
@@ -72,15 +102,19 @@ fn pitch(step: i32) -> f32 {
 
 /// A few pure notes over one another: (times the pitch, loudness, seconds).
 /// `start`: how long it takes to be there. `glide`: how far above its pitch it
-/// begins.
-fn notes(f: f32, modes: &[(f32, f32, f32)], start: f32, glide: f32) -> Vec<f32> {
+/// begins. `knock`: how loud the soft knock in front is.
+fn notes(f: f32, modes: &[(f32, f32, f32)], start: f32, glide: f32, knock: f32) -> Vec<f32> {
     let long = modes.iter().fold(0.0f32, |m, n| m.max(n.2)) * 5.0 + 0.02;
     let count = (long.min(2.4) * RATE as f32) as usize;
     let mut turns = vec![0.0f32; modes.len()];
+    let (mut dice, mut a, mut b) = (Dice(7), 0.0f32, 0.0f32);
+    let drive = if knock > 0.0 { 1.3 } else { 1.0 };
     (0..count)
         .map(|i| {
             let t = i as f32 / RATE as f32;
             let bend = 1.0 + glide * (-t / 0.012).exp();
+            a += (dice.roll() * 2.0 - 1.0 - a) * 0.16;
+            b += (a - b) * 0.16;
             let sum: f32 = modes
                 .iter()
                 .zip(&mut turns)
@@ -90,7 +124,7 @@ fn notes(f: f32, modes: &[(f32, f32, f32)], start: f32, glide: f32) -> Vec<f32> 
                 })
                 .sum();
             let rise = if t < start { 0.5 - 0.5 * (t / start * TAU / 2.0).cos() } else { 1.0 };
-            sum.tanh() * rise * ((count - i) as f32 / 200.0).min(1.0)
+            ((sum + b * knock * (-t / 0.007).exp()) * drive).tanh() * rise * ((count - i) as f32 / 200.0).min(1.0)
         })
         .collect()
 }
@@ -98,50 +132,9 @@ fn notes(f: f32, modes: &[(f32, f32, f32)], start: f32, glide: f32) -> Vec<f32> 
 fn wave(what: What) -> Vec<f32> {
     match what {
         What::Thock(which, lifts, weight) => thock::press(&thock::BIG, which.into(), 2f32.powf(f32::from(lifts) * 0.1), f32::from(weight) / 100.0),
-        What::Sing(step) => notes(pitch(step.into()), &[(1.0, 0.62, 0.2), (2.0, 0.1, 0.09), (3.98, 0.045, 0.03)], 0.005, 0.0),
-        What::Tone(step) => notes(pitch(step.into()), &[(1.0, 0.6, 0.24), (2.01, 0.2, 0.12)], 0.006, 0.0),
-        What::Thump(size) => notes(46.0 + 6.0 * (3.0 - f32::from(size)), &[(1.0, 0.95, 0.05 + f32::from(size) * 0.05), (2.02, 0.25, 0.04)], 0.0015, 1.8),
-    }
-}
-
-/// A small wooden room round it: a few soft, early echoes, not the same in
-/// each ear. `wet`: how much of it.
-fn stereo(dry: &[f32], loud: f32, pan: f32, wet: f32) -> Song {
-    const LEFT: [(f32, f32); 5] = [(0.011, 0.3), (0.019, 0.24), (0.031, 0.17), (0.047, 0.1), (0.071, 0.06)];
-    const RIGHT: [(f32, f32); 5] = [(0.013, 0.3), (0.023, 0.23), (0.029, 0.18), (0.053, 0.09), (0.067, 0.06)];
-    let long = dry.len() + if wet > 0.0 { (0.08 * RATE as f32) as usize } else { 0 };
-    let mut pcm = vec![0i16; long * 2];
-    let turn = (pan.clamp(-1.0, 1.0) + 1.0) * TAU / 8.0;
-    for (ear, (gain, echoes)) in [(turn.cos(), LEFT), (turn.sin(), RIGHT)].into_iter().enumerate() {
-        let mut soft = vec![0.0f32; long];
-        if wet > 0.0 {
-            for (late, much) in echoes {
-                let from = (late * RATE as f32) as usize;
-                soft[from..].iter_mut().zip(dry).for_each(|(s, d)| *s += d * much * wet);
-            }
-            // The walls take the highs.
-            let mut a = 0.0f32;
-            soft.iter_mut().for_each(|s| {
-                a += (*s - a) * 0.22;
-                *s = a;
-            });
-        }
-        for i in 0..long {
-            let x = (dry.get(i).copied().unwrap_or(0.0) * gain * std::f32::consts::SQRT_2 + soft[i]) * loud;
-            // Loud moments are rounded off instead of cut.
-            pcm[2 * i + ear] = (x.tanh() * f32::from(i16::MAX)) as i16;
-        }
-    }
-    Song { pcm, rate: RATE, channels: 2 }
-}
-
-/// How much of the room is on it.
-fn wet(what: What) -> f32 {
-    match what {
-        What::Thock(..) => 0.25,
-        What::Sing(_) => 0.7,
-        What::Tone(_) => 1.0,
-        What::Thump(_) => 0.4,
+        What::Sing(step) => notes(pitch(step.into()), &[(1.0, 0.62, 0.2), (2.0, 0.1, 0.09), (3.98, 0.045, 0.03)], 0.005, 0.0, 0.0),
+        What::Tone(step) => notes(pitch(step.into()), &[(1.0, 0.6, 0.24), (2.01, 0.2, 0.12)], 0.006, 0.0, 0.0),
+        What::Thump(size) => notes(46.0 + 6.0 * (3.0 - f32::from(size)), &[(1.0, 0.95, 0.05 + f32::from(size) * 0.05), (2.02, 0.25, 0.04)], 0.0015, 1.8, 1.1),
     }
 }
 
@@ -156,40 +149,36 @@ impl Dice {
     }
 }
 
+/// What the page's cues sound like, and how close together.
 #[derive(Default)]
-struct Voices {
-    asked: Vec<Cue>,
-    /// Due later: a chord's notes come one after another.
-    due: Vec<(f64, What, f32, f32)>,
-    players: Vec<Player>,
-    /// When each player is free again.
-    busy: Vec<f64>,
-    thocked: f64,
-    sung: f64,
+struct Ear {
+    thocked: Option<f64>,
+    sung: Option<f64>,
     /// Chips in the air.
     crowd: usize,
-    notch: u8,
-    made: HashMap<Made, Arc<Song>>,
     dice: Dice,
 }
 
-impl Voices {
-    /// `cue`, as what is heard and when: (seconds from now, what, loudness, side).
-    fn heard(&mut self, cue: Cue, now: f64) -> Vec<(f64, What, f32, f32)> {
+impl Ear {
+    /// What is heard of `cue` at `now`.
+    fn hears(&mut self, cue: Cue, now: f64) -> Vec<Sound> {
         let crowd = self.crowd as f32;
         let mut out = Vec::new();
         match cue {
             Cue::Block { row, steps, side } => {
-                if now - self.sung > NOTES + (f64::from(crowd) / 2000.0).min(CROWD) {
-                    self.sung = now;
+                if self.sung.is_none_or(|t| now - t > NOTES + (self.crowd as f64 / 2000.0).min(CROWD)) {
+                    self.sung = Some(now);
                     let step = steps.clamp(-9, 9) - 1;
                     let low = (300.0 / pitch(step.into())).powf(0.35).clamp(0.7, 1.25);
-                    out.push((0.0, What::Sing(step), 0.3 * (0.85 + self.dice.roll() * 0.25) / (1.0 + crowd / 22.0) * low, side));
+                    out.push(sound(0.0, What::Sing(step), 0.3 * (0.85 + self.dice.roll() * 0.25) / (1.0 + crowd / 22.0) * low, side));
                 }
-                if now - self.thocked > APART {
-                    self.thocked = now;
+                if self.thocked.is_none_or(|t| now - t >= APART) {
+                    self.thocked = Some(now);
                     let which = (self.dice.roll() * thock::KEYS as f32) as u8;
-                    out.push((0.0, What::Thock(which, row / 3, 100), 0.62 * (0.8 + self.dice.roll() * 0.3) / (1.0 + crowd / 26.0), side));
+                    let mut key = sound(0.0, What::Thock(which, row / 3, 100), 0.62 * (0.8 + self.dice.roll() * 0.3) / (1.0 + crowd / 26.0), side);
+                    key.how.rate = 0.975 + self.dice.roll() * 0.05;
+                    key.how.room = if self.crowd < 40 { 0.16 } else { 0.0 };
+                    out.push(key);
                 }
             }
             Cue::Land { tenths, side } => {
@@ -199,10 +188,11 @@ impl Voices {
                     _ => 1u8,
                 };
                 let calm = 1.0 / (1.0 + crowd / if tenths >= 40 { 200.0 } else { 40.0 });
+                let side = side * 0.5;
                 let which = (self.dice.roll() * thock::KEYS as f32) as u8;
-                out.push((0.0, What::Thock(which, 0, 100 + size * 22), [0.5, 0.72, 0.9][usize::from(size) - 1] * calm, side * 0.5));
+                out.push(sound(0.0, What::Thock(which, 0, 100 + size * 22), [0.5, 0.72, 0.9][usize::from(size) - 1] * calm, side));
                 if size > 1 {
-                    out.push((0.0, What::Thump(size), if size == 3 { 0.6 } else { 0.4 } * calm, side * 0.5));
+                    out.push(sound(0.0, What::Thump(size), if size == 3 { 0.6 } else { 0.4 } * calm, side));
                 }
                 let (chord, apart, loud): (&[i8], f64, f32) = match tenths {
                     1000.. => (&[0, 2, 4, 5, 7, 9, 10, 12, 14], 0.08, 0.26),
@@ -211,167 +201,247 @@ impl Voices {
                     20.. => (&[0, 2], 0.06, 0.15),
                     _ => (&[], 0.0, 0.0),
                 };
-                out.extend(chord.iter().enumerate().map(|(i, &s)| (0.03 + i as f64 * apart, What::Tone(s), loud * calm.sqrt(), side * 0.5)));
+                out.extend(chord.iter().enumerate().map(|(i, &s)| sound(0.03 + i as f64 * apart, What::Tone(s), loud * calm.sqrt(), side)));
                 if tenths >= 1000 {
-                    out.extend([0, 2, 4, 5].map(|s| (0.82, What::Tone(s), 0.17, (f32::from(s) - 2.5) * 0.12)));
-                    out.push((0.82, What::Thump(3), 0.6, 0.0));
+                    out.extend([0, 2, 4, 5].map(|s| sound(0.82, What::Tone(s), 0.17, (f32::from(s) - 2.5) * 0.12)));
+                    out.push(sound(0.82, What::Thump(3), 0.6, 0.0));
                 }
             }
-            Cue::Arch(n) => out.push((0.0, What::Tone((n / 2) as i8), 0.2, 0.0)),
+            Cue::Arch(n) => out.push(sound(0.0, What::Tone((n / 2) as i8), 0.2, 0.0)),
             Cue::Pour => {
-                out.extend((0..12i8).map(|i| (f64::from(i) * 0.05, What::Tone(i), 0.24, f32::from(i - 6) * 0.07)));
-                out.push((0.0, What::Thump(3), 1.0, 0.0));
+                out.extend((0..12i8).map(|i| sound(f64::from(i) * 0.05, What::Tone(i), 0.24, f32::from(i - 6) * 0.07)));
+                out.push(sound(0.0, What::Thump(3), 1.0, 0.0));
             }
-            Cue::Close => out.extend((0..5).map(|i| (f64::from(i) * 0.24, What::Thump(1), 0.35 + i as f32 * 0.08, 0.0))),
+            Cue::Close => out.extend((0..5).map(|i| sound(f64::from(i) * 0.24, What::Thump(1), 0.35 + i as f32 * 0.08, 0.0))),
         }
         out
     }
+}
 
-    fn play(&mut self, now: f64, what: What, loud: f32, side: f32) {
-        if self.players.len() < VOICES {
-            self.players.extend(Player::open());
-            self.busy.resize(self.players.len(), 0.0);
-        }
-        if let Some((player, song)) = self.pick(now, what, loud, side) {
-            self.players[player].play(&song, 0.0);
-        }
+/// The sounds made so far. One that is not there yet is made as it is
+/// first heard; the rest are made while nothing else is to be done.
+#[derive(Default)]
+struct Shelf(HashMap<What, Arc<Vec<f32>>>);
+
+impl Shelf {
+    fn get(&mut self, what: What) -> Arc<Vec<f32>> {
+        self.0.entry(what).or_insert_with(|| Arc::new(wave(what))).clone()
     }
 
-    /// Who plays it, and the sound itself.
-    fn pick(&mut self, now: f64, what: What, loud: f32, side: f32) -> Option<(usize, Arc<Song>)> {
-        // Whoever is free soonest. A full house drops what is quiet anyway.
-        let player = (0..self.busy.len()).min_by(|a, b| self.busy[*a].total_cmp(&self.busy[*b]))?;
-        if self.busy[player] > now && loud < 0.2 {
-            return None;
+    /// Make the next one that is missing. `false`: they are all there.
+    fn stock(&mut self) -> bool {
+        let keys = 0..thock::KEYS as u8;
+        let mut all = keys
+            .clone()
+            .map(|k| What::Thock(k, 0, 100))
+            .chain([-1, 0, -2, 1, -3, 2, -4, 3, -5, 4, -6, 5, -7, 6, -8, 7, -9, 8, -10].map(What::Sing))
+            .chain(keys.flat_map(|k| [What::Thock(k, 1, 100), What::Thock(k, 2, 100), What::Thock(k, 3, 100), What::Thock(k, 0, 122), What::Thock(k, 0, 144), What::Thock(k, 0, 166)]))
+            .chain((0..15).map(What::Tone))
+            .chain((1..4).map(What::Thump));
+        match all.find(|what| !self.0.contains_key(what)) {
+            Some(what) => {
+                self.get(what);
+                true
+            }
+            None => false,
         }
-        let made = Made { what, loud: (loud * LOUD).round().clamp(1.0, 255.0) as u8, pan: (side * f32::from(PANS)).round() as i8 };
-        let gain = level(self.notch) * SOFT;
-        let song = self.made.entry(made).or_insert_with(|| {
-            Arc::new(stereo(&wave(what), f32::from(made.loud) / LOUD * gain, f32::from(made.pan) / f32::from(PANS) * 0.75, wet(what)))
-        });
-        self.busy[player] = now + song.seconds() * 0.6;
-        Some((player, song.clone()))
+    }
+}
+
+/// What the page tells the thread.
+enum Word {
+    /// Played this moment.
+    Sound(What, Play, Instant),
+    Volume(f32),
+}
+
+/// The page's side, on the UI thread alone.
+#[derive(Default)]
+struct Page {
+    asked: Vec<(Cue, f32)>,
+    ear: Ear,
+    /// The volume's notch; `None`: switched off.
+    notch: Option<u8>,
+    thread: Option<Sender<Word>>,
+    drawn: Option<Instant>,
+    /// egui's time now, and the same on the clock.
+    from: Option<Instant>,
+}
+
+impl Page {
+    fn say(&self, word: Word) {
+        if let Some(thread) = &self.thread {
+            // A thread that could not be kept is silence.
+            let _ = thread.send(word);
+        }
     }
 }
 
 thread_local! {
-    // The UI thread's alone: the page is drawn and ticked there.
-    static NOW: RefCell<Voices> = RefCell::default();
+    static PAGE: RefCell<Page> = RefCell::default();
 }
 
-/// Something is heard now.
-pub fn play(cue: Cue) {
-    NOW.with_borrow_mut(|v| v.asked.push(cue));
+/// Something happened `ago` seconds ago.
+pub fn play(cue: Cue, ago: f32) {
+    PAGE.with_borrow_mut(|p| p.asked.push((cue, ago)));
 }
 
-/// How many chips are in the air: each is softer in a crowd.
-pub fn crowd(chips: usize) {
-    NOW.with_borrow_mut(|v| v.crowd = chips);
-}
-
-/// Every frame: play what was asked for at `notch` (`None`: switched off).
-pub fn tick(ctx: &egui::Context, notch: Option<u8>) {
-    NOW.with_borrow_mut(|v| {
-        let asked = std::mem::take(&mut v.asked);
-        if asked.is_empty() && v.due.is_empty() {
-            return;
-        }
-        let Some(notch) = notch else {
-            v.due.clear();
+/// The page was drawn, `real` seconds after the last time, with this many
+/// chips in the air: what was asked for is heard.
+pub fn drawn(chips: usize, real: f32) {
+    PAGE.with_borrow_mut(|p| {
+        let now = Instant::now();
+        let from = *p.from.get_or_insert(now);
+        p.drawn = Some(now);
+        p.ear.crowd = chips;
+        let mut asked = std::mem::take(&mut p.asked);
+        let Some(notch) = p.notch else {
+            p.thread = None;
             return;
         };
-        if v.notch != notch {
-            (v.notch, v.made) = (notch, HashMap::new());
+        if p.thread.is_none() {
+            let (say, heard) = mpsc::channel();
+            if thread::Builder::new().name("plinko-sound".into()).spawn(move || run(&heard)).is_ok() {
+                p.thread = Some(say);
+                p.say(Word::Volume(volume(notch)));
+            }
         }
-        let now = ctx.input(|i| i.time);
-        for cue in asked {
-            let heard = v.heard(cue, now);
-            v.due.extend(heard.into_iter().map(|(late, what, loud, side)| (now + late, what, loud, side)));
-        }
-        let (ready, later): (Vec<_>, Vec<_>) = v.due.drain(..).partition(|d| d.0 <= now);
-        v.due = later;
-        for (_, what, loud, side) in ready {
-            v.play(now, what, loud, side);
-        }
-        if !v.due.is_empty() {
-            ctx.request_repaint();
+        // In the order they happened, all of it one frame late.
+        asked.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for (cue, ago) in asked {
+            let at = now + Duration::from_secs_f32((real - ago).max(0.0));
+            for s in p.ear.hears(cue, (at - from).as_secs_f64()) {
+                p.say(Word::Sound(s.what, s.how, at + Duration::from_secs_f64(s.late)));
+            }
         }
     });
 }
 
-/// What the page plays, written down as Windows would mix it: to listen to
-/// where there is no sound.
+/// As loud as the page at the usual notch.
+fn volume(notch: u8) -> f32 {
+    level(notch) / level(USUAL_NOTCH)
+}
+
+/// Every frame of the app: how loud it may be (`None`: switched off).
+pub fn tick(_ctx: &egui::Context, notch: Option<u8>) {
+    PAGE.with_borrow_mut(|p| {
+        if p.notch != notch {
+            p.notch = notch;
+            match notch {
+                Some(notch) => p.say(Word::Volume(volume(notch))),
+                None => p.thread = None,
+            }
+        }
+        if p.drawn.is_some_and(|t| t.elapsed() > GONE) {
+            (p.thread, p.drawn) = (None, None);
+            p.asked.clear();
+        }
+    });
+}
+
+/// The output, and what the desk had made when it was opened.
+struct Output {
+    stream: Stream,
+    from: u64,
+    /// When it last took a block.
+    took: Instant,
+}
+
+fn take(word: Word, desk: &mut Desk, shelf: &mut Shelf, out: Option<&mut Output>) {
+    match word {
+        Word::Volume(volume) => desk.volume(volume),
+        Word::Sound(what, how, at) => {
+            let Some(out) = out else { return };
+            let now = Instant::now();
+            let due = LEAD + at.saturating_duration_since(now).as_secs_f64() - now.saturating_duration_since(at).as_secs_f64();
+            let heard = out.from + out.stream.played();
+            let start = heard as i64 + (due * f64::from(RATE)) as i64 - LOOKAHEAD as i64;
+            if start + (LATE * f64::from(RATE)) as i64 > desk.now() as i64 {
+                desk.play(shelf.get(what), start.max(0) as u64, how);
+            }
+        }
+    }
+}
+
+/// The desk's thread: until the page hangs up.
+fn run(words: &Receiver<Word>) {
+    let (mut desk, mut shelf) = (Desk::default(), Shelf::default());
+    let mut output: Option<Output> = None;
+    let mut tried: Option<Instant> = None;
+    let mut stocked = false;
+    loop {
+        if output.is_none() && tried.is_none_or(|t| t.elapsed() >= RETRY) {
+            tried = Some(Instant::now());
+            output = Stream::open().map(|stream| Output { stream, from: desk.now(), took: Instant::now() });
+        }
+        loop {
+            match words.try_recv() {
+                Ok(word) => take(word, &mut desk, &mut shelf, output.as_mut()),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => return,
+            }
+        }
+        let Some(out) = &mut output else {
+            // No sound card, or it was taken away: wait without spinning.
+            match words.recv_timeout(RETRY) {
+                Ok(word) => take(word, &mut desk, &mut shelf, None),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+            continue;
+        };
+        let mut gone = out.took.elapsed() > STUCK;
+        while !gone && out.stream.free() {
+            let mut mix = [0.0f32; 2 * BLOCK];
+            desk.render(&mut mix);
+            gone = !out.stream.write(&mix.map(|s| (s * 32_767.0) as i16));
+            out.took = Instant::now();
+        }
+        if gone {
+            output = None;
+            continue;
+        }
+        if stocked {
+            out.stream.wait();
+        } else {
+            stocked = !shelf.stock();
+        }
+    }
+}
+
+/// What the page plays, written down: to listen to and to measure where there
+/// is no sound.
 #[cfg(test)]
+#[derive(Default)]
 pub struct Tape {
-    voices: Voices,
-    /// Each player's own sound just now: which, and since what sample.
-    playing: Vec<Option<(Arc<Song>, usize)>>,
+    ear: Ear,
+    desk: Desk,
+    shelf: Shelf,
     pub out: Vec<f32>,
+    /// Everything played: when, what and how.
+    log: Vec<(f64, What, Play)>,
 }
 
 #[cfg(test)]
 impl Tape {
-    pub fn new(notch: u8) -> Tape {
-        Tape { voices: Voices { notch, busy: vec![0.0; VOICES], ..Voices::default() }, playing: vec![None; VOICES], out: Vec::new() }
-    }
-
-    /// One frame at `now`, with these heard in it.
-    pub fn frame(&mut self, now: f64, chips: usize, cues: &[Cue]) {
-        self.voices.crowd = chips;
-        let mut due = std::mem::take(&mut self.voices.due);
-        for &cue in cues {
-            due.extend(self.voices.heard(cue, now).into_iter().map(|(late, what, loud, side)| (now + late, what, loud, side)));
-        }
-        let from = (now * f64::from(RATE)) as usize;
-        self.upto(from);
-        let (ready, later): (Vec<_>, Vec<_>) = due.into_iter().partition(|d| d.0 <= now);
-        self.voices.due = later;
-        for (_, what, loud, side) in ready {
-            if let Some((player, song)) = self.voices.pick(now, what, loud, side) {
-                self.playing[player] = Some((song, from));
-            }
-        }
-    }
-
-    fn upto(&mut self, to: usize) {
-        for at in self.out.len() / 2..to {
-            for ear in 0..2 {
-                self.out.push(self.playing.iter().flatten().filter_map(|(song, from)| song.pcm.get(2 * (at - from) + ear)).map(|s| f32::from(*s) / 32768.0).sum());
+    /// One frame at `now`, with these heard in it, each so long ago.
+    pub fn frame(&mut self, now: f64, chips: usize, cues: &[(Cue, f32)]) {
+        let upto = 2 * (now * f64::from(RATE)) as usize;
+        let from = self.out.len();
+        self.out.resize(upto.max(from), 0.0);
+        self.desk.render(&mut self.out[from..]);
+        self.ear.crowd = chips;
+        let mut cues = cues.to_vec();
+        cues.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for (cue, ago) in cues {
+            for s in self.ear.hears(cue, now - f64::from(ago)) {
+                let at = now + s.late;
+                self.log.push((at, s.what, s.how));
+                self.desk.play(self.shelf.get(s.what), (at * f64::from(RATE)) as u64, s.how);
             }
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_tune_goes_up_to_the_right() {
-        assert!((-10..15).all(|s| pitch(s) < pitch(s + 1)));
-    }
-
-    #[test]
-    fn every_sound_is_heard_and_ends_quietly() {
-        for what in [What::Thock(0, 0, 100), What::Thock(3, 3, 166), What::Sing(-10), What::Sing(8), What::Tone(14), What::Thump(1), What::Thump(3)] {
-            let song = stereo(&wave(what), 0.9, 0.3, wet(what));
-            assert!(song.seconds() > 0.05 && song.seconds() < 2.6, "{what:?}: {}", song.seconds());
-            let loudest = song.pcm.iter().map(|s| s.unsigned_abs()).max().unwrap();
-            assert!((6_000..=30_000).contains(&loudest), "{what:?}: {loudest}");
-            assert!(song.pcm[song.pcm.len() - 40..].iter().all(|s| s.unsigned_abs() < 700), "{what:?}");
-        }
-    }
-
-    /// A hundred chips at once ask for no more than the ears can take.
-    #[test]
-    fn a_crowd_is_softer_not_louder() {
-        let mut v = Voices::default();
-        let loud = |v: &mut Voices, at: f64| v.heard(Cue::Block { row: 4, steps: 1, side: 0.0 }, at).iter().map(|h| h.2).sum::<f32>();
-        let one = loud(&mut v, 10.0);
-        v.crowd = 300;
-        let many = loud(&mut v, 20.0);
-        assert!(many < one * 0.2 && many > 0.0, "{one} {many}");
-        // The same instant again is part of the same sound.
-        assert!(v.heard(Cue::Block { row: 5, steps: 2, side: 0.0 }, 20.0).is_empty());
-    }
-}
+mod tests;

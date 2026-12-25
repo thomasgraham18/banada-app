@@ -19,11 +19,11 @@ use crate::{
 
 /// The sound of what the board has just done.
 pub(super) fn cue(lay: &Layout, event: Event) -> Cue {
-    let side = |x: f32| (x - lay.cx) / 480.0;
+    let side = |x: f32| (x - lay.cx) / 700.0;
     match event {
-        Event::Block { row, steps, x } => Cue::Block { row: row as u8, steps: steps as i8, side: side(x) },
+        Event::Block { row, steps, x, .. } => Cue::Block { row: row as u8, steps: steps as i8, side: side(x) },
         Event::Close => Cue::Close,
-        Event::Landed { k, x } => Cue::Land { tenths: rules::PAYS[k], side: side(x) },
+        Event::Landed { k, x, .. } => Cue::Land { tenths: rules::PAYS[k], side: side(x) },
     }
 }
 
@@ -32,7 +32,7 @@ impl Plinko {
     pub(super) fn hear(&mut self, lay: &Layout, events: &[Event]) {
         let now = self.board.time;
         for &event in events {
-            sounds::play(cue(lay, event));
+            sounds::play(cue(lay, event), event.ago());
             match event {
                 Event::Block { .. } | Event::Close => {}
                 Event::Landed { k, .. } => {
@@ -66,7 +66,7 @@ impl Plinko {
         self.level += (to.min(rules::BLOCKS as f32) - self.level) * (1.0 - (-dt * 7.0).exp());
         let full = (self.level + 0.02) as u32;
         if full > self.lit && !wet {
-            sounds::play(Cue::Arch(full));
+            sounds::play(Cue::Arch(full), 0.0);
         }
         self.lit = full;
     }

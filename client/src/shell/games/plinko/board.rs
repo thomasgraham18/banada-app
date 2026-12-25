@@ -156,11 +156,21 @@ pub struct Bit {
 /// What just happened, for the sounds, lights and buddies.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Event {
-    /// A block of `row`, so many more steps right than left, at `x`.
-    Block { row: usize, steps: i32, x: f32 },
+    /// A block of `row`, so many more steps right than left, at `x`, touched
+    /// `ago` seconds before the frame.
+    Block { row: usize, steps: i32, x: f32, ago: f32 },
     /// The last rows, and it is still at the edge.
     Close,
-    Landed { k: usize, x: f32 },
+    Landed { k: usize, x: f32, ago: f32 },
+}
+
+impl Event {
+    pub fn ago(self) -> f32 {
+        match self {
+            Event::Block { ago, .. } | Event::Landed { ago, .. } => ago,
+            Event::Close => 0.0,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -290,13 +300,14 @@ impl Board {
     fn step(&mut self, lay: &Layout, b: &mut Ball, events: &mut Vec<Event>) -> bool {
         let x = b.x0 + b.vx * b.long;
         let y = b.y0 + b.vy * b.long + G * b.long * b.long / 2.0;
+        let ago = ((self.clock - b.t1) as f32 / self.pace).max(0.0);
         b.turned += b.spin * b.long;
         if b.row == ROWS {
-            self.land(lay, b, x, events);
+            self.land(lay, b, x, ago, events);
             return true;
         }
         self.hit[b.row][b.right] = (1.0, INKS[if b.rain { 5 } else { usize::from(b.chip.min(4)) }]);
-        events.push(Event::Block { row: b.row, steps: 2 * b.right as i32 - b.row as i32, x });
+        events.push(Event::Block { row: b.row, steps: 2 * b.right as i32 - b.row as i32, x, ago });
         b.x0 = x;
         b.y0 = y;
         b.right += usize::from(b.fall.path >> b.row & 1);
@@ -310,7 +321,7 @@ impl Board {
         false
     }
 
-    fn land(&mut self, lay: &Layout, b: &Ball, x: f32, events: &mut Vec<Event>) {
+    fn land(&mut self, lay: &Layout, b: &Ball, x: f32, ago: f32, events: &mut Vec<Event>) {
         let (k, won) = (b.fall.slot(), b.fall.wins);
         let tenths = PAYS[k];
         // The busier the slot, the softer each knock, so a pour holds it down
@@ -325,7 +336,7 @@ impl Board {
             self.close = None;
         }
         self.count(b.fall, b.rain);
-        events.push(Event::Landed { k, x });
+        events.push(Event::Landed { k, x, ago });
         if tenths >= 20 {
             let time = self.time;
             if let Some(pop) = self.pops.iter_mut().find(|p| p.k == k && time - p.at < 0.45) {

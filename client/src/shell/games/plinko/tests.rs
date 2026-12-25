@@ -15,18 +15,34 @@ use super::{
     Plinko,
 };
 use crate::{
-    games::{plinko::{self as rules, PlinkoSave}, save::{Igloo, IglooSave}},
+    games::{plinko::{self as rules, PlinkoSave, ROWS}, save::{Igloo, IglooSave}},
     services::{notify::Notifications, settings::SettingsStore},
     shell::games::Desk,
 };
 
-const WINDOWS: [(f32, f32); 5] = [(960.0, 660.0), (1366.0, 768.0), (1720.0, 1300.0), (1920.0, 1080.0), (3440.0, 1440.0)];
+const WINDOWS: [(f32, f32); 6] = [(960.0, 660.0), (1280.0, 800.0), (1366.0, 768.0), (1720.0, 1300.0), (1920.0, 1080.0), (3440.0, 1440.0)];
+
+/// The left lamp may point at any slot and never shines on a chip.
+#[test]
+fn no_chip_is_ever_in_a_beam() {
+    for (w, h) in WINDOWS {
+        let lay = Layout::new(Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0)));
+        let lamp = pos2(lay.cx - lay.lamp(), lay.top);
+        for k in 0..=ROWS {
+            let along = (pos2(lay.slot_x(k), lay.slots) - lamp).normalized();
+            for (i, chip) in lay.chips().into_iter().enumerate() {
+                let off = (along.x * (chip.y - lamp.y) - along.y * (chip.x - lamp.x)).abs() - CHIP / 2.0;
+                assert!(off > 30.0, "{w}x{h}: chip {i} is {off} from the beam to slot {k}");
+            }
+        }
+    }
+}
 
 /// Every part of the page is in the window and on nothing else, at each size
 /// as it is and as a narrow upright window.
 #[test]
 fn nothing_overlaps_or_leaves_the_window() {
-    for (w, h) in WINDOWS.into_iter().chain([(760.0, 1270.0), (1100.0, 1270.0)]) {
+    for (w, h) in WINDOWS.into_iter().chain([(760.0, 1270.0), (1100.0, 1270.0), (1100.0, 900.0), (1280.0, 1024.0)]) {
         let lay = Layout::new(Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0)));
         let window = Rect::from_min_size(Pos2::ZERO, vec2(lay.w, lay.h)).expand(0.5);
         let mut parts: Vec<(String, Rect)> = Vec::new();
@@ -37,6 +53,9 @@ fn nothing_overlaps_or_leaves_the_window() {
         let keys = lay.keys(124.0);
         parts.extend([("line", keys.line), ("drop", keys.drop), ("auto", keys.auto), ("many", keys.many.all()), ("floor", keys.floor.all())].map(|(n, r)| (n.to_owned(), r)));
         parts.push(("arch".into(), lay.arch()));
+        for (name, side) in [("left lamp", -1.0), ("right lamp", 1.0)] {
+            parts.push((name.into(), Rect::from_center_size(pos2(lay.cx + side * lay.lamp(), lay.top + 7.0), vec2(40.0, 40.0))));
+        }
         // The blocks and slots, row by row: the board is a triangle, and the
         // chips and numbers stand in its corners.
         for r in 0..rules::ROWS {
@@ -380,9 +399,8 @@ fn how_long_the_chip_pictures_take() {
 fn a_tape_of_the_page() {
     use crate::services::plinko_sounds::{Cue, Tape};
     let Ok(to) = std::env::var("BANADA_TAPE") else { return };
-    const NOTCH: u8 = 6;
     let (mut save, mut board, mut run, lay) = (purse(50_000_000), Board::default(), Run::default(), lay());
-    let mut tape = Tape::new(NOTCH);
+    let mut tape = Tape::default();
     let (mut lit, mut level, mut poured) = (0, 0.0f32, false);
     let fall = |right: u32| rules::Fall { path: ((1u32 << right) - 1) as u16, chip: 5u32.into(), wins: 5u32.into() };
     for frame in 0..60 * 78 {
@@ -405,7 +423,7 @@ fn a_tape_of_the_page() {
         });
         if poured {
             println!("{now:5.1} the arch pours");
-            cues.push(Cue::Pour);
+            cues.push((Cue::Pour, 0.0));
         }
         if at(60.0) || at(68.0) {
             board.release(&lay, fall(if at(60.0) { 11 } else { 12 }), 0, false);
@@ -414,11 +432,11 @@ fn a_tape_of_the_page() {
         level += ((board.fill / rules::FULL as f32).max(board.waiting.len() as f32 / rules::POUR as f32) * 15.0 - level) * (1.0 - (-7.0f32 / 60.0).exp());
         let full = (level + 0.02) as u32;
         if full > lit && board.waiting.is_empty() {
-            cues.push(Cue::Arch(full));
+            cues.push((Cue::Arch(full), 0.0));
         }
         lit = full;
         for event in events {
-            cues.push(super::happens::cue(&lay, event));
+            cues.push((super::happens::cue(&lay, event), event.ago()));
             if let Event::Landed { k, .. } = event {
                 if rules::PAYS[k] >= 100 {
                     println!("{now:5.1} lands on {}x", rules::PAYS[k] / 10);

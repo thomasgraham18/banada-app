@@ -58,6 +58,11 @@ impl Lights {
         self.aim = Some(Aim { x, y, look, until: now + if long { 4.5 } else { 2.4 } });
     }
 
+    /// What it looked at has moved, with the window.
+    pub fn look_away(&mut self) {
+        self.aim = None;
+    }
+
     /// Fiftieths of the way to black.
     pub fn dark(&self) -> u8 {
         (self.wild * 50.0).round().clamp(0.0, 50.0) as u8
@@ -83,7 +88,7 @@ impl Lights {
             self.aim = None;
         }
         for (i, (side, _)) in LAMPS.into_iter().enumerate() {
-            let (x, y) = (lay.cx + side * lay.half * 0.6, lay.top + 16.0);
+            let (x, y) = (lay.cx + side * lay.lamp(), lay.top + 16.0);
             let away = (lay.slots - y).max(0.0);
             let sway = if moves { 0.16 + 0.2 * (self.swing + side * 0.9).sin() } else { 0.12 };
             let rest = (lay.cx + side * lay.half * sway - x).atan2(away);
@@ -116,7 +121,7 @@ impl Lights {
             return 1.0;
         }
         let light: f32 = LAMPS.into_iter().enumerate().map(|(i, (side, _))| {
-            let d = (x - lay.cx - side * lay.half * 0.6).atan2(y - lay.top - 16.0) - self.angle[i];
+            let d = (x - lay.cx - side * lay.lamp()).atan2(y - lay.top - 16.0) - self.angle[i];
             (-(d / 0.17) * (d / 0.17)).exp()
         }).sum();
         (1.0 - 0.84 * self.wild + light * self.wild).min(1.0)
@@ -129,7 +134,7 @@ impl Lights {
         let gold = self.aim.is_some_and(|a| a.look == Look::Gold);
         let wild = self.wild;
         for (i, (side, own)) in LAMPS.into_iter().enumerate() {
-            let at = pos2(lay.cx + side * lay.half * 0.6, lay.top + 16.0);
+            let at = pos2(lay.cx + side * lay.lamp(), lay.top + 16.0);
             let size = (lay.slots - at.y).max(0.0) * 1.5;
             let beam = |ink: u32, wide: f32, long: f32, alpha: f32| painter.add(beam(lay, at, self.angle[i], wide, long, ink, alpha));
             let (broad, thin) = (size * (1.0 + 0.45 * wild), size * 0.5);
@@ -160,7 +165,7 @@ impl Lights {
         for (i, (side, own)) in LAMPS.into_iter().enumerate() {
             let inks = self.inks(side, own, now, moves);
             let ink = if inks[1].1 > 0.0 { inks[1].0 } else { inks[0].0 };
-            let c = pos2(lay.cx + side * lay.half * 0.6, lay.top + 7.0);
+            let c = pos2(lay.cx + side * lay.lamp(), lay.top + 7.0);
             let shape = |x: f32, y: f32, w: f32, h: f32, r: f32, angle: f32| {
                 let at = rounded(Rect::from_min_size(c + vec2(x, y), vec2(w, h)), [r; 4]);
                 at.into_iter().map(|p| turned(p, c, angle)).map(|p| brush.at(p.x, p.y)).collect::<Vec<Pos2>>()
