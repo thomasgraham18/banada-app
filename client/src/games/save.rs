@@ -710,11 +710,18 @@ impl Igloo {
 }
 
 impl Drop for Igloo {
-    /// Quitting waits for the last save (a few milliseconds).
     fn drop(&mut self) {
+        self.flush();
+    }
+}
+
+impl Igloo {
+    /// Quitting waits for the last save (a few milliseconds).
+    pub fn flush(&mut self) {
         if self.unsent {
             self.send();
         }
+        self.unsent = false;
         if let Some((tx, thread)) = self.saver.take() {
             drop(tx);
             let _ = thread.join();

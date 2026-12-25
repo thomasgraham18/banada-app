@@ -858,9 +858,15 @@ impl SettingsStore {
 }
 
 impl Drop for SettingsStore {
+    fn drop(&mut self) {
+        self.flush();
+    }
+}
+
+impl SettingsStore {
     /// Quitting waits for the last save: what a game had going is written as
     /// Banada closes.
-    fn drop(&mut self) {
+    pub fn flush(&mut self) {
         if let Some((tx, thread)) = self.saves.take() {
             drop(tx);
             let _ = thread.join();

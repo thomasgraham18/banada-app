@@ -10,6 +10,9 @@ Semantic Versioning.
 ### Added
 - **Emotes at Igloo 21:** right-click your buddy at the solo table for a wheel of eight moves, from a fist pump to a spin and a bow. Click one, or hold, slide and let go.
 
+### Fixed
+- Banada could stay running unseen after closing, so it wouldn't open again and an update could fail. Closing now always ends it, and opening it takes over from a leftover.
+
 ## [0.120.0] - 2026-12-24
 
 <!-- release: big -->
