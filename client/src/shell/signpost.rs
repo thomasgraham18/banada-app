@@ -186,7 +186,9 @@ fn lay(area: Rect, window: Vec2, apart: &[bool], buddy: bool, folded: bool) -> P
 
     // The quiet icons: a row at the foot, or one over the other when folded.
     let roomy = area.width() >= ROOMY;
-    let help = (s.quiet * if roomy { 2.25 } else { 1.6 }).max(HELP_WIDE);
+    // Its word grows with the window, so the least it takes grows too.
+    let help = if roomy { s.quiet * 2.25 } else { HELP_WIDE + (s.quiet - 32.0).max(0.0) * 4.0 };
+    let help = help.max(s.quiet * 1.6);
     // The other three are squares, a little smaller where the row is narrow.
     let square = if roomy { s.quiet } else { s.quiet.min((area.width() - help - 20.0) / 3.0).floor() };
     let size = if folded { vec2(area.width(), 32.0) } else { Vec2::splat(square) };
@@ -709,6 +711,10 @@ mod tests {
                 assert!(window.y < 600.0 || last <= post.room.bottom() + 1.0, "{what}: the signs scroll");
                 assert!(post.quiet.iter().all(|q| q.bottom() <= window.y), "{what}: icons off the foot");
                 assert!(folded || post.quiet[1].width() >= HELP_WIDE - 0.1, "{what}: no room for the lifebuoy beside Help {}", post.quiet[1].width());
+                // The lifebuoy, the gap and HELP, with air at both ends.
+                let high = post.quiet[1].height();
+                let inside = (high * 0.56).min(24.0) + 5.0 + 2.65 * (high * 0.38).clamp(12.0, 16.0);
+                assert!(folded || post.quiet[1].width() >= inside + 6.0, "{what}: Help touches its edge");
                 assert!(folded || post.quiet.windows(2).all(|w| w[0].right() <= w[1].left() + 0.1), "{what}: small buttons touch");
                 if let Some(snow) = post.snow {
                     assert!(post.quiet.iter().all(|q| q.top() + 4.0 >= snow.bottom()), "{what}: icons in the snow");
