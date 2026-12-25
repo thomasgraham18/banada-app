@@ -14,13 +14,10 @@ use banada_ui::{
     sticker::{self, Sticker},
     text, text_strong,
 };
-use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Rect, Sense, Shape, Stroke};
+use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Rect, Sense};
 
 use super::{super::*, heading, Me};
-use crate::{
-    services,
-    shell::buddy::{skin_price, skins_open},
-};
+use crate::shell::buddy::{skin_price, skins_open};
 
 #[derive(Default)]
 pub struct AboutView {
@@ -74,7 +71,8 @@ pub(super) fn show(buddy: &mut BuddyUi, ui: &mut egui::Ui, sheet: &Sheet, me: &M
     let save = &settings.get().buddy;
     let other = !save.chosen && reroll_shows(buddy, settings.get(), taken);
     if !other {
-        return y - 46.0;
+        // The last line's middle, or the skins' foot, is 56 above.
+        return y - 36.0;
     }
     let all = if small { width } else { width.min(UNDER) };
     // In the middle, its words no wider than they read well.
@@ -234,7 +232,7 @@ fn wardrobe(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, y: f32, width: f32
         } else {
             fit.card(&painter, rect, 20.0, 1.5, if usable && response.hovered() { kit::pal::cyan() } else { kit::look().line }, 0.0);
         }
-        // As an elder, so a young one's owner sees what is coming.
+        // As the elder it is worn by.
         let shown = Dressed { stage: Stage::Elder, look: skin, hat: None, wear: None, crown: false, ..me.dressed };
         let size = fit.len((each * 0.7).min(170.0));
         let middle = at.center().x;
