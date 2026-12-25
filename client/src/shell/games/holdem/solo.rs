@@ -27,6 +27,7 @@ use crate::games::{
     economy,
     holdem::{self as rules, Pal, Solo, ME},
 };
+use crate::shell::buddy::lineup;
 
 mod cast;
 #[cfg(any(test, debug_assertions, feature = "ui-testing"))]
@@ -342,6 +343,8 @@ impl SoloTable {
 
     /// The table, over all of the page. `covered`: the rules lie over it.
     pub fn page(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], covered: bool, time: f64) {
+        // The game waits while a player card is read, as it does for the rules.
+        let covered = covered || lineup::asked_card(ui.ctx()).is_some();
         let solo = desk.igloo.get().poker.solo.clone();
         let playing = solo.as_ref().is_some_and(|s| !s.over() || self.ending);
         let lobby = solo.is_none() || !playing && self.choosing;
@@ -371,8 +374,8 @@ impl SoloTable {
         let places = Places::poker(ui.max_rect());
         let others = cast(&pals(friends, save), &desk.name(), self.seed, self.opponents);
         let chairs = match &solo {
-            Some(solo) if !lobby => self.chairs(desk, &solo.seats, Some(solo)),
-            _ => self.chairs(desk, &seated(myself(desk.settings.get()), others.clone()), None),
+            Some(solo) if !lobby => self.chairs(desk, friends, &solo.seats, Some(solo)),
+            _ => self.chairs(desk, friends, &seated(myself(desk.settings.get()), others.clone()), None),
         };
         let over = solo.as_ref().filter(|s| s.over() && !lobby && !self.ending);
         let phase = match over {
@@ -437,7 +440,7 @@ impl SoloTable {
     }
 
     /// The six chairs as `seats` fills them. `solo`: the game being played.
-    fn chairs(&self, desk: &Desk, seats: &[Option<Pal>], solo: Option<&Solo>) -> [Chair; SEATS] {
+    fn chairs(&self, desk: &Desk, friends: &[Friend], seats: &[Option<Pal>], solo: Option<&Solo>) -> [Chair; SEATS] {
         let players = seats.iter().flatten().count() as u32;
         std::array::from_fn(|i| {
             let Some(pal) = seats.get(i).and_then(Option::as_ref) else { return Chair::Empty };
@@ -450,7 +453,9 @@ impl SoloTable {
             };
             let placed = placed.or_else(|| solo.and_then(|s| s.out.iter().position(|&o| o == i)).map(|k| players.saturating_sub(k as u32)));
             let (name, look) = if i == ME { (desk.name(), desk.dressed()) } else { (pal.name.clone(), pal.dressed()) };
-            Chair::Taken(Box::new(Who { name, look: Some(look), gesture: manner.gesture, reaction: manner.reaction, said: manner.said, placed, ..Who::default() }))
+            // A friend's buddy opens that friend's card; the regulars have none.
+            let card = friends.iter().find(|f| i != ME && f.key == pal.key).map(|f| (f.key.clone(), lineup::owner(f).to_owned()));
+            Chair::Taken(Box::new(Who { name, card, look: Some(look), gesture: manner.gesture, reaction: manner.reaction, said: manner.said, placed, ..Who::default() }))
         })
     }
 

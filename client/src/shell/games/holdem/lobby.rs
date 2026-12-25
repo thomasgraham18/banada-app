@@ -94,13 +94,15 @@ fn mend(problem: Problem) -> (&'static str, Act) {
 }
 
 /// This month's winners, and whoever holds the tusk if they aren't among them.
-fn wins(desk: &Desk, friends: &[Friend], answer: &Answer) -> Vec<(String, String, bool)> {
+fn wins(desk: &Desk, friends: &[Friend], answer: &Answer) -> Vec<drawn::Winner> {
     let holds = |key: &str| answer.tusk.as_deref() == Some(key);
     let name = |key: &str| name_of(key, desk, friends).name;
-    let row = |(key, wins): &(String, u32)| (name(key), format!("{wins} {}", if *wins == 1 { "win" } else { "wins" }), holds(key));
+    let me = buddy::key(desk.settings.get());
+    let card = |key: &str| if key == me { Some(String::new()) } else { friends.iter().any(|f| f.key == key).then(|| key.to_owned()) };
+    let row = |(key, wins): &(String, u32)| drawn::Winner { name: name(key), score: format!("{wins} {}", if *wins == 1 { "win" } else { "wins" }), tusk: holds(key), card: card(key) };
     let mut all: Vec<_> = answer.board.iter().map(row).collect();
-    if let Some(key) = answer.tusk.as_ref().filter(|_| all.iter().all(|r| !r.2)) {
-        all.insert(0, (name(key), "Lucky Tusk".to_owned(), true));
+    if let Some(key) = answer.tusk.as_ref().filter(|_| all.iter().all(|r| !r.tusk)) {
+        all.insert(0, drawn::Winner { name: name(key), score: "Lucky Tusk".to_owned(), tusk: true, card: card(key) });
     }
     all
 }

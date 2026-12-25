@@ -15,6 +15,9 @@ use serde::{Deserialize, Serialize};
 const FILE: &str = "sent.json";
 /// How many sent files are listed.
 const KEEP_SENT: usize = 30;
+/// How many files a folder can hold: more is a drive dropped by mistake, and
+/// counting it would hold the window still.
+const MAX_IN_FOLDER: usize = 5_000;
 /// How many can wait to be sent (the site takes no more than this either).
 const MAX_WAITING: usize = 500;
 
@@ -32,6 +35,9 @@ pub struct Item {
     /// Why the last try failed.
     #[serde(default)]
     pub problem: Option<String>,
+    /// A folder: it goes as one ZIP, packed as it is sent.
+    #[serde(default)]
+    pub folder: bool,
 }
 
 #[derive(Default)]
@@ -40,11 +46,55 @@ pub struct Outbox {
     dir: Option<PathBuf>,
 }
 
-/// Size and time of a plain file.
+fn changed_at(m: &fs::Metadata) -> u64 {
+    m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs())
+}
+
+/// Size and time of a plain file, or of all a folder sends and the newest
+/// change in it.
 fn look(path: &Path) -> Option<(u64, u64)> {
-    let m = fs::metadata(path).ok().filter(|m| m.is_file())?;
-    let changed = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
-    Some((m.len(), changed))
+    let m = fs::metadata(path).ok()?;
+    if m.is_file() {
+        return Some((m.len(), changed_at(&m)));
+    }
+    let files = inside(path)?;
+    Some(files.iter().fold((0, changed_at(&m)), |(size, newest), f| (size + f.size, newest.max(f.changed))))
+}
+
+pub struct Inside {
+    /// Its path below the folder, with `/` between the parts.
+    pub name: String,
+    pub path: PathBuf,
+    pub size: u64,
+    changed: u64,
+}
+
+/// What a folder sends, in a fixed order, so that packing it again gives the
+/// same ZIP and a cut off send carries on. Links are not followed, and the
+/// kinds that can't be sent alone are left out. `None`: it can't be read, or
+/// holds more than `MAX_IN_FOLDER`.
+pub fn inside(folder: &Path) -> Option<Vec<Inside>> {
+    let mut found = Vec::new();
+    let mut open = vec![(folder.to_path_buf(), String::new())];
+    while let Some((dir, below)) = open.pop() {
+        for entry in fs::read_dir(dir).ok()? {
+            let entry = entry.ok()?;
+            let kind = entry.file_type().ok()?;
+            let own = entry.file_name().to_string_lossy().into_owned();
+            let name = format!("{below}{own}");
+            if kind.is_dir() {
+                open.push((entry.path(), format!("{name}/")));
+            } else if kind.is_file() && !is_refused_kind(&own) {
+                let m = entry.metadata().ok()?;
+                found.push(Inside { name, path: entry.path(), size: m.len(), changed: changed_at(&m) });
+            }
+            if found.len() + open.len() > MAX_IN_FOLDER {
+                return None;
+            }
+        }
+    }
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    Some(found)
 }
 
 impl Outbox {
@@ -90,18 +140,18 @@ impl Outbox {
             if self.waiting().any(|i| i.path == path) {
                 continue;
             }
-            let why = if path.is_dir() {
-                "is a folder. Right-click it, choose \"Compress to ZIP file\" and send that."
-            } else {
-                match (look(&path), clean_file_name(&shown)) {
-                    (None, _) | (_, None) => "couldn't be read.",
-                    (Some((size, _)), _) if size > MAX_FILE_BYTES => "is too big. A file can be up to 2 GB.",
-                    (_, Some(name)) if is_refused_kind(&name) => "is a shortcut or a Windows settings file, and those can't be sent.",
-                    _ if self.waiting().count() >= MAX_WAITING => "wasn't added: send these first.",
-                    (Some((size, changed)), Some(name)) => {
-                        self.items.push(Item { upload: new_id(), path, name, size, changed, sent: None, problem: None });
-                        continue;
-                    }
+            let folder = path.is_dir();
+            let why = match (look(&path), clean_file_name(&shown)) {
+                (None, _) if folder => "couldn't be read, or has more than 5,000 things in it.",
+                (None, _) | (_, None) => "couldn't be read.",
+                (Some((0, _)), _) if folder => "has nothing in it to send.",
+                (Some((size, _)), _) if size > MAX_FILE_BYTES && folder => "is too big. A folder can be up to 2 GB.",
+                (Some((size, _)), _) if size > MAX_FILE_BYTES => "is too big. A file can be up to 2 GB.",
+                (_, Some(name)) if !folder && is_refused_kind(&name) => "is a shortcut or a Windows settings file, and those can't be sent.",
+                _ if self.waiting().count() >= MAX_WAITING => "wasn't added: send these first.",
+                (Some((size, changed)), Some(name)) => {
+                    self.items.push(Item { upload: new_id(), path, name, size, changed, sent: None, problem: None, folder });
+                    continue;
                 }
             };
             problem = Some(format!("{shown} {why}"));
@@ -177,7 +227,7 @@ mod tests {
         fs::write(dir.join("x.lnk"), b"").unwrap();
         let mut o = Outbox::open(Some(dir.clone()));
         assert_eq!(o.add(vec![a.clone(), b, a.clone()]), None);
-        assert!(o.add(vec![dir.join("folder")]).unwrap().contains("ZIP"));
+        assert!(o.add(vec![dir.join("folder")]).unwrap().contains("nothing in it"));
         assert!(o.add(vec![dir.join("x.lnk")]).unwrap().contains("shortcut"));
         assert!(o.add(vec![dir.join("gone")]).is_some());
         let ids: Vec<String> = o.take_stock().into_iter().map(|i| i.upload).collect();
@@ -194,6 +244,26 @@ mod tests {
         assert!(again[0].upload != ids[0] && again[0].size == 10);
         o.failed(&again[0].upload, None, true);
         assert_ne!(o.waiting().next().unwrap().upload, again[0].upload);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_folder_waits_as_one_thing_with_the_size_of_what_it_sends() {
+        let dir = std::env::temp_dir().join(format!("banada-outbox-folder-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let shots = dir.join("screenshots");
+        fs::create_dir_all(shots.join("old")).unwrap();
+        fs::write(shots.join("b.png"), b"four").unwrap();
+        fs::write(shots.join("old").join("a.png"), b"three").unwrap();
+        fs::write(shots.join("away.lnk"), b"a shortcut").unwrap();
+        let mut o = Outbox::open(None);
+        assert_eq!(o.add(vec![shots.clone()]), None);
+        let item = o.waiting().next().unwrap().clone();
+        assert_eq!((item.name.as_str(), item.size, item.folder), ("screenshots", 9, true));
+        assert_eq!(inside(&shots).unwrap().iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["b.png", "old/a.png"]);
+        fs::write(shots.join("c.png"), b"more").unwrap();
+        let again = o.take_stock();
+        assert!(again[0].upload != item.upload && again[0].size == 13, "a changed folder starts over");
         let _ = fs::remove_dir_all(dir);
     }
 }

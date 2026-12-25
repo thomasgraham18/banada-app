@@ -1,6 +1,6 @@
 //! The line its life runs along: the ages behind it on one side of its card,
-//! and on the other the moments still to come (never named before they come)
-//! and the next stage, which breaks out of the ice when it first shows.
+//! and on the other the moments still to come and the next stage, neither named
+//! before it comes. The stage breaks out of the ice when it first shows.
 
 use banada_ui::tip::Tip as _;
 use std::time::{Duration, Instant};
@@ -76,20 +76,29 @@ pub(super) fn away(next: Stage, days: u32, points: u32) -> String {
     }
 }
 
-/// "The walk to elder", or where it has got to: what its kind
-/// is called then, as under the stage itself.
-pub(super) fn walk_words(d: &Dressed) -> String {
-    match d.stage.next() {
-        Some(next) => {
-            let name = d.stage_name(next);
-            match name.split_once(' ') {
-                Some(("Elder", _)) => "The walk to elder".to_owned(),
-                // "a young Fenrir": only its first word is made small.
-                Some((age, kind)) => format!("The walk to a {} {kind}", age.to_lowercase()),
-                None => format!("The walk to {}", name.to_lowercase()),
-            }
-        }
-        None => "All grown up".to_owned(),
+/// The walk's title. What the next age is called is a surprise until then.
+pub(super) fn walk_words(stage: Stage) -> &'static str {
+    match stage.next() {
+        Some(_) => "The walk so far",
+        None => "All grown up",
+    }
+}
+
+/// How far the next stage is, and that it is a surprise: over each other under
+/// its ice, and what is said of both under the pointer.
+pub(super) fn to_come(next: Stage, days: u32, points: u32) -> [String; 3] {
+    let far = away(next, days, points);
+    let how = if next == Stage::Elder { "This one only takes time." } else { "Doing things together gets there sooner." };
+    let said = format!("A surprise, {}. {how}", far.to_lowercase());
+    [far, "A surprise".to_owned(), said]
+}
+
+/// What the walk says of the whole way.
+pub(super) fn way(stage: Stage, name: &str, points: u32) -> String {
+    match stage.next() {
+        Some(Stage::Elder) => format!("{name} is still growing. The next surprise only takes time."),
+        Some(next) => format!("{} of {} points to the next surprise. Doing things together gets there sooner.", thousands(points), thousands(next.from_points().max(points))),
+        None => format!("{} points together.", thousands(points)),
     }
 }
 
@@ -176,9 +185,12 @@ pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead,
     let days = me.save.days.max(1);
     let next = d.stage.next();
     let amber = kit::pal::amber();
-    if let Some(left) = next_moment(days, points) {
+    let starborn = d.night && d.look == 0;
+    let still_to_come = next_moment(days, points);
+    if let Some(left) = still_to_come {
         // Halfway to the next stage. A dim globe: something is in it.
-        let x = (from + to - next.map_or(0.0, |_| tall * 0.55)) / 2.0;
+        // A Starborn's own words keep the right half to themselves.
+        let x = if starborn { from + (to - from) * 0.25 } else { (from + to - next.map_or(0.0, |_| tall * 0.55)) / 2.0 };
         let foot = fit.pos(x, ground - 14.0);
         sticker::stand(&painter, foot, fit.len(130.0), Sticker::KeepGlobe, Pose { alpha: 0.28, ..Pose::default() });
         fit.text(&painter, x, ground - 74.0, Align::Center, text_strong, 40.0, amber, "?");
@@ -188,10 +200,15 @@ pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead,
     }
 
     let Some(next) = next else {
-        let (name, words) = if d.night && d.look == 0 { ("Starborn", STARBORN_BRINGS) } else { ("", "As grown up as a buddy gets.") };
-        if !name.is_empty() {
-            fit.words(&painter, to, ground - 34.0, Align::Max, text_strong, 21.0, 0.0, kit::pal::text(), to - from, name);
+        if starborn {
+            fit.words(&painter, to, ground - 34.0, Align::Max, text_strong, 21.0, 0.0, kit::pal::text(), to - from, "Starborn");
         }
+        // Nothing is said of the end while a surprise is still to come.
+        let words = match (starborn, still_to_come) {
+            (true, _) => STARBORN_BRINGS,
+            (false, None) => "As grown up as a buddy gets.",
+            (false, Some(_)) => return,
+        };
         fit.words(&painter, to, ground + 36.0, Align::Max, text, 19.0, 0.0, kit::pal::text_body(), (to - from) * 0.5, words);
         return;
     };
@@ -200,29 +217,17 @@ pub(super) fn ahead(buddy: &mut BuddyUi, ui: &mut egui::Ui, fit: Fit, at: Ahead,
     // Under the middle of the ice.
     let x = to - tall * 0.55;
     dot(fit, &painter, x, ground, amber);
-    let name = d.stage_name(next);
-    let far = away(next, days, points);
+    let [far, surprise, said] = to_come(next, days, points);
     // Its words stay on the page.
     let middle = x.min(to - 90.0);
-    caption(fit, &painter, middle, ground, 2.0 * (to - middle), name, &far, kit::pal::muted());
-    told(ui, fit, (middle, ground + 50.0), (180.0, 56.0), "next-words", &format!("{name}, {}. {}", far.to_lowercase(), next.brings()));
+    caption(fit, &painter, middle, ground, 2.0 * (to - middle), &far, &surprise, kit::pal::muted());
+    told(ui, fit, (middle, ground + 50.0), (180.0, 56.0), "next-words", &said);
 }
 
 /// What the walk says of the whole way, under its title's pointer.
 pub(super) fn title(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, me: &Me) {
-    let words = walk_words(&me.dressed);
-    heading(ui, fit, x, y, kit::accent(), &words);
-    let points = growth::total(&me.save);
-    let said = match me.dressed.stage.next() {
-        Some(Stage::Elder) => format!("{} is growing into it. This one only takes time.", me.save.name),
-        Some(next) => format!(
-            "{} of {} points to {}. Doing things together gets there sooner.",
-            thousands(points),
-            thousands(next.from_points().max(points)),
-            me.dressed.stage_name(next)
-        ),
-        None => format!("{} points together.", thousands(points)),
-    };
+    heading(ui, fit, x, y, kit::accent(), walk_words(me.dressed.stage));
+    let said = way(me.dressed.stage, &me.save.name, growth::total(&me.save));
     let rect = fit.rect(x, y - 12.0, 280.0, 24.0);
     ui.interact(rect, ui.scope_id().with("walk-words"), Sense::hover()).tip(said);
 }

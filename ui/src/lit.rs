@@ -94,7 +94,7 @@ pub(crate) fn lay(fire: &Fire) -> ([f32; 2], f32) {
     let [x, _, z] = fire.at;
     // As if the flames stood a good way up: a low light throws endless shadows.
     let rise = (x.hypot(z).max(1.0) * 0.8).max(8.0);
-    ([x / rise, z / rise], 0.85 * fire.strength.clamp(0.6, 1.2))
+    ([x / rise, z / rise], 1.3 * fire.strength.clamp(0.85, 1.2))
 }
 
 /// The shadow's picture around the feet at `foot`, `unit` points to a unit.

@@ -177,6 +177,8 @@ pub(super) struct Scene {
     juggles: toys::Juggles,
     /// Blackjacks having their moment (`neon`): where, and since when.
     naturals: Vec<(Spot, f64)>,
+    /// Hold'em's big pot wins, in the air.
+    bursts: Vec<(Spot, f64)>,
     /// How the card about to be painted leans.
     lean: Option<neon::Lean>,
     /// Knocks on the felt, pokes, a card's corner held, and when a chip was
@@ -290,7 +292,7 @@ impl Scene {
 
     /// Is anything on its way? (Mr. Walrus's breathing aside.)
     pub fn moving(&self) -> bool {
-        self.motion.moving() || self.flights.moving(self.now) || self.sweep.moving(self.now) || !self.naturals.is_empty() || self.knocks.moving() || self.number_moving()
+        self.motion.moving() || self.flights.moving(self.now) || self.sweep.moving(self.now) || !self.naturals.is_empty() || !self.bursts.is_empty() || self.knocks.moving() || self.number_moving()
     }
 
     /// Mr. Walrus begins a move, from its start even if he is in one.
@@ -611,6 +613,14 @@ impl Scene {
         }
     }
 
+    /// Hold'em's big pot win: chips spray out of `at`.
+    pub fn celebrate_pot(&mut self, at: Spot) {
+        if self.moves {
+            self.bursts.push((at, self.now));
+            card_sounds::play(Cue::Burst, self.real);
+        }
+    }
+
     /// `card_covered` for card `i` of the hand over `spot`, which leans and
     /// has a neon edge while its blackjack is having its moment.
     #[allow(clippy::too_many_arguments)]
@@ -660,6 +670,7 @@ impl Scene {
         if !self.moves && !self.naturals.is_empty() {
             ui.ctx().request_repaint();
         }
+        toys::burst(ui.painter(), places, &mut self.bursts, self.now);
         self.knocks.paint(ui.painter(), places, self.now);
         self.paint_count(ui, places, say);
         self.jolt(ui);
