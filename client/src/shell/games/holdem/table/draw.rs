@@ -32,8 +32,9 @@ use crate::shell::games::full_table::{self as ft, ice, places::Places, poker, ra
 pub struct Who {
     /// In full: the table cuts it short where it must.
     pub name: String,
-    /// A friend's lineup key, whose card a click on the buddy opens.
-    pub key: Option<String>,
+    /// The friend whose card a click on the buddy opens: their lineup key and
+    /// their name.
+    pub card: Option<(String, String)>,
     pub look: Option<Dressed>,
     /// Their level, said with the whole name on hover.
     pub standing: Option<String>,
@@ -97,9 +98,19 @@ pub struct Lobby<'a> {
     pub go: Option<Go<'a>>,
     /// Everybody has this many chips.
     pub stacks: u32,
-    /// This month's winners: a name, what they won and whether they hold the
-    /// Lucky Tusk.
-    pub wins: &'a [(String, String, bool)],
+    /// This month's winners.
+    pub wins: &'a [Winner],
+}
+
+/// One of this month's winners.
+pub struct Winner {
+    pub name: String,
+    /// What they won.
+    pub score: String,
+    /// Do they hold the Lucky Tusk?
+    pub tusk: bool,
+    /// Whose card a click on the row opens (empty: your own).
+    pub card: Option<String>,
 }
 
 /// What the table is there for just now.
@@ -226,6 +237,8 @@ pub struct Table {
     dealt: Vec<(Range<egui::layers::ShapeIdx>, Pos2)>,
     /// Who says what in this frame, and until when (`None`: you).
     chats: Vec<(Option<usize>, String, f64)>,
+    /// Where each of them was put, and on what table: it stays there.
+    chat_boxes: Vec<(Option<usize>, f64, Places, Rect)>,
     /// Every face painted this frame, and whose chair it is.
     #[cfg(test)]
     pub faces: Vec<(usize, banada_core::holdem::Card)>,
@@ -234,7 +247,7 @@ pub struct Table {
 impl Default for Table {
     /// Shows what is there at once: a visit, a game taken up again.
     fn default() -> Table {
-        Table { scene: Default::default(), show: Show::default(), raise: Raise::default(), pending: Vec::new(), clears: f64::NEG_INFINITY, building: Vec::new(), ghosts: Vec::new(), list: false, game: 0, settle: true, cheered: 0, ground: egui::layers::ShapeIdx(0), dealt: Vec::new(), chats: Vec::new(), #[cfg(test)] faces: Vec::new() }
+        Table { scene: Default::default(), show: Show::default(), raise: Raise::default(), pending: Vec::new(), clears: f64::NEG_INFINITY, building: Vec::new(), ghosts: Vec::new(), list: false, game: 0, settle: true, cheered: 0, ground: egui::layers::ShapeIdx(0), dealt: Vec::new(), chats: Vec::new(), chat_boxes: Vec::new(), #[cfg(test)] faces: Vec::new() }
     }
 }
 
@@ -386,6 +399,8 @@ impl Table {
         self.scene.box_look = shoe::Look::default();
         self.scene.shoe(ui.painter(), places);
         self.scene.dusk(ui.painter(), places);
+        let rings = ui.painter().add(Shape::Noop);
+        self.scene.auras.rings_under(rings);
         self.ground = ui.painter().add(Shape::Noop);
         let legal = your_turn(input, &self.show);
         // In the lesson only the big keys answer.

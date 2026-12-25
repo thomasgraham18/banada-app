@@ -69,20 +69,33 @@ fn the_stages_behind_and_ahead_follow_the_card() {
     assert!(walk::behind_it(Stage::Hatchling).is_empty());
     assert_eq!(walk::behind_it(Stage::Grown), [Stage::Hatchling, Stage::Fledgling]);
     assert_eq!(walk::behind_it(Stage::Elder).len(), 3);
-    assert_eq!(walk::walk_words(&dressed(Stage::Grown)), "The walk to elder");
-    assert_eq!(walk::walk_words(&dressed(Stage::Fledgling)), format!("The walk to a grown {}", dressed(Stage::Grown).stage_name(Stage::Grown).split_once(' ').unwrap().1));
-    assert_eq!(walk::walk_words(&dressed(Stage::Elder)), "All grown up");
-    // The same word as under the stage itself, which not every kind shares.
-    for &species in Species::ALL {
-        let d = Dressed { buddy: Buddy { species, ..dressed(Stage::Hatchling).buddy }, ..dressed(Stage::Hatchling) };
-        let said = walk::walk_words(&d).to_lowercase();
-        assert!(said.ends_with(&d.stage_name(Stage::Fledgling).to_lowercase()), "{species:?}: {said}");
-    }
     // Elder only takes time; the ones before it count points.
     assert_eq!(walk::away(Stage::Elder, 41, 500), "In 139 days");
     assert_eq!(walk::away(Stage::Fledgling, 2, 25), "35 points to go");
     // Points enough, days not yet.
     assert_eq!(walk::away(Stage::Grown, 20, 5_000), "In 1 day");
+}
+
+/// What a buddy is called next, and what that brings, stay a surprise.
+#[test]
+fn no_age_is_named_before_it_comes() {
+    assert_eq!(walk::to_come(Stage::Elder, 1, 10)[..2], ["In 179 days", "A surprise"]);
+    for &species in Species::ALL {
+        for stage in Stage::ALL {
+            let d = Dressed { buddy: Buddy { species, ..dressed(stage).buddy }, ..dressed(stage) };
+            let (days, points) = (stage.from_day().max(stage.least_days()).max(1), stage.from_points());
+            let mut said = vec![walk::walk_words(stage).to_owned(), walk::way(stage, "Biscuit", points)];
+            said.extend(d.stage.next().into_iter().flat_map(|next| walk::to_come(next, days, points)));
+            let card = banada_core::buddy::Card { name: "Biscuit".into(), buddy: d.buddy, days, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
+            said.extend(lineup::facts(&card, &d));
+            for later in Stage::ALL.into_iter().filter(|s| *s > stage) {
+                for secret in [d.stage_name(later), later.label(), later.brings()] {
+                    // One word may be in both: "Grown" and "All grown up".
+                    assert!(said.iter().all(|words| !words.to_lowercase().contains(&secret.to_lowercase())), "{species:?} at {stage:?}: {secret} in {said:?}");
+                }
+            }
+        }
+    }
 }
 
 #[test]

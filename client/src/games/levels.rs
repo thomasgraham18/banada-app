@@ -97,11 +97,12 @@ pub fn price_for(save: &IglooSave, k: u32) -> Option<Shells> {
     (k <= TOP - from).then(|| (from..from + k).map(|l| step_price(l, prestige)).sum())
 }
 
-/// What buying as many as the purse can (`most`) leaves in it, when that takes
-/// more than half: whoever offers it asks first. `None`: nothing to ask.
+/// What buying as many as the purse can (`most`, be it one level or many)
+/// leaves in it, when that takes more than half: whoever offers it asks first.
+/// `None`: nothing to ask.
 pub fn left_after_most(save: &IglooSave) -> Option<Shells> {
     let most = most(save);
-    let price = price_for(save, most).filter(|_| most > 1)?;
+    let price = price_for(save, most).filter(|_| most > 0)?;
     save.shells.checked_sub(price).filter(|left| price > *left)
 }
 
@@ -153,6 +154,16 @@ mod tests {
 
     fn rich(shells: Shells, level: u32, prestige: u32) -> IglooSave {
         IglooSave { shells, rank: Rank { level, prestige, master: 0 }, ..Default::default() }
+    }
+
+    #[test]
+    fn a_buy_of_one_level_or_many_is_asked_about_past_half_the_shells() {
+        let left = |shells: u32| left_after_most(&rich(Shells::from(shells), 1, 0));
+        // One level for 80: asked while that is more than half.
+        assert_eq!(left(80), Some(Shells::ZERO));
+        assert_eq!(left(159), Some(Shells::from(79_u32)));
+        assert_eq!(left(160), None);
+        assert_eq!(left(79), None);
     }
 
     #[test]
