@@ -7,8 +7,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+<!-- release: big -->
+
 ### Changed
 - **The Pantry is Nana Moss's stall:** a sign and awning of neon blocks over everyone, the treats in the counter, the jar and your buddy standing on it, and the tricks on a board beside them.
+- **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
+- Igloo 21: the Rules list the keys at the solo and friends' tables.
 
 ## [0.130.0] - 2026-12-24
 

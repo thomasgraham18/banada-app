@@ -161,7 +161,7 @@ fn parts(piece: Piece, flag: Color32) -> Vec<Part> {
         Project::GreatSpruce => vec![stands(Sticker::GreatSpruce, SPRUCE_UNIT)],
         Project::Bell => {
             let frame = stands(Sticker::BellFrame, BELL_UNIT);
-            let bell = frame.joined(Sticker::Bell, 0.0, 12.0);
+            let bell = frame.joined(Sticker::Bell, 0.0, 14.6);
             vec![frame, bell]
         }
         Project::Bandstand => vec![stands(Sticker::Bandstand, 3.4)],
@@ -193,7 +193,7 @@ pub fn extent(piece: Piece) -> Rect {
 /// Where the middle of the gate's board is in the box, for what is written there.
 pub fn gate_board() -> (f32, f32) {
     let gate = &parts(Piece::Gate, Color32::TRANSPARENT)[0];
-    (gate.foot.0 + 0.19 * gate.unit, gate.foot.1 - 9.01 * gate.unit)
+    (gate.foot.0 + 0.1 * gate.unit, gate.foot.1 - 8.56 * gate.unit)
 }
 
 /// Where each friend's bauble hangs on the great spruce, in the box.
@@ -400,14 +400,14 @@ pub fn paint_mounted(painter: &Painter, piece: Piece, igloo: Rect, pose: Pose) {
     let (foot, unit) = little_igloo_foot(igloo);
     let put = |what, right, up| sticker::place(painter, sticker::join(foot, unit, right, up), unit, what, pose);
     match piece {
-        Piece::Pipe => put(Sticker::Stovepipe, 2.93, 6.07),
+        Piece::Pipe => put(Sticker::Stovepipe, 2.6, 4.9),
         Piece::Smoke => {
-            let top = sticker::join(foot, unit, 2.93, 6.07 + Sticker::Stovepipe.from_foot().y);
+            let top = sticker::join(foot, unit, 2.6, 4.9 + Sticker::Stovepipe.from_foot().y);
             paint_smoke(painter, top, igloo.width() / 84.0, pose);
         }
         Piece::VanePost => put(Sticker::VanePost, 0.0, 6.71),
         Piece::Fish => put(Sticker::VaneFish, 0.0, 6.71 + 2.6),
-        Piece::Window { lit } => put(if lit { Sticker::IceWindow } else { Sticker::IceWindowDark }, -2.65, 1.49),
+        Piece::Window { lit } => put(if lit { Sticker::IceWindow } else { Sticker::IceWindowDark }, 1.7, 1.3),
         _ => {}
     }
 }
