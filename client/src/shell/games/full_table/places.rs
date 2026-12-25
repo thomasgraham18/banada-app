@@ -460,7 +460,9 @@ impl Places {
 
     /// The top of Double, Split, Surrender and the insurance answers.
     fn up(&self) -> f32 {
-        self.pick(740.0, 500.0) + self.e
+        // High enough that the letters on Hit's and Stand's corners, and the
+        // lower edge of the keys over them, never meet.
+        (self.pick(740.0, 500.0) + self.e).min(self.act - self.pick(58.0, 49.0))
     }
 
     /// The thin clock over the moves.
@@ -578,7 +580,7 @@ impl Places {
     /// used, are centred as a group over them.
     pub fn moves(&self, can: &[Move]) -> Vec<Rect> {
         let upper = |m: &Move| !m.big();
-        let (w, gap) = (self.pick(136.0, 112.0), self.pick(8.0, 6.0));
+        let (w, gap) = (self.pick(136.0, 112.0), self.pick(11.0, 9.0));
         let count = can.iter().filter(|m| upper(m)).count() as f32;
         let from = self.cx - (count * w + (count - 1.0) * gap) / 2.0;
         let order = [Move::Double, Move::Split, Move::Surrender];
@@ -620,7 +622,7 @@ impl Places {
         let x = self.cx + side * out;
         let at = |dy: f32| pos2(x, cards_y + dy);
         Seat {
-            cards: if far { at(-self.pick(30.0, if narrow { 4.0 } else { 10.0 })) } else { at(self.pick(70.0, if narrow { 56.0 } else { 32.0 })) },
+            cards: if far { at(-self.pick(18.0, if narrow { -6.0 } else { 0.0 })) } else { at(self.pick(70.0, if narrow { 56.0 } else { 32.0 })) },
             chip: if far { at(self.pick(106.0, 72.0)) } else { at(self.pick(210.0, 126.0)) },
             buddy: if far {
                 pos2(self.cx + side * (self.rx - self.pick(58.0, 38.0)), cards_y + self.pick(106.0, 74.0))
@@ -653,7 +655,23 @@ impl Places {
             // Under the near friend's name, not beside them: there's no room.
             (out, y) = (290.0, y + 36.0);
         }
-        buddy(pos2(self.cx + out, y), self.pick(104.0, 66.0))
+        let size = self.pick(104.0, 66.0);
+        // Nothing stands on the rim: in from the side, and up out of the
+        // round corner.
+        if self.long {
+            out = out.min(self.rx - 0.4 * size - 8.0);
+            // Where that brings you onto the near friend, on their other side.
+            let near = self.rx * self.pick(0.8, 0.86);
+            let apart = 0.4 * 0.76 * (size + self.pick(96.0, 62.0));
+            if friends && !(self.narrow() && self.tall()) && (out - near).abs() < apart {
+                out = near - apart - 2.0;
+            }
+            let edge = super::ice::long_outline(self, -4.0, 0.0);
+            while y > self.spot && !super::spot::inside(&edge, pos2(self.cx + out + 0.4 * size, y + 2.0)) {
+                y -= 2.0;
+            }
+        }
+        buddy(pos2(self.cx + out, y), size)
     }
 
     /// Mr. Walrus: where his feet are, how many units a unit of his model is,
@@ -710,6 +728,33 @@ impl Places {
             x = -(self.rx - 105.0);
         }
         (self.cx + x, top, self.pick(270.0, 172.0))
+    }
+
+    /// The type of the rules board: its first line's and the others'.
+    pub fn board_type(&self) -> (f32, f32) {
+        (self.label(self.pick(16.0, 11.5)), self.label(self.pick(13.0, 9.5)))
+    }
+
+    /// What the rules board covers, in units. It keeps off the card box: with
+    /// friends it stands beside it, narrower, and otherwise below it.
+    pub fn board_rect(&self, friends: bool) -> Rect {
+        let (x, top, wide) = self.board(friends);
+        let (head, small) = self.board_type();
+        let tall = 1.3 * (head + 2.0 * small) / self.s + 2.0 * self.pick(7.0, 4.0) + 2.0 * self.pick(11.0, 7.0);
+        let mut area = Rect::from_min_size(pos2(x - wide / 2.0, top), vec2(wide, tall));
+        let shoe = super::shoe::bounds(self);
+        let meets = area.left() < shoe.right() && area.right() > shoe.left() && area.top() < shoe.bottom() && area.bottom() > shoe.top();
+        if !self.shoeless && meets {
+            let left = shoe.right() + 4.0;
+            let right = (left + wide).min(self.cx + self.rx - 4.0);
+            if friends && right - left >= 130.0 {
+                area.min.x = left;
+                area.max.x = right;
+            } else {
+                area = area.translate(vec2(0.0, shoe.bottom() + 4.0 - area.top()));
+            }
+        }
+        area
     }
 
     /// Everything a hand or a bet can cover, for tests.

@@ -29,8 +29,13 @@ use crate::{
 /// The start-up switch. An installed Banada that knows it has these bytes in
 /// its exe, which is how Admin tells that it does.
 pub const FLAG: &str = "--pretend-friend";
-/// The pretend friend's whole data folder, below `%LOCALAPPDATA%`.
-pub const FOLDER: &str = "BanadaPretend";
+/// The pretend friend's whole data folder, below `%LOCALAPPDATA%`. A test copy
+/// is built with a folder of its own, so it never touches Admin's pretend
+/// friend; no release sets this.
+pub const FOLDER: &str = match option_env!("BANADA_PRETEND_FOLDER") {
+    Some(folder) => folder,
+    None => "BanadaPretend",
+};
 /// Written there by Banada Admin before it starts Banada.
 pub const FILE: &str = "pretend.json";
 /// The port the owner's real site server listens on.
@@ -181,7 +186,7 @@ mod tests {
         assert!(go().is_err(), "no pretend.json");
         left(&local, 51234);
         let (dir, who) = go().unwrap();
-        assert_eq!(dir, local.join("BanadaPretend"));
+        assert_eq!(dir, local.join(FOLDER));
         assert_eq!(who.site(), "http://127.0.0.1:51234");
         for port in [0, 8787, 8800] {
             left(&local, port);

@@ -97,6 +97,7 @@ impl BuddyUi {
     }
 
     /// `you`: the player as friends get them (`lineup::you`).
+    #[allow(clippy::too_many_arguments)]
     pub fn page(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &Friends, igloo: &IglooSave, shelf: Shelf, you: Option<You>, owner: &str) -> Option<Nav> {
         let mut nav = None;
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {

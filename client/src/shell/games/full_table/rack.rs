@@ -330,7 +330,7 @@ pub(in crate::shell::games) fn rack_buttons(ui: &mut egui::Ui, places: &Places, 
         }
         // No room beside the word: the letter sits on the corner, greyed
         // with its key.
-        let inset = places.len(places.pick(1.0, 0.0));
+        let inset = corner_inset(places);
         let color = if look.enabled[i] { rgb(0x8b97c6) } else { rgb(0x69739e) };
         kbd(ui.painter(), places, places.area(rect).min + vec2(inset, inset), cap, color, ink::GROUND);
     }
@@ -465,15 +465,20 @@ pub(in crate::shell::games) fn move_button(ui: &mut egui::Ui, places: &Places, r
     pressed || typed || spaced
 }
 
-/// A key's other letter, in its top right corner.
+/// How far in from a button's corner the middle of its key letter sits: on the
+/// corner itself, a touch in on the big table, as a chip's number sits on it.
+fn corner_inset(places: &Places) -> f32 {
+    places.len(places.pick(1.0, 0.0))
+}
+
+/// A key's other letter, on its top right corner.
 fn second_key(ui: &egui::Ui, places: &Places, rect: Rect, words: &str, color: Color32, enabled: bool) {
     let area = places.area(rect);
     let painter = ui.painter();
-    let size = kbd_size(painter, places, words);
-    let inset = places.len(places.pick(8.0, 5.0));
-    let at = pos2(area.right() - inset - size.x / 2.0, area.top() + inset + size.y / 2.0);
+    let inset = corner_inset(places);
+    let at = pos2(area.right() - inset, area.top() + inset);
     let color = color.gamma_multiply(if enabled { 1.0 } else { 0.34 });
-    kbd(painter, places, at, words, color, Color32::TRANSPARENT);
+    kbd(painter, places, at, words, color, ink::GROUND);
 }
 
 /// An answer to the insurance or even money question. `offer`: it is the thing
@@ -527,10 +532,9 @@ fn framed(ui: &mut egui::Ui, places: &Places, rect: Rect, color: Color32, big: b
         two_lines(painter, places, shown, 6.0, (name, size, 0.02), (under, places.pick(12.0, 10.5)), places.pick(5.0, 3.0), ink_of, Color32::WHITE.gamma_multiply(alpha));
     }
     if !letter.is_empty() {
-        let inset = places.len(places.pick(15.5, 11.0));
-        // A long one ("Space") moves in, so it never hangs over the next button.
-        let across = inset.max(kbd_size(painter, places, letter).x / 2.0 + places.len(3.0));
-        kbd(painter, places, shown.min + vec2(across, inset), letter, ink_of, Color32::TRANSPARENT);
+        // On the corner, like Undo's and Max's.
+        let inset = corner_inset(places);
+        kbd(painter, places, shown.min + vec2(inset, inset), letter, ink_of, ink::GROUND);
     }
     if response.has_focus() {
         painter.rect_stroke(area.expand(places.len(3.0)), round, Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
@@ -578,4 +582,78 @@ pub(in crate::shell::games) fn tip_button(ui: &mut egui::Ui, places: &Places, am
         painter.rect_stroke(area.expand(3.0), places.len(11.0), Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
     }
     response
+}
+
+#[cfg(test)]
+mod corner_tests {
+    use super::*;
+
+    /// Is a key letter's little box drawn centred on `at`?
+    fn box_at(shape: &Shape, at: Pos2, side: f32) -> bool {
+        match shape {
+            Shape::Rect(r) => r.rect.center().distance(at) < 2.0 && r.rect.height() <= side,
+            Shape::Vec(all) => all.iter().any(|s| box_at(s, at, side)),
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn every_move_and_answer_wears_its_letter_on_the_corner() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        for (w, h) in [(960.0, 660.0), (1280.0, 720.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+            let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
+            let all = [Move::Hit, Move::Stand, Move::Double, Move::Split, Move::Surrender];
+            let moves = places.moves(&all);
+            let answers = places.answers();
+            let input = egui::RawInput { screen_rect: Some(places.rect), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                for ((&which, &rect), name) in all.iter().zip(&moves).zip(["Hit", "Stand", "Double", "Split", "Surrender"]) {
+                    move_button(ui, &places, rect, which, name, false, true);
+                }
+                answer_button(ui, &places, answers[0], "No thanks", "", true, false);
+                answer_button(ui, &places, answers[1], "Insurance", "12 more", true, true);
+            });
+            out.textures_delta.clear();
+            let side = places.len(20.0);
+            for rect in moves.iter().chain(&answers) {
+                let corner = places.area(*rect).min + vec2(corner_inset(&places), corner_inset(&places));
+                assert!(out.shapes.iter().any(|s| box_at(&s.shape, corner, side)), "{w}x{h}: no letter on the corner of {rect:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_key_letter_lies_under_another_key() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let sizes = [(960.0, 660.0), (1280.0, 720.0), (1302.0, 696.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0), (960.0, 1200.0)];
+        for (w, h) in sizes {
+            let room = Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0));
+            for places in [Places::long(room), Places::friends(room)] {
+                let moves = places.moves(&[Move::Hit, Move::Stand, Move::Double, Move::Split, Move::Surrender]);
+                let mut out = ctx.run_ui(Default::default(), |ui| {
+                    let inset = corner_inset(&places);
+                    // What each key covers, with its lower edge.
+                    let keys: Vec<Rect> = moves.iter().map(|r| {
+                        let a = places.area(*r);
+                        Rect::from_min_max(a.min, a.max + vec2(0.0, places.len(5.0)))
+                    }).collect();
+                    for (i, (rect, letter)) in moves.iter().zip(["W", "S", "D", "A", "X"]).enumerate() {
+                        let a = places.area(*rect);
+                        let mut letters = vec![Rect::from_center_size(a.min + vec2(inset, inset), kbd_size(ui.painter(), &places, letter))];
+                        if i == 1 {
+                            letters.push(Rect::from_center_size(a.right_top() + vec2(-inset, inset), kbd_size(ui.painter(), &places, "Space")));
+                        }
+                        for (j, key) in keys.iter().enumerate().filter(|(j, _)| *j != i) {
+                            for l in &letters {
+                                assert!(!l.intersects(*key), "{w}x{h}: a letter of key {i} {l:?} under key {j} {key:?}");
+                            }
+                        }
+                    }
+                });
+                out.textures_delta.clear();
+            }
+        }
+    }
 }

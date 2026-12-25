@@ -568,6 +568,14 @@ if ($commits.Count -and (-not $Scratch -or $env:BANADA_SOUNDS)) {
         $few = ($missing | Select-Object -First 3) -join ", "
         Stop-Here "$($missing.Count) of the $($listed.Count) sounds are missing from $sounds (for example $few), so this release would be silent there. Put them back, or ask Claude to. Nothing was changed." "sounds"
     }
+    # And without a recording that was taken out for good. The build refuses it too, but only after a while.
+    foreach ($line in @(Get-Content (Join-Path $root "client\old-sounds.txt") | Where-Object { $_ -and -not $_.StartsWith("#") })) {
+        $sum, $file, $why = $line -split " ", 3
+        $path = Join-Path $sounds $file
+        if ((Test-Path $path -PathType Leaf) -and (Get-FileHash $path -Algorithm SHA256).Hash -eq $sum) {
+            Stop-Here "$path is $why, and may not go out again. Put the new recording in its place, or ask Claude to. Nothing was changed." "sounds"
+        }
+    }
 }
 
 # Banada Bot: a build is tagged banadabot:git-<commit>, so the running one says what it is.
