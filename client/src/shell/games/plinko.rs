@@ -329,7 +329,9 @@ impl Plinko {
         let mut also = vec![if desk.settings.get().skip_card_sounds { "Sound off" } else { "Sound on" }];
         // In a narrower window the long words would lie on the arch.
         let narrow = area.width() < 1340.0;
-        also.extend(tabletop::room_sound(desk.settings).iter().map(|&name| if narrow { tabletop::brief_of(name) } else { name }));
+        // In the smallest there is no room for it: Settings has it too.
+        let room = if area.width() < 1040.0 { &[] } else { tabletop::room_sound(desk.settings) };
+        also.extend(room.iter().map(|&name| if narrow { tabletop::brief_of(name) } else { name }));
         let row = TopRow {
             title: "Plinko",
             modes: &[],
