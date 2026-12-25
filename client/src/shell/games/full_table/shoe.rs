@@ -69,9 +69,14 @@ impl Swap {
     }
 }
 
-/// Drawing units to one of the drawing's box units.
+/// Drawing units to one of the drawing's box units. Poker's drawing has the
+/// smaller box: its side seats' cards come close to it.
 fn unit(places: &Places) -> f32 {
-    places.pick(0.78, 0.47)
+    if places.poker.is_some() {
+        places.pick(0.62, 0.375)
+    } else {
+        places.pick(0.78, 0.47)
+    }
 }
 
 /// What the standing box covers, in units: its corners as the camera sees

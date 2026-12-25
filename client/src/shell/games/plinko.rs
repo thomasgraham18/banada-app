@@ -334,6 +334,7 @@ impl Plinko {
             save: &seen,
             note: None,
             book: None,
+            extra: None,
         };
         let shaken = Rect::from_min_size(pos2(area.left(), lay.origin.y), area.size());
         let mut over = ui.new_child(egui::UiBuilder::new().id_salt("plinko-top").max_rect(shaken));

@@ -89,6 +89,29 @@ fn the_mask_marks_what_burns_and_what_stays_clear() {
     assert_eq!(at(&a, 620.0), [0, 0, 255, 0]);
 }
 
+/// Flames cool quicker the nearer they come to what they may not reach, and
+/// enough that the hottest is out before it.
+#[test]
+fn flames_end_before_what_they_may_not_reach() {
+    let mut a = Auras::default();
+    let p = places();
+    a.chip(pos2(200.0, 600.0), 60.0, 5.0);
+    a.shy_of(Rect::from_min_max(pos2(150.0, 400.0), pos2(250.0, 480.0)));
+    // Nowhere near your chips: no work, and no colder.
+    a.shy_of(Rect::from_min_max(pos2(900.0, 400.0), pos2(950.0, 480.0)));
+    a.mask(&p, true, &[]);
+    let m = &a.mask;
+    let k = [m.size[0] as f32 / 1240.0, m.size[1] as f32 / 900.0];
+    let cold = |x: f32, y: f32| m.cells[(y * k[1]) as usize * m.size[0] + (x * k[0]) as usize][3];
+    assert!(cold(200.0, 440.0) > 240);
+    assert_eq!((cold(920.0, 440.0), cold(200.0, 595.0)), (0, 0));
+    let up: Vec<u8> = (482..590).rev().map(|y| cold(200.0, y as f32)).collect();
+    assert!(up.is_sorted() && up[0] == 0, "{up:?}");
+    // The heat a flame loses on its way up, from all of it (1).
+    let lost: f32 = (((480.0 * k[1]) as usize + 1)..(590.0 * k[1]) as usize).map(|y| f32::from(m.cells[y * m.size[0] + (200.0 * k[0]) as usize][3]) / 255.0).sum();
+    assert!(lost > 1.0, "{lost}");
+}
+
 #[test]
 #[ignore = "a measurement"]
 fn the_time_it_takes() {

@@ -25,6 +25,8 @@ Semantic Versioning.
 - Downloads shows a picture or the first lines of a text file before you fetch it, and marks what was put up in the last week. Banada Admin makes these when it publishes.
 
 ### Changed
+- **Igloo Hold'em has a new table**, solo and with friends: Mr. Walrus deals, the chips fly, you size a raise
+  by laying chips in your ring, and the friends' table has the Rules and the room's sound too.
 - **The Snow Market looks new:** six tabs over a night scene, where whatever you pick stands beside your igloo before you buy it. Card decks and chips are together under Games, and everything the village does together is under Together.
 - **Everything for your igloo and the village is built out of blocks now**, on Home too: the sled, the lights, the moon, the kite and all the rest. What you made gold is still gold.
 - The old neon name tag, the card backs and the ice chips left the shop. If you have them, you keep them and can still use them.

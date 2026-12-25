@@ -5,7 +5,7 @@
 pub(in crate::shell::games) const BIG: usize = 5;
 /// What each colour is worth, in chips of the table's unit, the least first.
 /// The big one is worth ten of the largest.
-const WORTH: [u64; 6] = [5, 10, 25, 50, 100, 1000];
+pub(super) const WORTH: [u64; 6] = [5, 10, 25, 50, 100, 1000];
 const MOST_BIG: u64 = 30;
 /// Never more chips than this.
 const MOST: u64 = 130;
@@ -36,6 +36,37 @@ pub(super) fn counts(chips: u64) -> Vec<(usize, u64)> {
         }
     }
     (0..=BIG)
+        .rev()
+        .filter(|&c| count[c] > 0)
+        .map(|c| (c, count[c]))
+        .collect()
+}
+
+/// Poker's stack as the drawing lays it: the rack's five colours, no big one,
+/// and more of them for its size, since a game's stack is small. Never more
+/// than half of `most` in the largest: a small felt leaves what is over
+/// undrawn (the number says it) before its piles are all one colour.
+pub(super) fn poker_counts(chips: u64, most: u64) -> Vec<(usize, u64)> {
+    if chips < WORTH[0] {
+        return Vec::new();
+    }
+    let chips = chips.min(most / 2 * WORTH[BIG - 1]);
+    let want = most.min((3.0 * (chips as f64).sqrt()).round() as u64);
+    let mut count = [0u64; 6];
+    let mut left = chips;
+    for colour in (0..BIG).rev() {
+        count[colour] = left / WORTH[colour];
+        left %= WORTH[colour];
+    }
+    // Changed down, the colour there is fewest of first.
+    while count.iter().sum::<u64>() < want {
+        let mut order: Vec<usize> = (0..BIG).collect();
+        order.sort_by_key(|&c| count[c]);
+        if !order.into_iter().any(|c| feed(&mut count, c)) {
+            break;
+        }
+    }
+    (0..BIG)
         .rev()
         .filter(|&c| count[c] > 0)
         .map(|c| (c, count[c]))
@@ -85,6 +116,24 @@ mod tests {
                 c.iter().map(|&(_, n)| n).sum::<u64>() <= MOST + 40,
                 "{chips}: {c:?}"
             );
+        }
+    }
+
+    #[test]
+    fn pokers_stack_is_whole_and_mixed() {
+        for chips in (5..=6_000).step_by(5) {
+            let c = poker_counts(chips, 130);
+            let worth: u64 = c.iter().map(|&(colour, n)| WORTH[colour] * n).sum();
+            assert_eq!(worth, chips, "{c:?}");
+        }
+        let c = poker_counts(1_000, 130);
+        assert!(c.len() >= 3, "{c:?}");
+        assert!(c.iter().map(|&(_, n)| n).sum::<u64>() >= 90, "{c:?}");
+        // Every chip of six players, on the small felt too.
+        for most in [60, 130] {
+            let c = poker_counts(6_000, most);
+            let all: u64 = c.iter().map(|&(_, n)| n).sum();
+            assert!(c.len() >= 3 && c.iter().all(|&(_, n)| n * 3 <= all * 2), "{most}: {c:?}");
         }
     }
 

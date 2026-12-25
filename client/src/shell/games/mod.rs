@@ -27,6 +27,7 @@ mod pulse;
 mod pulse_view;
 mod purse;
 pub mod room;
+mod rules_sheet;
 mod row;
 
 use crate::shell::presence::Scene;
@@ -526,7 +527,7 @@ impl Games {
 
     /// The states `do poker` knows.
     #[cfg(feature = "ui-testing")]
-    pub const HOLDEM_STATES: [&'static str; 7] = holdem::STATES;
+    pub const HOLDEM_STATES: [&'static str; 10] = holdem::STATES;
 
     /// UI testing: `do holdem <state>` (`Holdem::preview_friends`).
     #[cfg(feature = "ui-testing")]

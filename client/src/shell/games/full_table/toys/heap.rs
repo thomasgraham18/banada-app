@@ -179,6 +179,11 @@ const CATCH_UP: f32 = 20.0;
 /// Slower than this (chip widths a second) an edge is only leant on.
 const SOFTEST: f32 = 1.2;
 
+/// Is `p` within `wide` times the ring's own size? It is seen at a slant.
+fn over_ring((middle, r): (Pos2, f32), p: Pos2, wide: f32) -> bool {
+    (p.x - middle.x).hypot((p.y - middle.y) * 1.15) < r * wide
+}
+
 impl Held {
     /// For the sound of letting go: how many, whether it was never moved,
     /// whether it was the top of its pile, and how fast it is going.
@@ -200,6 +205,11 @@ pub struct Heap {
     pub glows: Vec<(Pos2, f32, f64)>,
     /// A chip's width.
     pub d: f32,
+    /// Poker's bet ring while chips may be laid in it: its middle and its
+    /// radius. What you hold may leave your felt for it, and for nothing else.
+    pub ring: Option<(Pos2, f32)>,
+    /// A pile's height where it is not `TALL`: 0 for the usual.
+    pub high: u64,
     /// What was last laid out.
     owns: Vec<(usize, u64)>,
     seed: u32,
@@ -238,6 +248,10 @@ impl Heap {
 
     pub fn lift(&self) -> f32 {
         self.d * LIFT
+    }
+
+    fn tall(&self) -> u64 {
+        if self.high == 0 { TALL } else { self.high }
     }
 
     pub fn walls(&self) -> &Walls {
@@ -318,12 +332,13 @@ impl Heap {
         }
         self.piles.retain(|p| !p.chips.is_empty());
         let mut slots = self.slots(self.piles.len() + 8).into_iter();
+        let tall = self.tall();
         for (colour, mut n) in short {
             while n > 0 {
                 if let Some(pile) = self
                     .piles
                     .iter_mut()
-                    .find(|p| p.chips.last() == Some(&colour) && (p.chips.len() as u64) < TALL)
+                    .find(|p| p.chips.last() == Some(&colour) && (p.chips.len() as u64) < tall)
                 {
                     pile.chips.push(colour);
                 } else {
@@ -339,7 +354,7 @@ impl Heap {
                             if let Some(pile) = self
                                 .piles
                                 .iter_mut()
-                                .filter(|p| (p.chips.len() as u64) < TALL)
+                                .filter(|p| (p.chips.len() as u64) < tall)
                                 .min_by_key(|p| p.chips.len())
                             {
                                 pile.chips.push(colour);
@@ -371,7 +386,7 @@ impl Heap {
         for &(colour, n) in &self.owns {
             let mut left = n;
             while left > 0 {
-                let take = left.min(TALL);
+                let take = left.min(self.tall());
                 piles.push(vec![colour; take as usize]);
                 left -= take;
             }
@@ -461,7 +476,7 @@ impl Heap {
     fn slots(&self, want: usize) -> Vec<Pos2> {
         let d = self.d;
         let mut slots = Vec::new();
-        let full = (TALL - 1) as f32 * self.lift();
+        let full = (self.tall() - 1) as f32 * self.lift();
         let low = self.walls.parts.iter().map(|r| r.max.y).fold(0.0, f32::max);
         let high = self.walls.parts.iter().map(|r| r.min.y).fold(low, f32::min);
         let left = self
@@ -576,10 +591,18 @@ impl Heap {
             h.speed = vec2(0.0, 0.0);
         }
         let high = h.chips.len().saturating_sub(1) as f32 * lift;
-        let held_in = self.walls.heading(h.at, at, d, high);
+        let to_ring = self.ring.is_some_and(|ring| over_ring(ring, at, 1.7));
+        let held_in = if to_ring { at } else { self.walls.heading(h.at, at, d, high) };
         // No further than the pointer went, and a quick slide besides.
         let reach = at.distance(h.aim) + CATCH_UP * d * dt.min(0.05);
-        let next = self.walls.slide(h.at, held_in, d, reach);
+        let away = to_ring || self.walls.inside(h.at, d, high).distance(h.at) > 0.5;
+        let next = if away {
+            // To the ring and back it goes straight.
+            let left = held_in - h.at;
+            h.at + left * (reach / left.length().max(0.01)).min(1.0)
+        } else {
+            self.walls.slide(h.at, held_in, d, reach)
+        };
         // Only as it first meets the edge: held against it, it stays dark.
         let met = held_in.distance(at) > 0.5 && !h.against;
         h.against = held_in.distance(at) > 0.5;
@@ -660,6 +683,24 @@ impl Heap {
         }
         self.land(h.chips, h.at);
         true
+    }
+
+    /// What you hold is let go over your ring: it leaves the stack. A thrown chip never does. If what you have turns out
+    /// unchanged at the next `lay`, the chips come back.
+    pub fn give(&mut self, now: f64) -> Option<Vec<usize>> {
+        let h = self.held.as_ref()?;
+        let thrown = now - h.last < 0.08 && h.speed.length() >= self.d * THROWN;
+        if !h.moved || thrown || !self.ring.is_some_and(|ring| over_ring(ring, h.at, 1.05)) {
+            return None;
+        }
+        let chips = self.held.take()?.chips;
+        for colour in &chips {
+            if let Some(own) = self.owns.iter_mut().find(|o| o.0 == *colour) {
+                own.1 = own.1.saturating_sub(1);
+            }
+        }
+        self.owns.retain(|o| o.1 > 0);
+        Some(chips)
     }
 
     fn take_pile(&mut self, at: Pos2) -> Option<Pile> {
@@ -966,6 +1007,30 @@ mod tests {
         }
         assert!(!h.air.is_empty(), "the other is still falling");
         assert_eq!(h.streak, 0);
+    }
+
+    #[test]
+    fn what_you_hold_goes_into_the_open_ring_and_only_there() {
+        let carry = |ring: Option<(Pos2, f32)>, to: Pos2| {
+            let mut h = heap();
+            h.ring = ring;
+            let (all, top) = (h.chips(), h.drawn(0, h.piles[0].chips.len() - 1));
+            assert!(h.grab(top, 0.0));
+            let mut last = top;
+            for i in 0..=60 {
+                h.drag(top + (to - top) * (i as f32 / 30.0).min(1.0), 0.016 * f64::from(i) + 0.1);
+                let at = h.held.as_ref().unwrap().at;
+                assert!(at.distance(last) < 90.0, "{last:?} to {at:?}");
+                last = at;
+            }
+            let given = h.give(3.0).map(|c| c.len());
+            h.release(3.0);
+            (given, all - h.chips())
+        };
+        let ring = pos2(620.0, 300.0);
+        assert_eq!(carry(Some((ring, 40.0)), ring), (Some(1), 1), "laid in the ring");
+        assert_eq!(carry(None, ring), (None, 0), "not your turn");
+        assert_eq!(carry(Some((ring, 40.0)), ring + vec2(0.0, 60.0)), (None, 0), "beside it: it goes home");
     }
 
     #[test]

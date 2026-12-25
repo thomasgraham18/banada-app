@@ -1,20 +1,18 @@
-//! The Hold'em table, for both kinds of game: the others stand along a thin
+//! The first-time lesson's table (the games are drawn on `table`): the others stand along a thin
 //! line at the top in the order they play, Mr. Walrus deals at the left, the
 //! pot and the shared cards lie in the middle and the player has the bottom. At
 //! the end of a hand the result stands where the pot was. It draws from
 //! a `TableView`, the player's `Mine` and what is known of each seat, nothing
-//! else. The moves are `controls`', the sentences `words`'.
+//! else. The moves are `controls`', the sentences `words`'. `acting` is shared with
+//! the drawn table.
 
 use banada_ui::decks::Look;
 use crate::services::voices;
-use crate::shell::buddy::lineup;
 use std::time::Duration;
 
 use banada_core::holdem::{Card, Emote, Gesture, Mine, Street, TableView, SEATS};
 use banada_ui::{
     self as kit,
-    feel::{Blow, Impact},
-    igloo_art::Walrus,
 };
 
 use crate::services::card_sounds::{self, Cue};
@@ -39,42 +37,56 @@ pub const SAID: f64 = 2.6;
 /// What is known of a taken seat beyond the cards.
 #[derive(Clone, Default)]
 pub struct Seat {
-    /// A friend's lineup key, whose card a click opens; empty: nobody's.
-    pub key: String,
     pub name: String,
     pub look: Option<Dressed>,
-    /// Its tell, and since when.
-    pub gesture: Option<(Gesture, f64)>,
-    pub reaction: Option<(Emote, f64)>,
-    /// A few words, and since when.
-    pub said: Option<(String, f64)>,
-    /// A small word over the seat: a buddy playing for its owner, or away.
-    pub note: Option<&'static str>,
-    /// It holds the Lucky Tusk.
-    pub tusk: bool,
-    /// A friend's level.
-    pub standing: Option<banada_core::buddy::Standing>,
-    /// How their cards look; `None`: as the player's own.
-    pub cards: Option<Look>,
-    /// `name` is the buddy's own, so its rank may stand before it.
-    pub named: bool,
+}
+
+/// How a buddy at a Hold'em table stands while it shows its tell or emotes:
+/// its feet and its pose. `grown`: its size in points, `u` a unit.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn acting(ctx: &egui::Context, moves: bool, time: f64, gesture: Option<(Gesture, f64)>, reaction: Option<(Emote, f64)>, mut stands: Pos2, grown: f32, u: f32) -> (Pos2, kit::sprite::Pose) {
+    let mut pose = kit::sprite::Pose::default();
+    if !moves {
+        return (stands, pose);
+    }
+    if let Some((gesture, since)) = gesture {
+        let t = (time - since) as f32;
+        if (0.0..GESTURE as f32).contains(&t) {
+            let wave = (t * 14.0).sin() * (1.0 - t / GESTURE as f32);
+            match gesture {
+                Gesture::Tap => stands.y -= (wave * 6.0 * u).abs(),
+                Gesture::Scratch => stands.x += wave * 5.0 * u,
+                Gesture::Yawn => pose.scale = vec2(1.0 - 0.06 * (t * 2.2).sin(), 1.0 + 0.16 * (t * 2.2).sin()),
+                Gesture::Wiggle => pose.scale = vec2(1.0 + 0.1 * wave, 1.0 - 0.1 * wave),
+                Gesture::Peek => stands += vec2(9.0, -5.0) * u * (t * 2.2).sin().max(0.0),
+                Gesture::Sigh => pose.scale = vec2(1.0 + 0.08 * (t * 2.2).sin(), 1.0 - 0.14 * (t * 2.2).sin()),
+            }
+            ctx.request_repaint_after(Duration::from_millis(33));
+        }
+    }
+    if let Some((what, since)) = reaction {
+        let t = (time - since) as f32;
+        if (0.0..SAID as f32).contains(&t) {
+            match what {
+                Emote::Cheer | Emote::SlowClap => stands.y -= grown * 0.14 * (t * 7.0).sin().abs(),
+                Emote::Gasp => pose.scale = vec2(0.94, 1.1),
+                Emote::Facepalm => pose.scale = vec2(1.05, 0.9),
+                Emote::Laugh | Emote::Sweat => stands.x += (t * 30.0).sin() * 3.0 * u,
+            }
+            ctx.request_repaint_after(Duration::from_millis(33));
+        }
+    }
+    (stands, pose)
 }
 
 pub struct Scene<'a> {
     pub view: &'a TableView,
     pub mine: Option<&'a Mine>,
     pub seats: &'a [Option<Seat>; SEATS],
-    /// What the Walrus says.
-    pub walrus: &'a str,
     /// How the player's cards look.
     pub look: Look,
     pub moves: bool,
     pub time: f64,
-    /// The turn's clock at the friends' table: how much of it is left (0 to
-    /// 1), its seconds, and whether it is the player's own.
-    pub clock: Option<(f32, u64, bool)>,
-    /// Something wrong with the server: said where the blinds are.
-    pub trouble: Option<(&'a str, &'static str)>,
     /// The lesson's hand (`lesson`). `None`: a game, all of it lit.
     pub light: Option<&'a Light>,
 }
@@ -105,12 +117,6 @@ fn dimmed(painter: &Painter, light: f32) -> Painter {
     painter
 }
 
-/// What was pressed on the table itself.
-#[derive(Default)]
-pub struct Pressed {
-    pub trouble: bool,
-}
-
 /// What lies on the table so far.
 #[derive(Default)]
 pub struct Felt {
@@ -123,11 +129,6 @@ pub struct Felt {
     /// The bet that opened a street, as first seen: its hand, street and
     /// amount.
     opened: Option<(u32, Street, u32)>,
-    /// The last big thing on this table, the hand and seats already all in,
-    /// and the hand whose big win has jolted.
-    impact: Impact,
-    shoved: (u32, u8),
-    jolted: Option<u32>,
     /// For the sounds: the chips put in this hand so far, and whether its end
     /// has been heard.
     staked: u32,
@@ -176,7 +177,7 @@ impl Felt {
         }
         (self.holes, self.board) = (self.holes.min(holes), self.board.min(view.board.len()));
         let beat = if self.holes < holes { DEAL_BEAT } else { BOARD_BEAT };
-        if (self.holes < holes || self.board < view.board.len()) && time - self.at >= beat && !self.impact.frozen(time) {
+        if (self.holes < holes || self.board < view.board.len()) && time - self.at >= beat {
             if self.holes < holes {
                 self.holes += 1;
                 card_sounds::play(Cue::Deal, time);
@@ -213,29 +214,6 @@ impl Felt {
         busy
     }
 
-    /// Someone pushing everything in jolts the table, and so does winning a
-    /// big pot (thirty big blinds or more). `me`: the player's seat.
-    pub fn blows(&mut self, view: &TableView, me: Option<usize>, moves: bool, time: f64) {
-        let now_in = view.seats.iter().take(8).enumerate().filter(|(_, s)| s.all_in && !s.folded).fold(0_u8, |a, (i, _)| a | 1 << i);
-        // What lies there when the table is first seen is not news.
-        let first = self.shoved.0 == 0;
-        let seen = if self.shoved.0 == view.hand { self.shoved.1 } else { 0 };
-        let live = moves && !first;
-        if live && now_in & !seen != 0 {
-            self.impact.land(time, Blow::Heavy);
-        }
-        self.shoved = (view.hand, seen | now_in);
-        let big = 30 * view.blinds.1;
-        let mine = me.and_then(|i| view.end.as_ref()?.won.get(i).copied());
-        let dealt = self.holes >= 2 * order(view).len() && self.board >= view.board.len();
-        if dealt && self.jolted != Some(view.hand) && view.end.is_some() {
-            self.jolted = Some(view.hand);
-            if live && mine.is_some_and(|n| n >= big) {
-                self.impact.land(time, Blow::BigWin);
-            }
-        }
-    }
-
     /// How many of its two cards `seat` has so far.
     fn has(&self, view: &TableView, seat: usize) -> usize {
         let order = order(view);
@@ -244,19 +222,12 @@ impl Felt {
     }
 
     /// `list`: the list of hands is open. It stays as it is left.
-    pub fn draw(&self, ui: &mut egui::Ui, stage: &tt::Stage, scene: &Scene, list: &mut bool) -> Pressed {
+    pub fn draw(&self, ui: &mut egui::Ui, stage: &tt::Stage, scene: &Scene, list: &mut bool) {
         let view = scene.view;
-        let shaken = kit::feel::mark(ui.painter());
         let busy = self.holes < 2 * order(view).len() || self.board < view.board.len();
         let me = scene.mine.map(|m| m.seat);
         let name = |i: usize| scene.seats.get(i).and_then(Option::as_ref).map_or_else(|| "A buddy".to_owned(), |s| s.name.clone());
         let end = if busy { None } else { words::ending(view, me, &name) };
-        let mut pressed = Pressed::default();
-
-        // He sits the lesson out.
-        if scene.light.is_none() {
-            self.walrus(ui, stage, scene, busy, end.is_some(), &mut pressed);
-        }
         self.middle(ui, stage, scene, end.as_ref());
 
         // The others, on a thin line.
@@ -266,10 +237,9 @@ impl Felt {
         let from = stage.cx() - each * others.len().min(5) as f32 / 2.0;
         // Watching, six sit along the top.
         let (from, each) = if others.len() > 5 { (left, stage.span() / 6.0) } else { (from, each) };
-        let mut open = [false; SEATS];
         for (i, &seat) in others.iter().enumerate() {
             let Some(info) = scene.seats[seat].as_ref() else { continue };
-            open[seat] = self.seat(ui, stage, scene, seat, info, (from + each * i as f32, each), end.as_ref());
+            self.seat(ui, stage, scene, seat, info, (from + each * i as f32, each), end.as_ref());
         }
         let line = stage.pick(212.0, 136.0);
         tt::hairline(ui, stage, (left, left + stage.span()), line, kit::pal::violet().gamma_multiply(0.45));
@@ -290,51 +260,6 @@ impl Felt {
                 Some(_) => {}
             }
         }
-        if let Some((part, secs, own)) = scene.clock {
-            clock(ui, stage, part, secs, own);
-        }
-        self.bubbles(ui, stage, scene, &others, (from, each), &open);
-        kit::feel::jolt(ui, shaken, self.impact.offset(scene.time));
-        kit::feel::keep_up(ui.ctx(), &self.impact, scene.time);
-        pressed
-    }
-
-    /// The Walrus at the left, on his own line, with what he says; under him
-    /// the hand's number and the blinds.
-    fn walrus(&self, ui: &mut egui::Ui, stage: &tt::Stage, scene: &Scene, busy: bool, ended: bool, pressed: &mut Pressed) {
-        let view = scene.view;
-        let won = scene.mine.is_some_and(|m| !busy && view.end.as_ref().is_some_and(|e| e.won.get(m.seat).is_some_and(|&n| n > 0)));
-        let face = match () {
-            _ if won => Walrus::Pleased,
-            _ if busy => Walrus::Dealing,
-            _ if ended => Walrus::Winking,
-            _ => Walrus::Calm,
-        };
-        let x0 = stage.cx() - stage.span() / 2.0;
-        let ledge = tt::Ledge::beside(stage);
-        tt::ledge(ui, stage, &ledge, face, None, scene.moves);
-        // His bubble grows upwards, so that a long line never covers him.
-        let foot = stage.at(x0, stage.pick(342.0, 218.0));
-        // Never up over what the seats did: a very long one hangs lower.
-        let top = stage.at(x0, stage.pick(244.0, 160.0)).y;
-        bubble(ui, stage, foot, Align2::LEFT_BOTTOM, top, stage.pick(200.0, 170.0), scene.walrus, stage.pick(16.0, 14.0), kit::look().line, true);
-
-        let at = stage.at(x0, stage.pick(484.0, 332.0));
-        let small = Type::body(stage, stage.pick(15.0, 12.0));
-        let room = stage.len(stage.pick(264.0, 168.0));
-        let painter = ui.painter();
-        if let Some((trouble, button)) = scene.trouble {
-            let rect = tt::paragraph(painter, at, Align2::LEFT_TOP, room, 3, trouble, &small, kit::pal::coral());
-            tt::named(ui, rect, trouble);
-            let place = Rect::from_min_size(pos2(at.x, rect.bottom() + 4.0), vec2(stage.len(150.0).max(100.0), stage.len(30.0).max(22.0)));
-            let action = tt::Action::new(button, "", kit::pal::cyan()).quiet();
-            pressed.trouble = tt::action_button(ui, stage, place, &action, scene.moves);
-            return;
-        }
-        let (blinds, what) = words::blinds(view);
-        let said = format!("Hand {} · {}", view.hand, blinds.to_lowercase());
-        let rect = tt::words(painter, at, Align2::LEFT_TOP, room, &said, &small, kit::pal::muted());
-        tt::named(ui, rect, &format!("Hand {} · {blinds}, {what}", view.hand));
     }
 
     /// The pot, or how the hand ended; the five shared cards and what they are.
@@ -400,7 +325,7 @@ impl Felt {
         if !scene.moves {
             return 1.0;
         }
-        1.0 - (1.0 - (((self.impact.time(scene.time) - self.at) as f32) / SLIDE).clamp(0.0, 1.0)).powi(3)
+        1.0 - (1.0 - (((scene.time - self.at) as f32) / SLIDE).clamp(0.0, 1.0)).powi(3)
     }
 
     /// Whether `seat`'s card `i` is the one still on its way, and where it is.
@@ -416,12 +341,11 @@ impl Felt {
     }
 
     /// One of the others: the buddy, its name and chips, its cards and what it
-    /// did. `column`: its left edge and width, in units. True: its cards lie
-    /// open.
+    /// did. `column`: its left edge and width, in units.
     #[allow(clippy::too_many_arguments)]
-    fn seat(&self, ui: &egui::Ui, stage: &tt::Stage, scene: &Scene, seat: usize, info: &Seat, (x, wide): (f32, f32), end: Option<&words::Ending>) -> bool {
+    fn seat(&self, ui: &egui::Ui, stage: &tt::Stage, scene: &Scene, seat: usize, info: &Seat, (x, wide): (f32, f32), end: Option<&words::Ending>) {
         let view = scene.view;
-        let Some(spot) = view.seats.get(seat) else { return false };
+        let Some(spot) = view.seats.get(seat) else { return };
         let gone = spot.out && spot.stack == 0;
         let dim = gone || spot.folded;
         let fade = |c: Color32| if dim { c.gamma_multiply(0.45) } else { c };
@@ -438,19 +362,13 @@ impl Felt {
         // The buddy, and its tell.
         if let Some(d) = &info.look {
             let (cx, foot, tall) = if tight { stage.pick((32.0, 212.0, 56.0), (18.0, 132.0, 32.0)) } else { stage.pick((46.0, 212.0, 72.0), (24.0, 132.0, 46.0)) };
-            self.buddy(&faded, ui, stage, scene, info, d, stage.at(x + cx, foot), tall);
-            if !info.key.is_empty() {
-                let ground = stage.at(x + cx, foot);
-                let high = stage.at(x + cx, foot - tall).y;
-                let half = (ground.y - high).abs() * 0.5;
-                lineup::opens_card(ui, Rect::from_min_max(pos2(ground.x - half, high), pos2(ground.x + half, ground.y)), &info.key, &info.name);
-            }
+            buddy(&faded, stage, d, stage.at(x + cx, foot), tall);
         }
 
         // Two small backs while it is in the hand; open cards over the buddy,
         // clear of it.
         let has = if spot.out || spot.folded && !open { 0 } else { self.has(view, seat) };
-        let theirs = info.cards.unwrap_or(scene.look);
+        let theirs = scene.look;
         for i in 0..has {
             let face = cards.get(i).copied();
             let k = i as f32;
@@ -476,39 +394,15 @@ impl Felt {
             }
         }
 
-        // Its name, with the level, the rank and the tusk. Whose turn it is:
-        // the name in cyan.
+        // Its name. Whose turn it is: in cyan.
         let text_x = x + text_dx;
         let right = stage.at(x + wide - stage.pick(4.0, 2.0), 0.0).x;
-        let size = stage.pick(16.0, 13.0);
-        let font = text_strong(stage.font(size));
         let name_y = stage.at(0.0, stage.pick(132.0, 88.0)).y;
-        let mut at = stage.at(text_x, 0.0).x;
-        let emblem = font.size * 1.25;
-        // The level goes before the name is cut off.
-        let tag_fits = |tag: f32| tag + painter.layout_no_wrap(info.name.clone(), font.clone(), kit::pal::warm_white()).size().x <= right - at;
-        if let Some(standing) = info.standing.as_ref().filter(|s| tag_fits(levels::rank_tag_width(painter, emblem, s) + 3.0)) {
-            let tag = levels::rank_tag_width(painter, emblem, standing) + 3.0;
-            levels::rank_tag(painter, pos2(at, name_y), emblem, standing, info.look.as_ref().map(Dressed::branch));
-            at += tag;
-        }
+        let at = stage.at(text_x, 0.0).x;
         let color = fade(if turn { kit::pal::cyan() } else { kit::pal::text() });
-        // The rank only where the whole name still fits after it.
-        let mark = info.standing.as_ref().zip(info.look.as_ref().filter(|_| info.named)).map(|(s, d)| levels::rank_mark(painter, d.branch(), s, font.clone(), color));
-        let mark = mark.filter(|m| at + m.width() + painter.layout_no_wrap(info.name.clone(), font.clone(), color).size().x <= right);
-        if let Some(mark) = mark {
-            let width = mark.width();
-            levels::classified_hover(ui, mark.paint(painter, pos2(at, name_y)));
-            at += width;
-        }
-        let style = Type::strong(stage, size);
+        let style = Type::strong(stage, stage.pick(16.0, 13.0));
         let name = tt::words(painter, pos2(at, name_y), Align2::LEFT_CENTER, (right - at).max(10.0), &info.name, &style, color);
         tt::named(ui, name, &info.name);
-        // The Lucky Tusk lies at the buddy's feet, as the player's does.
-        if info.tusk {
-            let at = stage.at(x + text_dx - 14.0, stage.pick(210.0, 132.0));
-            igloo_art::paint_tusk(painter, at, stage.len(stage.pick(22.0, 16.0)));
-        }
 
         // Its chips, with their noun: the dealer and who plays the seat.
         let room = stage.len(wide - text_dx - 2.0);
@@ -521,22 +415,14 @@ impl Felt {
             _ => 68.0,
         });
         let number = tt::words(painter, stage.at(text_x, stage.pick(143.0, 97.0)), Align2::LEFT_TOP, backs, &chips, &big, fade(kit::pal::warm_white()));
-        let note = info.note.map(|note| (note, if note == "Away" { "away" } else { "stand-in" }));
-        let dealer = view.button == seat;
-        let noun = match (note, dealer) {
-            (Some((_, said)), true) if stage.small => format!("D · {said}"),
-            (Some((_, said)), true) => format!("{said} · dealer"),
-            (Some((_, said)), false) => said.to_owned(),
-            (None, true) if stage.small => "chips · dealer".to_owned(),
-            (None, true) => "chips left · dealer".to_owned(),
-            (None, false) => "chips left".to_owned(),
+        let noun = match view.button == seat {
+            true if stage.small => "chips · dealer",
+            true => "chips left · dealer",
+            false => "chips left",
         };
         let small = Type::body(stage, stage.pick(14.0, 11.0));
         let below = stage.at(text_x, stage.pick(170.0, 120.0)).y.max(number.bottom());
-        let drawn = tt::words(painter, pos2(number.left(), below), Align2::LEFT_TOP, room, &noun, &small, fade(kit::pal::muted()));
-        if let Some((note, _)) = note {
-            tt::named(ui, drawn, note);
-        }
+        tt::words(painter, pos2(number.left(), below), Align2::LEFT_TOP, room, noun, &small, fade(kit::pal::muted()));
 
         // What it did, under the line.
         let opened = self.opened.filter(|o| (o.0, o.1) == (view.hand, view.street)).map(|o| o.2);
@@ -546,7 +432,7 @@ impl Felt {
             doing = String::new();
         }
         if doing.is_empty() {
-            return open;
+            return;
         }
         let color = match tone {
             Tone::Chips => kit::pal::amber(),
@@ -559,47 +445,6 @@ impl Felt {
         let at = stage.at(text_x, stage.pick(222.0, 141.0));
         let rect = tt::paragraph(painter, at, Align2::LEFT_TOP, room, 2, &doing, &style, color);
         tt::named(ui, rect, &format!("{}: {doing}", info.name));
-        open
-    }
-
-    /// A buddy standing on `foot`, `tall` units when grown, with its tells and
-    /// what it makes of things.
-    #[allow(clippy::too_many_arguments)]
-    fn buddy(&self, painter: &Painter, ui: &egui::Ui, stage: &tt::Stage, scene: &Scene, info: &Seat, d: &Dressed, foot: Pos2, tall: f32) {
-        let grown = stage.len(tall) * (0.65 + 0.35 * d.relative_size().min(1.0));
-        let u = stage.u;
-        let mut stands = crate::shell::buddy::standing(d, foot, grown);
-        let mut pose = kit::sprite::Pose::default();
-        if scene.moves {
-            if let Some((gesture, since)) = info.gesture {
-                let t = (scene.time - since) as f32;
-                if (0.0..GESTURE as f32).contains(&t) {
-                    let wave = (t * 14.0).sin() * (1.0 - t / GESTURE as f32);
-                    match gesture {
-                        Gesture::Tap => stands.y -= (wave * 6.0 * u).abs(),
-                        Gesture::Scratch => stands.x += wave * 5.0 * u,
-                        Gesture::Yawn => pose.scale = vec2(1.0 - 0.06 * (t * 2.2).sin(), 1.0 + 0.16 * (t * 2.2).sin()),
-                        Gesture::Wiggle => pose.scale = vec2(1.0 + 0.1 * wave, 1.0 - 0.1 * wave),
-                        Gesture::Peek => stands += vec2(9.0, -5.0) * u * (t * 2.2).sin().max(0.0),
-                        Gesture::Sigh => pose.scale = vec2(1.0 + 0.08 * (t * 2.2).sin(), 1.0 - 0.14 * (t * 2.2).sin()),
-                    }
-                    ui.ctx().request_repaint_after(Duration::from_millis(33));
-                }
-            }
-            if let Some((what, since)) = info.reaction {
-                let t = (scene.time - since) as f32;
-                if (0.0..SAID as f32).contains(&t) {
-                    match what {
-                        Emote::Cheer | Emote::SlowClap => stands.y -= grown * 0.14 * (t * 7.0).sin().abs(),
-                        Emote::Gasp => pose.scale = vec2(0.94, 1.1),
-                        Emote::Facepalm => pose.scale = vec2(1.05, 0.9),
-                        Emote::Laugh | Emote::Sweat => stands.x += (t * 30.0).sin() * 3.0 * u,
-                    }
-                    ui.ctx().request_repaint_after(Duration::from_millis(33));
-                }
-            }
-        }
-        art::paint_buddy(painter, d, stands, grown, pose);
     }
 
     /// The player's own side: the buddy, the chips, the two cards and the name
@@ -610,14 +455,9 @@ impl Felt {
         let painter = ui.painter();
         let light = scene.light.unwrap_or(&ALL_LIT);
         let x0 = stage.cx() - stage.span() / 2.0;
-        if let Some(info) = scene.seats[mine.seat].as_ref() {
-            if let Some(d) = &info.look {
-                let (x, foot, tall) = stage.pick((62.0, 706.0, 116.0), (34.0, 470.0, 80.0));
-                self.buddy(painter, ui, stage, scene, info, d, stage.at(x0 + x, foot), tall);
-            }
-            if info.tusk {
-                igloo_art::paint_tusk(painter, stage.at(x0 + stage.pick(108.0, 62.0), stage.pick(702.0, 468.0)), stage.len(stage.pick(28.0, 20.0)));
-            }
+        if let Some(d) = scene.seats[mine.seat].as_ref().and_then(|i| i.look.as_ref()) {
+            let (x, foot, tall) = stage.pick((62.0, 706.0, 116.0), (34.0, 470.0, 80.0));
+            buddy(painter, stage, d, stage.at(x0 + x, foot), tall);
         }
         let left = stage.at(x0 + stage.pick(136.0, 80.0), 0.0).x;
         let y = |big: f32, small: f32| stage.at(0.0, stage.pick(big, small)).y;
@@ -730,49 +570,13 @@ impl Felt {
         }
     }
 
-    /// Speech bubbles go over everything, but never over open cards.
-    fn bubbles(&self, ui: &egui::Ui, stage: &tt::Stage, scene: &Scene, others: &[usize], (from, each): (f32, f32), open: &[bool; SEATS]) {
-        let left = stage.cx() - stage.span() / 2.0;
-        let me = scene.mine.map(|m| m.seat);
-        for (seat, &open) in open.iter().enumerate() {
-            let said = scene.seats[seat].as_ref().and_then(|s| s.said.as_ref()).filter(|(_, since)| scene.time - since < SAID);
-            let Some((words, since)) = said else { continue };
-            ui.ctx().request_repaint_after(Duration::from_secs_f64((SAID - (scene.time - since)).max(0.01)));
-            let (corner, most) = if me == Some(seat) {
-                stage.pick(((left, 536.0), 264.0), ((left, 356.0), 168.0))
-            } else {
-                let Some(i) = others.iter().position(|&s| s == seat) else { continue };
-                let x = from + each * i as f32;
-                let most = stage.pick(300.0, 170.0);
-                let y = if open { stage.pick(244.0, 92.0) } else { stage.pick(100.0, 56.0) };
-                ((x.min(left + stage.span() - most), y), most)
-            };
-            bubble(ui, stage, stage.at(corner.0, corner.1), Align2::LEFT_TOP, 0.0, most, words, stage.pick(16.0, 13.0), kit::accent(), false);
-        }
-    }
 }
 
-/// Words in a thin box `most` units wide at most; `align` says which corner
-/// `at` is. It starts no higher than `top` (points).
-#[allow(clippy::too_many_arguments)]
-fn bubble(ui: &egui::Ui, stage: &tt::Stage, at: Pos2, align: Align2, top: f32, most: f32, words: &str, units: f32, edge: Color32, walrus: bool) {
-    let painter = ui.painter();
-    let mut style = Type::body(stage, units);
-    let mut ink = kit::pal::text();
-    if walrus {
-        style.font = kit::walrus::font(stage.font(kit::walrus::units(words, units - 1.5)));
-        ink = kit::walrus::ink();
-    }
-    let pad = vec2(0.8, 0.5) * style.font.size;
-    // Measured first, so that the box fits the words.
-    let room = stage.len(most) - 2.0 * pad.x;
-    let size = painter.layout(words.to_owned(), style.font.clone(), ink, room).size();
-    let rect = align.anchor_size(at, size + 2.0 * pad);
-    let rect = rect.translate(vec2(0.0, (top - rect.top()).max(0.0)));
-    painter.rect_filled(rect, kit::radius::BUTTON, kit::look().ground);
-    painter.rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
-    tt::paragraph(painter, rect.min + pad, Align2::LEFT_TOP, size.x + 1.0, 8, words, &style, ink);
-    tt::named(ui, rect, words);
+/// A buddy standing on `foot`, `tall` units when grown.
+fn buddy(painter: &Painter, stage: &tt::Stage, d: &Dressed, foot: Pos2, tall: f32) {
+    let grown = stage.len(tall) * (0.65 + 0.35 * d.relative_size().min(1.0));
+    let stands = crate::shell::buddy::standing(d, foot, grown);
+    art::paint_buddy(painter, d, stands, grown, Default::default());
 }
 
 /// "Best hands", with a small triangle: down to open, up while open.
@@ -792,21 +596,6 @@ fn best_button(ui: &mut egui::Ui, stage: &tt::Stage, open: bool) -> bool {
 
 fn best_place(stage: &tt::Stage) -> [f32; 4] {
     if stage.small { [stage.cx() + 80.0, 442.0, 130.0, 32.0] } else { [stage.cx() + 122.0, 668.0, 164.0, 36.0] }
-}
-
-/// The turn's clock: a thin bar with its seconds, in the gap over your cards.
-fn clock(ui: &egui::Ui, stage: &tt::Stage, part: f32, secs: u64, own: bool) {
-    let (w, y, h) = stage.pick((380.0, 541.0, 6.0), (260.0, 359.0, 4.0));
-    let whole = stage.mid_area(-w / 2.0, y, w, h);
-    let painter = ui.painter();
-    let color = if own { kit::pal::mint() } else { kit::pal::violet() };
-    painter.rect_filled(whole, whole.height() / 2.0, kit::look().line.gamma_multiply(0.5));
-    let lit = Rect::from_min_size(whole.min, vec2(whole.width() * part.clamp(0.0, 1.0), whole.height()));
-    painter.rect_filled(lit, whole.height() / 2.0, color);
-    let style = Type::number(stage, stage.pick(20.0, 13.0));
-    let at = pos2(whole.right() + stage.len(14.0), whole.center().y);
-    let said = tt::words(painter, at, Align2::LEFT_CENTER, stage.len(90.0).max(40.0), &format!("{secs} s"), &style, color);
-    tt::named(ui, said, &format!("{secs} {} left", if secs == 1 { "second" } else { "seconds" }));
 }
 
 fn end_won(view: &TableView, seat: usize) -> bool {

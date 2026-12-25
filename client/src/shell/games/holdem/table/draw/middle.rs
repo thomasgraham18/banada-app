@@ -1,0 +1,400 @@
+//! The middle of the table and your side of it: the printed blinds, the shared
+//! cards, the pot, your ring and chips and cards, what Mr. Walrus says and the
+//! headline.
+
+use banada_core::holdem::{words_so_far, Legal, BLINDS, HANDS_A_LEVEL, SEATS, START};
+use banada_ui::{self as kit, tip::Tip};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Id, Key, Rect, Sense, Shape, Stroke, StrokeKind};
+
+use super::{
+    super::{says, show::Stage, Raise},
+    flow::MINE,
+    seats::card_name,
+    your_turn, Chair, Input, Phase, Table,
+};
+use crate::shell::games::{
+    full_table::{self as ft, ink, labels, places::Places, rack, spot, spot::At, Draggable, Dropped, Pile, Place, Spot, Width},
+    tabletop as tt,
+    thousands,
+};
+
+/// Poker's ring is the middle one, and takes chips.
+const RING: [(Place, At); 1] = [(Place::Middle, At::Ring)];
+
+fn number(n: u64) -> String {
+    thousands(u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+/// "Pair of kings", "Ace high".
+fn made(words: &str) -> String {
+    match words.strip_prefix("High card, ") {
+        Some(rank) => {
+            let mut all = rank.chars();
+            all.next().map_or_else(String::new, |c| c.to_uppercase().chain(all).chain(" high".chars()).collect())
+        }
+        None => words.to_owned(),
+    }
+}
+
+impl Table {
+    /// Where the pot's chips lie beside its number (`total` chips), and the
+    /// words' left edge.
+    pub(super) fn pot_spot(&self, places: &Places, total: u32) -> (Spot, f32) {
+        let (_, words) = says::pot(total, self.show.side());
+        let size = places.pick(30.0, 20.0);
+        let (at, left) = places.pot_row((words.chars().count() as f32 * size * 0.6).min(pot_room(places)), total > 0);
+        (Spot::Held(at.x.round() as i32, at.y.round() as i32), left)
+    }
+
+    /// The blinds, when they rise and what is played for.
+    pub(super) fn print(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input) {
+        if matches!(input.phase, Phase::Over { .. }) {
+            return;
+        }
+        let (blinds, up) = match input.view.filter(|_| matches!(input.phase, Phase::Hand)) {
+            Some(view) => says::blinds(view),
+            None => (format!("Blinds {} / {}", BLINDS[0].0, BLINDS[0].1), format!("Up in {HANDS_A_LEVEL} hands")),
+        };
+        let rect = places.print_box();
+        let area = places.area(rect);
+        let round = places.len(12.0);
+        ui.painter().rect(area, round, Color32::from_rgba_unmultiplied(0x0b, 0x17, 0x38, 0x99), Stroke::new(places.len(1.0).max(1.0), Color32::from_rgb(0x4b, 0x56, 0x7f)), StrokeKind::Inside);
+        let mut lines = vec![(blinds, true)];
+        match input.trouble {
+            Some((short, _)) => lines.push((short.to_owned(), false)),
+            None => {
+                lines.push((up, false));
+                lines.extend(input.prizes.map(|p| (p.to_owned(), false)));
+            }
+        }
+        let step = places.pick(22.0, 19.0);
+        let top = rect.center().y - step * lines.len() as f32 / 2.0;
+        for (i, (words, head)) in lines.iter().enumerate() {
+            let style = if *head {
+                labels::mono(places, places.pick(15.5, 14.0), 0.04, true)
+            } else {
+                labels::sans(places, places.pick(13.0, 12.5))
+            };
+            let color = match () {
+                _ if *head => Color32::from_rgb(0xb6, 0xc0, 0xea),
+                _ if input.trouble.is_some() => ink::AMBER,
+                _ => Color32::from_rgb(0xa3, 0xb0, 0xdd),
+            };
+            let at = places.at(pos2(rect.center().x, top + step * (i as f32 + 0.5)));
+            let r = tt::words(ui.painter(), at, Align2::CENTER_CENTER, area.width() - places.len(8.0), words, &style, color);
+            tt::named(ui, r, input.trouble.filter(|t| words == t.0).map_or(words.as_str(), |t| t.1));
+        }
+        ui.interact(area, Id::unique("poker-print"), Sense::hover()).tip(input.trouble.map_or(says::TIP_BLINDS, |t| t.1));
+    }
+
+    /// The shared cards, and where the next ones go.
+    pub(super) fn board(&mut self, ui: &egui::Ui, places: &Places, input: &Input) {
+        let playing = matches!(input.phase, Phase::Hand);
+        let lit = self.show.lit().to_vec();
+        for k in 0..5 {
+            let rest = places.board_card(k);
+            let card = self.show.board().get(k).copied().filter(|_| playing);
+            let Some(card) = card else {
+                slot(ui, places, rest);
+                continue;
+            };
+            let best = lit.contains(&card);
+            let up = if best { places.pick(8.0, 5.0) } else { 0.0 };
+            let id = (self.game, self.show.hand(), "board", k);
+            self.scene.card(ui.painter(), places, id, rest.translate(vec2(0.0, -up)), Some(card), !lit.is_empty() && !best);
+            tt::named(ui, places.area(rest), &card_name(card));
+        }
+    }
+
+    /// The pot's chips and its number.
+    pub(super) fn pot(&mut self, ui: &egui::Ui, places: &Places, input: &Input) {
+        if matches!(input.phase, Phase::Lobby { .. }) {
+            return;
+        }
+        let number_now = self.show.number();
+        if number_now == 0 || self.show.stage() == Stage::Said || matches!(input.phase, Phase::Over { .. }) {
+            return;
+        }
+        let air = self.scene.flights.in_air(Pile::Pot, self.scene.now());
+        let total = u64::from(self.show.pot()) + air;
+        let (at, left) = self.pot_spot(places, number_now);
+        self.scene.pile(ui.painter(), places, Pile::Pot, total, at, Width::POT, &self::number, true);
+        let (label, words) = says::pot(number_now, self.show.side());
+        let size = places.pick(30.0, 20.0);
+        let top = places.spot_at(at).y - places.pick(31.0, 21.0);
+        let left = if self.show.pot() > 0 { left } else { places.cx - words.chars().count() as f32 * size * 0.3 };
+        let small = labels::mono(places, places.pick(12.0, 11.5), 0.12, true);
+        let big = labels::mono(places, size, 0.0, false);
+        let room = places.len((places.vw - left - 8.0).min(pot_room(places)));
+        let a = tt::words(ui.painter(), places.at(pos2(left, top + places.pick(10.0, 7.0))), Align2::LEFT_CENTER, room, label, &small, ink::MUTED);
+        let b = tt::words(ui.painter(), places.at(pos2(left, top + places.pick(36.0, 25.0))), Align2::LEFT_CENTER, room, &words, &big, ink::WARM);
+        tt::named(ui, a.union(b), &format!("{label}: {words}"));
+    }
+
+    /// Your bet ring, what lies in it, and your chips under it.
+    pub(super) fn ring(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input, legal: Option<Legal>) {
+        let Some(me) = self.seat_of_mine(input) else { return };
+        let lobby = matches!(input.phase, Phase::Lobby { .. });
+        if legal.is_some() && self.raise.held().is_some() && rack::typed(ui, Key::Escape) {
+            self.raise.put_down();
+        }
+        let laid = legal.map_or(0, |l| self.laid(input, &l, me));
+        let extra = if self.show.sent() > 0 { self.show.sent() } else { laid };
+        let building = self.building();
+        let in_air = self.scene.flights.in_air(MINE.0, self.scene.now());
+        let sum = if lobby { 0 } else { u64::from(self.show.bet(me)) + u64::from(extra) };
+        let total = (sum + in_air).saturating_sub(building);
+        let playing = !lobby && self.show.stage() == Stage::Play && !self.show.folded(me);
+        let gone = if playing { self.show.put_in(me).saturating_sub(self.show.bet(me)) } else { 0 };
+        let (amount, _) = says::ring(gone);
+        let inside = match () {
+            _ if matches!(input.phase, Phase::Over { .. }) => spot::Inside::Nothing,
+            _ if total > 0 || sum > 0 => spot::Inside::Nothing,
+            _ if gone > 0 => spot::Inside::InPot(&amount),
+            _ if matches!(input.phase, Phase::Lobby { .. }) => spot::Inside::Nothing,
+            _ => spot::Inside::YourBet,
+        };
+        let name = format!("Your bet: {}", if sum > 0 { number(sum) } else { "nothing yet".to_owned() });
+        let clock = input.clock.filter(|c| c.chair == me).map(|c| spot::Clock { left: c.left, low: c.secs <= 5 });
+        let look = spot::YourRing { name: &name, inside, turn: legal.is_some(), building: extra > 0, enabled: legal.is_some(), clock };
+        let pressed = spot::your_ring(ui, places, &mut self.scene, &look);
+        if let Some(legal) = legal {
+            if pressed {
+                let from = self.raise.held().map(|i| Spot::Rack(i as u8));
+                self.size(input, &legal, from, |r, l| r.ring(l));
+            }
+            self.drag(ui, places, input, &legal, laid);
+        }
+        let say = |n: u64| number(n);
+        self.scene.pile(ui.painter(), places, MINE.0, total, MINE.1, Width::BET, &say, false);
+        if let Some(c) = input.clock.filter(|c| c.chair == me && c.secs <= 10) {
+            let area = places.area(places.my_seconds());
+            let color = if c.secs <= 5 { ink::CORAL } else { ink::WARM };
+            let style = labels::mono(places, places.pick(22.0, 16.0), 0.0, false);
+            let r = tt::words(ui.painter(), area.center(), Align2::CENTER_CENTER, area.width(), &c.secs.to_string(), &style, color);
+            tt::named(ui, r, &format!("{} seconds left", c.secs));
+        }
+    }
+
+    /// The chips you lay on top of your bet, or just sent.
+    fn adding(&self, input: &Input, me: usize) -> u32 {
+        match self.show.sent() {
+            0 => your_turn(input, &self.show).map_or(0, |l| self.laid(input, &l, me)),
+            sent => sent,
+        }
+    }
+
+    /// A chip of the rack dragged into the ring, and your raise dragged off it.
+    fn drag(&mut self, ui: &egui::Ui, places: &Places, input: &Input, legal: &Legal, laid: u32) {
+        let worth = self.raise.worth();
+        let labels: Vec<String> = worth.iter().map(|&v| thousands(v)).collect();
+        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let bets = [(Place::Middle, At::Ring, u64::from(laid))];
+        let look = Draggable { open: legal.raise.is_some(), labels: &labels, bets: &bets, takes: &|_| RING.to_vec(), spots: &RING, tips: false };
+        match self.scene.drag(ui, places, &look) {
+            Some(Dropped::Put { chip, from, .. }) => self.size(input, legal, Some(from), |r, l| r.add(l, worth[chip.min(4)])),
+            Some(Dropped::Off { .. }) => self.size(input, legal, None, |r, _| {
+                r.take_back(true);
+                None
+            }),
+            Some(Dropped::Peel { .. }) => self.size(input, legal, None, |r, _| {
+                r.take_back(false);
+                None
+            }),
+            _ => {}
+        }
+    }
+
+    /// Your stack of chips beside you, to play with; a chip of it dropped into
+    /// your ring is laid there.
+    pub(super) fn stack(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input, legal: Option<Legal>) {
+        let Some(me) = self.seat_of_mine(input) else { return };
+        let laid = legal.map_or(0, |l| self.laid(input, &l, me));
+        let chips = match input.phase {
+            Phase::Lobby { stacks, .. } => stacks,
+            _ => self.show.stack(me).saturating_sub(if self.show.sent() > 0 { self.show.sent() } else { laid }),
+        };
+        let open = legal.is_some_and(|l| l.raise.is_some());
+        if let Some((worth, from)) = ft::poker_stack(ui, places, &mut self.scene, chips.into(), open) {
+            if let Some(legal) = legal {
+                self.size(input, &legal, Some(from), |r: &mut Raise, l| r.add(l, u32::try_from(worth).unwrap_or(u32::MAX)));
+            }
+        }
+    }
+
+    /// "1,000 chips" under your ring, and "Not bet yet" while you build. The
+    /// fire over your stack can rise over it: it is written on top of it.
+    pub(super) fn mine_chips(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input) {
+        let Some(me) = self.seat_of_mine(input) else { return };
+        let extra = self.adding(input, me);
+        let chips = match input.phase {
+            Phase::Lobby { stacks, .. } => stacks,
+            _ => self.show.stack(me).saturating_sub(extra),
+        };
+        let top = places.my_chips();
+        let words = thousands(chips);
+        let painter = ui.painter();
+        let big = labels::mono(places, places.pick(21.0, 15.0), 0.0, false);
+        let small = labels::mono(places, places.pick(13.0, 12.5), 0.04, false);
+        let gap = places.len(places.pick(7.0, 5.0));
+        let w = |words: &str, style: &tt::Type| painter.layout_no_wrap(words.to_owned(), style.font.clone(), ink::WARM).size().x;
+        let (a, b) = (w(&words, &big), w("chips", &small));
+        let left = places.at(top).x - (a + gap + b) / 2.0;
+        let y = places.at(top).y + places.len(places.pick(11.0, 8.0));
+        if self.scene.auras.hot() {
+            for k in 0..8 {
+                let off = egui::Vec2::angled(k as f32 * std::f32::consts::TAU / 8.0) * 1.6;
+                tt::words(painter, pos2(left, y) + off, Align2::LEFT_CENTER, a + 4.0, &words, &big, ink::GROUND);
+                tt::words(painter, pos2(left + a + gap, y + places.len(1.5)) + off, Align2::LEFT_CENTER, b + 4.0, "chips", &small, ink::GROUND);
+            }
+        }
+        let quiet = if self.scene.auras.hot() { ink::WARM } else { ink::MUTED };
+        let one = tt::words(painter, pos2(left, y), Align2::LEFT_CENTER, a + 4.0, &words, &big, ink::WARM);
+        let two = tt::words(painter, pos2(left + a + gap, y + places.len(1.5)), Align2::LEFT_CENTER, b + 4.0, "chips", &small, quiet);
+        let all = one.union(two);
+        tt::named(ui, all, &format!("Your chips: {words}"));
+        ui.interact(all, Id::unique("poker-my-chips"), Sense::hover()).tip(says::TIP_CHIPS);
+        if extra > 0 {
+            let at = pos2(places.at(top).x, all.bottom() + places.len(places.pick(12.0, 8.0)));
+            let style = labels::mono(places, places.pick(13.0, 11.5), 0.02, false);
+            let r = tt::words(ui.painter(), at, Align2::CENTER_CENTER, places.len(160.0), says::NOT_BET, &style, ink::AMBER);
+            tt::named(ui, r, says::NOT_BET);
+        }
+    }
+
+    /// Your two cards.
+    pub(super) fn cards(&mut self, ui: &egui::Ui, places: &Places, input: &Input) {
+        if matches!(input.phase, Phase::Lobby { .. }) {
+            return;
+        }
+        let Some(me) = self.seat_of_mine(input) else { return };
+        self.burn(ui, places, input, me);
+        if matches!(input.phase, Phase::Over { .. }) {
+            return;
+        }
+        let folded = self.show.folded(me);
+        let lit = self.show.lit().to_vec();
+        for (k, card) in self.show.mine().to_vec().into_iter().enumerate() {
+            let rest = places.my_card(k);
+            let best = lit.contains(&card);
+            let down = if folded { places.pick(18.0, 12.0) } else if best { -places.pick(8.0, 5.0) } else { 0.0 };
+            let id = (self.game, self.show.hand(), "mine", k);
+            let rest = rest.translate(vec2(0.0, down));
+            self.scene.card(ui.painter(), places, id, rest, Some(card), folded || !lit.is_empty() && !best);
+            tt::named(ui, places.area(rest), &format!("Your card: {}", card_name(card)));
+            #[cfg(test)]
+            self.faces.push((me, card));
+        }
+    }
+
+    /// What the fire over your stack may not reach: your ring while nothing
+    /// lies in it, the cards, the seats and the printed box. In a tall window
+    /// they stand right over your stack.
+    pub(super) fn over_the_fire(&self, places: &Places, laid: u32, me: usize) -> Vec<Rect> {
+        let mut all = vec![places.my_card(0).union(places.my_card(1)), places.hands_key(), places.print_box()];
+        all[0].max.y = places.makes().y + places.pick(15.0, 11.0);
+        if self.show.bet(me) + self.show.sent() + laid == 0 {
+            all.push(places.your_ring_box());
+        }
+        for at in 0..SEATS - 1 {
+            let [a, b] = places.seat_cards(at, false);
+            all.extend([places.seat_name(at), places.seat_ring_box(at), a.union(b)]);
+        }
+        all
+    }
+
+    /// Fire on your chips: by how much of the hand's start is in this pot.
+    fn burn(&mut self, ui: &egui::Ui, places: &Places, input: &Input, me: usize) {
+        let (put, start) = (u64::from(self.show.put_in(me)), u64::from(self.show.start(me).unwrap_or(START)));
+        let riding = match () {
+            _ if self.show.folded(me) || self.show.stage() == Stage::Said || !matches!(input.phase, Phase::Hand) => 0,
+            _ if put >= start && put > 0 => 3,
+            _ if put * 2 >= start => 2,
+            _ if put * 4 >= start => 1,
+            _ => 0,
+        };
+        let phase = match () {
+            _ if self.show.runout() => ft::Phase::Walrus,
+            _ if self.show.stage() == Stage::Said => ft::Phase::Result,
+            _ => ft::Phase::Play,
+        };
+        let net = self.show.net().filter(|_| self.show.stage() == Stage::Said).unwrap_or(0);
+        let round = self.game * 1000 + u64::from(input.view.map_or(0, |v| v.hand));
+        let laid = self.adding(input, me);
+        for area in self.over_the_fire(places, laid, me) {
+            self.scene.auras.shy_of(places.area(area));
+        }
+        let read = ft::Read { phase, round, riding, top: 1, drawn: self.show.board().len(), net, wins: Some(0) };
+        self.scene.burn(ui, places, &read);
+    }
+
+    /// What your cards make, under them.
+    pub(super) fn holding(&mut self, ui: &egui::Ui, places: &Places, input: &Input) {
+        let Some(me) = self.seat_of_mine(input) else { return };
+        if !matches!(input.phase, Phase::Hand) || self.show.folded(me) || self.show.mine().len() != 2 {
+            return;
+        }
+        let words = made(&words_so_far(&[self.show.mine(), self.show.board()].concat()));
+        let lit = self.show.lit();
+        let best = !lit.is_empty() && self.show.mine().iter().any(|c| lit.contains(c));
+        let size = places.pick(15.0, 12.0);
+        let font = kit::text_strong(places.font(size));
+        let galley = ui.painter().layout_no_wrap(words.clone(), font, ink::GROUND);
+        let area = Rect::from_center_size(places.at(places.makes()), vec2(galley.size().x + places.len(places.pick(26.0, 18.0)), places.len(places.pick(28.0, 22.0))));
+        ui.painter().rect(area, area.height() / 2.0, if best { ink::MINT } else { ink::WARM }, Stroke::new(places.len(2.0), ink::GROUND), StrokeKind::Outside);
+        ui.painter().galley(area.center() - galley.size() / 2.0, galley, ink::GROUND);
+        tt::named(ui, area, &format!("You have: {words}"));
+    }
+
+    /// Mr. Walrus's words.
+    pub(super) fn words(&mut self, ui: &egui::Ui, places: &Places, input: &Input) {
+        let names = |chair: usize| input.chairs.get(chair % SEATS).and_then(Chair::who).map_or_else(String::new, |w| says::clip(&w.name));
+        let said = match (input.walrus, &input.phase) {
+            (Some(words), _) => words.to_owned(),
+            (None, Phase::Hand) => says::line(self.show.line(), &names),
+            (None, _) => String::new(),
+        };
+        if !said.is_empty() {
+            labels::bubble(ui, places, &mut self.scene, &said);
+        }
+    }
+
+    /// How the hand, or the game, came out.
+    pub(super) fn headline(&mut self, ui: &egui::Ui, places: &Places, input: &Input) {
+        let names = |chair: usize| input.chairs.get(chair % SEATS).and_then(Chair::who).map_or_else(String::new, |w| says::clip(&w.name));
+        let (head, id) = match &input.phase {
+            Phase::Over { head, .. } => (head.clone(), 0),
+            Phase::Hand if self.show.stage() == Stage::Said => {
+                let Some(view) = input.view else { return };
+                let me = self.seat_of_mine(input);
+                let Some(head) = says::headline(view, me, self.show.net(), &names) else { return };
+                (head, u64::from(view.hand))
+            }
+            _ => return,
+        };
+        let (tone, aside) = match head.tone {
+            says::Tone::Win => (labels::Tone::Win, true),
+            says::Tone::Lose => (labels::Tone::Lose, true),
+            says::Tone::Calm => (labels::Tone::Lose, false),
+            _ => (labels::Tone::Even, true),
+        };
+        let look = labels::Head::new(head.title, head.sub, tone);
+        labels::headline(ui, places, &mut self.scene, self.game * 1000 + id, places.headline(true), &look, aside);
+    }
+}
+
+/// An empty place for a shared card.
+fn slot(ui: &egui::Ui, places: &Places, rest: Rect) {
+    let area = places.area(rest);
+    let round = area.width() * 0.09;
+    ui.painter().rect_filled(area, round, Color32::from_rgba_unmultiplied(0x0a, 0x14, 0x33, 0x55));
+    let k = places.len(1.0);
+    let line = [area.left_top(), area.right_top(), area.right_bottom(), area.left_bottom(), area.left_top()];
+    ui.painter().extend(Shape::dashed_line(&line, Stroke::new((1.5 * k).max(1.0), Color32::from_rgb(0x3d, 0x4a, 0x7a)), 5.0 * k, 4.0 * k));
+}
+
+/// How wide the pot's number may be: on a tall table two seats' cards stand
+/// beside it.
+fn pot_room(places: &Places) -> f32 {
+    if places.poker.is_some_and(|p| p.tall) { 188.0 } else { f32::MAX }
+}

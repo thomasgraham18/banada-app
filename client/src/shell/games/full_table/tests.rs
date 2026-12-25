@@ -308,7 +308,7 @@ fn a_chip_you_cannot_afford_stays_until_you_can() {
     let (out, ..) = table.frame(vec![]);
     let names: Vec<_> = out.platform_output.accesskit_update.expect("accesskit is on").nodes.iter().filter_map(|(_, n)| n.label().map(str::to_owned)).collect();
     // The chip in use says so only while it can be bet.
-    for name in ["5 chip", "25 chip, not enough shells yet", "100 chip, not enough shells yet"] {
+    for name in ["5 chip", "25 chip, not enough left", "100 chip, not enough left"] {
         assert!(names.iter().any(|n| n == name), "{name} in {names:?}");
     }
     // From the moment it is afforded, while it still drops into its place.
