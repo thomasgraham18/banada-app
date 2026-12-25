@@ -27,8 +27,8 @@ pub(super) fn long(ui: &mut egui::Ui, size: Size, words: &'static str, most: f32
     // Room for the scroll bar.
     let across = ((ui.available_width() - size.px(16.0)) / letter).floor().max(8.0) as usize;
     let id = egui::Id::unique(("settings-long", words.as_ptr() as usize, words.len(), across));
-    let lines = ui.data(|d| d.get_temp::<Arc<Vec<&'static str>>>(id)).unwrap_or_else(|| {
-        let lines = Arc::new(words.lines().flat_map(|line| wrapped(line, across)).collect::<Vec<_>>());
+    let lines = ui.data(|d| d.get_temp::<Arc<Vec<String>>>(id)).unwrap_or_else(|| {
+        let lines = Arc::new(joined(words).iter().flat_map(|line| if ruled(line) { vec![&line[..line.len().min(across)]] } else { wrapped(line, across) }).map(str::to_owned).collect::<Vec<_>>());
         ui.data_mut(|d| d.insert_temp(id, lines.clone()));
         lines
     });
@@ -37,10 +37,43 @@ pub(super) fn long(ui: &mut egui::Ui, size: Size, words: &'static str, most: f32
         egui::ScrollArea::vertical().id_salt(id).max_height(most).min_scrolled_height(most).show_rows(ui, row, lines.len(), |ui, seen| {
             ui.set_width(ui.available_width());
             for line in &lines[seen] {
-                ui.add(egui::Label::new(egui::RichText::new(*line).font(font.clone()).color(kit::pal::muted())).extend());
+                ui.add(egui::Label::new(egui::RichText::new(line).font(font.clone()).color(kit::pal::muted())).extend());
             }
         });
     });
+}
+
+/// `words` with the lines that were only broken to fit another page put back
+/// together. Lists keep their lines: a line is joined to the next when it was
+/// full, stops in the middle of a sentence, and the next doesn't start anew.
+fn joined(words: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut before = "";
+    for line in words.lines() {
+        let next = line.trim_start();
+        let first = next.split(' ').next().unwrap_or("");
+        let last = before.trim_end().rsplit(' ').next().unwrap_or("");
+        let full = before.trim_end().chars().count() + 1 + first.chars().count() > 66;
+        let item = first.ends_with([')', '.']) && first.len() < 5 || ["*", "-", "Copyright", "http:"].iter().any(|s| first.starts_with(s));
+        // "name 1.2.3: MIT", one of a list.
+        let named = before.split(' ').nth(1).is_some_and(|v| v.ends_with(':') && v.starts_with(|c: char| c.is_ascii_digit()));
+        let ends = ruled(before) || last.contains("://") || last.ends_with(['.', ':', ')', '>']) && next.starts_with(char::is_uppercase);
+        match out.last_mut() {
+            Some(open) if full && !next.is_empty() && !item && !named && !ends => {
+                open.truncate(open.trim_end().len());
+                open.push(' ');
+                open.push_str(next);
+            }
+            _ => out.push(line.to_owned()),
+        }
+        before = line;
+    }
+    out
+}
+
+/// A line of dashes between two parts.
+fn ruled(line: &str) -> bool {
+    line.len() > 3 && line.bytes().all(|b| b == b'-')
 }
 
 /// `line` in pieces of at most `across` letters, broken at spaces where it can be.
@@ -98,7 +131,7 @@ pub(super) fn field(ui: &mut egui::Ui, size: Size, value: &mut String, name: &st
 
 #[cfg(test)]
 mod tests {
-    use super::wrapped;
+    use super::{joined, wrapped};
 
     #[test]
     fn long_lines_break_at_spaces() {
@@ -106,5 +139,17 @@ mod tests {
         assert_eq!(wrapped("https://x.ca/a ok", 8), ["https://", "x.ca/a", "ok"]);
         assert_eq!(wrapped("", 8), [""]);
         assert_eq!(wrapped("ł ń", 8), ["ł ń"]);
+    }
+
+    #[test]
+    fn sentences_are_put_back_together_and_lists_are_not() {
+        let page = "This is all of it, with the licence each of the many different\npart comes under.\n\nshort\nlines";
+        assert_eq!(joined(page), ["This is all of it, with the licence each of the many different part comes under.", "", "short", "lines"]);
+        let parts = format!("{}\nISC: libloading", "-".repeat(80));
+        assert_eq!(joined(&parts).len(), 2);
+        let list = "DM Mono: Copyright 2020 The DM Mono Project Authors (https://github.com/x)\nSIL Open Font License 1.1";
+        assert_eq!(joined(list).len(), 2);
+        let crates = "a-rather-long-name-for-something 0.6.2: CC0-1.0 OR MIT-0 OR Apache-2.0\nanother-long-one 1.0.0: MIT";
+        assert_eq!(joined(crates).len(), 2);
     }
 }

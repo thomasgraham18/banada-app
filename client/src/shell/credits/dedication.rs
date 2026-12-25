@@ -164,7 +164,12 @@ pub fn show(ui: &mut egui::Ui, size: Size) {
     ui.add_space(size.px(56.0));
     let ctx = ui.ctx().clone();
     let id = Id::unique("credits dedication");
-    let (letters, across) = letters();
+    let (mut letters, across) = letters();
+    // The cream would be lost on a light page, and light can't be seen on it.
+    let day = kit::look().light;
+    if day {
+        letters.iter_mut().filter(|l| l.color == WARM).for_each(|l| l.color = kit::accent());
+    }
     let width = ui.available_width();
     let wide = width.min(size.px(1240.0));
     let high = (wide * 0.185).max(118.0);
@@ -203,7 +208,7 @@ pub fn show(ui: &mut egui::Ui, size: Size) {
     let camera = View { turn: 0.0, up: 13.0, far: 135.0, look: [0.0, 3.0, 0.0] }.fit(&points, room);
     let ppp = ctx.pixels_per_point();
     let line = (wide / 900.0).max(1.0);
-    let stamp = [wide, high, u, ppp].map(f32::to_bits).to_vec();
+    let stamp = [wide, high, u, ppp, f32::from(u8::from(day))].map(f32::to_bits).to_vec();
     let painter = ui.painter().with_clip_rect(ui.clip_rect());
 
     // "Dedicated to", in the logo's hand.
@@ -244,9 +249,9 @@ pub fn show(ui: &mut egui::Ui, size: Size) {
     let block = camera.at([1.0, 0.0, 0.0]).x - camera.at([0.0; 3]).x;
     for (l, on) in letters.iter().zip(&on).filter(|(_, on)| **on > 0.0) {
         glow.blob(camera.at([l.middle(), 0.0, 3.0]), vec2(5.0, 1.5) * block, light(l.color, 0.2 * on), 0.5);
-        // Light on a light page is only seen as a tint.
-        let behind = if kit::look().light { CORAL.gamma_multiply(0.3 * on) } else { light(CORAL, 0.2 * on) };
-        glow.blob(camera.at([l.middle(), 3.5, 0.0]), egui::Vec2::splat(6.9 * block), behind, 0.5);
+        if !day {
+            glow.blob(camera.at([l.middle(), 3.5, 0.0]), egui::Vec2::splat(6.9 * block), light(CORAL, 0.2 * on), 0.5);
+        }
     }
     put(&painter, &glow.mesh, rect.min);
 
