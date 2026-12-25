@@ -69,6 +69,7 @@ impl Cards {
             "win-rare" => (&[(1, 200)], &[9, 8], &[&[6, 19, 45]]),
             _ => return,
         };
+        self.solo.reveal.sure = word == "win-flip";
         let dealt = word == "win-blackjack" || word == "win-side";
         // A shoe from which he ends as the scene wants him: busting where he
         // has to draw.

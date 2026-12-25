@@ -4,14 +4,13 @@
 //! the site by then: all this only holds back what your screen shows.
 
 use banada_core::{
-    blackjack::MAX_BET,
     rare::{found, Rare},
 };
 
 use super::*;
 use crate::services::igloo_sound::{self, Hit};
 use crate::shell::games::{
-    cards::solo::{BIG, BIG_DRAWN, LATELY, LAY, LAY_DRAWN, LIFT, LIFT_AGAIN},
+    cards::solo::{BIG, BIG_DRAWN, LAY, LAY_DRAWN, LIFT},
     full_table::{count, rack},
 };
 use cloth::{slow_secs, Turning};
@@ -25,7 +24,7 @@ pub(super) struct Big {
     hushed: bool,
     /// Rounds whose end was watched, and the last of them turned slowly.
     turns: u64,
-    last_slow: Option<u64>,
+    pub(super) reveal: count::Reveal,
 }
 
 /// The rare hands of your own, once a round you came out ahead on is over.
@@ -34,13 +33,11 @@ pub(super) fn rare_of(answer: &Answer) -> Vec<Rare> {
     mine.map_or_else(Vec::new, |c| found(&[c.hands.as_slice()], &answer.walrus))
 }
 
-/// Is his turn a slow one? Asked of your stakes and your own cards alone.
-fn slow(chair: &Chair) -> bool {
-    let bet = if chair.bet > 0 { chair.bet } else { chair.past_bet };
-    let hands: u32 = chair.hands.iter().map(|h| 1 + u32::from(h.doubled)).sum();
-    let riding = if chair.fun { 0 } else { bet * hands + words::side_chips(&chair.sides).iter().sum::<u32>() + chair.insured };
-    let mine: Vec<_> = chair.hands.iter().map(|h| (h.cards.as_slice(), h.outcome == Some(Outcome::Surrender))).collect();
-    count::slow_flip(riding.into(), MAX_BET, &mine)
+/// Your hands as his turn begins, with what rides on each.
+fn riding(chair: &Chair) -> Vec<count::Mine<'_>> {
+    let bet = u64::from(if chair.bet > 0 { chair.bet } else { chair.past_bet });
+    let bet = if chair.fun { 0 } else { bet };
+    chair.hands.iter().map(|h| (h.cards.as_slice(), bet * (1 + u64::from(h.doubled)), h.outcome == Some(Outcome::Surrender))).collect()
 }
 
 impl FriendsTable {
@@ -53,13 +50,12 @@ impl FriendsTable {
             if self.cloth.next(answer) == Some(None) {
                 self.cloth.decided = true;
                 self.big.turns += 1;
-                let again = self.big.last_slow.is_some_and(|last| self.big.turns - last <= LATELY);
-                let long = if again { LIFT_AGAIN } else { LIFT };
+                let long = LIFT;
+                let drama = answer.walrus.first().zip(answer.mine()).is_some_and(|(&up, chair)| self.big.reveal.slow(self.big.turns, up, &riding(chair), count::Reveal::roll()));
                 // Not where the next round's clock has no time for it, and for
                 // the result after it.
                 let needs = (slow_secs(long, answer.walrus.len().saturating_sub(2)) * 1000.0) as u64 + BETS_NEED_MS;
-                if moves && (left == 0 || left >= needs) && answer.mine().is_some_and(slow) {
-                    self.big.last_slow = Some(self.big.turns);
+                if moves && drama && (left == 0 || left >= needs) {
                     self.anim.finish_count();
                     self.cloth.hush(long);
                     self.big.hushed = true;
