@@ -15,6 +15,7 @@ Semantic Versioning.
   Hunter sits on his half-built wall and watches the work; his paw marks what pays for itself fastest.
 
 ### Added
+- **Igloo 21 without the mouse:** press a chip's number again to bet it, Shift, Ctrl or Alt with a number drops it on a side bet, and the left and right arrows move between your hands. Space stands too, once you have let it rest.
 - **Igloo 21 has its own song.** It never ends, a drum and ice notes join in as you put more down, and everything goes quiet when he turns a card that matters. Your Table music setting and volume work for it.
 - **Wins count up** at Igloo 21, a note higher with every chip. A big one trembles, a huge one burns, and Space or a click skips to the end.
 - **A slow turn:** with three top bets riding, Mr. Walrus turns his hidden card slowly.
@@ -32,6 +33,8 @@ Semantic Versioning.
   It stands in the corner of each window too.
 
 ### Fixed
+- The results line above the Igloo 21 table shows your last five and no longer runs into "You win" or "You lose".
+- E answers Mr. Walrus's insurance question again. "No thanks" is on S, so a Space pressed in a hurry can't answer for you.
 - **Mr. Walrus at Igloo 21 only speaks in words:** his old made-up noises at the table are gone.
 - Someone just starting out bets 5, 10 and 25 shells at Igloo 21: a village's earnings no longer set chips the purse can't pay for, at your own table or in games with friends.
 - Mr. Walrus's face-down card is no longer dealt a second time after he peeks at it.

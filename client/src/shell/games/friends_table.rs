@@ -437,6 +437,7 @@ impl FriendsTable {
         self.anim.walrus_deals(&cloth, &answer);
         // The printed rules stand until a headline is up.
         let headed = !bare && answer.over && !cloth.busy(&answer);
+        full_table::rack::watch_space(ui);
         felt::room(ui, &places, &mut self.anim, !headed);
         {
             let save = desk.igloo.get();
