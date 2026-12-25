@@ -120,6 +120,7 @@ fn one(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
                 desk.cx.settings.update(|s| s.music_volume = Some(at));
             }
         }
+        Id::Mitten => flag(ui, size, desk, o, !s.skip_mitten, |s, on| s.skip_mitten = !on),
         Id::Clicks => flag(ui, size, desk, o, !s.skip_clicks, |s, on| s.skip_clicks = !on),
         Id::Voices => flag(ui, size, desk, o, !s.skip_voices, |s, on| s.skip_voices = !on),
         Id::VoiceVolume => {

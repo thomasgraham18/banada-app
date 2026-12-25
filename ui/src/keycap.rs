@@ -6,7 +6,7 @@
 //! `go` is a page's one coral button, `key` a page's key with its word.
 
 use eframe::egui::{
-    self, epaint::Shadow, pos2, vec2, Color32, CursorIcon, Id, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo,
+    self, epaint::Shadow, pos2, vec2, Color32, Id, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo,
 };
 
 use crate::{
@@ -162,7 +162,7 @@ pub fn go(ui: &mut Ui, size: Size, rect: Rect, words: &str, enabled: bool) -> Re
     let galley = word(ui, size, words, units, ink, (cap.width() - size.px(12.0)).max(1.0));
     ui.painter().galley(cap.center() - galley.size() / 2.0, galley, ink);
     focus_ring(ui.painter(), size, cap, &response);
-    if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response }
+    crate::cursor::over_key(response, enabled)
 }
 
 /// How wide `key` is (points).
@@ -196,7 +196,7 @@ pub fn key(ui: &mut Ui, size: Size, rect: Rect, words: &str, color: Color32, ena
     let galley = word(ui, size, words, 15.0, ink, (cap.width() - size.px(10.0)).max(1.0));
     ui.painter().galley(cap.center() - galley.size() / 2.0, galley, ink);
     focus_ring(ui.painter(), size, cap, &response);
-    if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response }
+    crate::cursor::over_key(response, enabled)
 }
 
 /// The stretch of a rounded box's outline that starts `from` of the way round
