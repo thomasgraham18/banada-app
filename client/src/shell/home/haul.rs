@@ -34,6 +34,8 @@ const SHELLS: u32 = 24;
 const APART: f64 = 0.055;
 const FLY: f64 = 0.62;
 const STAY: f64 = 0.7;
+/// How long it then takes to fade away, at the end of that.
+const FADE: f64 = 0.2;
 
 /// What is on screen, kept from frame to frame.
 #[derive(Clone, Default)]
@@ -79,9 +81,20 @@ fn purse(holds: Shells, total: Shells, collected: Option<f64>) -> Shells {
     holds.saturating_sub(total.saturating_sub(arrived))
 }
 
+/// The longest things a purse ending on `holds` says on the way: past a
+/// billion it takes its short name, after nine digits written in full.
+fn longest(holds: Shells) -> [String; 2] {
+    [written(holds), written(holds.min(Shells::from(999_999_999u32)))]
+}
+
 /// When a collected card is done with.
 fn over() -> f64 {
     f64::from(SHELLS - 1) * APART + FLY + STAY
+}
+
+/// How much of the card is still there, `since` seconds after Collect.
+fn there(collected: Option<f64>) -> f32 {
+    collected.map_or(1.0, |since| ((over() - since) / FADE).clamp(0.0, 1.0) as f32)
 }
 
 /// Every digit while that can be read, then its name.
@@ -139,10 +152,12 @@ fn card(ctx: &egui::Context, state: &mut State, holds: Shells, now: f64) -> bool
         state.opened = state.opened.min(now - 60.0);
     }
     let since = now - state.opened;
-    let shade = kit::look().ground.gamma_multiply(0.82);
+    let alpha = if moves { there(state.collected.map(|at| now - at)) } else { 1.0 };
+    let shade = kit::look().ground.gamma_multiply(0.82 * alpha);
     let mut pressed = false;
     let modal = egui::Modal::new(Id::unique("home-haul-card")).frame(egui::Frame::new()).backdrop_color(shade).show(ctx, |ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(WIDE, HIGH) * k, Sense::hover());
+        ui.multiply_opacity(alpha);
         pressed = draw(ui, Fit::new(rect.min, k), rect, state, holds, since, moves, now);
     });
     let going = state.collected.is_some() || since < START + COUNT;
@@ -172,7 +187,7 @@ fn draw(ui: &mut egui::Ui, fit: Fit, rect: Rect, state: &mut State, holds: Shell
     let words = written(in_purse);
     let font = fit.font(mono_bold, 22.0);
     // Room for where it ends, so that it doesn't grow as it counts.
-    let room = painter.layout_no_wrap(written(holds), font.clone(), Color32::WHITE).size().x;
+    let room = longest(holds).into_iter().map(|w| painter.layout_no_wrap(w, font.clone(), Color32::WHITE).size().x).fold(0.0, f32::max);
     let pill = Rect::from_min_max(pos2(rect.right() - fit.len(24.0 + 70.0) - room, rect.top() + fit.len(22.0)), pos2(rect.right() - fit.len(24.0), rect.top() + fit.len(68.0)));
     let hit = gone.is_some_and(|t| moves && landed(t) > 0 && landed(t) < SHELLS);
     let line = if hit { kit::pal::cyan() } else { kit::look().line };
@@ -347,6 +362,14 @@ mod tests {
         // Spent since the haul: the purse still ends on what it holds.
         assert_eq!(purse(5u32.into(), 480u32.into(), Some(over())), Shells::from(5u32));
         assert_eq!(landed(over() - STAY), SHELLS);
+        // The pill has room for the nine digits under a short name.
+        assert!(longest(1_200_000_000u32.into()).contains(&"999,999,999".to_owned()));
+        // It fades only at the very end, after the last shell.
+        assert_eq!(there(None), 1.0);
+        assert_eq!(there(Some(over() - FADE)), 1.0);
+        assert!(over() - FADE > over() - STAY);
+        assert!(there(Some(over() - FADE / 2.0)) < 0.6);
+        assert_eq!(there(Some(over())), 0.0);
     }
 
     fn frame(ctx: &egui::Context, time: f64, events: Vec<egui::Event>, pending: Option<&Haul>, waits: bool) -> bool {
