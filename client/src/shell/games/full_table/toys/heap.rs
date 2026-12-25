@@ -354,8 +354,8 @@ impl Heap {
                 }
                 // A full pile reaches this far up from its foot.
                 let covers = Rect::from_min_max(
-                    pos2(x - d * 0.65, y - d * 1.4),
-                    pos2(x + d * 0.65, y + d * 0.4),
+                    pos2(x - d * 0.5, y - d * 1.3),
+                    pos2(x + d * 0.5, y + d * 0.4),
                 );
                 if !self.walls.off.iter().any(|r| r.intersects(covers)) {
                     slots.push(pos2(x, y));

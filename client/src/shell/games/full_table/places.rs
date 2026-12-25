@@ -682,7 +682,23 @@ impl Places {
             // Under the near friend's name, not beside them: there's no room.
             (out, y) = (290.0, y + 36.0);
         }
-        buddy(pos2(self.cx + out, y), self.pick(104.0, 66.0))
+        let size = self.pick(104.0, 66.0);
+        // Nothing stands on the rim: in from the side, and up out of the
+        // round corner.
+        if self.long {
+            out = out.min(self.rx - 0.4 * size - 8.0);
+            // Where that brings you onto the near friend, on their other side.
+            let near = self.rx * self.pick(0.8, 0.86);
+            let apart = 0.4 * 0.76 * (size + self.pick(96.0, 62.0));
+            if friends && !(self.narrow() && self.tall()) && (out - near).abs() < apart {
+                out = near - apart - 2.0;
+            }
+            let edge = super::ice::long_outline(self, -4.0, 0.0);
+            while y > self.spot && !super::spot::inside(&edge, pos2(self.cx + out + 0.4 * size, y + 2.0)) {
+                y -= 2.0;
+            }
+        }
+        buddy(pos2(self.cx + out, y), size)
     }
 
     /// Mr. Walrus: where his feet are, how many units a unit of his model is,

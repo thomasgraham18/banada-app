@@ -23,7 +23,7 @@ fn walls(places: &Places, friends: bool) -> Walls {
         // Neat piles keep to the column; a tall table has none, only rows.
         let rights = parts.iter().map(|r| r.max.x);
         let tidy = if poker.tall { rights.fold(0.0, f32::max) } else { rights.fold(f32::MAX, f32::min) };
-        let mut off: Vec<Rect> = parts.first().map(|r| restack_button(places, r.min)).into_iter().collect();
+        let mut off: Vec<Rect> = parts.first().map(|r| restack_room(places, r.min)).into_iter().collect();
         if poker.tall {
             off.push(places.hands_key());
         }
@@ -42,7 +42,7 @@ fn walls(places: &Places, friends: bool) -> Walls {
         return Walls {
             tidy: strip.max.x,
             parts: vec![strip],
-            off: Vec::new(),
+            off: vec![restack_room(places, strip.min)],
             edge: edge(places),
         };
     }
@@ -59,9 +59,12 @@ fn walls(places: &Places, friends: bool) -> Walls {
         // The two friends on your side of the table, with their names, and
         // the React button.
         for i in 0..2 {
-            off.push(Rect::from_center_size(
-                places.seat(i).buddy + vec2(0.0, p(8.0, 5.0)),
-                vec2(p(130.0, 90.0), p(130.0, 90.0)),
+            // The buddy stands up from its feet, with room beside its hat
+            // and tail.
+            let foot = places.seat(i).buddy;
+            off.push(Rect::from_min_max(
+                foot - vec2(p(80.0, 56.0), p(108.0, 74.0)),
+                foot + vec2(p(80.0, 56.0), p(53.0, 40.0)),
             ));
             // And their cards, with their ring under them.
             let seat = places.seat(i);
@@ -76,12 +79,9 @@ fn walls(places: &Places, friends: bool) -> Walls {
             pos2(places.cx - dx, places.rack - h / 2.0),
             vec2(w, h),
         ));
-        // And the Restack button.
-        off.push(Rect::from_min_size(
-            pos2(left, top),
-            vec2(p(92.0, 72.0), p(34.0, 28.0)),
-        ));
     }
+    // And the Restack button.
+    off.push(restack_room(places, pos2(left, top)));
     if !friends {
         // The left place's ring and the side bets round it.
         let (ring, r) = (places.ring(Place::Left), places.r);
@@ -96,6 +96,16 @@ fn walls(places: &Places, friends: bool) -> Walls {
         off,
         edge: edge(places),
     }
+}
+
+/// The Restack button, in the top left of the stack's room at `corner`.
+fn restack_key(places: &Places, corner: Pos2) -> Rect {
+    Rect::from_min_size(corner + vec2(4.0, 4.0), vec2(places.pick(84.0, 64.0), places.pick(26.0, 20.0)))
+}
+
+/// What the piles leave to it.
+fn restack_room(places: &Places, corner: Pos2) -> Rect {
+    restack_key(places, corner).expand(4.0)
 }
 
 /// The felt's own curve, a little inside its line.
@@ -309,7 +319,7 @@ fn play(
     }
 
     let corner = heap.walls().parts.first().map_or(pos2(0.0, 0.0), |r| r.min);
-    let button = places.area(restack_button(places, corner));
+    let button = places.area(restack_key(places, corner));
     let restack = ui.interact(button, ui.scope_id().with("restack"), Sense::click());
     let ink = if restack.hovered() {
         draw::ink::CYAN
@@ -334,10 +344,6 @@ fn play(
         card_sounds::play(Cue::Bet, now);
     }
     given
-}
-
-fn restack_button(places: &Places, corner: egui::Pos2) -> Rect {
-    Rect::from_min_size(corner + vec2(4.0, 4.0), vec2(places.pick(84.0, 64.0), places.pick(26.0, 20.0)))
 }
 
 /// One chip with its face's middle at `face` (units), `size` points across;
@@ -411,6 +417,34 @@ mod tests {
     }
 
     #[test]
+    fn no_pile_lies_on_the_restack_button() {
+        let sizes = [(960.0, 660.0), (1280.0, 720.0), (1280.0, 800.0), (1366.0, 768.0), (1600.0, 900.0), (1720.0, 1300.0), (1920.0, 1080.0), (2560.0, 1440.0), (3440.0, 1440.0), (960.0, 1200.0), (1240.0, 1000.0)];
+        let mut found = Vec::new();
+        for (w, h) in sizes {
+            for friends in [false, true] {
+                let rect = Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0));
+                let places = if friends { Places::friends(rect) } else { Places::long(rect) };
+                let d = places.pick(66.0, 46.0) * 0.92;
+                for owns in [40, 600, 5_000, 40_000, 1_000_000] {
+                    let mut heap = crate::shell::games::full_table::toys::heap::Heap::default();
+                    let room = walls(&places, friends);
+                    let key = restack_key(&places, room.parts[0].min);
+                    heap.lay(&counts(owns), room, d);
+                    let lift = heap.lift();
+                    for pile in &heap.piles {
+                        let top = pile.at.y - (pile.chips.len() - 1) as f32 * lift - d * 0.34;
+                        let covers = Rect::from_min_max(pos2(pile.at.x - d * 0.51, top), pos2(pile.at.x + d * 0.51, pile.at.y + d * 0.46));
+                        if covers.intersects(key) {
+                            found.push(format!("{w}x{h} friends {friends} owning {owns}: {covers:?} on {key:?}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(found.is_empty(), "{}", found.join("\n"));
+    }
+
+    #[test]
     fn no_chip_of_your_stack_crosses_the_rim() {
         for (w, h) in [(960.0, 660.0), (1280.0, 720.0), (1366.0, 768.0), (1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
             for friends in [false, true] {
@@ -479,6 +513,12 @@ mod tests {
                 let most = if poker.tall { 60 } else { 130 };
                 heap.lay(&poker_counts(owns, most), walls(&places, false), poker.felt_d);
                 assert_eq!(over_the_rim(&heap, &felt, false), None, "{case}: laid out");
+                let (d, key) = (heap.d, restack_key(&places, heap.walls().parts[0].min));
+                for pile in &heap.piles {
+                    let top = pile.at.y - (pile.chips.len() - 1) as f32 * heap.lift() - d * 0.34;
+                    let covers = Rect::from_min_max(pos2(pile.at.x - d * 0.51, top), pos2(pile.at.x + d * 0.51, pile.at.y + d * 0.46));
+                    assert!(!covers.intersects(key), "{case}: {covers:?} on Restack {key:?}");
+                }
                 if owns >= 1_000 {
                     assert!(heap.piles.len() >= 5, "{case}: only {} piles", heap.piles.len());
                 }
