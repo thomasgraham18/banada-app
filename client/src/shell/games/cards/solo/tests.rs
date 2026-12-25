@@ -663,3 +663,21 @@ fn no_shell_is_made_or_lost_whichever_hands_are_bet() {
     }
 }
 
+#[test]
+fn a_pile_with_a_half_chip_says_it_on_the_way_home_too() {
+    let unit = banada_core::shells::Shells::from(5u32);
+    let mut save = IglooSave::default();
+    rules::set_up(&mut save, Stake::Shells(25), &[8, 24], &[&[13, 11]]);
+    save.table.round.as_mut().unwrap().half = true;
+    rules::stand(&mut save);
+    let mut before = Show::default();
+    before.forward(&save.table, Some(super::Step::Home));
+    let mut after = Show::default();
+    after.forward(&save.table, None);
+    let mut solo = super::Solo::default();
+    solo.scene.begin(1.0, true, &[1, 2, 5]);
+    super::fly::send(&mut solo.scene, super::Step::Home, &before, &after, &save.table, unit);
+    // 25 and three halves of it, 62 and a half chips of 5.
+    assert_eq!(solo.scene.flights.said(), [(62, Some(312u32.into()))]);
+}
+

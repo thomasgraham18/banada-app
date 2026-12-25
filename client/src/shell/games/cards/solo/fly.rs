@@ -151,7 +151,8 @@ pub(in crate::shell::games) fn send(scene: &mut ft::Scene, step: Step, before: &
             let flights = &mut scene.flights;
             for (h, was) in before.hands.iter().enumerate() {
                 if was.bet > 0 {
-                    let f = Flight::new(was.bet.into(), hand_spot(before, h), home, now);
+                    let mut f = Flight::new(was.bet.into(), hand_spot(before, h), home, now);
+                    f.says = before.of(table, h).and_then(|(r, i)| show::exact_pile(r, i, was.bet, unit));
                     flights.fly(f.widths(Width::BET, Width::both(26.0)).ms(620.0));
                 }
             }
