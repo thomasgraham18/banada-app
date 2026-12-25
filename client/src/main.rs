@@ -92,6 +92,7 @@ fn main() -> eframe::Result {
     if let Some(dirs) = dirs {
         let _ = std::fs::remove_dir_all(dirs.updates());
     }
+    services::quit::enable();
     let result = eframe::run_native(
         "Banada",
         options,
@@ -107,5 +108,7 @@ fn main() -> eframe::Result {
         Ok(()) => services::log::info("banada closed"),
         Err(e) => services::log::error(format!("window error: {e}")),
     }
-    result
+    // The app is dropped, so every save is written. Nothing else is worth
+    // waiting for, and Windows' own clean-up can hang (`services::quit`).
+    services::quit::end(u32::from(result.is_err()))
 }

@@ -1362,6 +1362,12 @@ impl eframe::App for App {
         self.count_slide();
         self.games.igloo.hand_over_shells();
         self.record_year();
+        // All of it on disk before the window and the graphics are torn down,
+        // which then gets only a few seconds.
+        self.settings.flush();
+        self.games.igloo.flush();
+        self.year.flush();
+        crate::services::quit::saved();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
