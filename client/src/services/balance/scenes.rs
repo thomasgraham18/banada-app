@@ -203,6 +203,14 @@ pub fn all() -> Vec<Scene> {
     plan.extend(every(2.5, 0.25, 6, |_| Do::Card(Cue::Deal)));
     plan.extend(every(5.0, 0.7, 3, |_| Do::Card(Cue::Turn)));
     scenes.push(Scene { name: "Igloo 21, a round", secs: 16.0, under: Under::Igloo, plan, crowd: 0 });
+    // Playing with your chips while he waits: calmly, then as wild as it goes.
+    use Handling as H;
+    let mut plan: Vec<(f64, Do)> = [(H::Pick, 1, 0.3), (H::Stack, 1, 0.3), (H::Pick, 5, 0.5), (H::Stack, 5, 0.5), (H::Toss, 1, 0.5), (H::Land, 1, 0.5)].into_iter().enumerate().map(|(i, (what, n, force))| (0.8 + 0.7 * i as f64, Do::Chips(what, n, force))).collect();
+    plan.extend(every(5.5, 0.3, 12, |i| Do::Chips(H::Hit, i + 1, 1.0)));
+    plan.extend(every(5.65, 0.6, 6, |_| Do::Chips(H::Toss, 3, 1.0)));
+    plan.extend(every(9.5, 0.9, 3, |_| Do::Chips(H::Spill, 40, 1.0)));
+    plan.extend(every(9.7, 0.15, 14, |_| Do::Chips(H::Land, 1, 1.0)));
+    scenes.push(Scene { name: "Igloo 21, playing with chips", secs: 13.0, under: Under::Igloo, plan, crowd: 0 });
     scenes.push(big_win());
 
     // Brick by Brick: calm taps, a flurry, the burst, a landmark, bricks about.

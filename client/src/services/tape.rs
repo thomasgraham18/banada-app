@@ -1,8 +1,7 @@
 //! What would come out of the speakers, written down instead: every sound that
-//! goes through a `Player` is added up here just as Windows adds them up, so
-//! that the balance can be measured (`balance`) and the running app recorded
-//! where there is no sound card. In the tests, and in screen testing on Linux;
-//! never in what friends get.
+//! goes through a `Player` is added up here just as Windows adds them up, on the
+//! test's own clock, so that the balance can be measured (`balance`). (The
+//! running app is recorded by `sound/tape.rs`.)
 
 use std::{cell::RefCell, collections::BTreeMap, sync::Arc};
 
@@ -80,14 +79,12 @@ fn with<T>(f: impl FnOnce(&mut Tape) -> T) -> Option<T> {
 }
 
 /// From here on this thread's players are heard by a new tape.
-#[cfg(test)]
 pub fn start() {
     TAPE.set(Some(Tape::default()));
 }
 
 /// The clock: everything until `secs` has been heard. What follows is written
 /// on `bus`.
-#[cfg(test)]
 pub fn at(secs: f64, bus: &'static str) {
     with(|t| {
         t.upto((secs * f64::from(RATE)).round() as usize);
@@ -95,40 +92,8 @@ pub fn at(secs: f64, bus: &'static str) {
     });
 }
 
-#[cfg(test)]
 pub fn take() -> Tape {
     TAPE.take().unwrap_or_default()
-}
-
-/// In the running app the clock is the real one, and the tape goes to a file of
-/// raw 32-bit stereo beside those of `Stream`. Every frame.
-#[cfg(not(test))]
-pub fn roll() {
-    use std::{fs::File, io::Write, path::PathBuf, time::Instant};
-    thread_local! {
-        static FILE: RefCell<Option<Option<(File, Instant)>>> = RefCell::default();
-    }
-    FILE.with_borrow_mut(|file| {
-        let file = file.get_or_insert_with(|| {
-            let folder = PathBuf::from(std::env::var_os("BANADA_SOUND_TAP")?);
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
-            let file = File::create(folder.join(format!("{now}-players.raw"))).ok()?;
-            TAPE.set(Some(Tape { bus: "all", ..Tape::default() }));
-            Some((file, Instant::now()))
-        });
-        let Some((file, since)) = file else { return };
-        with(|t| {
-            t.upto((since.elapsed().as_secs_f64() * f64::from(RATE)) as usize);
-            let mut heard = t.buses.remove("all").unwrap_or_default();
-            heard.resize(t.made, [0.0; 2]);
-            let bytes: Vec<u8> = heard.iter().flatten().flat_map(|s| s.to_le_bytes()).collect();
-            // A recording that can't be written is only shorter.
-            let _ = file.write_all(&bytes);
-            // The next piece starts at nought.
-            t.made = 0;
-            *since += std::time::Duration::from_secs_f64(heard.len() as f64 / f64::from(RATE));
-        });
-    });
 }
 
 /// Stands in for a sound output (`sound::Player`): there is one only while a
@@ -148,8 +113,6 @@ impl Player {
     }
 
     fn put(&mut self, song: &Arc<Song>, around: Option<Arc<Song>>, from: f64) -> bool {
-        #[cfg(not(test))]
-        roll();
         self.stop();
         self.from = from;
         self.playing = with(|t| {

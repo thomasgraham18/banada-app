@@ -18,6 +18,7 @@ Semantic Versioning.
 - **Big wins at the friends' table:** your own wins count up and burn there too, Mr. Walrus turns his card slowly when a lot of yours is riding, and rare hands you win with friends go in your book.
 - **A practice hand on the tour:** Mr. Walrus's first hand of Igloo 21 with you is on his own shells, and nothing of yours is on it.
 - **Background music:** the quiet Kevin MacLeod tracks now play around the whole of Banada, with a neon **Music** key at the top to pause them (remembered) and a switch under Settings > Sound. Igloo 21's own song and Polar Pulse take over on their pages, and it stops while anything else plays or the window isn't in front.
+- **A blackjack's cards glow** gold at Igloo 21 while the chips burst.
 
 ### Changed
 - **Home is built out of blocks:** your igloo, your friends' igloos, the trees, the fire, the lamps, the flags and everything on the square are stacked neon blocks now. A friend's door is lit while they're in and dark while they're away.
@@ -38,9 +39,13 @@ Semantic Versioning.
 - **Mods looks new:** every game is on one wall, each with its own shelf of crates, and the mod you pick has a card with its buttons beside them. Drag a crate onto the card to install it.
 - The game room's list of games is now a board: each game says who is there or waiting when someone is, and its block moves when you point at it.
 - **Build on the Minecraft island** while the pack downloads: left click breaks a block, right click places it, middle click picks one. The igloo made room, and the trees, flag and fire are blocks too.
+- **Sound is balanced everywhere:** voices come through clearly over the music, sleepy buddies really whisper, and the wind and fire on Home stay behind the music.
 
 ### Fixed
+- At the two loudest volume settings a huge win could crackle. It stays clean now.
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
+- The sharp crack in Igloo 21's room sound and in the campfire on Home is gone. The rest of the fire sounds as it did.
+- The chips that burst out on a blackjack at Igloo 21 fly every way now, not in two clumps.
 
 ### Fixed
 - Igloo 21: your own chip stack stays on the felt round the table's curved corners.

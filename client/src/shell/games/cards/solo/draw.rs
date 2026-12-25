@@ -563,6 +563,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         let fan = places.hand_fan(at, count);
         let mut here = Vec::new();
         for (i, (serial, card)) in hand.cards.iter().enumerate().filter(|_| !swept) {
+            solo.scene.glow(ui.painter(), places, Spot::Hand(at), places.card(at, count, i));
             if solo.scene.card_covered(ui.painter(), places, (id, *serial, 9usize), places.card(at, count, i), Some(*card), dim, Cover::of(&fan, i)) {
                 here.push(*card);
             }

@@ -4,12 +4,10 @@
 //! are one channel, `synth::RATE` samples a second. A PC without a sound card
 //! just stays silent.
 
-#[cfg(not(all(not(windows), any(test, feature = "ui-testing"))))]
-use std::sync::Arc;
 #[cfg(windows)]
 use std::{
     collections::HashMap,
-    sync::{Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 #[cfg(windows)]
@@ -32,6 +30,18 @@ use crate::games::pulse::synth::{self, RATE};
 #[cfg(not(windows))]
 use crate::games::pulse::synth::RATE;
 use crate::games::pulse::synth::Sound;
+
+#[cfg(not(windows))]
+mod tape;
+#[cfg(not(windows))]
+pub use tape::Stream;
+#[cfg(all(not(windows), not(test)))]
+pub use tape::Player;
+/// The tests hear every page through this one (`balance`).
+#[cfg(test)]
+pub use super::tape::Player;
+#[cfg(all(windows, not(test)))]
+pub use WavePlayer as Player;
 
 /// A stretch of music: its samples, the channels taking turns.
 #[derive(Default)]
@@ -79,39 +89,6 @@ fn open_with((rate, channels): (u32, u16), told: usize, how: u32) -> Option<HWAV
 
 #[cfg(windows)]
 const HEADER: u32 = size_of::<WAVEHDR>() as u32;
-
-/// Tests and screen testing on Linux write down what would be heard.
-#[cfg(any(test, all(not(windows), feature = "ui-testing")))]
-pub use super::tape::Player;
-#[cfg(all(windows, not(test)))]
-pub use WavePlayer as Player;
-
-/// No sound outside Windows: there is never a player.
-#[cfg(all(not(windows), not(test), not(feature = "ui-testing")))]
-pub struct Player(std::convert::Infallible);
-
-#[cfg(all(not(windows), not(test), not(feature = "ui-testing")))]
-impl Player {
-    pub fn open() -> Option<Player> {
-        None
-    }
-
-    pub fn play(&mut self, _song: &Arc<Song>, _from: f64) -> bool {
-        match self.0 {}
-    }
-
-    pub fn play_looped(&mut self, _first: &Arc<Song>, _around: &Arc<Song>) -> bool {
-        match self.0 {}
-    }
-
-    pub fn stop(&mut self) {
-        match self.0 {}
-    }
-
-    pub fn position(&self) -> Option<f64> {
-        match self.0 {}
-    }
-}
 
 /// The music: one sound output, kept open while the game is.
 #[cfg(windows)]
@@ -253,76 +230,6 @@ pub const BLOCK: usize = 441;
 /// Blocks queued at most: what is written is heard 40 ms later.
 #[cfg(windows)]
 const BLOCKS: usize = 4;
-
-/// Screen testing on Linux has no sound output either, but can write down what
-/// would have been heard: with `BANADA_SOUND_TAP=<folder>` every `Stream`
-/// leaves a file of raw 16-bit stereo at 44100 frames a second, named after
-/// the millisecond it was opened, taken as fast as a real output would.
-#[cfg(all(not(windows), feature = "ui-testing"))]
-pub struct Stream {
-    file: std::fs::File,
-    opened: std::time::Instant,
-    written: u64,
-}
-
-#[cfg(all(not(windows), feature = "ui-testing"))]
-impl Stream {
-    pub fn open() -> Option<Stream> {
-        let folder = std::path::PathBuf::from(std::env::var_os("BANADA_SOUND_TAP")?);
-        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
-        let file = std::fs::File::create(folder.join(format!("{at}.raw"))).ok()?;
-        Some(Stream { file, opened: std::time::Instant::now(), written: 0 })
-    }
-
-    fn due(&self) -> u64 {
-        (self.opened.elapsed().as_secs_f64() * 44_100.0) as u64
-    }
-
-    pub fn free(&self) -> bool {
-        self.written < self.due() + 4 * BLOCK as u64
-    }
-
-    pub fn write(&mut self, block: &[i16; 2 * BLOCK]) -> bool {
-        self.written += BLOCK as u64;
-        let bytes: Vec<u8> = block.iter().flat_map(|s| s.to_le_bytes()).collect();
-        std::io::Write::write_all(&mut self.file, &bytes).is_ok()
-    }
-
-    pub fn wait(&self) {
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-
-    pub fn played(&mut self) -> u64 {
-        self.due().min(self.written)
-    }
-}
-
-/// No sound outside Windows: there is never a stream.
-#[cfg(all(not(windows), not(feature = "ui-testing")))]
-pub struct Stream(std::convert::Infallible);
-
-#[cfg(all(not(windows), not(feature = "ui-testing")))]
-impl Stream {
-    pub fn open() -> Option<Stream> {
-        None
-    }
-
-    pub fn free(&self) -> bool {
-        match self.0 {}
-    }
-
-    pub fn write(&mut self, _block: &[i16; 2 * BLOCK]) -> bool {
-        match self.0 {}
-    }
-
-    pub fn wait(&self) {
-        match self.0 {}
-    }
-
-    pub fn played(&mut self) -> u64 {
-        match self.0 {}
-    }
-}
 
 /// An output that never ends: small blocks of 16-bit stereo, 44100 frames a
 /// second, filled as fast as they are played. For the thread that feeds it,

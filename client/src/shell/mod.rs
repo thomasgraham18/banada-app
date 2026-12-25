@@ -1376,8 +1376,6 @@ impl eframe::App for App {
         self.help.logic(ctx);
         #[cfg(feature = "ui-testing")]
         self.run_test_command(ctx);
-        #[cfg(all(not(windows), not(test), feature = "ui-testing"))]
-        crate::services::tape::roll();
         self.poll(ctx);
         let s = self.settings.get();
         let notch = (!s.skip_card_sounds).then(|| s.card_volume.unwrap_or(card_sounds::USUAL_NOTCH));

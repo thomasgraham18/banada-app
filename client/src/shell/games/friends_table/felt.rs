@@ -8,7 +8,7 @@ use banada_ui::{self as kit, sprite::Play as Move_};
 use super::*;
 use crate::shell::buddy::lineup;
 use crate::shell::games::{
-    full_table::{ice, labels, rack, spot, Cover, Move, Pile, Places, Width},
+    full_table::{ice, labels, rack, spot, Cover, Move, Pile, Places, Spot, Width},
     tabletop::{self as top, Type, LEAST_LABEL, LEAST_WORDS},
 };
 
@@ -430,6 +430,7 @@ impl Felt<'_> {
             let fan = p.hand_fan(at, cards.len());
             let mut here = Vec::new();
             for (i, (card, id)) in cards.iter().zip(&self.cloth.ids[seat][h]).enumerate() {
+                show.scene.glow(ui.painter(), p, Spot::Hand(at), p.card(at, cards.len(), i));
                 if show.scene.card_covered(ui.painter(), p, (self.cloth.round, seat, 1, *id as usize), p.card(at, cards.len(), i), Some(*card), dim, Cover::of(&fan, i)) {
                     here.push(*card);
                 }
