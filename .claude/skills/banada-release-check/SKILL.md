@@ -66,7 +66,7 @@ Start the app as `agent.md` says under "Testing the screens yourself" (`scripts/
 2. **Every clip that can play,** old ones, beds and loops too, not only the new ones. The same script lists each sharp, bright start. Look at every one it names outside `voices/`, in the clip and in what plays with it.
 3. **The app's own output.** `BANADA_SOUNDS=... cargo test -p client app_mix -- --ignored` records a round from the app's mixer. Run the script on it with `--mix`. Anything new that this recording doesn't cover needs a recording of its own.
 4. **Thomas's ears.** A build with new or changed sound goes to them with that recording, before they are asked for a yes. Say at which second to listen for what. You can't hear it, so you never call a sound Seen or good.
-5. A sound Thomas named: which clip is it, what plays in that very moment, and is it gone in a before and after? Nothing next to it has changed.
+5. A sound Thomas named: which clip is it, what plays in that very moment, and is it gone in a before and after? Nothing next to it has changed. Do that yourself, everywhere the sound can play. Never send Thomas clips to judge again what they already named.
 
 ## 3. The build itself
 
