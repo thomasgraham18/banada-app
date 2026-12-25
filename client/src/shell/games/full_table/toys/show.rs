@@ -1040,6 +1040,8 @@ mod tests {
                 heap.step(1.0 / 60.0);
             }
             assert!(heap.homing.is_empty(), "{w}x{h}");
+            // And none is left standing where the bets and cards come.
+            assert!(heap.piles.iter().all(|p| !heap.walls.in_the_way(p.at, heap.d)), "{w}x{h}: a pile stayed under the bet");
             heap.shift(&counts(5_000), tall, d);
             let now: Vec<_> = heap.piles.iter().map(|p| (p.chips[0], p.at)).collect();
             let kept = was.iter().filter(|p| now.contains(&(p.chips[0], p.at))).count();

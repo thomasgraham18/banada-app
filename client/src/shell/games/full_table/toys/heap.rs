@@ -82,6 +82,13 @@ impl Walls {
         self.on_felt(held, d, high)
     }
 
+    /// Does a neat pile with its foot at `at` cover what piles stand clear of?
+    pub fn in_the_way(&self, at: Pos2, d: f32) -> bool {
+        // A full pile reaches this far up from its foot.
+        let covers = Rect::from_min_max(at - vec2(d * 0.5, d * 1.3), at + vec2(d * 0.5, d * 0.4));
+        self.off.iter().any(|r| r.intersects(covers))
+    }
+
     /// Where what is held at `from` heads for, the pointer at `p`: under it
     /// wherever that is in your area, else along the arm it is already in.
     fn heading(&self, from: Pos2, p: Pos2, d: f32, high: f32) -> Pos2 {
@@ -328,9 +335,9 @@ impl Heap {
             Some((_, piles)) => self.piles = piles,
             None => {
                 let lift = self.lift();
-                let fits = |p: &Pile, walls: &Walls| walls.inside(p.at, d, p.chips.len().saturating_sub(1) as f32 * lift).distance(p.at) < 1.0;
+                let fits = |p: &Pile, walls: &Walls| walls.inside(p.at, d, p.chips.len().saturating_sub(1) as f32 * lift).distance(p.at) < 1.0 && !walls.in_the_way(p.at, d);
                 let (mut lie, mut go): (Vec<Pile>, Vec<Pile>) = std::mem::take(&mut self.piles).into_iter().partition(|p| fits(p, &self.walls));
-                let mut slots = self.slots(16);
+                let mut slots = self.slots(64);
                 go.sort_by(|a, b| a.at.x.total_cmp(&b.at.x));
                 for mut pile in go {
                     slots.retain(|&s| lie.iter().all(|p| p.at.distance(s) > d * 0.9));
@@ -670,12 +677,7 @@ impl Heap {
                     x += 2.0;
                     continue;
                 }
-                // A full pile reaches this far up from its foot.
-                let covers = Rect::from_min_max(
-                    pos2(x - d * 0.5, y - d * 1.3),
-                    pos2(x + d * 0.5, y + d * 0.4),
-                );
-                if self.walls.off.iter().any(|r| r.intersects(covers)) {
+                if self.walls.in_the_way(at, d) {
                     // Past what is in the way, not a whole pile further on.
                     x += if self.walls.close { 2.0 } else { apart };
                     continue;
