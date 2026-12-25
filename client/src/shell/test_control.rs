@@ -180,7 +180,7 @@ impl App {
             }
             "plinko" => {
                 let n = number(words.next(), 100_000)?;
-                self.games.plinko.test(first.unwrap_or_default(), n, &mut self.igloo).map(|()| json!(n))
+                self.games.plinko.test(first.unwrap_or_default(), n, &mut self.games.igloo).map(|()| json!(n))
             }
             "buddy" => {
                 let species = one_of(first, Species::ALL, |s| s.word().to_owned(), "species")?;

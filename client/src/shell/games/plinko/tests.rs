@@ -20,13 +20,13 @@ use crate::{
     shell::games::Desk,
 };
 
-const WINDOWS: [(f32, f32); 5] = [(960.0, 660.0), (1366.0, 768.0), (1720.0, 1300.0), (1920.0, 1080.0), (3440.0, 1440.0)];
+const WINDOWS: [(f32, f32); 6] = [(960.0, 660.0), (1280.0, 800.0), (1366.0, 768.0), (1720.0, 1300.0), (1920.0, 1080.0), (3440.0, 1440.0)];
 
 /// Every part of the page is in the window and on nothing else, at each size
 /// as it is and as a narrow upright window.
 #[test]
 fn nothing_overlaps_or_leaves_the_window() {
-    for (w, h) in WINDOWS.into_iter().chain([(760.0, 1270.0), (1100.0, 1270.0)]) {
+    for (w, h) in WINDOWS.into_iter().chain([(760.0, 1270.0), (1100.0, 1270.0), (1100.0, 900.0), (1280.0, 1024.0)]) {
         let lay = Layout::new(Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0)));
         let window = Rect::from_min_size(Pos2::ZERO, vec2(lay.w, lay.h)).expand(0.5);
         let mut parts: Vec<(String, Rect)> = Vec::new();
@@ -37,6 +37,9 @@ fn nothing_overlaps_or_leaves_the_window() {
         let keys = lay.keys(124.0);
         parts.extend([("line", keys.line), ("drop", keys.drop), ("auto", keys.auto), ("many", keys.many.all()), ("floor", keys.floor.all())].map(|(n, r)| (n.to_owned(), r)));
         parts.push(("arch".into(), lay.arch()));
+        for (name, side) in [("left lamp", -1.0), ("right lamp", 1.0)] {
+            parts.push((name.into(), Rect::from_center_size(pos2(lay.cx + side * lay.lamp(), lay.top + 7.0), vec2(40.0, 40.0))));
+        }
         // The blocks and slots, row by row: the board is a triangle, and the
         // chips and numbers stand in its corners.
         for r in 0..rules::ROWS {

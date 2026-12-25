@@ -74,7 +74,7 @@ impl Layout {
         let top = 216.0 + left * 0.42;
         let y0 = top + 86.0;
         let slots = y0 + dy * (ROWS - 1) as f32 + 40.0;
-        Layout { u, origin: area.min, w, h, cx: w / 2.0, half, top, y0, dy, slots, bottom: slots + 78.0, wide: w >= 1560.0, upright }
+        Layout { u, origin: area.min, w, h, cx: w / 2.0, half, top, y0, dy, slots, bottom: slots + 78.0, wide: w >= 1440.0, upright }
     }
 
     pub fn at(&self, x: f32, y: f32) -> Pos2 {
@@ -109,29 +109,36 @@ impl Layout {
         Rect::from_min_size(pos2(self.cx - 184.0, self.top - 192.0), vec2(368.0, 190.0))
     }
 
-    /// The five chips at the side: a column in a wide window, else two rows.
+    /// How far from the middle the two lamps hang on the rim.
+    pub fn lamp(&self) -> f32 {
+        self.half * 0.6
+    }
+
+    /// The middle of what stands at each side: in a narrow window between the
+    /// lamp and the rim, so that nothing is ever in a beam.
+    fn side(&self) -> f32 {
+        if self.wide { (self.half + 560.0) / 2.0 } else { (self.lamp() + 26.0 + self.half - 16.0) / 2.0 }
+    }
+
+    /// The five chips at the side: a column in a wide window, else in twos.
     pub fn chips(&self) -> [Pos2; 5] {
-        let side = if self.wide { (self.half + 560.0) / 2.0 } else { self.half - 188.0 };
-        let x = self.cx - side;
+        let x = self.cx - self.side();
         let step = CHIP + 16.0;
         if self.wide {
             let top = (self.top + self.bottom) / 2.0 - 242.0;
             std::array::from_fn(|i| pos2(x, top + CHIP / 2.0 + i as f32 * step))
         } else {
             let top = self.top + 34.0 + CHIP / 2.0;
-            std::array::from_fn(|i| {
-                let (row, col, of) = if i < 3 { (0, i, 3) } else { (1, i - 3, 2) };
-                pos2(x + (col as f32 - (of - 1) as f32 / 2.0) * step, top + row as f32 * step)
-            })
+            let across = (self.half - self.lamp() - 42.0 - CHIP).min(step);
+            std::array::from_fn(|i| pos2(x + [-0.5, 0.5, -0.5, 0.5, 0.0][i] * across, top + (i / 2) as f32 * step))
         }
     }
 
     /// Dropped, Best and Tonight: each a label over its number.
     pub fn stats(&self) -> [Rect; 3] {
-        let side = if self.wide { (self.half + 560.0) / 2.0 } else { self.half - 188.0 };
-        let x = self.cx + side;
+        let x = self.cx + self.side();
         let (top, gap, tall) = if self.wide { ((self.top + self.bottom) / 2.0 - 128.0, 34.0, 64.0) } else { (self.top + 30.0, 16.0, 56.0) };
-        std::array::from_fn(|i| Rect::from_min_size(pos2(x - 100.0, top + i as f32 * (tall + gap)), vec2(200.0, tall)))
+        std::array::from_fn(|i| Rect::from_min_size(pos2(x - 90.0, top + i as f32 * (tall + gap)), vec2(180.0, tall)))
     }
 
     /// `many`: how wide the typed number of chips at once is.
@@ -145,7 +152,7 @@ impl Layout {
             value: place(x + 42.0 + (wide - value) / 2.0, y + 22.0, value, 28.0),
             more: place(x + 50.0 + wide, y + 8.0, 34.0, 34.0),
         };
-        let (many_wide, floor_wide) = (many.max(66.0), 124.0);
+        let (many_wide, floor_wide) = (many.max(88.0), 124.0);
         let (many_all, floor_all) = (many_wide + 84.0, floor_wide + 84.0);
         let (left, right, y) = if self.upright { (-344.0, 344.0 - floor_all, 100.0) } else { (-370.0 - many_all, 370.0, 12.0) };
         Keys {
