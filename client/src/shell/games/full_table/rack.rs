@@ -668,7 +668,8 @@ pub(in crate::shell::games) fn slid_moves(ui: &egui::Ui, places: &Places, can: &
         .map(|(&m, to)| match s.old.iter().find(|o| o.0 == m) {
             // Only sideways: a key at another height is another table.
             Some((_, from)) if from.top() == to.top() && from.width() == to.width() => to.translate(vec2((from.left() - to.left()) * (1.0 - k), 0.0)),
-            _ if m == Move::Split && !s.old.is_empty() => Rect::from_center_size(to.center(), vec2(to.width() * k.max(0.35), to.height())),
+            // Split is not drawn till there is room for it between the two.
+            _ if m == Move::Split && !s.old.is_empty() => Rect::from_center_size(to.center(), vec2(if k < 0.55 { 0.0 } else { to.width() * k }, to.height())),
             _ => to,
         })
         .collect();
@@ -698,6 +699,10 @@ pub(in crate::shell::games) fn move_button(ui: &mut egui::Ui, places: &Places, r
     // S at once; Space only after a rest.
     let spaced = which == Move::Stand && space_stands(ui, enabled && ui.is_enabled());
     let typed = enabled && typed(ui, key);
+    // Not on the table yet: its key works already.
+    if rect.width() < 1.0 {
+        return typed;
+    }
     let pressed = framed(ui, places, rect, move_color(which), which.big(), lit, name, "", letter, enabled);
     if which == Move::Stand {
         second_key(ui, places, rect, "Space", move_color(which), enabled);
