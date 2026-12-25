@@ -8,6 +8,15 @@ const mix=(a,b,t)=>'#'+hx(a).map((v,i)=>Math.round(v+(hx(b)[i]-v)*t).toString(16
 const circle=(r,n=20)=>Array.from({length:n},(_,i)=>[Math.cos(i/n*2*Math.PI)*r,Math.sin(i/n*2*Math.PI)*r]);
 const spade=k=>[[0,.55],[.2,.32],[.42,.1],[.46,-.1],[.34,-.25],[.18,-.24],[.06,-.14],[.16,-.45],[-.16,-.45],[-.06,-.14],[-.18,-.24],[-.34,-.25],[-.46,-.1],[-.42,.1],[-.2,.32]].map(p=>p.map(v=>v*k));
 const heart=k=>[[0,-.45],[-.4,-.05],[-.45,.18],[-.34,.34],[-.18,.36],[0,.2],[.18,.36],[.34,.34],[.45,.18],[.4,-.05]].map(p=>p.map(v=>v*k));
+// a square on the side that looks right
+const side=(D,x,z,y,s,f)=>D.poly([[x,y-s,z+s],[x,y+s,z+s],[x,y+s,z-s],[x,y-s,z-s]],f);
+// a fish that swims up and to the right: snout, body, fin, tail
+const fish=(D,c,t,spots)=>{const b=D.big,f={f:[.95,.5,.72],glow:1};
+  D.box(.32,.68,.5-t*.7,.5+t*.7,-.12,.1,c,f);D.box(.26,.74,.5-t,.5+t,.1,.62,c,f);
+  D.box(.42,.58,.5+t,.66+t,.2,.5,c,f);D.box(.38,.62,.5-t*.5,.5+t*.5,.62,.84,c,f);D.box(.42,.58,.5-t*1.15,.5+t*1.15,.84,1.06,c,f);
+  const e=b?.095:.13;side(D,.74,.22,.5+t*.3,e,C.warm);side(D,.74,.2,.5+t*.3,e*.5,C.navy);
+  if(b&&spots)for(const [z,y] of [[.5,.62],[.42,.4],[.56,.36]])side(D,.74,z,y,.04,'#a02848');
+  if(b&&!spots)D.poly([[.74,.5-t*.5,.58],[.74,.5-t*.25,.58],[.74,.5-t*.25,.36],[.74,.5-t*.5,.36]],'#d8fff0');};
 const DRIP=[.3,.55,.3,.75,.5,.3];
 
 const DRAW={
@@ -59,6 +68,12 @@ const DRAW={
     if(b){D.shape(.5,.2,1,spade(.32),C.warm);D.stack(.24,h,.3,4,C.cyan);D.stack(.52,h,.22,6,C.gold);D.stack(.2,h,.62,2,C.coral);
       D.back(.54,h,.74,.27,.42);D.back(.84,h,.74,.27,.42);}
     else{D.back(.72,h,.3,.46,.74);D.stack(.3,h,.7,3,C.gold,.2,.18);}},
+  // an upright board: igloo blocks for pegs, a gold chip on its way down, the slots at its foot
+  plinko(D){const c=C.ice,b=D.big;D.box(-.06,1.06,0,.1,.42,.86,c,{f:[.6,.42,.26],glow:1});D.box(0,1,.1,1.3,.5,.66,c,{f:[.6,.16,.26],glow:1});
+    const n=b?5:3,S=b?[C.gold,C.violet,C.mint,C.violet,C.gold]:[C.gold,C.mint,C.gold];for(let i=0;i<n;i++)D.quad([(i+.1)/n,(i+.9)/n],[.14,b?.28:.34],.66,S[i]);
+    const p=b?.05:.085,peg=(u,v)=>D.box(u-p,u+p,v-p,v+p,.66,.66+p,C.snow,{f:[.98,.85,.5],fill:'#d4eeff',k:.5});
+    if(b){for(const u of [.14,.38,.62,.86])peg(u,.46);for(const u of [.26,.5,.74])peg(u,.7);for(const u of [.38,.62])peg(u,.94);D.box(.71,.93,1,1.22,.68,.76,C.gold,{lit:1});}
+    else{for(const u of [.22,.78])peg(u,.56);peg(.36,.98);D.box(.56,.88,.84,1.16,.68,.78,C.gold,{lit:1});}},
   // the stall: a counter, posts, and a stepped awning in stripes with snow on it
   market(D){const c=C.mint,b=D.big,w=C.amber;
     D.box(.06,.16,.0,.98,.06,.16,w,{f:[.6,.45,.3]});
@@ -75,6 +90,13 @@ const DRAW={
     q(.13,.03,.13,C.violet);q(.53,.03,.13,C.gold);q(.13,.03,.53,C.mint);q(.53,.03,.53,C.coral);if(b){q(.2,.32,.5,C.gold);q(.5,.32,.2,C.pink);}
     D.glass(.06,.94,0,.86,.06,.94,g);
     D.box(.0,1,.86,1.04,0,1,C.amber,{f:[.62,.45,.26],glow:1});D.box(.34,.66,1.04,1.18,.34,.66,C.amber,{f:[.7,.5,.3]});},
+  // the treats
+  sardine(D){fish(D,C.mint,.19,0)},
+  salmon(D){fish(D,'#ff7f8c',.32,1)},
+  jelly(D){const v=C.violet,g=C.mint,b=D.big,f={f:[.95,.8,.5],glow:1},l={f:[.9,.7,.45]};
+    for(const [x,z,c] of [[.12,.12,v],[.66,.12,g],[.12,.66,g],[.66,.66,v]]){D.box(x,x+.2,.18,.45,z,z+.2,c,l);D.box(x+.05,x+.25,0,.18,z+.05,z+.25,c,l);}
+    D.box(0,1,.45,1.02,0,1,v,f);D.box(.14,.86,1.02,1.2,.14,.86,v,f);
+    const e=b?.09:.12;for(const u of [.28,.72]){D.quad([u-e,u+e],[.74-e,.74+e],1,C.warm);D.quad([u-e*.1,u+e*.7],[.74-e*.5,.74+e*.3],1,C.navy);}},
   // ---- Settings and tools ----
   // a snow globe with corners
   look(D){const b=D.big,v=C.violet;D.box(0,1,0,.22,0,1,v,{f:[.6,.42,.24],glow:1});D.under(.08,.92,.22,.98,.08,.92);D.poly([[.08,.22,.08],[.92,.22,.08],[.92,.22,.92],[.08,.22,.92]],mix(C.navy,C.snow,.85));
@@ -126,7 +148,7 @@ const DRAW={
 const EMBLEM={
   cards:['..#..','.###.','#####','#.#.#','..#..'],dice:['##.##','##.##','.....','##.##','##.##'],chess:['#.#.#','#####','.###.','.###.','#####'],
   fleet:['..#..','..##.','..#..','#####','.###.'],draw:['...##','..###','.###.','###..','##...'],fourinarow:['....#','...#.','..#..','.#...','#....'],
-  board:['..#..','.###.','#####','.#.#.','.###.']};
+  board:['..#..','.###.','#####','.#.#.','.###.'],plinko:['..#..','.....','.#.#.','.....','#.#.#']};
 const METAL={gold:C.gold,silver:C.silver,bronze:C.bronze};
 for(const m in METAL)for(const g of ['cup',...Object.keys(EMBLEM)])DRAW[`trophy-${g}-${m}`]=D=>DRAW.trophy(D,METAL[m],g);
 

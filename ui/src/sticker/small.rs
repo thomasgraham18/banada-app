@@ -25,6 +25,10 @@ pub(super) fn small(what: Sticker) -> Option<&'static [u8]> {
         Sticker::IconWinutil => include_bytes!("../../../assets/places/icon-winutil.small.png"),
         Sticker::Igloo21 => include_bytes!("../../../assets/places/igloo-21.small.png"),
         Sticker::Igloo21Pot => include_bytes!("../../../assets/places/igloo-21-pot.small.png"),
+        Sticker::Jelly => include_bytes!("../../../assets/places/jelly.small.png"),
+        Sticker::Plinko => include_bytes!("../../../assets/places/plinko.small.png"),
+        Sticker::Salmon => include_bytes!("../../../assets/places/salmon.small.png"),
+        Sticker::Sardine => include_bytes!("../../../assets/places/sardine.small.png"),
         Sticker::SignFiles => include_bytes!("../../../assets/places/sign-files.small.png"),
         Sticker::SignMinecraft => include_bytes!("../../../assets/places/sign-minecraft.small.png"),
         Sticker::SignMods => include_bytes!("../../../assets/places/sign-mods.small.png"),
@@ -53,6 +57,9 @@ pub(super) fn small(what: Sticker) -> Option<&'static [u8]> {
         Sticker::TrophyFourinarowBronze => include_bytes!("../../../assets/places/trophy-fourinarow-bronze.small.png"),
         Sticker::TrophyFourinarowGold => include_bytes!("../../../assets/places/trophy-fourinarow-gold.small.png"),
         Sticker::TrophyFourinarowSilver => include_bytes!("../../../assets/places/trophy-fourinarow-silver.small.png"),
+        Sticker::TrophyPlinkoBronze => include_bytes!("../../../assets/places/trophy-plinko-bronze.small.png"),
+        Sticker::TrophyPlinkoGold => include_bytes!("../../../assets/places/trophy-plinko-gold.small.png"),
+        Sticker::TrophyPlinkoSilver => include_bytes!("../../../assets/places/trophy-plinko-silver.small.png"),
         _ => return None,
     })
 }
