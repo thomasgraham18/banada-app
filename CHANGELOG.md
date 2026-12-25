@@ -16,6 +16,7 @@ Semantic Versioning.
   switch in Settings still turns it all off.
 - **Big wins at the friends' table:** your own wins count up and burn there too, Mr. Walrus turns his card slowly when a lot of yours is riding, and rare hands you win with friends go in your book.
 - **A practice hand on the tour:** Mr. Walrus's first hand of Igloo 21 with you is on his own shells, and nothing of yours is on it.
+- **A blackjack's cards glow** gold at Igloo 21 while the chips burst.
 - **Background music:** the quiet Kevin MacLeod tracks now play around the whole of Banada, with a neon **Music** key at the top to pause them (remembered) and a switch under Settings > Sound. Igloo 21's own song and Polar Pulse take over on their pages, and it stops while anything else plays or the window isn't in front.
 
 ### Changed
@@ -41,6 +42,8 @@ Semantic Versioning.
 
 ### Fixed
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
+- The sharp crack in Igloo 21's room sound and in the campfire on Home is gone. The rest of the fire sounds as it did.
+- The chips that burst out on a blackjack at Igloo 21 fly every way now, not in two clumps.
 - A buddy's ribbon aura no longer ends in a straight edge beside its face.
 
 ## [0.130.0] - 2026-12-24

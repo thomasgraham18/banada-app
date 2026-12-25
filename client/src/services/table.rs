@@ -96,7 +96,7 @@ pub mod fake {
 
     /// The states there is a picture of.
     #[cfg(feature = "ui-testing")]
-    pub const STATES: [&str; 16] = ["empty", "seated", "betting", "asking", "picking", "ready", "split", "over", "bonus", "full", "off", "rich", "rich-betting", "win-huge", "win-flip", "win-rare"];
+    pub const STATES: [&str; 17] = ["empty", "seated", "betting", "asking", "picking", "ready", "split", "over", "bonus", "full", "off", "rich", "rich-betting", "win-huge", "win-flip", "win-rare", "win-blackjack"];
 
     /// What `Service::fake` asks.
     pub type Site = live::Site<Answer>;
@@ -204,8 +204,8 @@ pub mod fake {
             }
             // A big win, as his turn begins: nobody has bet on the next
             // round, so its clock isn't running.
-            "win-huge" | "win-flip" | "win-rare" => {
-                use Outcome::{Lose, Win};
+            "win-huge" | "win-flip" | "win-rare" | "win-blackjack" => {
+                use Outcome::{Blackjack, Lose, Win};
                 answer.over = true;
                 // His cards, and yours: each hand, whether doubled, and how
                 // it ended.
@@ -215,6 +215,7 @@ pub mod fake {
                     "win-huge" => (&[5, 12, 8], &[(&[4, 5, 21], true, Win), (&[20, 2, 22], true, Win), (&[6, 16, 37], true, Win)]),
                     // Six hundred riding, and he draws twice.
                     "win-flip" => (&[5, 2, 3, 17], &[(&[4, 18, 35], true, Win), (&[7, 34], false, Lose)]),
+                    "win-blackjack" => (&[9, 34], &[(&[13, 12], false, Blackjack)]),
                     // Three sevens against nineteen.
                     _ => (&[9, 34], &[(&[6, 19, 45], false, Win)]),
                 };
@@ -228,7 +229,11 @@ pub mod fake {
                     seats[i].past_bet = bet;
                     seats[i].gain = Some(i64::from(bet));
                 }
-                seats[2].gain = Some(mine.iter().map(|&(_, doubled, outcome)| if doubled { 400 } else { 200 } * if outcome == Lose { -1 } else { 1 }).sum());
+                seats[2].gain = Some(mine.iter().map(|&(_, doubled, outcome)| if doubled { 400 } else { 200 } * match outcome {
+                    Lose => -2,
+                    Blackjack => 3,
+                    _ => 2,
+                } / 2).sum());
             }
             "full" => {
                 seats = (0..SEATS).map(friend).collect();
