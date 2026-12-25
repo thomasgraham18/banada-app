@@ -5,11 +5,14 @@
 
 mod bricks;
 mod cards;
+pub use cards::practice::Practice;
 pub(in crate::shell) mod chess_screen;
 mod daily;
 mod fair;
 mod friends_table;
 mod full_table;
+pub(in crate::shell) use full_table::keys;
+pub(in crate::shell) use full_table::keys::{Key, Lit};
 #[cfg(all(debug_assertions, feature = "ui-testing"))]
 pub(super) use full_table::AURA;
 mod holdem;
@@ -26,6 +29,7 @@ pub mod room;
 mod row;
 mod village;
 
+use crate::shell::presence::Scene;
 use banada_ui::tip::Tip as _;
 use banada_core::shells::Shells;
 use std::time::Duration;
@@ -245,6 +249,21 @@ impl Games {
         again
     }
 
+    /// Where the player is on `page`, for Discord. A game that is held back
+    /// is never named.
+    pub(super) fn discord_scene(&self, page: Page) -> Scene {
+        match page {
+            Page::Igloo21 => self.cards.scene(),
+            Page::Holdem => self.holdem.scene(),
+            Page::Bricks => {
+                let bricks = &self.igloo.get().bricks;
+                Scene::Bricks { winter: bricks.night.max(1), laid: bricks.laid }
+            }
+            Page::GameNight => self.room.pot_round().map_or(Scene::App, |(round, rounds)| Scene::Pot { round, rounds }),
+            _ => Scene::App,
+        }
+    }
+
     /// Brick by Brick's haul that hasn't been looked at.
     pub fn haul(&self) -> Option<Shells> {
         self.bricks.haul()
@@ -257,6 +276,20 @@ impl Games {
     /// Igloo 21 as it is played alone with the Walrus, for his tour.
     pub fn solo_table(&mut self) {
         self.cards.solo();
+    }
+
+    /// The tour's rigged practice hand (`cards::practice`): laid out, where
+    /// it stands, and cleared away.
+    pub fn practise(&mut self) {
+        self.cards.practise();
+    }
+
+    pub fn practising(&self) -> Option<Practice> {
+        self.cards.practising()
+    }
+
+    pub fn practised(&mut self) {
+        self.cards.practised();
     }
 
     /// Home's line about the hands of the day.
@@ -314,7 +347,12 @@ impl Games {
             Page::Bricks => self.bricks.show(ui, &mut desk, friends),
             Page::Holdem => self.holdem.show(ui, &mut desk, friends),
             Page::Levels => self.levels.show(ui, &mut desk),
-            Page::GameNight => self.room.show(ui, &mut desk, friends),
+            Page::GameNight => {
+                // Igloo 21's row says the same of the hands of the day as Home does.
+                let today = self.cards.hands_line(ui.ctx(), desk.settings.get(), friends).map(|line| line.0);
+                self.room.today(today);
+                self.room.show(ui, &mut desk, friends)
+            }
             // The counters and the proofs to read, and nothing else of the igloo.
             Page::Fair => self.fair.show(ui, desk.settings.get(), desk.igloo.get(), desk.moves),
             _ => self.pulse.show(ui, &mut desk, friends, rides),
@@ -746,10 +784,10 @@ impl Spot<'_> {
 fn picture_size(page: Page, narrow: bool) -> (f32, f32) {
     let wide_of = |what: Sticker, tall: f32| (tall, (what.size().x / what.size().y * tall).min(64.0));
     match page {
-        Page::Bricks => wide_of(Sticker::BrickStack, if narrow { 42.0 } else { 52.0 }),
-        Page::Pantry => wide_of(Sticker::TreatJarFull, if narrow { 42.0 } else { 52.0 }),
-        Page::GameNight => wide_of(Sticker::Igloo21, if narrow { 42.0 } else { 52.0 }),
-        _ => wide_of(Sticker::MarketStall, if narrow { 42.0 } else { 52.0 }),
+        Page::Bricks => wide_of(Sticker::IconBricks, if narrow { 42.0 } else { 52.0 }),
+        Page::Pantry => wide_of(Sticker::IconPantry, if narrow { 42.0 } else { 52.0 }),
+        Page::GameNight => wide_of(Sticker::IconGames, if narrow { 42.0 } else { 52.0 }),
+        _ => wide_of(Sticker::IconMarket, if narrow { 42.0 } else { 52.0 }),
     }
 }
 
@@ -835,9 +873,9 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
         let painter = ui.painter();
         let tint = Color32::WHITE.gamma_multiply(alpha);
         match page {
-            Page::Bricks => kit::sticker::paint_in(painter, kit::sticker::fitted(art, Sticker::BrickStack, 0.5), Sticker::BrickStack, sprite::Pose { alpha, ..Default::default() }),
+            Page::Bricks => kit::sticker::paint_in(painter, kit::sticker::fitted(art, Sticker::IconBricks, 0.5), Sticker::IconBricks, sprite::Pose { alpha, ..Default::default() }),
             Page::Pantry => pictures::pantry(painter, art, tint),
-            Page::GameNight => kit::sticker::paint_in(painter, kit::sticker::fitted(art, Sticker::Igloo21, 0.5), Sticker::Igloo21, sprite::Pose { alpha, ..Default::default() }),
+            Page::GameNight => kit::sticker::paint_in(painter, kit::sticker::fitted(art, Sticker::IconGames, 0.5), Sticker::IconGames, sprite::Pose { alpha, ..Default::default() }),
             _ => pictures::market(painter, art, tint),
         }
         if let Some(words) = &spot.words {
@@ -995,6 +1033,60 @@ mod tests {
 
     use super::*;
     use crate::games::market;
+
+    /// The tour's pointed-at button is whole on the screen: not under Mr.
+    /// Walrus's strip, in a window opened at that size or shrunk to it.
+    #[test]
+    fn what_the_tour_points_at_can_be_seen() {
+        use crate::shell::{signpost, tour};
+        use eframe::egui::{self, pos2, vec2, Rect, Vec2};
+        let sizes = [vec2(960.0, 660.0), vec2(1280.0, 800.0), vec2(1366.0, 768.0), vec2(1720.0, 1300.0), vec2(1920.0, 1080.0), vec2(3440.0, 1440.0)];
+        let mut wrong = Vec::new();
+        for (step, page, key) in [(tour::Step::Treat, Page::Pantry, tour::FEED), (tour::Step::Bricks, Page::Bricks, tour::CARD), (tour::Step::Bricks, Page::Bricks, tour::CUBE), (tour::Step::Cards, Page::Igloo21, tour::CARDS)] {
+            for size in sizes {
+                for first in [size, vec2(1720.0, 1300.0)] {
+                    let ctx = egui::Context::default();
+                    banada_ui::setup(&ctx);
+                    ctx.all_styles_mut(|s| s.animation_time = 0.0);
+                    banada_ui::sprite::draw_no_pictures(&ctx);
+                    let mut settings = settings();
+                    let mut notes = Notifications::default();
+                    let mut games = Games::new(None, &mut settings);
+                    games.igloo.update(|s| s.sardines = 1);
+                    if step == tour::Step::Cards {
+                        games.practise();
+                    }
+                    let state = tour::begin(step, games.igloo.get());
+                    let mut bar = tour::TourUi::default();
+                    let mut time = 0.0;
+                    let mut frame = |window: Vec2| {
+                        time += 0.5;
+                        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), window)), time: Some(time), predicted_dt: 0.5, ..Default::default() };
+                        let mut out = ctx.run_ui(input, |ui| {
+                            egui::Panel::top("title").exact_size(banada_ui::TITLE_BAR_HEIGHT).frame(egui::Frame::new()).show(ui, |_| {});
+                            egui::Panel::left("nav").exact_size(signpost::width(window)).resizable(false).frame(egui::Frame::new()).show(ui, |_| {});
+                            let practice = games.practising();
+                            banada_ui::guide::want(ui.ctx(), tour::practice_targets(practice).unwrap_or_else(|| tour::targets(step, false)), false);
+                            let scene = tour::Scene { tour: state, done: false, practice, page, name: "Biscuit", owner: "Sam", paid_before: false, laid: 0, moves: false };
+                            bar.bar(ui, &scene);
+                            games.show(page, ui, &mut settings, &[], &[], &mut notes, false);
+                        });
+                        out.textures_delta.clear();
+                    };
+                    for window in [first, size] {
+                        for _ in 0..8 {
+                            frame(window);
+                        }
+                    }
+                    match banada_ui::guide::last(&ctx, key) {
+                        Some((at, clip)) if clip.expand(1.0).contains_rect(at) => {}
+                        found => wrong.push(format!("{key} at {size:?}, opened at {first:?}: {found:?}")),
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
 
     pub(crate) fn settings() -> SettingsStore {
         let (mut store, _) = SettingsStore::open(None);

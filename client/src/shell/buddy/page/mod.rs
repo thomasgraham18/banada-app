@@ -16,7 +16,7 @@ mod today;
 mod walk;
 mod won;
 
-use banada_core::{buddy::Friend, village::Decor};
+use banada_core::buddy::Friend;
 use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed},
@@ -70,6 +70,8 @@ struct Me<'a> {
     opened: Opened,
     igloo: &'a IglooSave,
     friends: &'a Friends,
+    /// Who runs the igloo: the buddy names them when it talks.
+    owner: &'a str,
 }
 
 impl Me<'_> {
@@ -85,25 +87,24 @@ impl BuddyUi {
         self.tab = tab;
     }
 
-    /// The page was left: a name not yet chosen is forgotten.
+    /// The page was left: what was open on it closes.
     pub fn left_page(&mut self) {
         self.all_guests = false;
         self.tab = Tab::Today;
-        self.rename = None;
         self.thaw = None;
         (self.story, self.about) = Default::default();
         self.buying_skin = false;
     }
 
     /// `you`: the player as friends get them (`lineup::you`).
-    pub fn page(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &Friends, igloo: &IglooSave, shelf: Shelf, you: Option<You>) -> Option<Nav> {
+    pub fn page(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &Friends, igloo: &IglooSave, shelf: Shelf, you: Option<You>, owner: &str) -> Option<Nav> {
         let mut nav = None;
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
             fit::bar_in_margin(ui);
             kit::page_scroll(ui, |ui| {
                 let sheet = Fit::page(ui);
                 sheet.walls(ui);
-                let me = Me { save: settings.get().buddy.clone(), dressed: of(settings.get()), opened: Opened::of(&settings.get().buddy), igloo, friends };
+                let me = Me { save: settings.get().buddy.clone(), dressed: of(settings.get()), opened: Opened::of(&settings.get().buddy), igloo, friends, owner };
                 let width = sheet.size.x;
                 let who = games::Who::of(settings.get());
                 let purse = games::Purse { save: igloo, change: None };
@@ -186,11 +187,6 @@ fn alone(painter: &egui::Painter, d: &Dressed, foot: egui::Pos2, size: f32, pose
 fn in_words(n: u32) -> String {
     const WORDS: [&str; 11] = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
     WORDS.get(n as usize).map_or_else(|| n.to_string(), |w| (*w).to_owned())
-}
-
-/// What is out at the player's own spot.
-fn own_spot(igloo: &IglooSave) -> Vec<Decor> {
-    igloo.village.spot()
 }
 
 /// "22 Dec 2026", from "2026-12-22".

@@ -5,7 +5,7 @@ use eframe::egui::Color32;
 
 use super::{
     worker::{self, GameView},
-    Action, Row, Tab,
+    Action, Row,
 };
 
 // ---------------------------------------------------------------- Helpers ---
@@ -15,10 +15,9 @@ pub(super) use banada_ui::{human_size, plural};
 pub(super) struct Group {
     pub(super) id: String,
     pub(super) name: String,
-    pub(super) count: usize,
 }
 
-/// The games on the left, in server order, that match the filter.
+/// The games on the wall, in server order, that match the filter.
 pub(super) fn groups(rows: &[Row], filter: &str) -> Vec<Group> {
     let needle = filter.trim().to_lowercase();
     let mut out: Vec<Group> = Vec::new();
@@ -31,13 +30,8 @@ pub(super) fn groups(rows: &[Row], filter: &str) -> Vec<Group> {
         if !matches {
             continue;
         }
-        match out.iter_mut().find(|g| g.id == e.game_id()) {
-            Some(g) => g.count += 1,
-            None => out.push(Group {
-                id: e.game_id().to_owned(),
-                name: e.game_name().to_owned(),
-                count: 1,
-            }),
+        if !out.iter().any(|g| g.id == e.game_id()) {
+            out.push(Group { id: e.game_id().to_owned(), name: e.game_name().to_owned() });
         }
     }
     out
@@ -108,16 +102,11 @@ pub(super) fn has_update(row: &Row) -> bool {
     matches!(status_of(&row.view), Status::UpdateAvailable { .. })
 }
 
-/// The packs on the shelves for the selected game (tab and filter applied).
-pub(super) fn visible_packs<'a>(rows: &'a [Row], game: &str, tab: Tab, filter: &str) -> Vec<&'a Row> {
+/// The packs on a game's shelf (the filter applied).
+pub(super) fn visible_packs<'a>(rows: &'a [Row], game: &str, filter: &str) -> Vec<&'a Row> {
     let needle = filter.trim().to_lowercase();
     rows.iter()
         .filter(|r| r.view.entry.game_id() == game)
-        .filter(|r| match tab {
-            Tab::All => true,
-            Tab::Installed => is_installed(r),
-            Tab::Updates => has_update(r),
-        })
         .filter(|r| {
             needle.is_empty()
                 || r.view.entry.id.to_lowercase().contains(&needle)
@@ -125,6 +114,11 @@ pub(super) fn visible_packs<'a>(rows: &'a [Row], game: &str, tab: Tab, filter: &
                 || r.view.entry.game_name().to_lowercase().contains(&needle)
         })
         .collect()
+}
+
+/// Every pack on the wall, shelf by shelf.
+pub(super) fn shelved<'a>(rows: &'a [Row], filter: &str) -> Vec<&'a Row> {
+    groups(rows, filter).iter().flat_map(|g| visible_packs(rows, &g.id, filter)).collect()
 }
 
 /// The game folder any pack of `game` knows about, if one does.

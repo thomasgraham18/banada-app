@@ -214,14 +214,14 @@ fn verdict(ui: &mut Ui, size: Size, check: &mut PcCheck, face: Option<(Dressed, 
     }
 }
 
-/// The spyglass, the buddy and (when something is up) the goggles, side by
+/// The spyglass, the buddy and (when something is up) the switches, side by
 /// side on one floor.
 fn pictures(ui: &mut Ui, size: Size, face: Option<(Dressed, bool)>, bad: bool) {
     let high = size.px(if size.narrow() { 140.0 } else { 250.0 });
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), high), Sense::hover());
-    let gap = size.px(4.0);
+    let gap = size.px(26.0);
     let small = |what: Sticker| what.size() * (0.42 * high / what.size().y);
-    let (glass, goggles) = (small(Sticker::Spyglass), bad.then(|| small(Sticker::HatGoggles)));
+    let (glass, goggles) = (small(Sticker::IconCheck), bad.then(|| small(Sticker::IconWinutil)));
     let side = face.map_or(0.0, |_| 0.8 * high);
     let all = glass.x + goggles.map_or(0.0, |g| g.x + gap) + if side > 0.0 { side + gap } else { 0.0 };
     // All smaller together where they don't fit side by side.
@@ -230,7 +230,7 @@ fn pictures(ui: &mut Ui, size: Size, face: Option<(Dressed, bool)>, bad: bool) {
     let mut x = rect.center().x - all / 2.0;
     let on_floor = |x: f32, s: Vec2| Rect::from_min_size(pos2(x, rect.bottom() - s.y), s);
     let painter = ui.painter();
-    sticker::paint_in(painter, on_floor(x, glass), Sticker::Spyglass, Default::default());
+    sticker::paint_in(painter, on_floor(x, glass), Sticker::IconCheck, Default::default());
     x += glass.x + gap;
     if let Some((dressed, moves)) = face {
         let time = buddy::alive(ui, &dressed, moves);
@@ -240,14 +240,14 @@ fn pictures(ui: &mut Ui, size: Size, face: Option<(Dressed, bool)>, bad: bool) {
         x += side + gap;
     }
     if let Some(goggles) = goggles {
-        sticker::paint_in(painter, on_floor(x, goggles), Sticker::HatGoggles, Default::default());
+        sticker::paint_in(painter, on_floor(x, goggles), Sticker::IconWinutil, Default::default());
     }
 }
 
 /// "Worth a look" and "All fine". True when a button asks for Disk space.
 fn findings(ui: &mut Ui, size: Size, check: &PcCheck) -> bool {
     if check.found.is_empty() || check.checking.is_some() {
-        pieces::nothing(ui, size, Sticker::IceBlock2, "Reading your PC", "Windows, drivers, drives, memory, heat and crashes.");
+        pieces::nothing(ui, size, Sticker::IconPc, "Reading your PC", "Windows, drivers, drives, memory, heat and crashes.");
         return false;
     }
     let (worth, fine): (Vec<&Finding>, Vec<&Finding>) = check.found.iter().partition(|f| f.level > Level::Fine);

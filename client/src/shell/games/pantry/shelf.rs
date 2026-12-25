@@ -110,7 +110,9 @@ impl Pantry {
         let more = fit.two_lines(&painter, left, top + 42.0, Align::Min, text, 23.0, kit::pal::text_body(), wide, about(treat));
 
         // Level with each other where the words allow.
-        let buttons = top + 42.0 + more.max(if small { 60.0 } else { 30.0 }) + 34.0;
+        // Room over the keys while the tour points at Feed.
+        let pointed = if kit::guide::wanted(ui.ctx(), crate::shell::tour::FEED) { kit::guide::ROOM / fit.k } else { 0.0 };
+        let buttons = top + 42.0 + more.max(if small { 60.0 } else { 30.0 }) + 34.0 + pointed;
         let mut own = ui.new_child(egui::UiBuilder::new().id_salt(treat.label()).max_rect(ui.max_rect()));
         let tall = 58.0;
         let price = treat.price();
@@ -121,7 +123,7 @@ impl Pantry {
         feed.enabled = have > 0 && ready;
         let rect = fit.rect(left, buttons, feed_wide, tall);
         if feed.enabled {
-            kit::guide::mark(ui, crate::shell::tour::FEED, rect, kit::guide::Side::Below);
+            kit::guide::mark(ui, crate::shell::tour::FEED, rect, kit::guide::Side::Above);
         }
         if fit.button(&mut own, rect, &feed).clicked() {
             self.feed(ui, treat, art.center(), desk);

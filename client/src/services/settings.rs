@@ -220,6 +220,9 @@ pub struct BuddySave {
     /// He has paid for the tour: once for each buddy.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub toured: bool,
+    /// Mr. Walrus's rigged practice hand has been laid out: never twice.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub practised: bool,
     /// The tour's free treat was handed over.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub tour_treat: bool,
@@ -772,6 +775,7 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         told_open: read(take("told_open")),
         tour: read(take("tour")),
         toured: read(take("toured")),
+        practised: read(take("practised")),
         tour_treat: read(take("tour_treat")),
     }
 }
