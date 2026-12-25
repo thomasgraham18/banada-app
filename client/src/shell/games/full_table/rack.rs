@@ -33,7 +33,8 @@ pub(in crate::shell::games) fn keys_off(ctx: &egui::Context, off: bool) {
 pub(in crate::shell::games) fn typed(ui: &egui::Ui, key: Letter) -> bool {
     let off = ui.ctx().data(|d| d.get_temp::<bool>(Id::unique("full-table-keys-off"))).unwrap_or(false);
     // Space on a button the keyboard is on presses that button.
-    if off || !ui.is_enabled() || key == Letter::Space && ui.memory(|m| m.focused().is_some()) {
+    // Nor under the player card.
+    if off || crate::shell::buddy::lineup::asked_card(ui.ctx()).is_some() || !ui.is_enabled() || key == Letter::Space && ui.memory(|m| m.focused().is_some()) {
         return false;
     }
     ui.input_mut(|i| {

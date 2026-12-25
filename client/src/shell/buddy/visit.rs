@@ -186,8 +186,13 @@ pub fn paint(ui: &mut egui::Ui, guest: &Guest, crown: bool, host: &Dressed, mood
     ui.painter().rect_filled(pill, 10.0, kit::look().surface.gamma_multiply(0.85));
     ui.painter().galley(pill.min + egui::vec2(8.0, 3.0), said, kit::pal::text());
     let hit = Rect::from_min_max(pos2(x - size * 0.45, ground.y - size * 0.9), pos2(x + size * 0.45, ground.y));
-    ui.interact(hit, ui.scope_id().with("visitor"), Sense::hover()).tip_ui(|ui| {
-        ui.label(egui::RichText::new(words).font(kit::text_strong(14.0)).color(kit::pal::warm_white()));
+    let response = ui.interact(hit, ui.scope_id().with("visitor"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words));
+    if response.clicked() {
+        super::lineup::ask_card(ui.ctx(), &guest.from);
+    }
+    response.tip_ui(|ui| {
+        ui.label(egui::RichText::new(&words).font(kit::text_strong(14.0)).color(kit::pal::warm_white()));
         ui.label(egui::RichText::new(format!("Visiting for about {} more", kit::plural(guest.minutes_left as usize, "minute"))).color(kit::pal::muted()));
     });
     let Some((label, can)) = wave.button() else { return false };

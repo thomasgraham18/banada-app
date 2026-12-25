@@ -7,6 +7,11 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **One player card everywhere:** click your buddy on Home and you get the same card as for a friend, with Pet, Shh,
+  Change name, Hats, How we met and All about under it. The old pop-up is gone.
+- The card also opens from the boards, a friend's buddy visiting you, the friends' tables and Game Night.
+
 ## [0.120.0] - 2026-12-24
 
 <!-- release: big -->
