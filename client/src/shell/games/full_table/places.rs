@@ -911,6 +911,11 @@ impl Places {
         if !self.shoeless && lifted.intersects(shoe) {
             lifted.min.x = shoe.right() + 4.0;
         }
+        // A little short of room up there, it is a little lower itself.
+        let short = self.yb - 2.0 - lifted.top();
+        if (0.0..own.height() * 0.08).contains(&short) {
+            lifted.min.y += short;
+        }
         // The wider of the two: its words shrink with it.
         let fits = |area: &Rect| area.width() >= 125.0 && area.top() >= self.yb - 2.0 && met(*area).is_empty();
         [beside, lifted].into_iter().filter(fits).reduce(|a, b| if b.width() > a.width() { b } else { a })
