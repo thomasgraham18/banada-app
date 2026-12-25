@@ -28,6 +28,8 @@ const LEAST_SIGN: f32 = 28.0;
 const LEAST_GAP: f32 = 4.0;
 /// A buddy smaller than this is left out.
 const LEAST_BUDDY: f32 = 60.0;
+/// Narrower than this, Request help is only its word.
+const PICTURED: f32 = 225.0;
 /// How far a sign's point reaches, as a share of its height.
 const POINT: f32 = 0.4;
 /// Seconds it takes to fold or unfold.
@@ -69,8 +71,8 @@ sizes! {
     foot: [47.0, 78.0, 94.0],
     snow_up: [38.0, 60.0, 76.0],
     snow: [30.0, 50.0, 56.0],
-    quiet: [34.0, 34.0, 42.0],
-    quiet_up: [3.0, 8.0, 8.0],
+    quiet: [32.0, 38.0, 42.0],
+    quiet_up: [4.0, 9.0, 10.0],
 }
 
 impl Sizes {
@@ -186,11 +188,11 @@ fn lay(area: Rect, window: Vec2, apart: &[bool], buddy: bool, folded: bool) -> P
     let quiet = std::array::from_fn(|i| {
         let i = i as f32;
         if folded {
-            return Rect::from_min_size(pos2(area.left(), area.bottom() - quiet_high + i * size.y), size);
+            return Rect::from_min_size(pos2(area.left(), area.bottom() - quiet_high + i * size.y), size).shrink2(vec2((size.x - size.y) / 2.0 + 2.0, 2.0));
         }
-        // Request help has its word beside it, the others are pictures only.
-        let word = s.quiet * 1.15;
-        let gap = ((area.width() - 4.0 * size.x - word) / 5.0).clamp(0.0, 10.0);
+        // Request help has its word, and its picture too where there is room.
+        let word = s.quiet * if area.width() < PICTURED { 0.6 } else { 1.25 };
+        let gap = ((area.width() - 4.0 * size.x - word) / 5.0).clamp(0.0, 12.0);
         let from = area.center().x - (4.0 * size.x + word + 3.0 * gap) / 2.0;
         let after = if i > 1.0 { word } else { 0.0 };
         let wide = if i == 1.0 { size.x + word } else { size.x };
@@ -446,11 +448,11 @@ impl App {
     /// The places, from the top. One that this PC doesn't have has no sign.
     pub(super) fn signs(&self) -> Vec<Sign> {
         let sign = |what, label: &str, page, color| Sign { art: Art::Sticker(what), label: label.to_owned(), page, color, count: 0, apart: false };
-        let mut signs = vec![sign(Sticker::IglooAwake, "Home", Page::Home, kit::pal::cyan())];
+        let mut signs = vec![sign(Sticker::IconHome, "Home", Page::Home, kit::pal::cyan())];
         if buddy::has_buddy(self.settings.get()) {
             let name = &self.settings.get().buddy.name;
-            signs.push(Sign { art: Art::Head, ..sign(Sticker::IglooAwake, name, Page::Buddy, kit::pal::mint()) });
-            signs.push(sign(Sticker::Igloo21, "Games", Page::GameNight, kit::pal::cards()));
+            signs.push(Sign { art: Art::Head, ..sign(Sticker::IconHome, name, Page::Buddy, kit::pal::mint()) });
+            signs.push(sign(Sticker::IconGames, "Games", Page::GameNight, kit::pal::cards()));
         }
         for (id, label, what, color, apart) in [
             ("minecraft", "Minecraft", Sticker::SignMinecraft, kit::pal::mint(), true),
@@ -565,8 +567,8 @@ impl App {
         let update = self.updates.available().is_some();
         let [activity, help, settings, fold] = post.quiet;
 
-        let bell = quiet_icon(ui, activity, Icon::Bell, "Activity", here == Under::Activity);
-        let corner = bell.rect.center() + vec2(9.0, -9.0);
+        let bell = quiet_icon(ui, activity, Icon::Bell, kit::pal::amber(), "Activity", here == Under::Activity);
+        let corner = top_corner(bell.rect);
         if unread > 0 {
             badge(ui.painter(), corner, unread);
         } else if busy {
@@ -577,20 +579,20 @@ impl App {
         }
 
         let owner = self.owner();
-        let response = quiet_icon(ui, help, Icon::Lifebuoy, "Request help", false);
+        let response = quiet_icon(ui, help, Icon::Lifebuoy, kit::pal::coral(), "Request help", false);
         self.help.popup_from(&response, &owner, egui::RectAlign::TOP_START);
         kit::guide::mark(ui, tour::HELP, help, kit::guide::Side::Above);
 
-        let response = quiet_icon(ui, settings, Icon::Sliders, "Settings", here == Under::Settings);
+        let response = quiet_icon(ui, settings, Icon::Sliders, kit::pal::violet(), "Settings", here == Under::Settings);
         if update {
-            dot(ui.painter(), response.rect.center() + vec2(9.0, -9.0));
+            dot(ui.painter(), top_corner(response.rect));
         }
         if response.clicked() {
             nav = Some(Nav::Go(Page::Settings));
         }
 
         let hint = if post.folded { "Unfold the sidebar (Ctrl+B)" } else { "Fold the sidebar (Ctrl+B)" };
-        if quiet_icon(ui, fold, Icon::Sidebar, hint, false).clicked() {
+        if quiet_icon(ui, fold, Icon::Sidebar, kit::pal::cyan(), hint, false).clicked() {
             self.fold_signpost(ui.ctx());
         }
         nav
@@ -602,25 +604,47 @@ fn dot(painter: &Painter, at: Pos2) {
     painter.circle_filled(at, 3.0, kit::accent());
 }
 
-/// `name` is what it is called and what its tip says. A wide `rect` has room
-/// for a word as well, which only Request help has.
-fn quiet_icon(ui: &mut egui::Ui, rect: Rect, icon: Icon, name: &str, chosen: bool) -> egui::Response {
+/// Where a small button's count or dot sits.
+fn top_corner(rect: Rect) -> Pos2 {
+    rect.right_top() + vec2(-3.0, 2.0)
+}
+
+/// A small button: a thin square outline that takes `own` colour under the
+/// pointer and on its page, as the start screen's buttons do. `name` is what it
+/// is called and what its tip says. A wide one has room for a word as well,
+/// which only Request help has.
+fn quiet_icon(ui: &mut egui::Ui, rect: Rect, icon: Icon, own: Color32, name: &str, chosen: bool) -> egui::Response {
     let response = ui.interact(rect, ui.scope_id().with(name), Sense::click());
-    let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.12);
-    let color = if chosen { kit::accent() } else { kit::pal::text_body().lerp_to_gamma(kit::pal::text(), hover) };
-    // Room for a word: the picture stands at its left.
-    let worded = rect.width() > rect.height() * 1.5;
-    let middle = if worded { pos2(rect.left() + rect.height() * 0.5, rect.center().y) } else { rect.center() };
-    let at = Rect::from_center_size(middle, Vec2::splat((rect.height() * 0.62).min(26.0)));
-    if worded {
-        ui.painter().text(pos2(rect.left() + rect.height() * 0.92, rect.center().y), egui::Align2::LEFT_CENTER, "Help", kit::text_strong((rect.height() * 0.44).min(17.0)), color);
-    }
+    let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered() || chosen, 0.12);
+    let color = kit::pal::text_body().lerp_to_gamma(own, hover);
+    let look = kit::look();
+    let high = rect.height();
+    let round = high * 0.26;
+    let painter = ui.painter();
     if chosen {
-        paint::glow(ui.painter(), rect.center(), rect.height() * 0.6, kit::accent().gamma_multiply(0.3));
+        for (out, alpha) in [(4.0, 0.06), (2.5, 0.12)] {
+            painter.rect_stroke(rect.expand(out * 0.5), round + out * 0.5, Stroke::new(out, own.gamma_multiply(alpha * look.glow)), StrokeKind::Middle);
+        }
     }
-    paint::icon(ui.painter(), at, icon, color);
+    painter.rect_filled(rect, round, look.ground.gamma_multiply(0.72));
+    painter.rect_stroke(rect, round, Stroke::new(if chosen { 2.0 } else { 1.0 }, look.line.lerp_to_gamma(own, hover)), StrokeKind::Inside);
+    let picture = Vec2::splat((high * 0.56).min(24.0));
+    if rect.width() > high * 1.3 {
+        let font = kit::mono_bold((high * 0.38).clamp(12.0, 16.0));
+        let words = painter.layout_job(kit::spaced_job("HELP", font, color, 0.05));
+        // The picture and the word together in the middle.
+        let shown = rect.width() > high * 2.0;
+        let before = if shown { picture.x + 7.0 } else { 0.0 };
+        let left = rect.center().x - (before + words.size().x) / 2.0;
+        if shown {
+            paint::icon(painter, Rect::from_min_size(pos2(left, rect.center().y - picture.y / 2.0), picture), icon, color);
+        }
+        painter.galley(pos2(left + before, rect.center().y - words.size().y / 2.0), words, color);
+    } else {
+        paint::icon(painter, Rect::from_center_size(rect.center(), picture), icon, color);
+    }
     if response.has_focus() {
-        ui.painter().rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, kit::accent()), StrokeKind::Inside);
+        painter.rect_stroke(rect, round, Stroke::new(1.0, kit::accent()), StrokeKind::Inside);
     }
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, name));
     to_the_right(response, name).on_hover_cursor(CursorIcon::PointingHand)

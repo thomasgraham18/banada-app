@@ -14,7 +14,7 @@ use crate::{
     shell::buddy,
 };
 
-const PAGES: [(&str, Sticker); 2] = [("Downloads", Sticker::PlaceDepot), ("Send files", Sticker::Sled)];
+const PAGES: [(&str, Sticker); 2] = [("Downloads", Sticker::IconDownloads), ("Send files", Sticker::IconSend)];
 const IDS: [&str; 2] = ["downloads", "send"];
 
 fn wanted() -> Id {
