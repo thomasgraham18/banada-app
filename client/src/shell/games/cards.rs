@@ -533,9 +533,10 @@ impl Cards {
             // The daily hands keep no book.
             book: (mode != Mode::Today).then(|| rare::have(&shown)),
         };
-        // Solo's table draws its own room.
+        // The full tables draw their own room, and the row goes over them: a
+        // wall drawn now would lie across their felt.
         let pressed = match mode {
-            Mode::Solo => tabletop::top_row_bare(ui, stage, &row, desk.moves),
+            Mode::Solo | Mode::Friends => tabletop::top_row_bare(ui, stage, &row, desk.moves),
             Mode::Today if self.daily.on_ice(desk.settings.get()) => tabletop::top_row_bare(ui, stage, &row, desk.moves),
             _ => tabletop::top_row(ui, stage, &row, desk.moves),
         };
