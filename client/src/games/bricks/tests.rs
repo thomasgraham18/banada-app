@@ -307,25 +307,76 @@ fn a_day_of_work_at_the_top_does_not_overflow() {
 #[test]
 fn away_is_capped_and_a_day_holds_only_a_day() {
     let mut s = with_crew(Crew::Snowman, 1);
-    let away = back(&mut s, NOW + 30 * HOUR).unwrap();
-    assert_eq!((away.seconds, away.gain.made), (12 * HOUR, sh(6 * 60 * 12)));
-    assert!(away.gain.bonus >= sh(u64::from(economy::BRICKS_DAY)));
-    // Looking often loses nothing.
     let mut now = NOW + 30 * HOUR;
-    for _ in 0..10 {
+    let away = back(&mut s, now).unwrap();
+    assert_eq!((away.seconds, away.gain.made), (24 * HOUR, sh(6 * 60 * 24)));
+    assert!(away.gain.bonus >= sh(u64::from(economy::BRICKS_DAY)));
+    // Looking often loses nothing, after a whole day away too.
+    for _ in 0..23 {
         now += HOUR;
         assert_eq!(back(&mut s, now).unwrap().seconds, HOUR);
     }
-    s.bricks.long_nights = 9;
-    assert_eq!(away_cap(&s.bricks), 16 * HOUR);
+    // No real day holds more than that: 47 hours are paid, one is left.
     now += 20 * HOUR;
-    // 22 hours are paid: 2 are left of the day, then nothing.
-    assert_eq!(back(&mut s, now).unwrap().seconds, 2 * HOUR);
+    assert_eq!(back(&mut s, now).unwrap().seconds, HOUR);
     now += HOUR;
     assert_eq!(back(&mut s, now), None);
-    // The next day pays again.
+    // The next day pays again, and Long nights make the longest gap longer.
     economy::opened(&mut s, 2);
     assert_eq!(back(&mut s, now + 600).unwrap().gain.made, sh(60));
+    s.bricks.long_nights = 9;
+    assert_eq!(away_cap(&s.bricks), 28 * HOUR);
+    assert_eq!(back(&mut s, now + 40 * HOUR).unwrap().seconds, 28 * HOUR);
+}
+
+#[test]
+fn a_day_away_is_paid_whole_every_day() {
+    // At six each evening, and once more at eleven: every hour is paid.
+    let mut s = with_crew(Crew::Snowman, 1);
+    for day in 1..60u32 {
+        let six = NOW + u64::from(day) * 24 * HOUR;
+        economy::opened(&mut s, day + 1);
+        assert_eq!(back(&mut s, six).unwrap().seconds, if day == 1 { 24 } else { 19 } * HOUR, "day {day}");
+        assert_eq!(back(&mut s, six + 5 * HOUR).unwrap().seconds, 5 * HOUR, "day {day}");
+    }
+}
+
+#[test]
+fn turning_the_clock_back_and_forward_never_pays_over_a_day() {
+    let mut s = with_crew(Crew::Snowman, 1);
+    let mut paid = back(&mut s, NOW + 10 * HOUR).unwrap().seconds;
+    for _ in 0..5 {
+        assert_eq!(back(&mut s, NOW - 62 * HOUR), None, "three days back");
+        paid += back(&mut s, NOW + 10 * HOUR).map_or(0, |a| a.seconds);
+    }
+    assert_eq!(paid, 24 * HOUR);
+    // An honest day away first: the trick then pays nothing at all.
+    economy::opened(&mut s, 2);
+    assert_eq!(back(&mut s, NOW + 34 * HOUR).unwrap().seconds, 24 * HOUR);
+    assert_eq!(back(&mut s, NOW - 38 * HOUR), None);
+    assert_eq!(back(&mut s, NOW + 34 * HOUR), None);
+    // Two days back is no such thing: that time was simply paid already.
+    let mut s = with_crew(Crew::Snowman, 1);
+    back(&mut s, NOW + 10 * HOUR);
+    assert_eq!((back(&mut s, NOW - 30 * HOUR), back(&mut s, NOW + 10 * HOUR), s.bricks.forgot), (None, None, 0));
+}
+
+#[test]
+fn a_clock_turned_back_overnight_pays_no_second_day() {
+    // Back three days just before midnight, right again just after.
+    let mut s = with_crew(Crew::Snowman, 1);
+    for day in 0..10u64 {
+        let midnight = NOW + (day + 1) * 24 * HOUR;
+        economy::opened(&mut s, day as u32 + 2);
+        let paid = [midnight + 60, midnight + 23 * HOUR].map(|t| back(&mut s, t).map_or(0, |a| a.seconds));
+        assert!(paid.iter().sum::<u64>() <= 24 * HOUR || day == 0, "day {day}: {paid:?}");
+        assert_eq!(back(&mut s, midnight + 23 * HOUR - 72 * HOUR), None);
+    }
+    // Left alone, the clock is trusted again once it is two days past that.
+    let now = NOW + 14 * 24 * HOUR;
+    economy::opened(&mut s, 20);
+    assert_eq!(back(&mut s, now).unwrap().seconds, 24 * HOUR);
+    assert_eq!(back(&mut s, now + 5 * HOUR).unwrap().seconds, 5 * HOUR);
 }
 
 #[test]
@@ -554,7 +605,7 @@ fn the_ledger_wants_work_and_shells_and_doubles() {
     // Away work counts.
     s.bricks.read_ms = 0;
     back(&mut s, NOW + 30 * HOUR);
-    assert_eq!(s.bricks.read_ms, 12 * HOUR * 1_000);
+    assert_eq!(s.bricks.read_ms, 24 * HOUR * 1_000);
     s.bricks.pages = PAGES - 1;
     let last = page_price(&s.bricks);
     assert!(last > Shells::pow10(70) && last < Shells::PURSE, "{last}");

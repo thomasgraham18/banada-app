@@ -31,13 +31,14 @@ pub const MITTEN_PERCENT: u64 = 50;
 /// What each level of the ice pick adds to a flurry, in ms.
 pub const PICK_MS: u64 = 20_000;
 /// The crew works on for this long while Banada is away, in seconds.
-pub const AWAY_CAP: u64 = 12 * HOUR;
+pub const AWAY_CAP: u64 = 24 * HOUR;
 const HOUR: u64 = 3_600;
 /// What each Long nights memory adds, and how many count.
 pub const LONG_NIGHT: u64 = 2 * HOUR;
 pub const LONG_NIGHTS: u32 = 2;
-/// Away time paid in one Banada day, in seconds. A real day holds no more, so
-/// only a clock being moved about reaches it: nobody loses work by looking often.
+/// Away time paid in one Banada day, in seconds, while the clock is under
+/// suspicion (`BrickSave::forgot`). Any other day may also hold the night it
+/// began with (`away_left`).
 pub const AWAY_A_DAY: u64 = 24 * HOUR;
 /// A shorter gap than this is just work: no card, and no haul used up.
 pub const SHORT_GAP: u64 = 60;
@@ -258,6 +259,10 @@ impl Memory {
     }
 }
 
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 /// A friend's igloo in the village.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -324,6 +329,10 @@ pub struct BrickSave {
     pub read_ms: u64,
     /// When the crew was last seen at work, in seconds since 1970.
     pub last: u64,
+    /// The latest `last` that was forgotten because the clock went far back:
+    /// until the clock is well past it, the same hours could be paid again.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub forgot: u64,
     /// Mr. Walrus's head start was given. Once, ever.
     pub head_start: bool,
     /// The number names the purse has reached, the newest last.
@@ -730,9 +739,10 @@ pub(super) fn from_bricks(save: &mut IglooSave) {
 /// Banada is open and the crew was seen at work. A clock set back doesn't move
 /// this back, so setting it forward again earns nothing twice.
 pub fn seen(save: &mut BrickSave, now: u64) {
-    if now > save.last || save.last - now > AHEAD {
-        save.last = now;
+    if now < save.last && save.last - now > AHEAD {
+        (save.forgot, save.last) = (save.forgot.max(save.last), now);
     }
+    save.last = save.last.max(now);
 }
 
 /// A tap that counted.
@@ -927,6 +937,16 @@ pub fn away_cap(save: &BrickSave) -> u64 {
     AWAY_CAP + LONG_NIGHT * u64::from(save.long_nights.min(LONG_NIGHTS))
 }
 
+/// Seconds of away work this Banada day still pays, the crew having just been
+/// `seen`. An honest day hardly ever reaches the end of it: a gap that began the
+/// day before, and then less than a day.
+fn away_left(save: &IglooSave) -> u64 {
+    let b = &save.bricks;
+    let again = b.forgot > 0 && b.last < b.forgot.saturating_add(AHEAD);
+    let night = if again { 0 } else { away_cap(b) };
+    (AWAY_A_DAY + night).saturating_sub(save.today.away)
+}
+
 /// "While you were away".
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Away {
@@ -951,7 +971,7 @@ pub fn back(save: &mut IglooSave, now: u64) -> Option<Away> {
         work(save, gap * 1_000, 0, 0);
         return None;
     }
-    let seconds = gap.min(away_cap(&save.bricks)).min(AWAY_A_DAY.saturating_sub(save.today.away));
+    let seconds = gap.min(away_cap(&save.bricks)).min(away_left(save));
     if seconds == 0 {
         return None;
     }

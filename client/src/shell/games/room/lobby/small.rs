@@ -14,7 +14,7 @@ use super::{
     games::{self, Choice, Shelf},
     night_part, options, picker, scene, tickets, waiting, Did, Picker, Seen, CLICK, GLOW,
 };
-use crate::{services::cuts::{cut, Cut}, shell::{buddy::unlocks::Opened, games::Desk, Nav}};
+use crate::{services::cuts::{cut, Cut}, shell::{games::Desk, Nav}};
 use super::super::{kind_of, GameRoom};
 
 /// The small page: everything in one column that scrolls, over the dock.
@@ -115,7 +115,7 @@ fn docked(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, width: f32, top: f32
         Choice::Table(game) => game,
         Choice::Page(page) => {
             let wide = width.min(560.0);
-            if bet::play(ui, fit, fit.rect((width - wide) / 2.0, y + 2.0, wide, 66.0), 18.0, shown.choice, Opened::of(&desk.settings.get().buddy)) {
+            if bet::play(ui, fit, fit.rect((width - wide) / 2.0, y + 2.0, wide, 66.0), 18.0, shown.choice) {
                 did.nav = Some(Nav::Go(page));
             }
             return fits(room, y + 2.0 + 66.0 + 18.0 - top);
