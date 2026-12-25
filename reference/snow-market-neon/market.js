@@ -1,6 +1,5 @@
-// Snow Market in block neon: three whole versions of one page. Names of friends and of Thomas's own things are made up.
+// Snow Market in block neon: the hotbar version Thomas picked, with six tabs. Names of friends and of Thomas's own things are made up.
 WINDOWS.mid = [1280, 800]; for (const k of ['small', 'mid', 'laptop', 'tall', 'hd', 'wide']) { const v = WINDOWS[k]; delete WINDOWS[k]; WINDOWS[k] = v; }
-view.version = new URLSearchParams(location.search).get('v') ?? '3';
 SIGNS[0][2] = 'icon-home'; SIGNS[2][2] = 'icon-games';
 const MOVES = !matchMedia('(prefers-reduced-motion: reduce)').matches, pic = p => ART[p.includes('/') ? p : `places/${p}`];
 const coin = '<img src="' + pic('shell') + '" alt="" class="sh">';
@@ -98,14 +97,15 @@ const PAINT = ['transparent', '#c2e0ff', '#d27442', '#a4a9b2', '#f4c24a', '#ff6a
 const RESTS = ['muffs', 'snowman', 'icicles', 'spruce', 'stones', 'fort', 'snowfall', 'paws', 't-kraken', 't-court', 't-ice'], BACK = ['scarf', 'sled', 'aurora', 'flag', 'chair', 'moon', 'boardwalk'];
 const BY = {}; for (const l of [CLOTHES, TAGS, YARD, LIGHTS, [STAR], SPOT, SKY, DECKS, CHIPS, ONCE, TOGETHER, THOMAS, [LONG], Object.values(KEPT)]) for (const t of l) BY[t.id] = t;
 
-/** The menu: [id, words, picture, groups], a group: [id, words, picture, things]. */
-const menu = (s, close) => [
-  ['new', 'New', 'paper-star', [...(close ? [['month', 'Just in', 'paper-star', [STAR, ...(s.long ? [LONG] : []), ...THOMAS]]] : [['month', 'New in December', 'paper-star', [STAR]], ['thomas', 'From Thomas', 'cocoa', s.long ? [LONG, ...THOMAS] : THOMAS]]), ['back', 'Back this week', 'sled', BACK.map(i => BY[i])]]],
-  ['wear', 'Wear', 'aurora-scarf', [['clothes', 'Clothes', 'aurora-scarf', CLOTHES], ['tags', 'Name tags', 'frame:tactical', TAGS.concat(s.kept ? [KEPT.tag] : [])]]],
-  ['corner', 'Buddy corner', 'icon-home', [['yard', 'By the igloo', 'sled', YARD.concat(s.owned.star ? [STAR] : [])], ['lights', 'Lights', 'lights-string', LIGHTS]]],
-  ['games', 'Games', 'icon-games', [['cards', 'Cards', 'cut/deck-drive', DECKS.concat(s.kept ? [KEPT.backs] : [])], ['chips', 'Chips', 'cut/chip-plain', CHIPS.concat(s.kept ? [KEPT.ice] : [])]]],
-  ['village', 'Village', 'gate', [['spot', 'Your spot', 'flag-mint', SPOT], ['sky', 'Sky and path', 'moon', SKY], ['once', 'Use once', 'firework', ONCE], ['together', 'Built together', 'bandstand', TOGETHER]]],
-].map(([a, b, c, g]) => [a, b, c, g.filter(x => x[3].length)]);
+/** The menu: [id, words, picture, [upper row, lower row]], a row: [words, things]. Every tab has two rows, so nothing jumps. */
+const menu = s => [
+  ['new', 'New', 'paper-star', [['Just in', [STAR, ...(s.long ? [LONG] : []), ...THOMAS]], ['Back this week', BACK.map(i => BY[i])]]],
+  ['wear', 'Wear', 'aurora-scarf', [['Clothes', CLOTHES], ['Name tags', TAGS.concat(s.kept ? [KEPT.tag] : [])]]],
+  ['corner', 'Buddy corner', 'icon-home', [['By the igloo', YARD.concat(s.owned.star ? [STAR] : [])], ['Lights', LIGHTS]]],
+  ['games', 'Games', 'icon-games', [['Cards', DECKS.concat(s.kept ? [KEPT.backs] : [])], ['Chips', CHIPS.concat(s.kept ? [KEPT.ice] : [])]]],
+  ['village', 'Village', 'flag-mint', [['Your spot', SPOT], ['Sky and path', SKY]]],
+  ['together', 'Together', 'bandstand', [['Build', TOGETHER], ['Use once', ONCE]]],
+];
 
 const resting = (s, t) => RESTS.includes(t.id) && !s.owned[t.id];
 const mine = (s, t) => t.price === 0 && (t.kind === 'deck' || t.kind === 'chip') || t.kept || !!s.owned[t.id];
@@ -113,8 +113,8 @@ const inUse = (s, t) => t.kind === 'deck' ? s.deck === t.id : t.kind === 'chip' 
 /** The small line under a thing. */
 function under(s, t) {
   if (t.kind === 'once') return cost(t.price);
-  if (t.kind === 'project') return t.put >= t.pot || s.built[t.id] ? '<b class="t-mint">Built</b>' : s.site ? `${big(t.put + (s.put[t.id] ?? 0))} / ${big(t.pot)}` : `Pot of ${big(t.pot)}`;
-  if (t.kind === 'goal') return t.done ? '<b class="t-mint">Standing</b>' : s.site ? `${s.given} of 20` : 'Waiting';
+  if (t.kind === 'project') return t.put >= t.pot || s.built[t.id] ? '<b class="t-mint">Built</b>' : s.site ? `${Math.floor((t.put + (s.put[t.id] ?? 0)) / t.pot * 100)}%` : '<i>Waiting</i>';
+  if (t.kind === 'goal') return t.done ? '<b class="t-mint">Built</b>' : s.site ? `${s.given * 5}%` : '<i>Waiting</i>';
   if (mine(s, t)) return inUse(s, t) ? `<b class="t-mint">${t.kind === 'wear' ? 'Wearing' : ['deck', 'chip', 'use', 'tag'].includes(t.kind) ? 'In use' : 'Out'}</b>` : '<i>Yours</i>';
   if (resting(s, t)) return '<i>Monday</i>';
   return `<span class="${s.shells < t.price ? 't-muted' : ''}">${cost(t.price)}</span>`;
@@ -199,67 +199,40 @@ const textRoom = (t, narrow, about) => 120 + (t.kind === 'project' || t.kind ===
 const PIP = ['The fox owes me a button. The fox says I owe the fox a button. The owl is our lawyer.', 'That one? Last one in the whole north. I\'ve got six more out back.'];
 const topbar = s => `<header class="top">${places([['bricks', 'Brick by Brick', 'icon-bricks'], ['games', 'Games', 'icon-games'], ['pantry', 'Pantry', 'icon-pantry'], ['market', 'Snow Market', 'icon-market']], 'market', 'away')}<span class="push"></span>${s.shells < 1e13 ? purse(s.shells) : purse(0).replace(/0(?=<\/div>)/, big(s.shells))}</header>`;
 const said_ = s => PIP[s.line % 2];
-const picture = (list, on, act, cls = '') => `<nav class="menu ${cls}">${list.map(([id, w, p]) => `<button class="${id === on ? 'on' : ''}" aria-pressed="${id === on}" data-a="${act}:${id}">${small(p)}<span>${w}</span></button>`).join('')}</nav>`;
-const found = (s, m) => { const tab = m.find(x => x[0] === s.tab) ?? m[0], group = tab[3].find(g => g[0] === s.group) ?? tab[3][0]; return { tab, group }; };
-
-// ---- Version 1: one picture menu, one shelf.
-function shelfPage(s, { narrow, tiny, vast, w, h }) {
-  const m = menu(s), { tab } = found(s, m), all = tab[3].flatMap(g => g[3]), t = all.find(x => x.id === s.sel) ?? all[0], q = told(s, t);
-  const pad = narrow ? 26 : vast ? 70 : 44, gap = narrow ? 30 : vast ? 80 : 56, side = narrow ? Math.min(360, w * .36) : vast ? 760 : 500, left = w - pad * 2 - gap - side, inner = h - (narrow ? 86 : 114) - (narrow ? 16 : 28);
-  const sh = Math.min(side * (vast ? .9 : 1.12), inner - textRoom(t, narrow));
-  // As few in a row as still fits without scrolling, so a short shelf has large things on it.
-  const roomy = inner - (narrow ? 180 : 250), most = Math.max(4, Math.floor(left / (narrow ? 124 : 150))); let n = most, ph = narrow ? 72 : 92;
-  for (let c = 3; c <= most; c++) { const p_ = Math.min(left / c * .62, 190), rows = tab[3].reduce((a, g) => a + Math.ceil(g[3].length / c), 0); if (rows * (p_ + 96) + tab[3].length * 58 <= roomy) { n = c; ph = p_; break; } }
-  return `<div class="sm v1" style="padding:${narrow ? '14px 26px 16px' : `22px ${pad}px 28px`}">${topbar(s)}<div class="two" style="grid-template-columns:minmax(0,1fr) ${side}px;gap:${gap}px;height:${inner}px">
-    <div class="colu"><div class="pip"><img src="${pic('cut/pip')}" alt=""><div>${title('Open all night')}<p>${said_(s)}</p></div></div>${picture(m, tab[0], 'tab')}
-      <div class="col scroll">${tab[3].map(g => `<section>${label(g[1])}<div class="goods" style="--n:${n};--ph:${Math.round(ph)}px">${g[3].map(x => `<button class="good${x.id === t.id ? ' on' : ''}${resting(s, x) ? ' rest' : ''}" aria-pressed="${x.id === t.id}" data-a="sel:${x.id}">${face(x)}<span class="name">${x.name}</span><small>${under(s, x)}</small></button>`).join('')}</div></section>`).join('')}${tab[0] === 'new' ? '<small class="t-muted">Next month, Mr. Walrus is carving something.</small>' : ''}</div></div>
-    <div class="shown">${stage(s, t, side, sh)}<div class="about"><h2 class="${q.name.length > 18 ? 'h2' : 'script'}">${q.name}</h2><p>${q.about}</p>${q.more}${q.who ? `<small>${q.who}</small>` : ''}</div><div class="deed">${q.button}<small>${q.words}</small></div></div></div></div>`;
-}
-// ---- Version 2: two rows that look alike, square slots, nothing scrolls.
-function rowsPage(s, { narrow, vast, w, h }) {
-  const m = menu(s, 1), { tab, group } = found(s, m), t = group[3].find(x => x.id === s.sel) ?? group[3][0], q = told(s, t);
-  const pad = narrow ? 26 : vast ? 70 : 44, gap = narrow ? 28 : vast ? 80 : 56, side = narrow ? Math.min(370, w * .37) : vast ? 820 : 560, right = w - pad * 2 - gap - side, inner = h - (narrow ? 86 : 114) - (narrow ? 16 : 28), text = textRoom(t, narrow);
-  const sh = inner - text, count = group[3].length, tall = inner - (narrow ? 240 : 296), g = narrow ? 12 : 18;
-  let n = 3, best = 0; for (let c = 3; c <= 8; c++) { const rows = Math.ceil(count / c), size = Math.min((right - g * (c - 1)) / c, (tall - g * (rows - 1)) / rows - 0, vast ? 300 : 236); if (size > best + 1 || c <= count && size >= Math.min(best, 180)) { best = size; n = c; } }
-  const cell = Math.floor(Math.max(best, 92)), pipH = Math.min(sh * .36, narrow ? 120 : 190);
-  return `<div class="sm v2" style="padding:${narrow ? '14px 26px 16px' : `22px ${pad}px 28px`}">${topbar(s)}<div class="two" style="grid-template-columns:${side}px minmax(0,1fr);gap:${gap}px;height:${inner}px">
-    <div class="shown">${stage(s, t, side, sh, { over: `<div class="hello">${title('Open all night')}</div>` })}<div class="about"><h2 class="h2">${q.name}</h2><p>${q.about}</p>${q.more}${q.who ? `<small>${q.who}</small>` : ''}</div><div class="deed">${q.button}<small>${q.words}</small></div></div>
-    <div class="colu">${picture(m, tab[0], 'tab')}${picture(tab[3], group[0], 'group', 'second')}<div class="slots" style="grid-template-columns:repeat(${n},${cell}px);gap:${g}px">${group[3].map(x => `<button class="slot${x.id === t.id ? ' on' : ''}${resting(s, x) ? ' rest' : ''}" style="height:${cell}px" aria-pressed="${x.id === t.id}" data-a="sel:${x.id}" data-tip="${esc(x.name)}">${face(x)}${cell >= 150 ? `<span class="name">${x.name}</span>` : ''}<small>${under(s, x)}</small></button>`).join('')}</div>
-      <div class="corner"><img src="${pic('cut/pip')}" alt="" style="height:${narrow ? 78 : 118}px"><p>${said_(s)}</p></div></div></div></div>`;
-}
-// ---- Version 3: a village you stand in, tabs over it, a hotbar under it.
+// ---- A village you stand in, six tabs on top of it, two rows of slots under it, like an inventory.
 function hotbarPage(s, { narrow, vast, w, h }) {
-  const m = menu(s), flat = m.flatMap(x => x[0] === 'new' ? [['new', 'New', 'paper-star', [...new Set(x[3].slice(0, 2).flatMap(g => g[3]))]]] : x[3]), group = flat.find(g => g[0] === s.group) ?? flat.find(g => m.find(x => x[0] === s.tab)?.[3].includes(g)) ?? flat[0];
-  const t = group[3].find(x => x.id === s.sel) ?? group[3][0], q = told(s, t), pad = narrow ? 26 : vast ? 70 : 44, W = w - pad * 2, bar_ = narrow ? 92 : 116, tabs = narrow ? 86 : 92, sh = h - (narrow ? 86 : 114) - tabs - bar_ - (narrow ? 44 : 70), pw = narrow ? 330 : vast ? 520 : 430, count = group[3].length, g = narrow ? 6 : 10, cell = Math.min(bar_ * 1.15, (W - g * (count + 1)) / count);
-  const over = `<div class="pipin"><img src="${pic('cut/pip')}" alt="" style="height:${Math.min(sh * .3, 170)}px"></div><div class="hello">${title('Open all night')}<p style="max-width:${narrow ? 340 : 310}px">${said_(s)}</p></div><div class="panel" style="width:${pw}px;height:${Math.min(sh - 40, textRoom(t, narrow) + (narrow ? 60 : 74))}px"><div class="about"><h2 class="h2">${q.name}</h2><p>${q.about}</p>${q.more}${q.who ? `<small>${q.who}</small>` : ''}</div><div class="deed">${q.button}<small>${q.words}</small></div></div>`;
-  return `<div class="sm v3" style="padding:${narrow ? '14px 26px 16px' : `22px ${pad}px 28px`}">${topbar(s)}<nav class="tabs" style="height:${tabs}px">${flat.map(([id, n, p]) => `<button class="${id === group[0] ? 'on' : ''}" aria-pressed="${id === group[0]}" data-a="group:${id}">${small(p)}<span>${n}</span></button>`).join('')}</nav>
+  const m = menu(s), tab = m.find(x => x[0] === s.tab) ?? m[0], all = tab[3].flatMap(g => g[1]), t = all.find(x => x.id === s.sel) ?? all[0], q = told(s, t);
+  const pad = narrow ? 26 : vast ? 70 : 44, W = w - pad * 2, slot = narrow ? 76 : vast ? 104 : 92, tabs = narrow ? 54 : 66, sh = h - (narrow ? 82 : 110) - tabs - slot * 2 - (narrow ? 44 : 62), pw = narrow ? 330 : vast ? 520 : 430;
+  const n = s.kept ? 13 : 12, g = narrow ? 6 : 8, side = narrow ? 84 : 130, cell = Math.min(slot * 1.9, (W - side - g * n) / n);
+  const over = `<div class="pipin"><img src="${pic('cut/pip')}" alt="" style="height:${Math.min(sh * .3, 150)}px"></div><div class="hello">${title('Open all night')}<p style="max-width:${narrow ? 340 : 310}px">${said_(s)}</p></div><div class="panel" style="width:${pw}px;height:${Math.min(sh - (narrow ? 20 : 32), textRoom(t, narrow) + (narrow ? 50 : 66))}px"><div class="about"><h2 class="h2">${q.name}</h2><p>${q.about}</p>${q.more}${q.who ? `<small>${q.who}</small>` : ''}</div><div class="deed">${q.button}<small>${q.words}</small></div></div>`;
+  const rows = tab[3].map(([words, list]) => `<div class="hot" style="gap:${g}px"><h3 class="lab" style="width:${side}px">${words}</h3>${Array.from({ length: n }, (_, i) => list[i]).map(x => x ? `<button class="slot${x.id === t.id ? ' on' : ''}${resting(s, x) ? ' rest' : ''}" style="height:${slot}px;width:${cell}px" aria-pressed="${x.id === t.id}" aria-label="${esc(x.name)}" data-a="sel:${x.id}" data-tip="${esc(x.name)}">${face(x)}<small>${under(s, x)}</small></button>` : `<i class="slot bare" style="height:${slot}px;width:${cell}px"></i>`).join('')}</div>`).join('');
+  return `<div class="sm v3" style="padding:${narrow ? '14px 26px 14px' : `22px ${pad}px 22px`}">${topbar(s)}<nav class="tabs" style="height:${tabs}px">${m.map(([id, words, p]) => `<button class="${id === tab[0] ? 'on' : ''}" aria-pressed="${id === tab[0]}" data-a="tab:${id}">${small(p)}<span>${words}</span></button>`).join('')}</nav>
     ${stage(s, t, W, sh, { wide: true, shift: ((narrow ? 90 : 150) - pw - 40) / W / 2, part: (W - pw - (narrow ? 100 : 190)) / W, ground: .8, over })}
-    <div class="hot" style="gap:${g}px">${group[3].map(x => `<button class="slot${x.id === t.id ? ' on' : ''}${resting(s, x) ? ' rest' : ''}" style="height:${bar_}px;width:${cell}px" aria-pressed="${x.id === t.id}" data-a="sel:${x.id}" data-tip="${esc(x.name)}">${face(x)}<small>${under(s, x)}</small></button>`).join('')}</div></div>`;
+    <div class="rows" style="gap:${g}px">${rows}</div></div>`;
 }
 
 const SHOWS = [['usual', 'Browsing'], ['corner', 'Buddy corner'], ['lights', 'Lights'], ['tags', 'Name tags'], ['wear', 'Clothes'], ['cards', 'Cards'], ['chips', 'Chips'], ['spot', 'Village'], ['sky', 'Sky and path'], ['once', 'Use once'], ['project', 'Built together'], ['yours', 'Already yours'], ['short', 'Not enough shells'], ['resting', 'Resting'], ['offline', 'Site off'], ['kept', 'Owns old things'], ['long', 'Longest name']];
 PAGE({
   id: 'snow-market', place: 'buddy', title: 'Snow Market', buddyAway: true, shows: SHOWS,
   state: show => {
-    const s = { tab: 'corner', group: 'yard', sel: 'fishing', shells: 184000, share: 1800, owned: { sled: 1 }, out: { sled: 1 }, best: {}, shown: {}, used: {}, put: {}, built: {}, deck: 'deck-plain', chips: 'chip-plain', chip: 50, given: 7, mine: 1, site: true, line: 0, tag: '' };
-    const at = (tab, group, sel, o = {}) => Object.assign(s, { tab, group, sel }, o);
+    const s = { tab: 'corner', sel: 'fishing', shells: 184000, share: 1800, owned: { sled: 1 }, out: { sled: 1 }, best: {}, shown: {}, used: {}, put: {}, built: {}, deck: 'deck-plain', chips: 'chip-plain', chip: 50, given: 7, mine: 1, site: true, line: 0, tag: '' };
+    const at = (tab, sel, o = {}) => Object.assign(s, { tab, sel }, o);
     ({
-      usual: () => at('new', 'month', 'star'), corner: () => at('corner', 'yard', 'fishing'), lights: () => at('corner', 'lights', 'lights'), tags: () => at('wear', 'tags', 't-tactical', { owned: { 't-campfire': 1 }, tag: 't-campfire' }), wear: () => at('wear', 'clothes', 'shades', { owned: { tie: 1 }, out: { tie: 1 } }),
-      cards: () => at('games', 'cards', 'deck-dragon', { shells: 4.6e22, owned: { 'deck-campfire': 1, 'deck-bit': 1 }, deck: 'deck-bit' }), chips: () => at('games', 'chips', 'chip-court', { shells: 4.6e22, owned: { 'chip-campfire': 1 }, chips: 'chip-campfire' }),
-      spot: () => at('village', 'spot', 'chair'), sky: () => at('village', 'sky', 'moon'), once: () => at('village', 'once', 'firework', { used: { firework: 1, cocoa: 1 } }), project: () => at('village', 'together', 'arch'),
-      yours: () => at('corner', 'yard', 'sled', { shells: 9e8, best: { sled: 1 }, shown: { sled: 1 } }), short: () => at('new', 'month', 'star', { shells: 40 }), resting: () => at('corner', 'yard', 'snowman'), offline: () => at('village', 'together', 'bandstand', { site: false }),
-      kept: () => at('wear', 'tags', 'k-tag', { kept: 1, tag: 'k-tag' }), long: () => at('new', 'thomas', 's-long', { long: 1, shells: 46400000000 }),
+      usual: () => at('new', 'star'), corner: () => at('corner', 'fishing'), lights: () => at('corner', 'lights'), tags: () => at('wear', 't-tactical', { owned: { 't-campfire': 1 }, tag: 't-campfire' }), wear: () => at('wear', 'shades', { owned: { tie: 1 }, out: { tie: 1 } }),
+      cards: () => at('games', 'deck-dragon', { shells: 4.6e22, owned: { 'deck-campfire': 1, 'deck-bit': 1 }, deck: 'deck-bit' }), chips: () => at('games', 'chip-court', { shells: 4.6e22, owned: { 'chip-campfire': 1 }, chips: 'chip-campfire' }),
+      spot: () => at('village', 'chair'), sky: () => at('village', 'moon'), once: () => at('together', 'firework', { used: { firework: 1, cocoa: 1 } }), project: () => at('together', 'arch'),
+      yours: () => at('corner', 'sled', { shells: 9e8, best: { sled: 1 }, shown: { sled: 1 } }), short: () => at('new', 'star', { shells: 40 }), resting: () => at('corner', 'snowman'), offline: () => at('together', 'bandstand', { site: false }),
+      kept: () => at('wear', 'k-tag', { kept: 1, tag: 'k-tag' }), long: () => at('new', 's-long', { long: 1, shells: 46400000000 }),
     })[show]?.();
     return s;
   },
   draw(s, shape) {
     const on = s.sel && BY[s.sel]?.kind === 'tag' ? BY[s.sel] : BY[s.tag], nm = s.long ? 'Marshmallow' : 'Biscuit';
     SIGNS[1][1] = on ? `<img class="fr onsign" data-f="${on.frame ?? ''}" data-n="${nm}" src="${on.frame ? frameURL(on.frame, nm, 4) : pic('old/tag')}" alt="${nm}">` : nm;
-    return { 1: shelfPage, 2: rowsPage, 3: hotbarPage }[view.version](s, shape);
+    return hotbarPage(s, shape);
   },
   on: {
-    tab(s, id) { s.tab = id; s.group = s.sel = null; s.trying = null; s.note = ''; s.line++; },
-    group(s, id) { s.group = id; s.sel = null; s.trying = null; s.note = ''; s.tab = menu(s).find(m => m[3].some(g => g[0] === id))?.[0] ?? s.tab; },
+    tab(s, id) { s.tab = id; s.sel = null; s.trying = null; s.note = ''; s.line++; },
     sel(s, id) { s.sel = id; s.trying = null; s.note = ''; },
     buy(s, id) { const t = BY[id]; s.shells -= t.price; s.owned[id] = 1; s.sel = id; if (t.kind === 'deck') s.deck = id; else if (t.kind === 'chip') s.chips = id; else if (t.kind === 'tag') s.tag = id; else s.out[id] = 1; },
     toggle(s, id) { const t = BY[id]; if (t.kind === 'tag') s.tag = s.tag === id ? '' : id; else s.out[id] = !s.out[id]; },

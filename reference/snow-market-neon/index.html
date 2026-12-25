@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Snow Market in neon</title>
-<meta name="claude:search" content="A clickable drawing of the Snow Market page of the Banada desktop app in block neon: three whole versions with their own menus, twelve name tag frames, old and new pictures side by side.">
+<meta name="claude:search" content="A clickable drawing of the Snow Market page of the Banada desktop app in block neon: a night village with six tabs over it and rows of item slots under it, twelve name tag frames, old and new pictures side by side.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <!--css-->
 <style>
@@ -9,10 +9,8 @@ main{max-width:1960px;margin:0 auto;padding:16px 18px 60px}
 #controls{display:flex;flex-wrap:wrap;gap:8px 28px;margin:0 0 14px}.grp{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.grp span{color:#8a96c8;margin-right:4px}
 .grp button{font:inherit;color:#b6c0ea;background:none;border:1px solid #5d6792;border-radius:10px;min-height:40px;padding:4px 13px;cursor:pointer}.grp button:hover{border-color:#7ff0ff}.grp button[aria-pressed=true]{border-color:#7ff0ff;color:#7ff0ff}
 #frame{overflow:hidden;margin:0 auto;border-radius:8px;outline:1px solid #5d6792}
-.plain main{max-width:none;padding:0}.plain :is(#controls,#versions,#below){display:none}.plain #frame{outline:0;border-radius:0;width:100vw;height:100vh}
-#versions{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-bottom:16px}
+.plain main{max-width:none;padding:0}.plain :is(#controls,#below){display:none}.plain #frame{outline:0;border-radius:0;width:100vw;height:100vh}
 #versions button{font:inherit;color:#b6c0ea;text-align:left;background:none;border:2px solid #333b63;border-radius:14px;padding:12px 16px;cursor:pointer}#versions button:hover{border-color:#5d6792}#versions button[aria-pressed=true]{border-color:#7ff0ff}
-#versions b{display:block;font-size:19px;color:#fff3e0}#versions em{font:500 13px/1 "DM Mono",monospace;color:#5ef2c2;letter-spacing:.06em;text-transform:uppercase;margin-left:10px}
 #below{max-width:1500px;margin:56px auto 0}#below h2{font:400 44px/1.1 Yellowtail,cursive;color:#fff3e0;margin:52px 0 6px}#below p{color:#b6c0ea;max-width:72ch;margin:0 0 20px}
 .fs{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:26px 22px}.fs figure{margin:0}.fs img{display:block;max-width:100%;height:78px;margin-left:-8px}.fs b,.pairs b{display:block;color:#fff}.fs figcaption{color:#8a96c8;font-size:15px}
 .pairs{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:30px 26px}.pairs figure{margin:0;border-bottom:1px solid #1f2540;padding-bottom:12px}.pairs div{display:grid;grid-template-columns:2fr 3fr;align-items:end;gap:14px;height:112px}.pairs img{width:100%;height:104px;object-fit:contain;object-position:50% 100%}.pairs img:first-child{height:62px;opacity:.75}
@@ -31,29 +29,20 @@ main{max-width:1960px;margin:0 auto;padding:16px 18px 60px}
 .deed{flex:none;height:102px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:8px}.deed>small{height:24px;text-align:center}.deed .go,.deed .key{min-width:210px}
 .dots{display:flex;gap:4px;justify-content:center;align-items:center;min-height:32px}.win .dot{width:30px;height:30px;border-radius:9px;border:2px solid transparent;display:grid;place-items:center}.dot i{width:19px;height:19px;border-radius:5px;background:var(--f)}.win .dot.on{border-color:var(--cyan)}.dot.locked i{opacity:.4}
 .pot{width:min(100%,360px);display:flex;align-items:center;gap:14px;white-space:nowrap}
-/* The picture menu: the bar of places again, one size smaller. */
-.menu{display:flex;flex:none;border:1px solid var(--line);border-radius:17px;height:62px;align-self:flex-start;max-width:100%}
-.menu button{display:flex;align-items:center;gap:10px;padding:0 20px 0 12px;margin:-1px;border:2px solid transparent;border-radius:16px;font:500 15px/1 "DM Mono",monospace;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
-.menu img{width:46px;height:42px}.menu button:hover{color:var(--text)}.menu .on{color:var(--cyan)!important;border-color:var(--cyan);box-shadow:0 0 14px #7ff0ff55,inset 0 0 12px #7ff0ff22}
-.menu.second{height:52px;margin-top:-6px}.menu.second img{width:36px;height:34px}.menu.second button{font-size:14px;padding:0 18px 0 10px}
-.narrow .menu{height:50px;align-self:stretch;justify-content:space-between}.narrow .menu button{padding:0 9px 0 5px;gap:4px;letter-spacing:0;font-size:14px}.narrow .menu img{width:32px;height:32px}
-.narrow .menu.second{height:46px;align-self:flex-start}.narrow .menu.second img{width:24px;height:26px}.narrow .menu.second button{font-size:14px;padding:0 7px 0 4px;letter-spacing:-.02em}
-/* Version 1 */
-.pip{display:flex;align-items:center;gap:22px;flex:none}.pip>img{height:132px;width:auto;flex:none}.pip p{max-width:52ch}.narrow .pip>img{height:92px}.narrow .pip .script{font-size:40px}.narrow .pip{gap:14px}
-.colu .scroll{flex:1;min-height:0;padding:4px 14px 30px;margin:0 -14px;gap:30px;overflow:hidden auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
-.goods{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:16px 10px;margin-top:10px}
-.good{display:flex!important;flex-direction:column;align-items:center;gap:6px;padding:12px 6px 10px!important;border:2px solid transparent!important;border-radius:16px;text-align:center!important}.good>img{width:88%;height:var(--ph);object-position:50% 100%;transition:transform .16s}.good .name{font-size:16.5px;line-height:1.2;margin-top:4px}.good:hover>img,.slot:hover>img{transform:scale(1.07)}.good.on{border-color:var(--cyan)!important}
-.good small,.slot small{color:var(--body);white-space:nowrap}.good b,.slot b{font-weight:700}.good small i,.slot small i{font-style:normal;color:var(--muted)}.rest>img{opacity:.3}
-/* Version 2 and 3 */
+/* Tabs, slots, the words */
 .slots{display:grid;align-content:start;flex:1;min-height:0;padding-top:4px}
 .slot{display:flex!important;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;padding:12px 8px 9px!important;border:2px solid #333b63!important;border-radius:12px;background:#0a1130!important}.slot>img{width:86%;flex:1;min-height:0}.slot:hover{border-color:var(--line)!important}.slot.on{border-color:var(--cyan)!important;box-shadow:0 0 14px #7ff0ff55,inset 0 0 12px #7ff0ff22}
 .hello{position:absolute;left:22px;top:16px;z-index:3}.v2 .hello .script{font-size:46px}.hello p{padding-left:6px;color:var(--text)!important}.pip .script{padding-bottom:12px}.hello .script{padding-bottom:16px}.slot .name{font-size:16px;line-height:1.15;text-align:center}.narrow .hello{left:12px;top:8px}.narrow .hello .script{font-size:36px!important}
 .corner{display:flex;align-items:center;gap:18px;flex:none}.corner p{max-width:46ch}.corner img{flex:none;width:auto}
-.v3{gap:0}.tabs{display:flex;flex:none;gap:4px;justify-content:space-between;margin-bottom:-2px;z-index:2}.tabs button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border:2px solid transparent;border-bottom:0;border-radius:14px 14px 0 0;color:var(--muted);font-weight:700;font-size:15.5px;line-height:1.1;text-align:center;white-space:nowrap}.tabs img{height:46px;width:60px}.tabs button:hover{color:var(--text)}.tabs .on{color:var(--cyan)!important;border-color:var(--line);background:#0d1a4d}
-.narrow .tabs img{height:36px;width:48px}.narrow .tabs button{font-size:14px;white-space:normal;justify-content:flex-start;padding-top:6px}
-.v3 .top{margin-bottom:18px!important}.v3 .stage{border-radius:0 0 18px 18px}
+.v3{gap:0}.tabs{display:flex;flex:none;align-items:flex-end;gap:8px;padding-left:18px;margin-bottom:-2px;z-index:2}
+.tabs button{height:calc(100% - 10px);display:flex;align-items:center;gap:12px;padding:0 24px 0 14px;border:2px solid #333b63;border-bottom-color:var(--cyan);border-radius:9px 9px 0 0;background:#0a1130;color:var(--muted);font-weight:700;font-size:18px;white-space:nowrap}
+.tabs img{height:42px;width:46px}.tabs button:hover{color:var(--text);border-color:#5d6792;border-bottom-color:var(--cyan)}.tabs .on{height:100%;color:#fff!important;background:#0d1a4d;border-color:var(--cyan)!important;border-bottom-color:#0d1a4d!important}.tabs .on img{height:50px;width:54px}
+.narrow .tabs{gap:5px;padding-left:10px}.narrow .tabs button{font-size:16px;gap:7px;padding:0 13px 0 8px}.narrow .tabs img{height:34px;width:36px}.narrow .tabs .on img{height:38px;width:40px}
+.v3 .top{margin-bottom:18px!important}.v3 .stage{border-radius:9px;outline:0;border:2px solid var(--cyan)}
 .panel{position:absolute;right:28px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;background:#070b1fe6;border:1px solid var(--line);border-radius:18px;padding:10px 24px 18px;z-index:3}.narrow .panel{right:14px;padding:4px 16px 12px}
 .pipin{position:absolute;left:26px;bottom:18px;display:flex;align-items:center;gap:14px;z-index:3}.pipin img{width:auto}.pipin p{width:240px;background:#070b1fe6;border:1px solid var(--mint);border-radius:12px;padding:9px 13px;font-size:15.5px;color:var(--text)}
-.hot{display:flex;justify-content:center;flex:none;margin-top:24px}.narrow .hot{margin-top:16px}.hot .slot{flex:none;padding:9px 5px 7px!important}
-</style></head><body><main><div id="versions"></div><div id="controls"></div><div id="frame"><div id="win"></div></div><div id="below"></div></main>
+.slot small{color:var(--body);white-space:nowrap}.slot b{font-weight:700}.slot small i{font-style:normal;color:var(--muted)}.rest>img{opacity:.35}
+.rows{display:flex;flex-direction:column;flex:none;margin-top:22px}.narrow .rows{margin-top:14px}.hot{display:flex;align-items:center}.hot .lab{flex:none;font-size:14px;letter-spacing:.06em}.narrow .hot .lab{letter-spacing:0}
+.hot .slot{flex:none;gap:4px;padding:7px 4px 5px!important;border-radius:7px}.slot.bare{border-color:#1a2147!important;background:none!important}.hot .slot small{font-size:15px;line-height:1.25}.narrow .hot .slot small{font-size:14px}.narrow .hot .sh{width:20px;height:15px;margin-right:4px}
+</style></head><body><main><div id="controls"></div><div id="frame"><div id="win"></div></div><div id="below"></div></main>
 <script src="pics.js"></script><script src="kit.js"></script><script src="frame.js"></script><script src="frames.js"></script><script src="market.js"></script><script src="below.js"></script></body></html>
