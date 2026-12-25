@@ -1236,6 +1236,22 @@ mod tests {
     }
 
     #[test]
+    fn a_chip_of_an_odd_many_shells_loses_nothing_twice() {
+        // 11 shells a chip: half of one is 5, going out and coming back.
+        let mut s = odd();
+        s.held.as_mut().unwrap().unit = 11u32.into();
+        assert!(table_more(&mut s, 7, 12, 1));
+        assert_eq!(s.shells.up_to_u32(), 750 - 137);
+        table_heard(&mut s, &answer(Phase::Betting, 9, None, &[]), true);
+        assert_eq!(s.shells.up_to_u32(), 750 + 275, "all that was out comes back");
+        let mut s = odd();
+        s.held.as_mut().unwrap().unit = 11u32.into();
+        assert!(table_more(&mut s, 7, 12, 1));
+        table_heard(&mut s, &halved(8, 37, 1, 37, 1), true);
+        assert_eq!(s.shells.up_to_u32(), 750 + 275, "25 and 12\u{bd} down, the same back");
+    }
+
+    #[test]
     fn a_site_that_restarted_mid_round_gives_the_half_back_too() {
         let mut s = odd();
         assert!(table_more(&mut s, 7, 12, 1));

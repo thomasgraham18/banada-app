@@ -212,7 +212,11 @@ pub struct Chair {
     /// Won or lost, once the round is over.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gain: Option<i64>,
-    /// Half chips on top of `gain`.
+    /// Where half chips are paid: the whole chips and the half chips of it,
+    /// apart. Each half is rounded on its own for an odd chip, so `gain`
+    /// (kept for apps from before) can't say it to the shell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gain_chips: Option<i64>,
     #[serde(skip_serializing_if = "is_no_halves")]
     pub gain_halves: i32,
     /// The round on the felt is paid to the half chip.
@@ -230,7 +234,7 @@ impl Chair {
 
     /// `gain` with its half chips.
     pub fn came(&self) -> Option<Gain> {
-        Some(Gain { shells: self.gain?, halves: self.gain_halves.into(), ..Gain::default() })
+        Some(Gain { shells: self.gain_chips.or(self.gain)?, halves: self.gain_halves.into(), ..Gain::default() })
     }
 
     /// Up (1), down (-1) or even (0), as the purse moves with chips of `unit`.
