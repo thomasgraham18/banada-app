@@ -321,10 +321,11 @@ impl Scene {
             2 => self.auras.hit(0.6, places),
             _ => {}
         }
-        // Thomas wants no circles on a blackjack.
-        if c.name == "Blackjack" {
-            self.auras.drop_rings();
-        }
+    }
+
+    /// Is a blackjack being counted or lit?
+    pub(super) fn blackjack(&self) -> bool {
+        !self.naturals.is_empty() || self.count.as_ref().is_some_and(|c| c.name == "Blackjack")
     }
 
     /// Is the number, its shake or a called hand moving?
