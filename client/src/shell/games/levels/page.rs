@@ -362,7 +362,7 @@ impl Levels {
             let response = ui.interact(slot, ui.scope_id().with(("prestige", i)), Sense::hover());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, said.clone()));
             if earned {
-                badge::paint(&painter, slot, Badge::new(i + 1, TOP), None);
+                badge::paint(&painter, Rect::from_center_size(slot.center(), Vec2::splat(fit.len(64.0))), Badge::new(i + 1, TOP), None);
             } else {
                 let next = i == had;
                 let art = Rect::from_center_size(slot.center(), Vec2::splat(fit.len(if next { 80.0 } else { 66.0 })));

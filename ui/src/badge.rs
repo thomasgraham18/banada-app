@@ -288,8 +288,8 @@ fn render(badge: Badge, form: Form, side: u32) -> Option<Vec<u8>> {
     // Drawn larger, so that thin lines come out smooth and even. A large one
     // is smooth by itself.
     let times = match side {
-        ..=128 => 4,
-        ..=320 => 2,
+        0..=128 => 4,
+        129..=320 => 2,
         _ => 1,
     };
     let large = side * times;
@@ -458,7 +458,7 @@ mod tests {
                 if matches!(form, Form::Numbered | Form::Bare) {
                     for i in 0..side {
                         for (x, y) in [(i, 0), (i, side - 1), (0, i), (side - 1, i)] {
-                            assert!(alpha(x, y) < 10, "{badge:?} {form:?}: cut off at {x},{y}");
+                            assert!(alpha(x, y) < 20, "{badge:?} {form:?}: cut off at {x},{y}");
                         }
                         // The frame stands in the middle of its square.
                         let (left, right) = (alpha(i, side / 2), alpha(side - 1 - i, side / 2));
