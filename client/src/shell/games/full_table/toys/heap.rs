@@ -42,6 +42,8 @@ pub struct Held {
     /// The chips in your fingers, from the bottom up.
     pub chips: Vec<usize>,
     pub at: Pos2,
+    /// Where the pointer has them, edge or no edge: what a throw is read from.
+    aim: Pos2,
     /// The pile they came off, and where on it you pressed.
     from: Pos2,
     press: Pos2,
@@ -60,11 +62,50 @@ pub struct Walls {
     pub tidy: f32,
     /// What neat piles stand clear of: friends and their buttons.
     pub off: Vec<Rect>,
+    /// The felt's own edge, clockwise on screen and convex. No chip crosses
+    /// it. Empty: only the rectangles hold.
+    pub edge: Vec<Pos2>,
 }
 
 impl Walls {
-    /// The nearest place to `p` for the middle of a chip `d` across.
-    pub fn inside(&self, p: Pos2, d: f32) -> Pos2 {
+    /// The nearest place to `p` for the middle of a chip `d` across, or of the
+    /// lowest of a pile whose top chip is `high` above it.
+    pub fn inside(&self, p: Pos2, d: f32, high: f32) -> Pos2 {
+        let held = self.boxed(p, d);
+        self.on_felt(held, d, high)
+    }
+
+    /// `p`, moved as little as it takes for all of the pile there, its sides,
+    /// shadow and height, to be within the felt's edge.
+    pub fn on_felt(&self, mut p: Pos2, d: f32, high: f32) -> Pos2 {
+        for _ in 0..24 {
+            let mut worst = (0.01, vec2(0.0, 0.0));
+            for (i, &a) in self.edge.iter().enumerate() {
+                let along = self.edge[(i + 1) % self.edge.len()] - a;
+                if along.length_sq() < 1e-6 {
+                    continue;
+                }
+                // Into the felt.
+                let n = vec2(-along.y, along.x).normalized();
+                // How far the lowest chip's shadow and the top chip's face
+                // (`chips::pile`) reach out towards this side.
+                let shadow = (n.x * d * 0.51).hypot(n.y * d * 0.37) - n.y * d * 0.09;
+                let top = (n.x * d * 0.48).hypot(n.y * d * 0.34) + n.y * high;
+                let short = shadow.max(top) - (p - a).dot(n);
+                if short > worst.0 {
+                    worst = (short, n);
+                }
+            }
+            if worst.1 == vec2(0.0, 0.0) {
+                break;
+            }
+            p += worst.1 * worst.0;
+        }
+        p
+    }
+
+    /// The same by the rectangles alone.
+    fn boxed(&self, p: Pos2, d: f32) -> Pos2 {
         self.parts
             .iter()
             .map(|r| {
@@ -79,6 +120,14 @@ impl Walls {
             })
             .min_by(|a, b| a.distance_sq(p).total_cmp(&b.distance_sq(p)))
             .unwrap_or(p)
+    }
+}
+
+impl Held {
+    /// For the sound of letting go: how many, whether it was never moved,
+    /// whether it was the top of its pile, and how fast it is going.
+    pub fn let_go(&self) -> (usize, bool, bool, f32) {
+        (self.chips.len(), !self.moved, self.top, self.speed.length())
     }
 }
 
@@ -145,11 +194,18 @@ impl Heap {
             self.restack();
             return;
         }
-        for i in 0..self.piles.len() {
-            self.piles[i].at = self.walls.inside(self.piles[i].at, d);
-        }
         if changed {
             self.match_owns();
+        }
+        self.hold_piles();
+    }
+
+    /// Every pile back within the edge, as tall as it now is.
+    fn hold_piles(&mut self) {
+        let lift = self.lift();
+        for pile in &mut self.piles {
+            let high = pile.chips.len().saturating_sub(1) as f32 * lift;
+            pile.at = self.walls.inside(pile.at, self.d, high);
         }
     }
 
@@ -218,7 +274,8 @@ impl Heap {
             .map(|p| p.at - vec2(0.0, p.chips.len() as f32 * self.lift()))
     }
 
-    /// Neat again: a pile per colour, ten high at most, rows from the near edge.
+    /// Neat again: piles of one colour, ten high at most, the colours scattered,
+    /// in rows from the near edge.
     pub fn restack(&mut self) {
         self.air.clear();
         self.held = None;
@@ -250,7 +307,16 @@ impl Heap {
             turns.sort_by_key(|t| t.0);
             piles = turns.into_iter().map(|t| t.1).collect();
         }
-        for (chips, at) in piles.into_iter().zip(slots) {
+        piles.truncate(slots.len());
+        // Mixed: each place takes the colour with the fewest of its own beside
+        // it, and of those the one with the most still to lie.
+        for at in slots {
+            let beside = |colour: usize| self.piles.iter().filter(|p| p.chips[0] == colour && p.at.distance(at) < self.d * 1.6).count();
+            let left = |colour: usize| piles.iter().filter(|p| p[0] == colour).count();
+            let Some(i) = (0..piles.len()).min_by_key(|&i| (beside(piles[i][0]), usize::MAX - left(piles[i][0]))) else {
+                break;
+            };
+            let chips = piles.remove(i);
             self.piles.push(Pile { at, chips });
         }
     }
@@ -259,6 +325,7 @@ impl Heap {
     fn slots(&self, want: usize) -> Vec<Pos2> {
         let d = self.d;
         let mut slots = Vec::new();
+        let full = (TALL - 1) as f32 * self.lift();
         let low = self.walls.parts.iter().map(|r| r.max.y).fold(0.0, f32::max);
         let high = self.walls.parts.iter().map(|r| r.min.y).fold(low, f32::min);
         let left = self
@@ -280,6 +347,12 @@ impl Heap {
                 .min(self.walls.tidy);
             let mut x = left + d * 0.55 + if row % 2 == 1 { d * 0.2 } else { 0.0 };
             while x <= right - d * 0.5 && slots.len() < want {
+                // By a round corner the row starts further in.
+                let at = pos2(x, y);
+                if self.walls.on_felt(at, d, full).distance(at) > 0.5 {
+                    x += 2.0;
+                    continue;
+                }
                 // A full pile reaches this far up from its foot.
                 let covers = Rect::from_min_max(
                     pos2(x - d * 0.5, y - d * 1.3),
@@ -293,7 +366,7 @@ impl Heap {
             (y, row) = (y - d * 1.16, row + 1);
         }
         if slots.is_empty() {
-            slots.push(self.walls.inside(pos2(left, low), d));
+            slots.push(self.walls.inside(pos2(left, low), d, full));
         }
         slots
     }
@@ -331,6 +404,7 @@ impl Heap {
         self.held = Some(Held {
             chips,
             at: from - vec2(0.0, level as f32 * lift),
+            aim: from - vec2(0.0, level as f32 * lift),
             from,
             press: p,
             top,
@@ -351,7 +425,7 @@ impl Heap {
 
     /// The pointer is at `p`.
     pub fn drag(&mut self, p: Pos2, now: f64) {
-        let lift = self.lift();
+        let (d, lift) = (self.d, self.lift());
         let Some(h) = &mut self.held else { return };
         if !h.moved && p.distance(h.press) <= self.d * 0.1 {
             return;
@@ -359,12 +433,13 @@ impl Heap {
         // Exactly under the pointer: the middle of what you hold.
         let at = p + vec2(0.0, (h.chips.len() - 1) as f32 * lift / 2.0);
         let dt = (now - h.last).max(0.008) as f32;
-        h.speed = h.speed * 0.4 + (at - h.at) / dt * 0.6;
+        h.speed = h.speed * 0.4 + (at - h.aim) / dt * 0.6;
         if !h.moved {
             h.speed = vec2(0.0, 0.0);
         }
-        (h.at, h.moved, h.last) = (at, true, now);
-        let held_in = self.walls.inside(at, self.d);
+        let high = h.chips.len().saturating_sub(1) as f32 * lift;
+        let held_in = self.walls.inside(at, d, high);
+        (h.at, h.aim, h.moved, h.last) = (held_in, at, true, now);
         if held_in.distance(at) > 0.5 {
             self.bumped = Some(held_in);
         }
@@ -434,7 +509,7 @@ impl Heap {
         };
         if h.chips.len() == 1 && fast.length() > d * THROWN {
             let cap = (d * 22.0 / fast.length()).min(1.0);
-            let at = self.walls.inside(h.at, d);
+            let at = self.walls.inside(h.at, d, d * 0.3);
             self.fly(h.chips[0], at, d * 0.3, fast * cap * 0.45, d * 8.5, 1.0);
             return false;
         }
@@ -477,11 +552,9 @@ impl Heap {
             .find(|p| p.at.distance(at) <= self.d * 0.5)
         {
             Some(pile) => pile.chips.extend(chips),
-            None => self.piles.push(Pile {
-                at: self.walls.inside(at, self.d),
-                chips,
-            }),
+            None => self.piles.push(Pile { at, chips }),
         }
+        self.hold_piles();
     }
 
     /// A press at `p` while chips are in the air: the nearest one is knocked
@@ -549,7 +622,7 @@ impl Heap {
                 c.speed *= 1.0 - 6.0 * dt;
             }
             let next = c.at + c.speed * dt;
-            let held_in = self.walls.inside(next, d);
+            let held_in = self.walls.inside(next, d, c.h.max(0.0));
             if held_in.distance(next) > 0.5 {
                 self.bumped = Some(held_in);
             }
@@ -638,6 +711,7 @@ mod tests {
             parts: vec![Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 600.0))],
             tidy: 400.0,
             off: Vec::new(),
+            edge: Vec::new(),
         };
         h.lay(&[(0, 25), (3, 7)], walls, 60.0);
         h
@@ -678,7 +752,7 @@ mod tests {
     fn all_inside(h: &Heap) -> bool {
         h.piles
             .iter()
-            .all(|p| h.walls.inside(p.at, h.d).distance(p.at) < 0.1)
+            .all(|p| h.walls.inside(p.at, h.d, 0.0).distance(p.at) < 0.1)
     }
 
     #[test]
@@ -747,6 +821,30 @@ mod tests {
         settle(&mut h);
         assert_eq!((h.chips(), h.streak), (32, 0));
         assert!(all_inside(&h));
+    }
+
+    #[test]
+    fn the_colours_are_mixed_not_laid_in_rows() {
+        let mut h = Heap::default();
+        let walls = Walls {
+            parts: vec![Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 600.0))],
+            tidy: 400.0,
+            off: Vec::new(),
+            edge: Vec::new(),
+        };
+        h.lay(&[(2, 40), (1, 40), (0, 40)], walls, 60.0);
+        let (mut same, mut beside) = (0, 0);
+        for (i, a) in h.piles.iter().enumerate() {
+            for b in &h.piles[i + 1..] {
+                if a.at.distance(b.at) < h.d * 1.6 {
+                    beside += 1;
+                    same += usize::from(a.chips[0] == b.chips[0]);
+                }
+            }
+            let row: Vec<usize> = h.piles.iter().filter(|p| p.at.y == a.at.y).map(|p| p.chips[0]).collect();
+            assert!(row.len() < 3 || row.iter().any(|&c| c != row[0]), "a row of one colour: {row:?}");
+        }
+        assert!(beside > 0 && same * 4 <= beside, "{same} of {beside} neighbours match: {:?}", h.piles);
     }
 
     #[test]

@@ -54,6 +54,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     ice::wall(ui.painter(), places);
     solo.scene.walrus(ui.painter(), places);
     ice::table(ui.painter(), places);
+    full_table::felt_toys(ui, places, &mut solo.scene, false);
     solo.scene.box_look = solo.swap.look(&save.table, betting, time);
     solo.scene.shoe(ui.painter(), places);
     // What has left the shoe and isn't in front of anyone. A new box, and the
@@ -80,7 +81,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     if !head && !crowded {
         ice::board(ui, places, false, 1.0);
     }
-    let says = walrus_says(&frame, solo, aside);
+    let says = solo.scene.poked().map_or_else(|| walrus_says(&frame, solo, aside), str::to_owned);
     // The penguin walks where he speaks.
     if !says.is_empty() && solo.scene.box_look.swap.is_none() {
         labels::bubble(ui, places, &mut solo.scene, &says);
@@ -203,6 +204,10 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
     if nervous {
         // Drawn in a little.
         pose.scale = vec2(1.03, 0.95);
+    }
+    if let Some((up, since)) = solo.scene.hop() {
+        foot.y -= places.len(up);
+        pose.play = Some((kit::sprite::Play::Happy, since));
     }
     let stands = buddy::standing(&d, foot, size);
     // What it does when asked: the wheel opens with a right click on it.

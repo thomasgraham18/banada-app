@@ -29,7 +29,7 @@ pub(super) mod places;
 pub(super) mod rack;
 pub(super) mod shoe;
 pub(super) mod spot;
-mod sweep;
+pub(super) mod sweep;
 mod why;
 
 /// How long a refusal is said, in seconds.
@@ -57,6 +57,7 @@ pub(super) use why::Why;
 pub(super) use places::{Fan, HandAt, Move, Place, Places, Spot, Width};
 pub(super) use cards::Cover;
 pub(super) use toys::stack as play_stack;
+pub(super) use toys::felt as felt_toys;
 
 /// The chips of a full rack. A screen with fewer says so in `Places::chips`.
 pub(super) const RACK: usize = 5;
@@ -145,6 +146,12 @@ pub(super) struct Scene {
     juggles: toys::Juggles,
     /// Blackjacks bursting into chips: where, and since when.
     bursts: Vec<(Spot, f64)>,
+    /// Knocks on the felt, pokes, a card's corner held, and when a chip was
+    /// last in the air.
+    knocks: toys::Knocks,
+    pokes: toys::Pokes,
+    grip: Option<toys::Grip>,
+    aloft: Option<f64>,
     /// Fire on your chips.
     pub auras: auras::Auras,
     faces: Vec<String>,
@@ -202,6 +209,11 @@ impl Scene {
         self.laid.clear();
     }
 
+    /// Is a chip in the air, off your stack or your bet?
+    fn chips_up(&self) -> bool {
+        !self.heap.air.is_empty() || self.juggles.up()
+    }
+
     /// Something big lands `after` seconds from now: a tiny freeze and a shake.
     pub fn blow(&mut self, after: f64, blow: Blow) {
         if self.moves {
@@ -245,7 +257,7 @@ impl Scene {
 
     /// Is anything on its way? (Mr. Walrus's breathing aside.)
     pub fn moving(&self) -> bool {
-        self.motion.moving() || self.flights.moving(self.now) || self.sweep.moving(self.now) || !self.bursts.is_empty() || self.number_moving()
+        self.motion.moving() || self.flights.moving(self.now) || self.sweep.moving(self.now) || !self.bursts.is_empty() || self.knocks.moving() || self.number_moving()
     }
 
     /// Mr. Walrus begins a move, from its start even if he is in one.
@@ -407,6 +419,7 @@ impl Scene {
             card_sounds::play(Cue::Turn, self.now);
         }
         let mut narrow = self.motion.flip(motion::key("card-turn", id), rect.center(), face.is_none());
+        let before = self.grip.as_ref().filter(|g| g.rest == rest).map(|_| painter.ctx().graphics(|g| g.get(painter.layer_id()).map_or(ShapeIdx(0), |list| list.next_idx())));
         let pose = slow.map(|s| {
             narrow = 1.0;
             self.motion.busy_until(s.since + s.long);
@@ -422,6 +435,9 @@ impl Scene {
         }
         if !cards::themed(painter, places.area(rect), xf, &self.look, face) {
             draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face, cover), xf);
+        }
+        if let (Some(from), Some(grip)) = (before, &self.grip) {
+            grip.fold(painter, places, from);
         }
         // It has arrived, and may be counted.
         deal.shift.length() < 6.0
@@ -519,6 +535,7 @@ impl Scene {
         self.tick_count(places);
         self.flights.paint(ui.painter(), places, self.now, say);
         toys::burst(ui.painter(), places, &mut self.bursts, self.now);
+        self.knocks.paint(ui.painter(), places, self.now);
         self.paint_count(ui, places, say);
         self.jolt(ui);
         self.paint_note(ui, places);

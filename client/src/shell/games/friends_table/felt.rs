@@ -201,7 +201,7 @@ impl Felt<'_> {
     /// it does. `flip`: facing the other way. `edge`: its words keep within
     /// this.
     #[allow(clippy::too_many_arguments)]
-    pub fn buddy(&self, ui: &egui::Ui, d: &Dressed, seat: usize, chair: &Chair, foot: Pos2, size: f32, flip: bool, won: Option<f64>) {
+    pub fn buddy(&self, ui: &egui::Ui, d: &Dressed, seat: usize, chair: &Chair, foot: Pos2, size: f32, flip: bool, won: Option<f64>, hop: Option<(f32, f64)>) {
         let p = &self.places;
         let foot = p.at(foot);
         let size = p.len(size) * (0.5 + 0.5 * d.relative_size().min(1.0));
@@ -223,6 +223,10 @@ impl Felt<'_> {
             if reaction.is_some() || pose.play.is_some() {
                 ui.ctx().request_repaint_after(Duration::from_millis(33));
             }
+        }
+        if let Some((up, since)) = hop {
+            stands.y -= p.len(up);
+            pose.play = Some((Move_::Happy, since));
         }
         let painter = ui.painter();
         art::paint_buddy(painter, d, stands, size, pose);
@@ -328,7 +332,7 @@ impl Felt<'_> {
         if let Some(d) = &face.buddy {
             let size = p.pick(96.0, 62.0);
             let won = gain.filter(|g| *g > 0).map(|_| show.won_since(answer.round));
-            self.buddy(ui, d, i, chair, foot + vec2(0.0, 0.05 * size), 0.76 * size, matches!(slot, Some(0 | 1)), won.flatten());
+            self.buddy(ui, d, i, chair, foot + vec2(0.0, 0.05 * size), 0.76 * size, matches!(slot, Some(0 | 1)), won.flatten(), None);
         }
         let fade = |c: Color32| if dim { c.gamma_multiply(0.55) } else { c };
         // As wide as drawn, or what the page's edge leaves.
@@ -400,12 +404,12 @@ impl Felt<'_> {
     }
 
     /// Your buddy at the left, where it stands while there is room for it.
-    pub fn my_buddy(&self, ui: &egui::Ui, answer: &Answer, face: Option<&Face>, won: Option<f64>) {
+    pub fn my_buddy(&self, ui: &egui::Ui, answer: &Answer, face: Option<&Face>, won: Option<f64>, hop: Option<(f32, f64)>) {
         let p = &self.places;
         let Some((seat, chair)) = answer.me.zip(answer.mine()) else { return };
         let Some(d) = face.and_then(|f| f.buddy.as_ref()) else { return };
         let (foot, size) = p.me(true);
-        self.buddy(ui, d, seat, chair, foot, size, true, won);
+        self.buddy(ui, d, seat, chair, foot, size, true, won, hop);
     }
 
     /// Your hand, or your hands, the largest thing on the table.
