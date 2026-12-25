@@ -1,5 +1,5 @@
 //! The head of the page, as at the card tables: "All games", the script title,
-//! Records and the purse.
+//! the room's sound, Records and the purse.
 
 use banada_ui::{
     self as kit,
@@ -30,7 +30,7 @@ fn out(ui: &mut egui::Ui, fit: Fit, x: f32, align: Align, face: &str, name: &str
     (area, response.on_hover_cursor(CursorIcon::PointingHand).clicked())
 }
 
-pub(super) fn show(ui: &mut egui::Ui, lay: &Layout, view: &View, out_presses: &mut Vec<Press>) {
+pub(super) fn show(ui: &mut egui::Ui, lay: &Layout, view: &View, room: &[&str], out_presses: &mut Vec<Press>) {
     let fit = lay.fit;
     let tall = lay.arr == Arr::Tall;
     let gap = if tall { 14.0 } else { 20.0 };
@@ -42,10 +42,17 @@ pub(super) fn show(ui: &mut egui::Ui, lay: &Layout, view: &View, out_presses: &m
     let title = fit.words(ui.painter(), after, 43.0, Align::Min, kit::script, if tall { 30.0 } else { 34.0 }, 0.0, kit::pal::warm_white(), 260.0, "Brick by Brick");
 
     let right = lay.width - 28.0;
-    let from = purse(ui, lay, view, right, title.right() + fit.len(gap + 130.0));
+    let from = purse(ui, lay, view, right, title.right() + fit.len(gap + 130.0 + if room.is_empty() { 0.0 } else { gap + if tall { 100.0 } else { 160.0 } }));
     let records = (from - fit.origin.x) / fit.k - gap;
-    if out(ui, fit, records, Align::Max, "Records", "Records").1 {
+    let (records, pressed) = out(ui, fit, records, Align::Max, "Records", "Records");
+    if pressed {
         out_presses.push(Press::Records);
+    }
+    for name in room {
+        let left = (records.left() - fit.origin.x) / fit.k - gap;
+        if out(ui, fit, left, Align::Max, if tall { super::super::tabletop::brief_of(name) } else { name }, name).1 {
+            out_presses.push(Press::RoomSound);
+        }
     }
 }
 

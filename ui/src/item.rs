@@ -36,7 +36,7 @@ items! {
     FloeColours = "Floe colours";
     CardBacks = "Card backs";
     RunTrail = "Snow Run trail";
-    TagFrame = "Name tag frame";
+    TagFrame = "Neon name tag";
     // The monthly things (`Item::arrives`).
     PaperStar = "Paper star";
     IceRink = "Little ice rink";
@@ -45,12 +45,30 @@ items! {
     Snowdrops = "Snowdrops";
     Campfire = "Campfire";
     IceChips = "Ice chips";
+    // Frames for the buddy's name (`tag_frame`).
+    FrameTactical = "Tactical name tag";
+    FrameNightOps = "Night Ops name tag";
+    FrameCampfire = "Campfire Nights name tag";
+    FrameEightBit = "8-Bit name tag";
+    FrameNightDrive = "Night Drive name tag";
+    FrameDragon = "Dragon Keep name tag";
+    FrameHighRoller = "High Roller name tag";
+    FrameBuddyCourt = "Buddy Court name tag";
+    FrameKraken = "Under the Kraken name tag";
+    FrameAurora = "Aurora name tag";
+    FrameIce = "Ice Blocks name tag";
+    FrameSnow = "Snow Block name tag";
 }
 
 impl Item {
     /// Lights over the igloo's dome: one set at a time.
     pub fn is_dome_light(self) -> bool {
         matches!(self, Item::StringLights | Item::LanternRow | Item::AuroraLights | Item::IcicleLights)
+    }
+
+    /// A frame around the buddy's name: one at a time.
+    pub fn is_frame(self) -> bool {
+        self == Item::TagFrame || crate::tag_frame::ALL.contains(&self)
     }
 
     /// Something the buddy wears.

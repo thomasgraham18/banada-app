@@ -139,7 +139,7 @@ fn one(ui: &mut egui::Ui, fit: Fit, at: egui::Pos2, w: f32, view: &View, moments
         painter.galley(pos2(name.right() + fit.len(7.0), name.center().y - galley.size().y / 2.0), galley, kit::accent());
     }
     // "adds 1,344 a min", the number standing out of the words.
-    let gain = words::gain(rules::gain_of(save, crew, k, view.visitors));
+    let gain = words::brief(rules::gain_of(save, crew, k, view.visitors));
     let muted = kit::pal::muted();
     let mut line = fit.words(ui.painter(), mid, cy + 5.5, Align::Min, text_medium, 14.0, 0.0, muted, room, "adds");
     let after = |line: Rect| (line.right() - fit.origin.x) / fit.k + 6.0;

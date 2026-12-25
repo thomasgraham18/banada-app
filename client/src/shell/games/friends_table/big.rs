@@ -30,7 +30,7 @@ pub(super) struct Big {
 
 /// The rare hands of your own, once a round you came out ahead on is over.
 pub(super) fn rare_of(answer: &Answer) -> Vec<Rare> {
-    let mine = answer.mine().filter(|c| answer.over && !c.show && c.gain.is_some_and(|g| g > 0));
+    let mine = answer.mine().filter(|c| answer.over && !c.show && c.came().is_some_and(|g| 2 * g.shells + g.halves > 0));
     mine.map_or_else(Vec::new, |c| found(&[c.hands.as_slice()], &answer.walrus))
 }
 

@@ -281,11 +281,11 @@ impl Plinko {
         self.rack.stats(ui, &brush, plinko.dropped, self.board.best, self.board.won, self.board.lost, 1.0 - 0.4 * d);
 
         let (line, many, floor) = (plinko.line, many_of(desk.igloo.get()), self.floor(desk));
-        let many_words = logic::commas(Shells::from(many));
+        let many_words = logic::field_words(Shells::from(many));
         let wide = painter.layout_no_wrap(many_words, brush::mono(brush.font(18.0)), egui::Color32::WHITE).size().x / lay.u + 14.0;
         let keys = over.keys(wide.clamp(58.0, 124.0));
         let line_words = if line > 0 { format!("{} left", logic::brief(line)) } else { format!("Drop {}", logic::brief(many)) };
-        let auto_words = if line > 0 { "Stop" } else if self.run.resting { "Waiting" } else { "Auto" };
+        let auto_words = auto_words(line > 0, self.run.auto, self.run.resting);
         self.rack.keys(ui, &brush, &keys, &line_words, auto_words, self.run.auto, line > 0, self.spaced, &mut acts);
         let can = [many > 10, many < 1000, !floor.is_zero(), true];
         self.rack.steps(ui, &brush, &keys, many, floor, can, &mut acts);
@@ -323,15 +323,19 @@ impl Plinko {
         let mut seen = desk.igloo.get().clone();
         seen.shells = logic::shown(&seen, self.board.held());
         let stage = Stage::new(ui.ctx(), area);
+        let mut also = vec![if desk.settings.get().skip_card_sounds { "Sound off" } else { "Sound on" }];
+        also.extend(tabletop::room_sound(desk.settings));
         let row = TopRow {
             title: "Plinko",
             modes: &[],
             chosen: 0,
             right: Some("Rules"),
-            also: Some(if desk.settings.get().skip_card_sounds { "Sound off" } else { "Sound on" }),
+            also: &also,
             save: &seen,
             note: None,
+            short: false,
             book: None,
+            extra: None,
         };
         let shaken = Rect::from_min_size(pos2(area.left(), lay.origin.y), area.size());
         let mut over = ui.new_child(egui::UiBuilder::new().id_salt("plinko-top").max_rect(shaken));
@@ -340,7 +344,8 @@ impl Plinko {
         match tabletop::top_row_bare(&mut over, &stage, &row, desk.moves) {
             Some(Top::AllGames) => return Some(Nav::Go(Page::GameNight)),
             Some(Top::Right) => self.rules = !self.rules,
-            Some(Top::Also) => desk.settings.update(|s| s.skip_card_sounds = !s.skip_card_sounds),
+            Some(Top::Also(1)) => tabletop::turn_room_sound(desk.settings),
+            Some(Top::Also(_)) => desk.settings.update(|s| s.skip_card_sounds = !s.skip_card_sounds),
             _ => return None,
         }
         ui.ctx().request_repaint();
@@ -371,6 +376,15 @@ impl Plinko {
         if let Some((_, until)) = self.says {
             ctx.request_repaint_after(Duration::from_secs_f64((until - self.board.time).clamp(0.0, 3.0)));
         }
+    }
+}
+
+/// The A key: what pressing it does now, or what Auto waits for.
+fn auto_words(line: bool, auto: bool, resting: bool) -> &'static str {
+    match (line, auto, resting) {
+        (false, _, true) => "Waiting",
+        (true, ..) | (_, true, _) => "Stop",
+        _ => "Auto",
     }
 }
 

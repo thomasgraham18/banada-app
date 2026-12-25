@@ -7,7 +7,7 @@ resolver = "2"
 [workspace.package]
 version = "0.130.0"
 edition = "2021"
-license = "MIT"
+license = "LicenseRef-All-Rights-Reserved"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -48,6 +48,10 @@ opt-level = 2
 [profile.dev.package.rapier3d]
 opt-level = 2
 [profile.dev.package.parry3d]
+opt-level = 2
+
+# Unpacking minutes of music.
+[profile.dev.package.lewton]
 opt-level = 2
 
 # Shells arithmetic and card shuffles: the economy suite does millions.

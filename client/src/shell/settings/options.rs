@@ -34,6 +34,7 @@ pub(super) enum Id {
     Clicks,
     RoomSound,
     TableMusic,
+    Music,
     MusicVolume,
     PlaceSounds,
     PlaceVolume,
@@ -151,13 +152,18 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
         add(CardVolume, Tab::Open, "Sound", "Card sound volume", "", "", "sound audio loud quiet louder effects");
     }
     if place_sounds::HAVE_ROOM {
-        add(RoomSound, Tab::Open, "Sound", "Igloo room sound", "Faint wind and a crackling fire at Igloo 21, at the village sound volume.", "", "sound audio mute ambience fire wind igloo 21 room");
+        add(RoomSound, Tab::Open, "Sound", "Igloo room sound", "Faint wind and a crackling fire in the game room, at Igloo 21, Hold'em, Brick by Brick and Plinko, at the village sound volume.", "", "sound audio mute ambience fire wind igloo 21 plinko room");
     }
     if table_music::HAVE || igloo_sound::has_song() {
         let tables = if table_music::HAVE { "Igloo 21 and Hold'em" } else { "Igloo 21" };
         let words = format!("Quiet music at {tables}. It stops while anything else plays on this PC.");
         add(TableMusic, Tab::Open, "Sound", "Table music", &words, "", "sound audio mute music background casino poker holdem igloo 21");
-        add(MusicVolume, Tab::Open, "Sound", "Table music volume", "", "", "sound audio loud quiet louder music");
+    }
+    if table_music::HAVE {
+        add(Music, Tab::Open, "Sound", "Background music", "Quiet music on Banada's pages, the same as the Music key at the top. It stops while anything else plays on this PC.", "", "sound audio mute pause music background");
+    }
+    if table_music::HAVE || igloo_sound::has_song() {
+        add(MusicVolume, Tab::Open, "Sound", "Music volume", "", "", "sound audio loud quiet louder music");
     }
     add(Clicks, Tab::Open, "Sound", "Button clicks", "A soft keyboard tap, at the card sound volume.", "", "sound audio mute effects keyboard key tap click thock buttons");
     add(

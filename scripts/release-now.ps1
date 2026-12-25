@@ -568,6 +568,14 @@ if ($commits.Count -and (-not $Scratch -or $env:BANADA_SOUNDS)) {
         $few = ($missing | Select-Object -First 3) -join ", "
         Stop-Here "$($missing.Count) of the $($listed.Count) sounds are missing from $sounds (for example $few), so this release would be silent there. Put them back, or ask Claude to. Nothing was changed." "sounds"
     }
+    # And without a recording that was taken out for good. The build refuses it too, but only after a while.
+    foreach ($line in @(Get-Content (Join-Path $root "client\old-sounds.txt") | Where-Object { $_ -and -not $_.StartsWith("#") })) {
+        $sum, $file, $why = $line -split " ", 3
+        $path = Join-Path $sounds $file
+        if ((Test-Path $path -PathType Leaf) -and (Get-FileHash $path -Algorithm SHA256).Hash -eq $sum) {
+            Stop-Here "$path is $why, and may not go out again. Put the new recording in its place, or ask Claude to. Nothing was changed." "sounds"
+        }
+    }
 }
 
 # Banada Bot: a build is tagged banadabot:git-<commit>, so the running one says what it is.
@@ -583,8 +591,8 @@ if (-not $Scratch -and (Test-Path (Join-Path $Bot "compose.yaml"))) {
     else { $botNew = $true; $botPlan = "Banada Bot: will be rebuilt and restarted ($botHead)" }
 }
 
-# Looked at now, not found out at the upload after everything is built. (Only the upload
-# needs gh signed in: Tested-On-GitHub reads public results without it.)
+# Looked at now, not found out at the upload after everything is built. (Tested-On-GitHub
+# asks through gh too; without it the tests simply run here.)
 $ghWarning = ""
 if (-not $Scratch -or $env:BANADA_CHECK_GH) {
     $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
@@ -788,12 +796,21 @@ Write-Event "version" @{ version = [string]$version }
 # Whether .github\workflows\tests.yml passed on exactly this commit of main. Anything else
 # (still running, failed, GitHub not answering) means the tests run here.
 function Tested-On-GitHub([string] $commit) {
-    # A trial run has no GitHub: it may be given a stand-in.
-    if ($Scratch) { $api = $env:BANADA_CHECKS_API }
-    elseif ("$(git remote get-url origin)" -match 'github\.com[:/]([^/]+/[^/]+?)(\.git)?/?$') { $api = "https://api.github.com/repos/$($Matches[1])" }
-    if (-not $api) { return $false }
+    $runs = "actions/workflows/tests.yml/runs?head_sha=$commit&branch=main&per_page=20"
     try {
-        $answer = Invoke-RestMethod -UseBasicParsing "$api/actions/workflows/tests.yml/runs?head_sha=$commit&branch=main&per_page=20" -Headers @{ "User-Agent" = "release-script" } -TimeoutSec 20
+        # A trial run has no GitHub: it may be given a stand-in.
+        if ($Scratch) {
+            if (-not $env:BANADA_CHECKS_API) { return $false }
+            $answer = Invoke-RestMethod -UseBasicParsing "$env:BANADA_CHECKS_API/$runs" -Headers @{ "User-Agent" = "release-script" } -TimeoutSec 20
+        } elseif ("$(git remote get-url origin)" -match 'github\.com[:/]([^/]+/[^/]+?)(\.git)?/?$') {
+            # Signed in, because a private repository tells nobody else.
+            $repo = $Matches[1]
+            $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
+            if (-not $gh) { $gh = "$env:ProgramFiles\GitHub CLI\gh.exe" }
+            $said = & $gh api "repos/$repo/$runs"
+            if ($LASTEXITCODE -ne 0) { return $false }
+            $answer = "$said" | ConvertFrom-Json
+        } else { return $false }
         # Started by hand (or, once, by a push); the newest of those decides.
         $run = @($answer.workflow_runs | Where-Object { $_.event -in "push", "workflow_dispatch" })[0]
         return [bool]($run -and $run.head_sha -eq $commit -and $run.status -eq "completed" -and $run.conclusion -eq "success")

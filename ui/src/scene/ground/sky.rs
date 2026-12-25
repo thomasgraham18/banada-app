@@ -58,20 +58,12 @@ fn star(scatter: &mut Scatter, x: f32, y: f32, r: f32, p: &Palette) -> String {
     format!(r#"<circle cx="{x:.0}" cy="{y:.0}" r="{r:.1}" fill="{}" opacity="{opacity:.2}"/>"#, hex(color))
 }
 
+/// The light around the moon. The moon itself is a picture, in the finish it
+/// was bought in, so it is put over this.
 fn moon(out: &mut String, p: &Palette) {
     let (x, y) = (MOON.x, MOON.y);
     let halo = [stop(0.0, p.moon_halo, 0.5), stop(0.35, p.moon_halo, 0.16), stop(1.0, p.moon_halo, 0.0)].concat();
-    out.push_str(&format!(
-        r#"<radialGradient id="halo">{halo}</radialGradient><circle cx="{x}" cy="{y}" r="300" fill="url(#halo)"/><path d="M{} {}A70 70 0 1 0 {} {}A56 56 0 0 1 {} {}Z" fill="{}" stroke="{}" stroke-width="4"/>"#,
-        x + 22.0,
-        y - 67.0,
-        x + 62.0,
-        y + 35.0,
-        x + 22.0,
-        y - 67.0,
-        hex(p.moon),
-        hex(p.moon_edge),
-    ));
+    out.push_str(&format!(r#"<radialGradient id="halo">{halo}</radialGradient><circle cx="{x}" cy="{y}" r="300" fill="url(#halo)"/>"#));
 }
 
 /// A curtain: upright rays along a wavy line, blurred into one.

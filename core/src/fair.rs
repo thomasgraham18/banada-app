@@ -172,6 +172,10 @@ pub struct Spot {
     pub back: u32,
     pub bet: u32,
     pub fun: bool,
+    /// Paid to the half chip, and the half chips put down and paid back.
+    pub halves: bool,
+    pub staked_halves: u32,
+    pub back_halves: u32,
 }
 
 impl Spot {
@@ -185,7 +189,13 @@ impl Spot {
     /// cards from the seats; a Bust bet makes the Walrus draw his hand out,
     /// so a proof records who had one (`Seated::bust`) and nothing else.
     pub fn deal_with(bet: u32, sides: [u32; 3], third: SideKind, shoe: &mut Table, walrus: &Table) -> Option<Spot> {
-        let mut spot = Spot { walrus: walrus.clone(), bet, ..Spot::default() };
+        Spot::deal_for(false, bet, sides, third, shoe, walrus)
+    }
+
+    /// The same, `halves`: for an app that can be paid half chips. The cards
+    /// are the same either way, so a proof doesn't say which.
+    pub fn deal_for(halves: bool, bet: u32, sides: [u32; 3], third: SideKind, shoe: &mut Table, walrus: &Table) -> Option<Spot> {
+        let mut spot = Spot { walrus: walrus.clone(), bet, halves, ..Spot::default() };
         spot.table.take_shoe(shoe);
         // The shoe is shuffled already, so no seed is asked for.
         rules::deal_with(&mut spot, Stake::Shells(bet), sides, third, || 1).ok()?;
@@ -267,6 +277,18 @@ impl Bank for Spot {
         if let Stake::Shells(n) = stake {
             self.back = self.back.saturating_add(n.saturating_mul(times));
         }
+    }
+
+    fn pays_halves(&self) -> bool {
+        self.halves
+    }
+
+    fn give_halves(&mut self, n: u32) {
+        self.back_halves = self.back_halves.saturating_add(n);
+    }
+
+    fn take_halves(&mut self, n: u32) {
+        self.staked_halves = self.staked_halves.saturating_add(n);
     }
 
     fn dealer_card(&mut self) -> Card {

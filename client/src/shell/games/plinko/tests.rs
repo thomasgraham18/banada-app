@@ -244,6 +244,60 @@ fn typed_amounts_are_exact() {
     assert_eq!(logic::floor_words(huge), "3 quadrillion");
     assert_eq!(logic::typed(&logic::floor_words(Shells::pow10(30))), Some(Shells::pow10(30)));
     assert_eq!([logic::brief(4_035), logic::brief(12_500), logic::brief(1_250_000)], ["4,035", "12K", "1.2M"]);
+    assert_eq!([logic::brief(4_000_000_000_000), logic::brief(u64::MAX)], ["4T", "18.4Qi"]);
+}
+
+/// What was typed into a field is never wider than the field, up to the most
+/// there can be.
+#[test]
+fn a_field_never_outgrows_itself() {
+    let written = |n: &str| logic::field_words(logic::typed(n).unwrap());
+    assert_eq!([written("250000000"), written("18446744073709551615"), written("9999999999999999999"), written("5 billion")], ["250,000,000", "18.4Qi", "9.99Qi", "5 billion"]);
+    for digits in 1..=78 {
+        for n in [Shells::typed(&"9".repeat(digits), 0), Shells::typed(&format!("1{}", "0".repeat(digits - 1)), 0)].into_iter().flatten() {
+            assert!(logic::field_words(n).len() <= 14, "{}", logic::field_words(n));
+        }
+    }
+}
+
+/// Drop held with the mouse goes on dropping until it's let go, also when the
+/// hand drifts off the button, as Space does.
+#[test]
+fn drop_held_with_the_mouse_keeps_dropping() {
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let (mut igloo, mut settings, mut notes) = (Igloo::open(None, "test"), settings(), Notifications::default());
+    igloo.update(|s| *s = purse(250_000));
+    let mut page = Plinko::default();
+    let mut time = 0.0;
+    let mut frames = |page: &mut Plinko, igloo: &mut Igloo, mut events: Vec<egui::Event>, count: u32| {
+        for _ in 0..count {
+            time += 1.0 / 60.0;
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 810.0))), time: Some(time), focused: true, events: std::mem::take(&mut events), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                let mut desk = Desk { igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut Default::default() };
+                page.show(ui, &mut desk);
+            });
+            out.textures_delta.clear();
+        }
+        igloo.get().plinko.dropped
+    };
+    frames(&mut page, &mut igloo, Vec::new(), 2);
+    let lay = page.lay.expect("drawn");
+    let at = lay.rect(lay.keys(124.0).drop).center();
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    frames(&mut page, &mut igloo, vec![egui::Event::PointerMoved(at)], 2);
+    let two = frames(&mut page, &mut igloo, vec![button(at, true)], 120);
+    assert!(two > 3, "{two} in two seconds");
+    let off = at - vec2(0.0, 200.0);
+    let four = frames(&mut page, &mut igloo, vec![egui::Event::PointerMoved(off)], 120);
+    assert!(four > two + 3, "{four} after {two}");
+    let let_go = frames(&mut page, &mut igloo, vec![button(off, false)], 1);
+    assert_eq!(frames(&mut page, &mut igloo, Vec::new(), 120), let_go);
+    // A short press is one chip.
+    frames(&mut page, &mut igloo, vec![egui::Event::PointerMoved(at)], 2);
+    frames(&mut page, &mut igloo, vec![button(at, true)], 3);
+    assert_eq!(frames(&mut page, &mut igloo, vec![button(at, false)], 60), let_go + 1);
 }
 
 #[test]
@@ -337,6 +391,26 @@ fn a_number_is_typed_in() {
     frame(&mut page, &mut igloo, Vec::new());
     let save = &igloo.get().plinko;
     assert_eq!((save.many, save.chip, save.line, save.dropped), (500, 0, 0, 0));
+    // A number too long for the field stays exact, let go with Enter or with a
+    // click elsewhere, and when the field is only looked into.
+    let away = lay.at(lay.cx, lay.slots - 120.0);
+    let click = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    for (digits, enter) in [("12345678901234567", true), ("98765432109876543", false), ("", false), ("", true)] {
+        let want = if digits.is_empty() { igloo.get().plinko.many } else { digits.parse().unwrap() };
+        for events in [
+            vec![egui::Event::PointerMoved(at), button(true)],
+            vec![button(false)],
+            Vec::new(),
+            if digits.is_empty() { Vec::new() } else { vec![egui::Event::Text(digits.into())] },
+            if enter { vec![key(egui::Key::Enter)] } else { vec![egui::Event::PointerMoved(away), click(away, true)] },
+            if enter { Vec::new() } else { vec![click(away, false)] },
+            Vec::new(),
+            Vec::new(),
+        ] {
+            frame(&mut page, &mut igloo, events);
+        }
+        assert_eq!(igloo.get().plinko.many, want, "{digits:?}, Enter: {enter}");
+    }
 }
 
 /// With nothing falling, only the paced frames of what idles (the buddies, the
@@ -489,4 +563,11 @@ fn a_tape_of_the_page() {
     println!("peak {:.1} dBFS, {} samples over", 20.0 * peak.log10(), tape.out.iter().filter(|s| s.abs() > 1.0).count());
     let floats: Vec<u8> = tape.out.iter().flat_map(|s| s.to_le_bytes()).collect();
     std::fs::write(to, floats).unwrap();
+}
+
+/// While Auto runs its key says what a press does.
+#[test]
+fn the_auto_key_says_stop_while_it_runs() {
+    let said = [(false, false, false), (false, true, false), (false, true, true), (true, false, false)].map(|(line, auto, resting)| super::auto_words(line, auto, resting));
+    assert_eq!(said, ["Auto", "Stop", "Waiting", "Stop"]);
 }

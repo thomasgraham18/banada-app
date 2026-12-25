@@ -571,6 +571,15 @@ impl Friends {
     }
 
     /// Everyone but the player.
+    /// Everyone and their buddy go by `name`.
+    #[cfg(test)]
+    pub fn rename_all(&mut self, name: &str) {
+        for f in &mut self.list {
+            name.clone_into(&mut f.owner);
+            name.clone_into(&mut f.card.name);
+        }
+    }
+
     pub fn others(&self) -> &[Friend] {
         &self.list
     }
