@@ -193,7 +193,7 @@ pub(in crate::shell::games) fn exact_pile(round: &Round, hand: usize, pile: u32,
         Some(Outcome::Surrender) => pile - 1,
         _ => return None,
     };
-    Some(rules::in_shells(whole.into(), unit) + rules::half_chip(unit))
+    Some(rules::in_shells(whole.into(), unit) + rules::halves_paid(1, unit))
 }
 
 /// What insurance brings back.

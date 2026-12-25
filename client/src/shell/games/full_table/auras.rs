@@ -237,6 +237,8 @@ pub(in crate::shell::games) struct Auras {
     sparks: Vec<Spark>,
     bolts: Vec<Bolt>,
     rings: Vec<Ring>,
+    /// No ring goes out now: a win has its own light (`neon`).
+    no_rings: bool,
     /// Where the rings are painted, for a table that wants them on its felt
     /// and under all that lies on it.
     under: Option<egui::layers::ShapeIdx>,
@@ -328,6 +330,11 @@ impl Auras {
         if !self.calm && self.live {
             self.roar(&RUN[2], places.rect.height(), places.s);
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn newest_ring(&self) -> Option<f32> {
+        self.rings.iter().map(|r| r.life).reduce(f32::min)
     }
 
     /// The rings run over the felt here, under what is painted after it.
@@ -461,6 +468,9 @@ impl Auras {
     }
 
     fn ring(&mut self, at: Pos2, r: f32, color: u32, ends: f32, wide: f32) {
+        if self.no_rings {
+            return;
+        }
         self.rings.push(Ring { at, r, color: draw::rgb(color), wide, life: 0.0, ends });
     }
 
@@ -960,6 +970,9 @@ impl Scene {
     /// painted and before the cards are, so that no flame covers one.
     pub fn burn(&mut self, ui: &egui::Ui, places: &Places, read: &Read) {
         self.auras.number(self.number_cells());
+        // No circles on a blackjack, nor on a win at Hold'em.
+        let poker = places.poker.is_some();
+        self.auras.no_rings = poker && read.phase == Phase::Result || self.count.as_ref().is_some_and(|c| poker || c.lit_up());
         // The song's layers join with what rides, fire or no fire.
         let staked = self.auras.level(read).money;
         if staked != self.auras.staked {

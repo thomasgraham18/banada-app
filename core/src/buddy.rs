@@ -67,34 +67,34 @@ pub fn drawn_as_alien(word: &str) -> bool {
 traits! {
     Species {
         Puffin = "puffin", "Puffin";
-        Fox = "fox", "Arctic fox";
+        Fox = "fox", "Arctic Fox";
         Seal = "seal", "Seal";
-        Owl = "owl", "Snowy owl";
+        Owl = "owl", "Snowy Owl";
         Narwhal = "narwhal", "Narwhal";
         Penguin = "penguin", "Penguin";
-        Bear = "bear", "Polar bear";
-        Hare = "hare", "Snow hare";
+        Bear = "bear", "Polar Bear";
+        Hare = "hare", "Snow Hare";
         Reindeer = "reindeer", "Reindeer";
         Lynx = "lynx", "Lynx";
-        Otter = "otter", "Sea otter";
-        Crab = "crab", "Snow crab";
+        Otter = "otter", "Sea Otter";
+        Crab = "crab", "Snow Crab";
         // Out of the Ice (`Species::ICE`).
-        Dragon = "dragon", "Frost dragon";
-        Trex = "trex", "T. rex";
+        Dragon = "dragon", "Frost Dragon";
+        Trex = "trex", "T. Rex";
         Kraken = "kraken", "Kraken";
         Yeti = "yeti", "Yeti";
         Phoenix = "phoenix", "Phoenix";
         Sabertooth = "sabertooth", "Sabertooth";
-        Mammoth = "mammoth", "Woolly mammoth";
-        Fenrir = "fenrir", "Fenrir wolf";
+        Mammoth = "mammoth", "Woolly Mammoth";
+        Fenrir = "fenrir", "Fenrir Wolf";
         Cerberus = "cerberus", "Cerberus";
         Megalodon = "megalodon", "Megalodon";
         Minotaur = "minotaur", "Minotaur";
         Griffin = "griffin", "Griffin";
         Mothman = "mothman", "Mothman";
         Gremlin = "gremlin", "Gremlin";
-        Nessie = "nessie", "Loch Ness monster";
-        Sloth = "sloth", "Giant ground sloth";
+        Nessie = "nessie", "Loch Ness Monster";
+        Sloth = "sloth", "Giant Ground Sloth";
     }
 }
 
@@ -119,9 +119,19 @@ impl Species {
     pub fn in_words(self) -> String {
         use Species::*;
         match self {
-            Trex | Fenrir | Cerberus | Nessie | Mothman => self.label().to_owned(),
+            Trex => "T. rex".to_owned(),
+            Fenrir => "Fenrir wolf".to_owned(),
+            Nessie => "Loch Ness monster".to_owned(),
+            Cerberus | Mothman => self.label().to_owned(),
             _ => self.label().to_lowercase(),
         }
+    }
+
+    /// What its favourite treat is worked out from. Never change it, or every
+    /// friend's buddy likes something else.
+    pub fn taste(self) -> String {
+        let name = self.in_words();
+        name[..1].to_uppercase() + &name[1..]
     }
 
     /// The animal a reroll offers instead of `current`: one nobody has taken.
@@ -1098,39 +1108,40 @@ impl Stage {
         }
     }
 
-    /// What people read: every animal has its own words for its age.
+    /// What people read: every animal has its own words for its age. A name,
+    /// so each word has a capital; inside a sentence, `in_words`.
     pub fn name(self, species: Species) -> &'static str {
         use Species::*;
         let [little, young, grown, elder] = match species {
-            _ if drawn_as_alien(species.word()) => ["Little alien", "Young alien", "Grown alien", "Elder alien"],
-            Puffin => ["Puffling", "Fledgling", "Grown puffin", "Elder puffin"],
-            Fox => ["Kit", "Young fox", "Grown fox", "Elder fox"],
-            Seal => ["Pup", "Yearling", "Grown seal", "Elder seal"],
-            Owl => ["Owlet", "Fledgling", "Grown owl", "Elder owl"],
-            Narwhal => ["Calf", "Young narwhal", "Grown narwhal", "Elder narwhal"],
-            Penguin => ["Chick", "Fledgling", "Grown penguin", "Elder penguin"],
-            Bear => ["Cub", "Yearling", "Grown bear", "Elder bear"],
-            Hare => ["Leveret", "Young hare", "Grown hare", "Elder hare"],
-            Reindeer => ["Fawn", "Young reindeer", "Grown reindeer", "Elder reindeer"],
-            Lynx => ["Kitten", "Young lynx", "Grown lynx", "Elder lynx"],
-            Otter => ["Otter pup", "Young otter", "Grown otter", "Elder otter"],
-            Crab => ["Crablet", "Young crab", "Grown crab", "Elder crab"],
-            Dragon => ["Dragonling", "Young dragon", "Grown dragon", "Elder dragon"],
-            Trex => ["Rexling", "Young T. rex", "Grown T. rex", "Elder T. rex"],
-            Kraken => ["Krakling", "Young kraken", "Grown kraken", "Elder kraken"],
-            Yeti => ["Snowball", "Young yeti", "Grown yeti", "Elder yeti"],
-            Phoenix => ["Ember", "Fledgling", "Grown phoenix", "Elder phoenix"],
-            Sabertooth => ["Saber kitten", "Young sabertooth", "Grown sabertooth", "Elder sabertooth"],
-            Mammoth => ["Mammoth calf", "Young mammoth", "Grown mammoth", "Elder mammoth"],
-            Fenrir => ["Wolf pup", "Young Fenrir", "Grown Fenrir", "Elder Fenrir"],
-            Cerberus => ["Three pups", "Young Cerberus", "Grown Cerberus", "Elder Cerberus"],
-            Megalodon => ["Shark pup", "Young megalodon", "Grown megalodon", "Elder megalodon"],
-            Minotaur => ["Bull calf", "Young minotaur", "Grown minotaur", "Elder minotaur"],
-            Griffin => ["Fluffball", "Fledgling", "Grown griffin", "Elder griffin"],
+            _ if drawn_as_alien(species.word()) => ["Little Alien", "Young Alien", "Grown Alien", "Elder Alien"],
+            Puffin => ["Puffling", "Fledgling", "Grown Puffin", "Elder Puffin"],
+            Fox => ["Kit", "Young Fox", "Grown Fox", "Elder Fox"],
+            Seal => ["Pup", "Yearling", "Grown Seal", "Elder Seal"],
+            Owl => ["Owlet", "Fledgling", "Grown Owl", "Elder Owl"],
+            Narwhal => ["Calf", "Young Narwhal", "Grown Narwhal", "Elder Narwhal"],
+            Penguin => ["Chick", "Fledgling", "Grown Penguin", "Elder Penguin"],
+            Bear => ["Cub", "Yearling", "Grown Bear", "Elder Bear"],
+            Hare => ["Leveret", "Young Hare", "Grown Hare", "Elder Hare"],
+            Reindeer => ["Fawn", "Young Reindeer", "Grown Reindeer", "Elder Reindeer"],
+            Lynx => ["Kitten", "Young Lynx", "Grown Lynx", "Elder Lynx"],
+            Otter => ["Otter Pup", "Young Otter", "Grown Otter", "Elder Otter"],
+            Crab => ["Crablet", "Young Crab", "Grown Crab", "Elder Crab"],
+            Dragon => ["Dragonling", "Young Dragon", "Grown Dragon", "Elder Dragon"],
+            Trex => ["Rexling", "Young T. Rex", "Grown T. Rex", "Elder T. Rex"],
+            Kraken => ["Krakling", "Young Kraken", "Grown Kraken", "Elder Kraken"],
+            Yeti => ["Snowball", "Young Yeti", "Grown Yeti", "Elder Yeti"],
+            Phoenix => ["Ember", "Fledgling", "Grown Phoenix", "Elder Phoenix"],
+            Sabertooth => ["Saber Kitten", "Young Sabertooth", "Grown Sabertooth", "Elder Sabertooth"],
+            Mammoth => ["Mammoth Calf", "Young Mammoth", "Grown Mammoth", "Elder Mammoth"],
+            Fenrir => ["Wolf Pup", "Young Fenrir", "Grown Fenrir", "Elder Fenrir"],
+            Cerberus => ["Three Pups", "Young Cerberus", "Grown Cerberus", "Elder Cerberus"],
+            Megalodon => ["Shark Pup", "Young Megalodon", "Grown Megalodon", "Elder Megalodon"],
+            Minotaur => ["Bull Calf", "Young Minotaur", "Grown Minotaur", "Elder Minotaur"],
+            Griffin => ["Fluffball", "Fledgling", "Grown Griffin", "Elder Griffin"],
             Mothman => ["Mothling", "Young Mothman", "Grown Mothman", "Elder Mothman"],
-            Gremlin => ["Gremling", "Young gremlin", "Grown gremlin", "Elder gremlin"],
-            Nessie => ["Little ripple", "Young Nessie", "Grown Nessie", "Elder Nessie"],
-            Sloth => ["Sloth baby", "Young sloth", "Grown sloth", "Elder sloth"],
+            Gremlin => ["Gremling", "Young Gremlin", "Grown Gremlin", "Elder Gremlin"],
+            Nessie => ["Little Ripple", "Young Nessie", "Grown Nessie", "Elder Nessie"],
+            Sloth => ["Sloth Baby", "Young Sloth", "Grown Sloth", "Elder Sloth"],
         };
         match self {
             Stage::Hatchling => little,
@@ -1138,6 +1149,11 @@ impl Stage {
             Stage::Grown => grown,
             Stage::Elder => elder,
         }
+    }
+
+    /// Its name inside a sentence: "grown fox", but "young Fenrir".
+    pub fn in_words(self, species: Species) -> String {
+        in_a_sentence(self.name(species))
     }
 
     /// The word kept in a buddy's memories, the same for every animal
@@ -1150,6 +1166,16 @@ impl Stage {
             Stage::Elder => "Elder",
         }
     }
+}
+
+/// The name of a buddy's age without its capitals, for inside a sentence.
+/// Names that are somebody's own keep theirs.
+pub fn in_a_sentence(name: &str) -> String {
+    let small = |word: &str| match word {
+        "T." | "Fenrir" | "Cerberus" | "Nessie" | "Mothman" => word.to_owned(),
+        _ => word.to_lowercase(),
+    };
+    name.split(' ').map(small).collect::<Vec<_>>().join(" ")
 }
 
 /// A little moment between two stages, by growth points: the buddy picks up
@@ -1246,6 +1272,27 @@ mod tests {
             let mut names = Stage::ALL.map(|s| s.name(*species)).to_vec();
             names.dedup();
             assert_eq!(names.len(), 4, "{species:?}");
+        }
+    }
+
+    #[test]
+    fn every_word_of_a_name_has_its_capital() {
+        for &species in Species::ALL {
+            for name in Stage::ALL.map(|s| s.name(species)).into_iter().chain([species.label()]) {
+                assert!(name.split(' ').all(|word| word.starts_with(char::is_uppercase)), "{name}");
+            }
+        }
+        assert_eq!(Stage::Elder.name(Species::Griffin), "Elder Griffin");
+        let said = [(Stage::Elder, Species::Griffin), (Stage::Fledgling, Species::Fenrir), (Stage::Grown, Species::Trex), (Stage::Hatchling, Species::Otter)];
+        assert_eq!(said.map(|(stage, species)| stage.in_words(species)), ["elder griffin", "young Fenrir", "grown T. rex", "otter pup"]);
+    }
+
+    #[test]
+    fn what_a_buddy_likes_never_changes() {
+        // What the names were when the first treats were given.
+        let was = [(Species::Fox, "Arctic fox"), (Species::Trex, "T. rex"), (Species::Fenrir, "Fenrir wolf"), (Species::Nessie, "Loch Ness monster"), (Species::Mothman, "Mothman"), (Species::Puffin, "Puffin"), (Species::Sloth, "Giant ground sloth")];
+        for (species, words) in was {
+            assert_eq!(species.taste(), words);
         }
     }
     use std::collections::HashSet;

@@ -53,6 +53,8 @@ pub(in crate::shell::games) struct Tally {
 pub(super) struct Counting {
     count: Count,
     name: String,
+    /// In the table's purple: a win whose cards light up too.
+    neon: bool,
     piles: Vec<Paid>,
     /// The last hit has been shown.
     struck: bool,
@@ -174,6 +176,7 @@ impl Scene {
         self.drop_count();
         self.count = Some(Box::new(Counting {
             count,
+            neon: tally.name == "Blackjack",
             name: tally.name,
             piles: tally.piles,
             struck: false,
@@ -187,6 +190,13 @@ impl Scene {
             cells_of: Default::default(),
         }));
         lands
+    }
+
+    /// The number that is counting stands in the table's purple.
+    pub fn neon_count(&mut self) {
+        if let Some(c) = &mut self.count {
+            c.neon = true;
+        }
     }
 
     /// Call out a rare hand, a moment after the count's last hit.
@@ -377,6 +387,11 @@ fn paint_moved(painter: &Painter, shapes: Vec<Shape>, place: impl Fn(Pos2) -> Po
 }
 
 impl Counting {
+    /// Do its cards light up in the table's purple, and the number with them?
+    pub(super) fn lit_up(&self) -> bool {
+        self.neon
+    }
+
     fn paint(&mut self, ui: &egui::Ui, places: &Places, say: &dyn Fn(u64) -> String, now: f64, moves: bool, called: bool) {
         let painter = ui.painter();
         let count = &self.count;
@@ -394,6 +409,7 @@ impl Counting {
         let size = places.len(places.pick(88.0, 58.0) * (0.56 + 0.44 * heat));
         let burns = count.burning(shown);
         let color = match () {
+            _ if self.neon => ink::NEON,
             _ if burns => rgb(0xfff3d0),
             _ if shown as f64 >= top_bet => rgb(0xffd27a),
             _ => ink::MINT,

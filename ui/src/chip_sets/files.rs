@@ -32,7 +32,7 @@ static PLAIN: [Files; BIG + 1] = [
     Files { face: part!("plain-2-face"), small: None, side: part!("plain-2-side"), pulse: None, spin: Some(part!("plain-2-spin")) },
     Files { face: part!("plain-3-face"), small: None, side: part!("plain-3-side"), pulse: None, spin: Some(part!("plain-3-spin")) },
     Files { face: part!("plain-4-face"), small: None, side: part!("plain-4-side"), pulse: None, spin: Some(part!("plain-4-spin")) },
-    Files { face: part!("plain-5-face"), small: None, side: part!("plain-5-side"), pulse: None, spin: Some(part!("plain-5-spin")) },
+    Files { face: part!("plain-5-face"), small: None, side: part!("plain-5-side"), pulse: Some(part!("plain-5-pulse")), spin: Some(part!("plain-5-spin")) },
 ];
 
 static CAMPFIRE: [Files; BIG + 1] = [

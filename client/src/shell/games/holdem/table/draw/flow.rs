@@ -7,7 +7,7 @@ use eframe::egui;
 
 use super::{
     super::{raise::Refusal, says, show::{Tag, What}, Raise},
-    place_of, Input, Table,
+    place_of, Input, Table, MY_CARDS,
 };
 use crate::{
     services::{
@@ -105,6 +105,9 @@ impl Table {
                     let tally = Tally { from: 0, to: win.net.into(), top: win.top, name: String::new(), piles };
                     let lands = self.scene.count_from(tally, Spot::Pot, 0.9, event.secs);
                     self.show.win_lands(lands);
+                    if self.proud(input, me, win.net.into()) {
+                        self.scene.neon_count();
+                    }
                 }
                 What::Fold(seat) => {
                     if let Some(at) = place_of(me, seat) {
@@ -119,14 +122,25 @@ impl Table {
                     }
                 }
                 What::Knock(_) => card_sounds::play(Cue::Land, now),
-                What::Headline => self.cheer(ui, places, input, me),
+                What::Headline => self.cheer(ui, input, me),
                 What::Card { .. } | What::Turn { .. } | What::Beat => {}
             }
         }
     }
 
+    /// Is it a big win: `net` with a full house or better, or half a starting stack in one
+    /// go? Your two cards light up then.
+    fn proud(&self, input: &Input, me: Option<usize>, net: i64) -> bool {
+        let end = input.view.and_then(|v| v.end.as_ref()).filter(|_| net > 0);
+        let strong = || {
+            let words = me.zip(end).and_then(|(m, e)| e.words.get(m));
+            !self.show.lit().is_empty() && words.and_then(|w| crate::shell::games::holdem::words::category(w)).is_some_and(|k| k <= 2)
+        };
+        end.is_some() && (net >= i64::from(START / 2) || strong())
+    }
+
     /// The end of a hand is said: once, he and the table answer it.
-    fn cheer(&mut self, ui: &egui::Ui, places: &Places, input: &Input, me: Option<usize>) {
+    fn cheer(&mut self, ui: &egui::Ui, input: &Input, me: Option<usize>) {
         let Some(view) = input.view else { return };
         if std::mem::replace(&mut self.cheered, view.hand) == view.hand {
             return;
@@ -146,11 +160,8 @@ impl Table {
             if net >= i64::from(view.blinds.1.max(BLINDS[0].1)) * 30 && !self.scene.number_up() {
                 self.scene.blow(0.0, Blow::BigWin);
             }
-            // A full house or better, or half a starting stack in one go.
-            let strong = showdown && me.and_then(|m| end.words.get(m)).and_then(|w| crate::shell::games::holdem::words::category(w)).is_some_and(|k| k <= 2);
-            if strong || net >= i64::from(START / 2) {
-                let home = self.scene.poker_home(places);
-                self.scene.celebrate(home);
+            if self.proud(input, me, net) {
+                self.scene.celebrate(MY_CARDS);
             }
         } else if showdown {
             self.scene.play(Clip::Nod);

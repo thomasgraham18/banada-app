@@ -12,19 +12,19 @@ The sets before these were neat, flat drawings. Thomas's words on them: "really 
 2. **One light, from the top left.** Paint every part as colour, height and shine, and light the whole chip once. Bevels, shadows and metal then agree with each other, which is most of what reads as expensive. Never paint a highlight by hand to fake depth.
 3. **Three levels.** A raised rim, a sunk middle, and a thin bright ring where they meet. The very edge is darker, so the chip has a thickness.
 4. **Something of its own on every value**, small, where the theme allows it: a suit, a piece of loot, a buddy. It helps tell values apart, but the colour still does that job first.
-5. **A special chip that is a different object**, not the same chip in another colour. It is the thing you would think of first in that theme: the fire itself, the dragon's eye, the wheel, one huge diamond, Mr. Walrus. It still shares the set's light and size.
+5. **A special chip that is a different object**, not the same chip in another colour. It is the thing you would think of first in that theme: the fire itself, the dragon's eye, the wheel, one huge diamond, Mr. Walrus. It is matte black in every set, drawn in `drawing/black.js`; the set's own light is all the colour it has. It still shares the set's size.
 6. **One quiet movement**: coals breathe, light goes round the ice, diamonds sparkle, the wheel turns. Slow, and never under the number. A quiet set (Tactical) hardly moves.
 7. **A calm middle** for the number, in the colour that reads best there, with a dark line round it if the middle is busy.
 
 | Set | Rim | Special chip | Moves |
 |---|---|---|---|
-| Plain | cut ice stones, the value's sign between them | clear ice in all the colours | northern lights round the middle |
-| Campfire Nights | coals round a glowing ring, a slice of log | the fire | the glow breathes |
-| Dragon Keep | a dragon curled round | its eye | its eyes glow, light runs along the scales |
-| Buddy Court | cloth and gold rope, a buddy each | Mr. Walrus | a glint now and then |
-| 8-Bit | raised blocks, loot | every colour at once | blocks blink |
-| Night Drive | neon tubes round a sunset | the car's wheel | tubes hum, the wheel turns |
-| High Roller | marble, gold, diamonds | one huge diamond | sparkles |
+| Plain | cut ice stones, the value's sign between them | black with red ice lines and snowflakes | northern lights round the middle |
+| Campfire Nights | coals round a glowing ring, a slice of log | the fire, in black coals | the glow breathes |
+| Dragon Keep | a dragon curled round | its eye, nearly shut, in black scales | its eyes glow, light runs along the scales |
+| Buddy Court | cloth and gold rope, a buddy each | Mr. Walrus, whole, on black and gold | a glint now and then |
+| 8-Bit | raised blocks, loot | black blocks, a ring of every colour | blocks blink |
+| Night Drive | neon tubes round a sunset | the car's wheel, blacked out, neon lines | tubes hum, the wheel turns |
+| High Roller | marble, gold, diamonds | one black diamond, gold lines | sparkles |
 | Tactical | machined metal, screws, carbon | black and red | almost nothing |
 
 ## What went wrong on the way

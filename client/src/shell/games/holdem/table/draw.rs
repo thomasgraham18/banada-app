@@ -25,7 +25,10 @@ use super::{
     says,
     show::{Event, Show, Stage},
 };
-use crate::shell::games::full_table::{self as ft, ice, places::Places, poker, rack, shoe, Spot, Width};
+use crate::shell::games::full_table::{self as ft, ice, places::{HandAt, Place, Places}, poker, rack, shoe, Cover, Spot, Width};
+
+/// Your own two cards, for the light on a big win.
+const MY_CARDS: Spot = Spot::Hand(HandAt { place: Place::Middle, h: 0, k: 0, places: 1, count: 1, i: 0 });
 
 /// Somebody in a chair.
 #[derive(Clone, Default)]
@@ -380,6 +383,14 @@ impl Table {
         self.dealt.push((from..painter.add(Shape::Noop), places.area(rest).center()));
     }
 
+    /// `deal` for your own card `k`, which fans open and lights up on a big win.
+    #[allow(clippy::too_many_arguments)]
+    fn deal_mine(&mut self, painter: &egui::Painter, places: &Places, k: usize, id: impl Hash + Debug + Copy, rest: Rect, card: Card, dim: bool) {
+        let from = painter.add(Shape::Noop);
+        self.scene.hand_card(painter, places, MY_CARDS, k, id, rest, Some(card), dim, Cover::No);
+        self.dealt.push((from..painter.add(Shape::Noop), places.area(rest).center()));
+    }
+
     /// Paint the table into `places` (`Places::poker`) and say what was
     /// pressed.
     pub fn draw(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input) -> Option<Pressed> {
@@ -469,6 +480,15 @@ impl Table {
     #[cfg(test)]
     pub fn number(&self) -> Option<u64> {
         self.scene.count_reads().filter(|r| r.1 > 0).map(|r| r.0)
+    }
+
+    /// How far your left card leans, how strongly it is lit, and the newest
+    /// ring's age.
+    #[cfg(test)]
+    pub fn moment(&self) -> (f32, f32, Option<f32>) {
+        let (lean, ring) = self.scene.moment(MY_CARDS, Rect::from_min_size(Pos2::ZERO, egui::vec2(100.0, 140.0)));
+        let lean = lean.unwrap_or_default();
+        (lean.angle, lean.strength * lean.light, ring)
     }
 
     /// The shared cards as they lie, and all the chips in the pot and before

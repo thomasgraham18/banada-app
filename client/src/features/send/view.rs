@@ -157,7 +157,7 @@ impl SendFiles {
                         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
                         let painter = ui.painter();
                         let art = Rect::from_min_size(pos2(rect.left(), rect.top()), vec2(wide, object));
-                        let what = files::block_of(&item.name, false);
+                        let what = files::block_of(&item.name, item.folder);
                         sticker::paint_in(painter, sticker::fitted(art, what, 1.0), what, Default::default());
                         let y = art.bottom() + size.px(6.0);
                         painter.galley_with_override_text_color(pos2(rect.center().x, y), name, kit::pal::text());
@@ -223,7 +223,7 @@ fn load(ui: &mut egui::Ui, size: Size, items: &[Item], idle: bool, gone: f32, ac
                             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
                             let painter = ui.painter();
                             let art = Rect::from_min_size(rect.min, vec2(wide, object));
-                            let what = files::block_of(&item.name, false);
+                            let what = files::block_of(&item.name, item.folder);
                             sticker::paint_in(painter, sticker::fitted(art, what, 1.0), what, Default::default());
                             let y = art.bottom() + size.px(6.0);
                             let color = kit::pal::text();

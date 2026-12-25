@@ -188,6 +188,25 @@ fn the_keys_wait_for_a_wins_number_and_its_fire() {
     assert!(read >= 1000 && back, "{read} {back}");
 }
 
+/// A big win threw circles and chips; now your cards fan open and light up.
+#[test]
+fn a_big_win_lights_your_cards_and_throws_no_circles() {
+    let mut rig = Rig::new("jackpot");
+    let (mut before, mut open, mut lit, mut counts) = (0, 0.0f32, 0.0f32, false);
+    for _ in 0..600 {
+        rig.frame();
+        let (lean, light, ring) = rig.page.solo.moment();
+        (open, lit) = (open.min(lean), lit.max(light));
+        counts |= rig.page.solo.number().is_some();
+        match counts {
+            false => before += usize::from(ring.is_some()),
+            // One of the all-in's may still be going out.
+            true => assert!(ring.is_none_or(|age| age > 0.0), "a new ring at {}", rig.time),
+        }
+    }
+    assert!(counts && before > 0 && open < -0.12 && lit > 0.99, "{counts} {before} {open} {lit}");
+}
+
 /// "Two pair, you" stood in the list before a shared card lay there.
 #[test]
 fn the_list_of_hands_marks_only_what_the_cards_shown_make() {

@@ -419,6 +419,19 @@ fn move_room(pad: f32, wide: f32, ppp: f32) -> f32 {
     pad + ((wide * DANCE_ROOM - pad).max(0.0) * ppp).ceil() / ppp
 }
 
+fn solid_id() -> Id {
+    Id::unique("banada-buddy-solid-edge")
+}
+
+/// Draw what `draw` draws with the solid outline round its buddies, also in an
+/// aura (whose light otherwise runs along the outline). The rest of the aura
+/// stays.
+pub fn solid_edge(ctx: &eframe::egui::Context, draw: impl FnOnce()) {
+    ctx.data_mut(|d| d.insert_temp(solid_id(), true));
+    draw();
+    ctx.data_mut(|d| d.insert_temp(solid_id(), false));
+}
+
 /// Draw it in the square `rect`. False: it has no model. `aura`: in its aura
 /// too, that many seconds in (`None`: it keeps still).
 pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura: Option<Option<f64>>) -> bool {
@@ -451,7 +464,8 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
         let time = aura_moment(painter, &who, rect.width(), time);
         aura::lights(a, at, time, since, pose.alpha, crate::look().light)
     });
-    let edge = aura.map(|(time, a)| aura::Edge::of(a, time.and_then(|_| aura::since(painter.ctx(), a))));
+    let solid = painter.ctx().data(|d| d.get_temp::<bool>(solid_id())).unwrap_or(false);
+    let edge = aura.filter(|_| !solid).map(|(time, a)| aura::Edge::of(a, time.and_then(|_| aura::since(painter.ctx(), a))));
     let (behind, front) = lights.map_or_else(Default::default, |l| (l.behind, l.front));
     let glow = painter.add(Shape::Noop);
     let key = &who;

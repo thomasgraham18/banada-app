@@ -337,6 +337,11 @@ impl SoloTable {
 
     /// What a big win's number reads, until it is gone.
     #[cfg(test)]
+    pub fn moment(&self) -> (f32, f32, Option<f32>) {
+        self.table.moment()
+    }
+
+    #[cfg(test)]
     pub fn number(&self) -> Option<u64> {
         self.table.number()
     }

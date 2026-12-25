@@ -102,6 +102,7 @@ pub fn number(set: Option<ChipSet>, chip: usize, words: &str, across: f32) -> Nu
         Some(ChipSet::NightDrive) => (0xffffff, Some(0x12062e), 0.0, 0.58),
         Some(ChipSet::DragonKeep) if big => (0xffe9a8, Some(0x07050a), 0.0, 0.54),
         Some(ChipSet::DragonKeep) => (0xfff0cc, Some(0x14121c), 0.0, 0.56),
+        Some(ChipSet::HighRoller) if big => (0xffdf8a, Some(0x08080a), 0.0, 0.46),
         Some(ChipSet::HighRoller) => (0x1d1712, None, 0.0, 0.46),
         Some(ChipSet::BuddyCourt) => (0xfff6e2, Some(0x120e20), if small { 0.137 } else { 0.162 }, 0.56),
         Some(ChipSet::Tactical) => (DULL[chip.min(BIG)], Some(0x0c0d0f), 0.004, 0.54),
@@ -270,9 +271,9 @@ pub fn face(painter: &Painter, set: Option<ChipSet>, chip: usize, c: Pos2, rx: f
     if let Some(spin) = texture(ctx, set, chip, Part::Spin, wide) {
         out.push(oval(spin, c, rx, ry, turn(0.8), light(0.9)));
     }
-    // A glint crosses one value after another; not on coals or matte black.
+    // A glint crosses one value after another; not on coals, nor on the big chip or a set that is matte black.
     let passes = ((t / 6.0 + chip as f64 * 0.137) % 1.0 * 6.0) as f32;
-    if moves && passes < 1.0 && !matches!(set, Some(ChipSet::Campfire | ChipSet::Tactical)) {
+    if moves && passes < 1.0 && !matches!(set, Some(ChipSet::Campfire | ChipSet::Tactical)) && chip != BIG {
         out.push(glint(c, rx, ry, passes * 2.8 - 1.4));
     }
     Some(out)

@@ -290,7 +290,7 @@ impl Table {
             let down = if folded { places.pick(18.0, 12.0) } else if best { -places.pick(8.0, 5.0) } else { 0.0 };
             let id = (self.game, self.show.hand(), "mine", k);
             let rest = rest.translate(vec2(0.0, down));
-            self.deal(ui.painter(), places, id, rest, card, folded || !lit.is_empty() && !best);
+            self.deal_mine(ui.painter(), places, k, id, rest, card, folded || !lit.is_empty() && !best);
             tt::named(ui, places.area(rest), &format!("Your card: {}", card_name(card)));
             #[cfg(test)]
             self.faces.push((me, card));

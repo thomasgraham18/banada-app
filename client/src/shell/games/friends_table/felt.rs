@@ -507,8 +507,7 @@ impl Felt<'_> {
             let fan = p.hand_fan(at, cards.len());
             let mut here = Vec::new();
             for (i, (card, id)) in cards.iter().zip(&self.cloth.ids[seat][h]).enumerate() {
-                show.scene.glow(ui.painter(), p, Spot::Hand(at), p.card(at, cards.len(), i));
-                if show.scene.card_covered(ui.painter(), p, (self.cloth.round, seat, 1, *id as usize), p.card(at, cards.len(), i), Some(*card), dim, Cover::of(&fan, i)) {
+                if show.scene.hand_card(ui.painter(), p, Spot::Hand(at), i, (self.cloth.round, seat, 1, *id as usize), p.card(at, cards.len(), i), Some(*card), dim, Cover::of(&fan, i)) {
                     here.push(*card);
                 }
             }
@@ -517,7 +516,7 @@ impl Felt<'_> {
             }
             let live = dealt && !answer.over && chair.hands.get(h).is_some_and(|h| !h.done);
             let name = if of == 1 { "You have".to_owned() } else { format!("Hand {}", h + 1) };
-            labels::total_badge(ui, p, &fan, &here, live, dim, &name);
+            labels::total_badge(ui, p, &show.scene.leaning(Spot::Hand(at), &fan), &here, live, dim, &name);
         }
     }
 
@@ -558,8 +557,9 @@ impl Felt<'_> {
             let offered = [(Move::Double, "Double", Play::Double), (Move::Hit, "Hit", Play::Hit), (Move::Stand, "Stand", Play::Stand), (Move::Split, "Split", Play::Split), (Move::Surrender, "Surrender", Play::Surrender)];
             let offered: Vec<_> = offered.into_iter().filter(|o| can(o.2)).collect();
             let kinds: Vec<Move> = offered.iter().map(|o| o.0).collect();
-            for ((which, name, what), rect) in offered.iter().zip(p.moves(&kinds)) {
-                if rack::move_button(ui, p, rect, *which, name, kinds.contains(&Move::Split), open) {
+            let slid = rack::slid_moves(ui, p, &kinds, self.moves);
+            for ((which, name, what), rect) in offered.iter().zip(slid) {
+                if rack::move_button(ui, p, rect, *which, name, kinds.contains(&Move::Split), open) && !rack::slid_under(ui, p, *which) {
                     play = Some(*what);
                 }
             }

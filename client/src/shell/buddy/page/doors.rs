@@ -82,7 +82,7 @@ fn row(ui: &mut egui::Ui, fit: Fit, rect: Rect, entry: &Entry, me: &Me, hidden: 
     let mut animal = "buddy".to_owned();
     if let Some(friend) = me.pal(&entry.pal) {
         let dressed = Dressed::from_card(&friend.card);
-        animal = dressed.animal().to_lowercase();
+        animal = dressed.animal_in_words();
         alone(&painter, &dressed, foot, size, Pose::default());
         // Theirs opens their card. Somebody may have come more than once.
         ui.push_id((&entry.id, entry.made), |ui| lineup::opens_card(ui, Rect::from_center_size(foot - vec2(0.0, size / 2.0), vec2(size, size)), &friend.key, lineup::owner(friend)));
