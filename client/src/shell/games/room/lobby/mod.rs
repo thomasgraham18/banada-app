@@ -261,7 +261,12 @@ fn full(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
     let right_x = table_x + middle + gap;
 
     // The shelf, its rows filling the height.
-    let columns = if seen.tiles.len() <= 4 { 2 } else { 3 };
+    // Three games or fewer stand one to a shelf, down the page.
+    let columns = match seen.tiles.len() {
+        0..=3 => 1,
+        4 => 2,
+        _ => 3,
+    };
     // A short shelf keeps its games together rather than spread down the page.
     let rows = seen.tiles.len().div_ceil(columns).max(3);
     let row = (bottom - TOP - 100.0 + 18.0) / rows as f32;

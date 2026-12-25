@@ -30,6 +30,7 @@ use banada_core::{
     gamenight::NightAsk,
     hands::Word,
     holdem::below,
+    open_games::{shelved, Game},
     pot::{Buy, PotState},
     rooms::{self, Answer, Ask, BotStyle, GameKind, Room, RoomView, Saved, HOLD_SECS},
     table::AWAY_SECS,
@@ -658,6 +659,11 @@ pub(crate) fn local_day(secs: u64) -> u64 {
 
 /// Who may sit at a game, for the night's vote.
 fn fits(game: NightGame) -> Option<(usize, usize)> {
+    // A vote from before, or from an older app, never picks a shelved game.
+    // Not in this crate's tests, which play those games for other things' sake.
+    if !cfg!(test) && shelved(Game::Table(game)) {
+        return None;
+    }
     match game {
         NightGame::Holdem => Some((2, 6)),
         NightGame::Igloo21 => Some((2, 5)),
