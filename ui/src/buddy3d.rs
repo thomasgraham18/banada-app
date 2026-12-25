@@ -194,11 +194,17 @@ pub fn emote_ready(d: &Dressed, emote: Emote) -> bool {
     figure(d).is_some_and(|f| emote_routine(d, &f, emote).is_some())
 }
 
-/// Start working out everything on the wheel for this buddy, so a pick plays at once.
+/// Does it stand on four legs? Then it hops where one on two pumps a fist.
+pub fn four_legged(d: &Dressed) -> bool {
+    figure(d).is_some_and(|f| f.model.has("neck"))
+}
+
+/// Start working out everything on the wheel for this buddy, and what it
+/// does by itself at a table, so each plays at once.
 pub fn emote_warm(d: &Dressed) {
     if let Some(f) = figure(d) {
         // The last asked for is made first.
-        for emote in Emote::WHEEL.into_iter().rev() {
+        for emote in [Emote::Smile, Emote::Shrug, Emote::Hop].into_iter().chain(Emote::WHEEL.into_iter().rev()) {
             emote_routine(d, &f, emote);
         }
     }
@@ -400,6 +406,8 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
             let emote = pose.emote.and_then(|(emote, t)| Some(emote_routine(d, &f, emote)?.at(t)));
             let emoting = emote.is_some();
             let step = emote.or_else(|| pose.dance.map(|beats| dance::of(&f, beats)));
+            // Asked to keep calm: a step with nothing in it keeps its own small moves away.
+            let step = step.or_else(|| pose.calm.then(dance::Step::default));
             // Under an emote it holds still: a paw at its chin stays at its chin.
             let play = if emoting { Some((Play::Idle, 0.0)) } else { play };
             let yaw = f.model.turn + step.as_ref().map_or(0.0, |s| s.turn);

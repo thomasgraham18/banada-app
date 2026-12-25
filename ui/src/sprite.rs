@@ -44,6 +44,9 @@ pub struct Pose {
     /// instead of `play` and `dance`, once it is worked out for this buddy
     /// (`buddy3d::emote_ready`).
     pub emote: Option<(crate::emote::Emote, f64)>,
+    /// For a buddy: it only breathes, blinks and looks about; none of the
+    /// small things it does by itself now and then (`living`).
+    pub calm: bool,
 }
 
 /// A buddy's moves, as its model has them.
@@ -80,7 +83,7 @@ impl Play {
 
 impl Default for Pose {
     fn default() -> Self {
-        Pose { flip: false, angle: 0.0, scale: Vec2::splat(1.0), alpha: 1.0, play: None, lifted: false, up: 0.0, dance: None, emote: None }
+        Pose { flip: false, angle: 0.0, scale: Vec2::splat(1.0), alpha: 1.0, play: None, lifted: false, up: 0.0, dance: None, emote: None, calm: false }
     }
 }
 

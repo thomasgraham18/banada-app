@@ -83,6 +83,9 @@ Not covered yet: the upper arm near the shoulder. `raw` after the names in the f
 - `Pose::emote = Some((emote, seconds))` makes any buddy drawn with `paint_buddy` do it. It takes a second or two to work an emote out for one buddy in what it wears, on a thread of its own: `buddy3d::emote_warm` starts all of the wheel's, `emote_ready` says when one can play. Until then the buddy just stands.
 - The wheel is `client/src/shell/games/full_table/emotes.rs`: `Emotes::hear` (the right click on your buddy, and what it does now) and `Emotes::wheel`. Solo's table calls both where it draws your buddy (`cards/solo/draw.rs`, `me`). It opens with a right click on your own buddy only, because a right click on a chip takes it off the bet. Friends seeing it comes later.
 - A new emote for the wheel goes into `Emote::WHEEL`, which has eight places.
+- **By itself at the table** (same file): when a round's result is told, solo's table calls `Emotes::react` once. `reaction(temper, four_legged, ended, round)` picks the answer: a fist pump on two legs or happy hops on four for a win, a spin and a bow for a blackjack or a big win, a smile (`Emote::Smile`, the face and a lift of the head) for a quiet win, now and then a shrug for a loss. `nature(temper)` holds the numbers: how often each temper moves, bows, shrugs, and how much of the time it is up to its small idle things (`lively`; otherwise `Pose::calm`, it only breathes and blinks). Your own pick always goes first, a deal ends it, and nothing starts while you decide.
+- An emote carries a face (`Emote::mood`): glad for most, worried for the shrug. It stays a few seconds after.
+- Keep it calm. One short move a round at most, only after the result, only approved moves. A new automatic moment needs Thomas's yes first.
 - The wheel is off where nothing may move (`Desk::moves`). It never touches a bet, a card or the save: the test in `cards/solo/tests.rs` holds that.
 
 ## Before you show it

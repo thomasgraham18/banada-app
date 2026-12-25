@@ -185,6 +185,9 @@ pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: O
     // What the next move starts from is the pose without the swing, which goes on by itself.
     let pose = held.clone();
     if alive {
+        if let Some(mood) = dance.and_then(|step| step.mood) {
+            spirit.feel(mood, now);
+        }
         let (look, head) = gaze(ctx, seed, now, f, &held, clip, spot);
         let drowsy = clip == "idle" && ctx.input(|i| i.pointer.time_since_last_movement()) > DROWSY && now > f64::from(DROWSY);
         let blink = if matches!(clip, "sleep" | "wake" | "wink" | "nod") { 0.0 } else { blink(seed, now) };

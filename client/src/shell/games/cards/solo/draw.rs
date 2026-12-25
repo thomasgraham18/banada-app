@@ -186,9 +186,27 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
         ui.ctx().request_repaint_after(Duration::from_secs(5));
     }
     let nervous = turn.is_some_and(|t| (12..=16).contains(&t.2));
-    if frame.desk.moves {
+    // Its own answer to how the round went, once the result is told.
+    if result && frame.desk.moves {
+        let ended = if blackjack || net > 0 && big { Some(full_table::emotes::Ended::Big) } else if net > 0 { Some(full_table::emotes::Ended::Won) } else if net < 0 { Some(full_table::emotes::Ended::Lost) } else { None };
+        if let Some(ended) = ended {
+            solo.emotes.react(&d, ended, solo.hand, frame.time);
+        }
+    }
+    let stands = buddy::standing(&d, foot, size);
+    // What it does when asked: the wheel opens with a right click on it.
+    let square = Rect::from_min_size(pos2(stands.x - size / 2.0, stands.y - size), Vec2::splat(size));
+    pose.emote = solo.emotes.hear(ui, square, &d, frame.desk.moves, frame.time);
+    if frame.desk.moves && kit::smooth::watched(ui.ctx()) {
+        // It breathes, blinks and looks about; while you decide, and in its
+        // quiet spells, that is all.
+        pose.play = Some((kit::sprite::Play::Idle, frame.time));
+        pose.calm = turn.is_some() || !full_table::emotes::lively(d.buddy.temper, frame.time);
+        kit::smooth::next(ui.ctx());
+    }
+    if frame.desk.moves && pose.emote.is_none() {
         let since = solo.result_at.map_or(3.0, |at| (frame.time - at) as f32);
-        if cheers && since < 3.0 {
+        if cheers && since < 3.0 && !solo.emotes.moving() {
             foot.y -= places.len(20.0) * (since * 7.0).sin().abs() * (1.0 - since / 3.0);
             ui.ctx().request_repaint();
         } else if nervous {
@@ -201,9 +219,6 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
         pose.scale = vec2(1.03, 0.95);
     }
     let stands = buddy::standing(&d, foot, size);
-    // What it does when asked: the wheel opens with a right click on it.
-    let square = Rect::from_min_size(pos2(stands.x - size / 2.0, stands.y - size), Vec2::splat(size));
-    pose.emote = solo.emotes.hear(ui, square, &d, frame.desk.moves, frame.time);
     art::paint_buddy(ui.painter(), &d, stands, size, pose);
     solo.emotes.wheel(ui, &d, frame.time);
 }
