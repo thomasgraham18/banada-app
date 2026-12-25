@@ -495,6 +495,30 @@ impl Games {
         self.cards.preview(&[word], &mut self.igloo, settings, friends);
     }
 
+    /// UI testing: `do rare <none|some|all>`, the little book filled so far
+    /// (`some` as on the approved page).
+    #[cfg(feature = "ui-testing")]
+    pub fn test_rare(&mut self, how: &str) {
+        use banada_core::rare::Rare;
+        self.igloo.update(|s| {
+            s.rare_hands.clear();
+            let times: &[u32] = match how {
+                "some" => &[4, 3, 2, 1],
+                "all" => &[41, 30, 19, 14, 9, 7, 5, 4, 3, 2, 1, 1],
+                _ => &[],
+            };
+            for (rare, times) in Rare::ALL.iter().zip(times) {
+                s.rare_hands.insert(rare.word().to_owned(), *times);
+            }
+        });
+    }
+
+    /// UI testing: `do book` opens it over Igloo 21.
+    #[cfg(feature = "ui-testing")]
+    pub fn test_book(&mut self) {
+        self.cards.test_book();
+    }
+
     /// UI testing: `do hands <state>` (`Cards::show_hands`).
     #[cfg(feature = "ui-testing")]
     pub fn test_hands(&mut self, state: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {

@@ -17,9 +17,10 @@
 use std::{f32::consts::TAU, sync::Arc};
 
 use banada_ui::{self as kit, fire};
-use eframe::egui::{self, pos2, vec2, Color32, Mesh, Painter, Pos2, Shape, Stroke, Vec2};
+use eframe::egui::{self, pos2, vec2, Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
 use super::{draw, Places, Scene};
+use crate::services::igloo_sound::{self, Hit};
 
 /// How a level looks: how high it burns (chips across), the bands from the
 /// outside in, the outline, the light round it, and its sparks.
@@ -184,6 +185,11 @@ fn preview() -> Option<(usize, usize, bool)> {
 #[derive(Default)]
 pub(in crate::shell::games) struct Auras {
     // What the screen painted this frame, in points.
+    /// The burning number's digits.
+    number: Arc<[Rect]>,
+    /// The money level the song was last told.
+    staked: usize,
+    calm: bool,
     own: Vec<Body>,
     bets: Vec<(Kind, Body)>,
     clear: Vec<(Pos2, Vec2)>,
@@ -256,6 +262,7 @@ impl Auras {
         self.own.clear();
         self.bets.clear();
         self.clear.clear();
+        self.number = Arc::from([]);
     }
 
     /// A chip of yours that is no bet was painted: the middle of its face, how
@@ -278,6 +285,30 @@ impl Auras {
         let u = t / long * 2.0;
         let up = if u < 1.0 { 1.0 - (1.0 - u).powi(2) } else { 1.0 - (u - 1.0).powi(2) };
         d * k * odd * up
+    }
+
+    /// The number on fire feeds the flames with its own shape this frame, and
+    /// lights the chips as a run would.
+    pub(super) fn number(&mut self, cells: Arc<[Rect]>) {
+        self.number = cells;
+    }
+
+    /// A hit from outside, `k` strong: a big win's landing.
+    pub(super) fn hit(&mut self, k: f32, places: &Places) {
+        if self.calm || !self.live {
+            return;
+        }
+        self.flash = self.flash.max(k);
+        self.surge = self.surge.max(1.2 * k);
+        self.hops(0.35 * k);
+        self.ring(self.middle, places.rect.height() * 0.5 * k, 0xffb36b, 0.7, 5.0 * places.s);
+    }
+
+    /// The gold roar, for the biggest.
+    pub(super) fn roar_gold(&mut self, places: &Places) {
+        if !self.calm && self.live {
+            self.roar(&RUN[2], places.rect.height(), places.s);
+        }
     }
 
     /// Do the bets burn?
@@ -321,7 +352,7 @@ impl Auras {
         if read.phase != Phase::Result {
             self.held = money(read.riding, read.top);
         }
-        let run = run(read.wins.unwrap_or(self.wins));
+        let run = run(read.wins.unwrap_or(self.wins)).max(if self.number.is_empty() { 0 } else { 2 });
         if let Some((money, run, beat)) = preview() {
             return Level { money, run, beat };
         }
@@ -432,6 +463,7 @@ impl Auras {
     }
 
     fn thump(&mut self, look: &Look, k: f32, high: f32, s: f32) {
+        igloo_sound::hit(Hit::Thump(k), self.now);
         self.surge = self.surge.max(0.5 * k);
         self.flash = self.flash.max(0.32 * k);
         self.hops(0.13 * k);
@@ -493,13 +525,16 @@ impl Auras {
         let cell = places.pick(2.4_f32, 1.7);
         let size = [places.vw, places.vh].map(|v| (v / cell).round().max(1.0) as usize);
         let mut hash = DefaultHasher::new();
-        (size, hot).hash(&mut hash);
+        (size, hot, self.number.len()).hash(&mut hash);
         let whole = |v: f32| (v * 2.0) as i32;
         for b in self.own.iter().chain(air).chain(self.bets.iter().map(|b| &b.1)) {
             [b.at.x, b.at.y, b.d, b.thick].map(whole).hash(&mut hash);
         }
         for (at, half) in &self.clear {
             [at.x, at.y, half.x, half.y].map(whole).hash(&mut hash);
+        }
+        if let Some(first) = self.number.first() {
+            [first.min.x, first.min.y, first.width()].map(whole).hash(&mut hash);
         }
         let hash = hash.finish();
         if self.painted == hash && self.mask.size == size {
@@ -558,6 +593,15 @@ impl Auras {
         for (at, half) in &self.clear {
             for (wide, keeps) in [(1.4, 60), (1.3, 120), (1.2, 185), (1.1, 235), (1.0, 255)] {
                 oval(*at, *half * wide, 0.0, [0, 0, keeps, 0]);
+            }
+        }
+        // The burning number's own shape.
+        for cell in self.number.iter() {
+            let (a, b) = ((cell.min - places.rect.min) * k, (cell.max - places.rect.min) * k);
+            for y in (a.y.max(0.0) as usize)..(b.y.ceil().max(0.0) as usize).min(size[1]) {
+                for x in (a.x.max(0.0) as usize)..(b.x.ceil().max(0.0) as usize).min(size[0]) {
+                    mask.cells[y * size[0] + x][1] = 255;
+                }
             }
         }
     }
@@ -836,13 +880,21 @@ impl Scene {
     /// The aura of what lies on the table. Call it once all your chips are
     /// painted and before the cards are, so that no flame covers one.
     pub fn burn(&mut self, ui: &egui::Ui, places: &Places, read: &Read) {
+        self.auras.number(self.number_cells());
+        // The song's layers join with what rides, fire or no fire.
+        let staked = self.auras.level(read).money;
+        if staked != self.auras.staked {
+            self.auras.staked = staked;
+            igloo_sound::stakes(staked);
+        }
         if !fire::wanted() {
-            self.auras = Auras { wins: self.auras.wins, round: self.auras.round, ..Auras::default() };
+            self.auras = Auras { wins: self.auras.wins, round: self.auras.round, held: self.auras.held, staked, ..Auras::default() };
             return;
         }
         let dt = ui.input(|i| i.unstable_dt).clamp(0.0, 0.05);
         let calm = !self.moves || !kit::smooth::lively() || self.auras.spare;
         self.auras.survey();
+        self.auras.calm = calm;
         if !self.auras.step(read, places, dt, calm) {
             return;
         }

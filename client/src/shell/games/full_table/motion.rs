@@ -14,7 +14,7 @@ use banada_ui as kit;
 use eframe::egui::pos2;
 use eframe::egui::{vec2, Id, Pos2};
 
-use super::draw::{bezier, Xf, EASE, SOFT};
+use super::draw::{bezier, Xf, EASE, EASE_IN, EASE_IN_OUT, EASE_OUT, SOFT};
 
 /// A card's slide from the shoe.
 const SLIDE: f64 = 0.46;
@@ -27,6 +27,51 @@ const NUDGE: f64 = 0.26;
 
 /// How much of a card's wind-up takes, of its whole way.
 const WIND: f32 = 0.16;
+
+/// How far the eye is from a card turned slowly (`perspective`), in units.
+pub(super) const PERSPECTIVE: f32 = 620.0;
+
+/// His card turned slowly: lifted off the table until it is edge on, or laid
+/// down again, its face up.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct Slow {
+    pub since: f64,
+    pub long: f64,
+    /// How large it grows at its highest.
+    pub big: f32,
+    pub down: bool,
+}
+
+/// How such a card is held: `up` units off its place, `scale` times its size,
+/// turned `tilt` radians about its upright middle.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct Held {
+    pub up: f32,
+    pub scale: f32,
+    pub tilt: f32,
+}
+
+impl Slow {
+    pub fn pose(&self, now: f64) -> Held {
+        let t = ((now - self.since) / self.long).clamp(0.0, 1.0) as f32;
+        let big = self.big;
+        // (up, scale, degrees) at a share of the way.
+        let (keys, p): (&[(f32, f32, f32, f32)], f32) = if self.down {
+            (&[(0.0, 8.0, big, 90.0), (0.72, 2.0, 1.04, -9.0), (1.0, 0.0, 1.0, 0.0)], bezier(EASE_OUT, t))
+        } else {
+            (&[(0.0, 0.0, 1.0, 0.0), (0.3, 5.0, 1.0 + (big - 1.0) * 0.5, -10.0), (0.78, 8.0, big, -32.0), (1.0, 8.0, big, -90.0)], bezier(EASE_IN_OUT, t))
+        };
+        let next = keys.iter().position(|k| k.0 >= p).unwrap_or(keys.len() - 1).max(1);
+        let (a, b) = (keys[next - 1], keys[next]);
+        let mut u = (p - a.0) / (b.0 - a.0);
+        // It falls onto the table.
+        if self.down && next == 2 {
+            u = bezier(EASE_IN, u);
+        }
+        let mix = |x: f32, y: f32| x + (y - x) * u;
+        Held { up: mix(a.1, b.1), scale: mix(a.2, b.2), tilt: mix(a.3, b.3).to_radians() }
+    }
+}
 
 /// A thrown card's way at `t`: drawn back a little first, then out, a touch
 /// past its place and back onto it. 0 to 1.
@@ -88,6 +133,11 @@ impl Motion {
 
     pub fn moving(&self) -> bool {
         self.moves && self.now < self.until
+    }
+
+    /// Something a screen moves itself goes on until `until`.
+    pub fn busy_until(&mut self, until: f64) {
+        self.until = self.until.max(until);
     }
 
     /// Will the thing named `id` be seen to arrive, if it is drawn now?
@@ -232,6 +282,18 @@ mod tests {
         motion.settle();
         motion.begin(13.0, true);
         assert_eq!(motion.deal(key("card", 3), at, shoe), Xf::about(at));
+    }
+
+    #[test]
+    fn a_slow_turn_goes_edge_on_and_comes_back_flat() {
+        let lift = Slow { since: 1.0, long: 1.55, big: 1.24, down: false };
+        assert_eq!(lift.pose(1.0), Held { up: 0.0, scale: 1.0, tilt: 0.0 });
+        let top = lift.pose(3.0);
+        assert!((top.tilt.to_degrees() + 90.0).abs() < 0.01 && (top.scale - 1.24).abs() < 0.001 && top.up == 8.0);
+        let lay = Slow { down: true, long: 0.3, ..lift };
+        assert!((lay.pose(1.0).tilt.to_degrees() - 90.0).abs() < 0.01);
+        let flat = lay.pose(2.0);
+        assert!(flat.up == 0.0 && (flat.scale - 1.0).abs() < 0.001 && flat.tilt.abs() < 0.001);
     }
 
     #[test]

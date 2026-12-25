@@ -52,11 +52,15 @@ pub(in crate::shell::games) struct Xf {
     pub alpha: f32,
     /// 1: as it is; 0.5: half as bright (a hand that isn't in play).
     pub light: f32,
+    /// Turned about the upright through `about` (CSS `rotateY`), radians, seen
+    /// from `depth` points away; no depth, no turn.
+    pub tilt: f32,
+    pub depth: f32,
 }
 
 impl Default for Xf {
     fn default() -> Self {
-        Xf { about: Pos2::ZERO, scale: Vec2::splat(1.0), angle: 0.0, shift: Vec2::ZERO, alpha: 1.0, light: 1.0 }
+        Xf { about: Pos2::ZERO, scale: Vec2::splat(1.0), angle: 0.0, shift: Vec2::ZERO, alpha: 1.0, light: 1.0, tilt: 0.0, depth: 0.0 }
     }
 }
 
@@ -70,9 +74,17 @@ impl Xf {
     }
 
     pub fn point(&self, p: Pos2) -> Pos2 {
-        let v = (p - self.about) * self.scale;
+        let mut v = p - self.about;
+        // Turned about its upright, the near side comes out larger.
+        let mut near = 1.0;
+        if self.depth > 0.0 {
+            let (s, c) = self.tilt.sin_cos();
+            near = self.depth / (self.depth + v.x * s);
+            v.x *= c;
+        }
+        let v = v * self.scale;
         let (s, c) = self.angle.sin_cos();
-        self.about + self.shift + vec2(v.x * c - v.y * s, v.x * s + v.y * c)
+        self.about + (self.shift + vec2(v.x * c - v.y * s, v.x * s + v.y * c)) * near
     }
 
     fn color(&self, c: Color32) -> Color32 {
@@ -115,6 +127,40 @@ pub(super) fn paint(painter: &Painter, shapes: Vec<Shape>, xf: Xf) {
     }
 }
 
+/// A textured quad (a sprite) cut into strips, so that a turn in depth bends
+/// its picture evenly, then every point moved as `xf` says.
+pub(super) fn bend(mesh: &mut eframe::egui::Mesh, xf: Xf) {
+    const STRIPS: u32 = 12;
+    if mesh.vertices.len() == 4 {
+        let quad = mesh.vertices.clone();
+        let corner = |right: bool, low: bool| {
+            let (mut x, mut y) = (quad.iter().map(|v| v.uv.x).collect::<Vec<_>>(), quad.iter().map(|v| v.uv.y).collect::<Vec<_>>());
+            x.sort_by(f32::total_cmp);
+            y.sort_by(f32::total_cmp);
+            let uv = pos2(x[if right { 3 } else { 0 }], y[if low { 3 } else { 0 }]);
+            quad.iter().copied().min_by(|a, b| a.uv.distance(uv).total_cmp(&b.uv.distance(uv))).unwrap_or(quad[0])
+        };
+        let ends = [(corner(false, false), corner(true, false)), (corner(false, true), corner(true, true))];
+        mesh.vertices.clear();
+        mesh.indices.clear();
+        for i in 0..=STRIPS {
+            let t = i as f32 / STRIPS as f32;
+            for (a, b) in ends {
+                let mut v = a;
+                (v.pos, v.uv) = (a.pos.lerp(b.pos, t), a.uv.lerp(b.uv, t));
+                mesh.vertices.push(v);
+            }
+            if i < STRIPS {
+                let a = 2 * i;
+                mesh.indices.extend([a, a + 1, a + 2, a + 2, a + 1, a + 3]);
+            }
+        }
+    }
+    for v in &mut mesh.vertices {
+        v.pos = xf.point(v.pos);
+    }
+}
+
 /// CSS `cubic-bezier(x1, y1, x2, y2)` at time `t` of 0 to 1.
 pub(super) fn bezier([x1, y1, x2, y2]: [f32; 4], t: f32) -> f32 {
     if t <= 0.0 {
@@ -137,6 +183,7 @@ pub(super) const SOFT: [f32; 4] = [0.3, 0.7, 0.3, 1.0];
 pub(super) const EASE: [f32; 4] = [0.25, 0.1, 0.25, 1.0];
 pub(super) const EASE_IN: [f32; 4] = [0.42, 0.0, 1.0, 1.0];
 pub(super) const EASE_OUT: [f32; 4] = [0.0, 0.0, 0.58, 1.0];
+pub(super) const EASE_IN_OUT: [f32; 4] = [0.42, 0.0, 0.58, 1.0];
 
 /// Points round an ellipse, `from` to `to` radians (clockwise from the right).
 pub(super) fn arc(c: Pos2, rx: f32, ry: f32, from: f32, to: f32, steps: usize) -> Vec<Pos2> {
