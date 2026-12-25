@@ -10,6 +10,9 @@ Semantic Versioning.
 ### Added
 - **Emotes at Igloo 21:** right-click your buddy at the solo table for a wheel of eight moves, from a fist pump to a spin and a bow. Click one, or hold, slide and let go.
 
+### Changed
+- **New icons:** a neon block for each app, in its own colour. Banada is blue with an igloo, Banada Admin purple with a lookout tower, Banada Panel orange with a server.
+
 ## [0.120.0] - 2026-12-24
 
 <!-- release: big -->

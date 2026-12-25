@@ -1,10 +1,15 @@
-Mr. Walrus (mr-walrus/) is Banada's icon since December 2026: a sticker made from
-the app's own 3D model, with an aurora edge and a clear background.
-  mr-walrus-1024 / 512 / 256 / 64.png  the portrait
-  mr-walrus-face-256.png               the simple face, for the taskbar
-  mr-walrus.ico                        Windows icon, the face at 48 px and below
-  mr-walrus-discord-1024.png           Discord picture, on a night sky
-The Sleepy Bear below was the icon before him and is kept.
+The neon cubes (neon-cubes/) are the apps' icons since December 2026: one block per
+app with something standing on it.
+  banada  cyan, igloo          admin  purple, lookout tower
+  panel   orange, server       mc     green, tree (Banada MC, the Minecraft pack)
+  <app>-16 to -512.png         every size with its own detail
+  <app>-small-256 / -64.png    the simple drawing, for the taskbar and tray
+  <app>.svg, <app>-small.svg   the same two drawings
+  mc.ico                       Windows icon (the others are in assets/icon/)
+  banada-discord-1024.png      Discord picture, on a night sky
+  source/                      the code that draws them all
+Mr. Walrus (mr-walrus/) and the Sleepy Bear were Banada's icon before and are kept.
+The Neon Script B is still the mark in the title bar.
 
 Banada media pack: Sleepy Bear and Neon Script B
 Line Igloo style. Redrawn 2026-12-21 (media kit 2).
