@@ -90,7 +90,7 @@ impl Ice {
                     let x = side * (a - (n % 2) as f32 * 0.12);
                     let l = upright_yaw().inverse() * Vector::new(x, 0.0, c - CZ);
                     let in_cube = l.x.abs().max(l.z.abs()) < 2.15 || (c > CZ && x.abs() < 2.5);
-                    if !in_cube && !self.buds.iter().any(|u| (u.x - x).hypot(u.z - c) < 1.12) {
+                    if !in_cube && !self.by_hunter(x, c) && !self.buds.iter().any(|u| (u.x - x).hypot(u.z - c) < 1.12) {
                         spots.push((x, c));
                     }
                 }

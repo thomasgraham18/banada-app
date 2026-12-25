@@ -82,11 +82,15 @@ impl Me<'_> {
 }
 
 impl BuddyUi {
-    /// The page was left: a name not yet chosen is forgotten.
+    /// Which tab the page shows, once it has been arrived at.
+    pub(in crate::shell) fn show_tab(&mut self, tab: Tab) {
+        self.tab = tab;
+    }
+
+    /// The page was left: what was open on it closes.
     pub fn left_page(&mut self) {
         self.all_guests = false;
         self.tab = Tab::Today;
-        self.rename = None;
         self.thaw = None;
         (self.story, self.about) = Default::default();
         self.buying_skin = false;
@@ -183,11 +187,6 @@ fn alone(painter: &egui::Painter, d: &Dressed, foot: egui::Pos2, size: f32, pose
 fn in_words(n: u32) -> String {
     const WORDS: [&str; 11] = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
     WORDS.get(n as usize).map_or_else(|| n.to_string(), |w| (*w).to_owned())
-}
-
-/// What is out at the player's own spot.
-fn own_spot(igloo: &IglooSave) -> Vec<Decor> {
-    igloo.village.spot()
 }
 
 /// "22 Dec 2026", from "2026-12-22".

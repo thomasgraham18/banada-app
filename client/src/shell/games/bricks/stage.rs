@@ -6,7 +6,7 @@ use eframe::egui::{self, pos2, vec2, Rect, Sense, Stroke, StrokeKind};
 use super::{
     deals::View,
     ice::{Block, Bud, Did, Now, Over},
-    layout::{self, Arr, Layout},
+    layout::{self, Layout},
     moments::Moment,
     tips, Bricks, Desk,
 };
@@ -31,7 +31,8 @@ impl Bricks {
         let bricks = &view.save.bricks;
         let next = rules::next(bricks, view.friends).map(|(l, _)| l);
         let blocks: Vec<Block> = landmarks(bricks.night()).into_iter().map(|l| Block { landmark: l, built: bricks.has(l), next: next == Some(l) }).collect();
-        let most = if lay.arr == Arr::Tall { 2 } else { 3 };
+        // Hunter takes a corner of the ice where he has no room beside it.
+        let most = if lay.wall.is_none() { 2 } else { 3 };
         let mut buds = vec![Bud { key: YOU.to_owned(), dressed: desk.dressed(), friend: false }];
         buds.extend(rules::visitors(&view.save, view.friends).into_iter().take(most).map(|f| Bud {
             key: f.key.clone(),
@@ -46,6 +47,7 @@ impl Bricks {
             flurry: self.flurry.on().then(|| (self.flurry.left as f32 / lasts).min(1.0)),
             unit: lay.fit.k,
             head: lay.fit.len(HEAD),
+            hunter: lay.wall.map(|r| lay.points(r)),
             moves: view.moves,
             night: bricks.night(),
         };
@@ -67,6 +69,7 @@ impl Bricks {
                     tips::block(response, &view.save, *landmark);
                 }
             }
+            Over::Hunter => tips::show(response, "Hunter, the foreman".to_owned(), String::new(), Vec::new()),
             Over::Bud(key) => {
                 if let Some(friend) = view.friends.iter().find(|f| &f.key == key) {
                     let can = !view.save.today.waved && !rules::base_rate(&view.save).is_zero();

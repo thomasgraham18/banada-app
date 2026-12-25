@@ -66,8 +66,8 @@ impl Side {
     pub const ALL: [Side; 3] = [Side::Rooms, Side::Met, Side::Names];
 }
 
-/// The card on `side`, for the tests.
-#[cfg(test)]
+/// The card on `side`, for the tests and pictures.
+#[cfg(any(test, debug_assertions))]
 pub(super) fn turn(ctx: &egui::Context, key: &str, side: Side, name: &str) {
     let mut state = State::of(ctx, key);
     (state.side, state.name) = (side, name.to_owned());

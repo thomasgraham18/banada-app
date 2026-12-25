@@ -288,7 +288,7 @@ impl BuddyUi {
 
         let keeper = self.keeper.show(ui, keeper_at.left(), keeper_at.foot.y, keeper_at.k, 0.0, moves);
 
-        // The buddy is a button: its menu.
+        // The buddy is a button: its card.
         let (foot, drawn) = moment.now();
         let feet = if self.carried.is_some() { foot.y } else { ground };
         let hit = Rect::from_min_max(pos2(foot.x - drawn * 0.45, feet - drawn * 0.9), pos2(foot.x + drawn * 0.45, feet + 4.0));
@@ -309,24 +309,18 @@ impl BuddyUi {
         }
         #[cfg(debug_assertions)]
         if std::mem::take(&mut self.preview_menu) {
-            egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&response));
+            lineup::ask_card(ui.ctx(), "");
         }
-        nav = self.menu(&response, settings, door.igloo, door.owner).or(nav);
-        let was_chatting = self.chatting;
-        self.chatting = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+        #[cfg(debug_assertions)]
+        if let Some(side) = self.preview_side.take() {
+            lineup::ask_card(ui.ctx(), "");
+            super::face::turn(ui.ctx(), "", side, &settings.get().buddy.name);
+        }
+        if response.clicked() {
+            lineup::ask_card(ui.ctx(), "");
+        }
         let save = &settings.get().buddy;
         let answers = save.met.as_ref().and_then(|m| m.answers);
-        if let (true, Some(answers)) = (self.how_we_met, &answers) {
-            self.how_we_met = met::window(ui.ctx(), &save.name, answers);
-        }
-        if self.chatting && !was_chatting {
-            self.voice.answered();
-            // Woken up: it has something to say.
-            let silent = !settings.get().buddy_may_chat() || self.voice.speaking();
-            if talk::calm(self.mood) && !silent {
-                self.talk(settings, door.owner, |scene, m, dice| talk::speak(false, scene, m, dice));
-            }
-        }
 
         // What it says. Asleep, it says nothing.
         let mut tagged = false;

@@ -253,3 +253,19 @@ fn the_other_states_of_the_about_tab_fit() {
         Shelf::default()
     });
 }
+
+/// The card your own buddy opens on Home.
+#[test]
+fn your_own_card_fits_over_home() {
+    let (mut settings, _) = SettingsStore::open(None);
+    let (mut friends, mut igloo) = (Friends::default(), IglooSave::default());
+    everything(&mut settings, &mut friends, &mut igloo, "Snickerdoodle Bumble", 400);
+    let answers = banada_core::quiz::Answers { pull: 2, banana: 2, hour: 5, grab: banada_core::quiz::Grab::Hand, grab_ms: 1800 };
+    settings.update(|s| s.buddy.met = Some(crate::shell::buddy::met("kim", crate::shell::buddy::quiz::Done::Answered(answers), true, &[])));
+    let mut buddy = BuddyUi::default();
+    crate::shell::sizes::fits("Your card", |ui| {
+        lineup::ask_card(ui.ctx(), "");
+        let around = crate::shell::buddy::card_over::Around { friends: &friends, igloo: &igloo, owner: "Thomas", song: None };
+        assert!(buddy.card_over(ui, &mut settings, &around).is_none());
+    });
+}

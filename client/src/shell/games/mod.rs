@@ -569,27 +569,6 @@ fn food(treat: Treat) -> Food {
     }
 }
 
-/// The shells alone, for the buddy's menu.
-pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
-    let total = kit::roll::roll(ui.ctx(), egui::Id::unique("menu shells"), save.shown());
-    let room = ui.available_width() - 28.0;
-    let laid = total.lay(ui.painter(), room, &mono(22.0 * 0.62), 11.0, 0.06);
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), laid.size.y.max(24.0)), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Your shells: {}", total.text)));
-    if response.clicked() {
-        kit::roll::switch(ui.ctx());
-    }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).tip(kit::roll::hint(ui.ctx()));
-    let at = pos2(rect.left() + 11.0, rect.center().y);
-    igloo_art::paint_shell(ui.painter(), Rect::from_center_size(at, Vec2::splat(22.0)));
-    let words = Rect::from_min_size(pos2(rect.left() + 28.0, rect.center().y - laid.size.y / 2.0), laid.size);
-    total.paint(ui.painter(), &laid, words, false, kit::pal::warm_white());
-    // In words the number says its name itself.
-    let name = total.name.clone().filter(|_| !kit::roll::in_words(ui.ctx()));
-    let under = name.map_or_else(|| "shells".to_owned(), |name| format!("{name} shells"));
-    kit::mono_label(ui, &under, 11.0, kit::pal::muted(), 0.1);
-}
-
 pub use bricks::paint_ledger;
 pub use market::{name_frame, trail};
 pub use stall::{draw as draw_stall, fitted as fit_stall, on_hand as stall_on_hand, out_at_home as stall_at_home};

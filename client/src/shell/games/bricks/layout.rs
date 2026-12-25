@@ -26,6 +26,9 @@ pub(super) struct Layout {
     pub crew: Rect,
     pub village: Rect,
     pub tabs: Option<Rect>,
+    /// Where Hunter's wall stands: under the crew, left of the ice. `None`:
+    /// there is no room, so it is on the ice.
+    pub wall: Option<Rect>,
 }
 
 /// The least width and height each arrangement is scaled from, and the most a
@@ -56,6 +59,7 @@ impl Layout {
         }
         .min(MOST);
         let (vw, vh) = (w / s, h / s);
+        let mut wall = None;
         let (stage, crew, village, tabs) = match arr {
             Arr::Wide => {
                 let total = (vw - 56.0).min(1900.0);
@@ -64,7 +68,10 @@ impl Layout {
                 let tall = (vh - 104.0).min(820.0);
                 let top = 84.0 + ((vh - 104.0 - tall) * 0.42).max(0.0);
                 let stage = at(left + col + 14.0, 76.0, total - 2.0 * col - 28.0, vh - 84.0);
-                (stage, at(left, top, col, tall), at(left + total - col, top, col, tall), None)
+                // Six kinds at most, whether they all show yet or not.
+                let list = 44.0 + 6.0 * ((tall - 44.0 - 160.0) / 6.0).clamp(84.0, 110.0);
+                wall = Some(at(left, top + list + 10.0, col, tall - list - 10.0));
+                (stage, at(left, top, col, list), at(left + total - col, top, col, tall), None)
             }
             Arr::Side => {
                 let col = 450.0;
@@ -87,7 +94,7 @@ impl Layout {
                 (at(12.0, 74.0, vw - 24.0, top - 62.0 - 74.0), list, list, Some(at((vw - col) / 2.0, top - 52.0, col, 42.0)))
             }
         };
-        Layout { arr, fit: Fit::new(page.min, s), width: vw, stage, crew, village, tabs }
+        Layout { arr, fit: Fit::new(page.min, s), width: vw, stage, crew, village, tabs, wall }
     }
 
     /// Both lists show at once.

@@ -5,21 +5,23 @@
 use banada_core::{
     buddy::{Buddy, Species, Stage},
     hatch::{pick, SHAPES},
+    naming,
     quiz::Answers,
 };
 use banada_ui::{
     self as kit,
     buddy::{self as art, glow_color, Dressed},
-    buddy3d, space, text,
+    buddy3d,
+    fit::{Fit, Part},
+    space, text,
     sprite::Pose,
-    wheel::Wheel,
 };
-use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Key, Layout, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Key, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
 use super::{
-    lines,
+    face, lines,
     met::{self, centred_row},
-    names,
+    room,
 };
 use crate::services::{hatch::Asking, settings::Settings};
 
@@ -96,8 +98,12 @@ pub struct Hatch {
     taps: u8,
     /// When the last tap was (egui time).
     tapped: f64,
-    /// The names to pick from; `None` until it is out.
-    name: Option<Wheel>,
+    /// What is typed; `None` until it is out.
+    name: Option<String>,
+    /// The box has yet to take the keyboard.
+    fresh: bool,
+    /// Which names are suggested.
+    ideas: Option<usize>,
     /// The three in the ice, once known, and the question while it is out.
     shapes: Option<Vec<Species>>,
     asking: Option<Asking>,
@@ -316,8 +322,7 @@ impl Hatch {
             foot: 172.0,
         };
         met::screen(ui, &scene, |ui| {
-            let full = ui.available_width();
-            let kept = self.naming(ui, settings, 3, moves, full);
+            let kept = self.naming(ui, settings, ui.available_width());
             ui.add_space(space::S);
             kit::mono_label(ui, "This one picked you.", 11.0, kit::pal::muted(), 0.2);
             kept
@@ -334,54 +339,49 @@ impl Hatch {
         1.0 - (1.0 - t).powi(3) * (1.0 + 2.0 * t)
     }
 
-    /// The wheel of names, "Keep" and "Surprise me", spread over `width`.
-    /// Returns the name once it is kept.
-    fn naming(&mut self, ui: &mut egui::Ui, settings: &Settings, rows: usize, moves: bool, width: f32) -> Option<String> {
-        const WHEEL: f32 = 250.0;
-        // As wide as the longest name needs, so the wheel stays put while
-        // the names go by.
-        const BUTTONS: f32 = 270.0;
+    /// The box its name is typed in, three ideas under it, "Keep" and
+    /// "Shuffle", spread over `width`. Returns the name once it is kept.
+    fn naming(&mut self, ui: &mut egui::Ui, settings: &Settings, width: f32) -> Option<String> {
+        const TALL: f32 = 130.0;
+        const BUTTONS: f32 = 230.0;
         const GAP: f32 = 24.0;
         let since = ui.input(|i| i.time) - self.tapped;
-        let first_look = self.name.is_none();
-        let wheel = self.name.get_or_insert_with(|| {
-            names::wheel(match &settings.account {
-                Some(me) if !me.suggested_name.is_empty() => &me.suggested_name,
-                _ => Buddy::suggested_name(&settings.install_id),
-            })
-        });
-        let mut kept = false;
-        ui.spacing_mut().item_spacing.x = GAP;
-        ui.horizontal_top(|ui| {
-            let on_wheel = ui
-                .vertical(|ui| {
-                    ui.set_width(WHEEL);
-                    kit::mono_label(ui, "Name your buddy", 11.0, kit::pal::muted(), 0.2);
-                    wheel.show(ui, WHEEL, rows, moves)
-                })
-                .inner;
-            if first_look {
-                on_wheel.request_focus();
+        let ideas = *self.ideas.get_or_insert_with(face::first_idea);
+        let name = self.name.get_or_insert_with(|| {
+            self.fresh = true;
+            match &settings.account {
+                Some(me) if !me.suggested_name.is_empty() => me.suggested_name.clone(),
+                _ => Buddy::suggested_name(&settings.install_id).to_owned(),
             }
-            // Not right away: somebody tapping the ice with Enter would name it unseen.
-            // A fresh press: the one still held from thawing doesn't count.
-            let entered = |e: &egui::Event| matches!(e, egui::Event::Key { key: Key::Enter, pressed: true, repeat: false, .. });
-            kept |= on_wheel.has_focus() && since > STEP_OUT * 2.0 && ui.input(|i| i.events.iter().any(entered));
-            ui.add_space((width - WHEEL - BUTTONS - 2.0 * GAP).max(0.0));
-            // Against the right edge when there is a whole width to fill.
-            let side = if width > 0.0 { Align::Max } else { Align::Min };
-            ui.with_layout(Layout::top_down(side), |ui| {
-                // Level with the wheel's middle, below its label.
-                ui.set_width(BUTTONS);
-                ui.add_space(22.0 + on_wheel.rect.height() / 2.0 - 42.0);
-                kept |= kit::primary_button(ui, &format!("Keep {} →", wheel.chosen()), true);
-                ui.add_space(space::XS);
-                if kit::small_button(ui, "Surprise me", true) {
-                    names::surprise(wheel);
-                }
-            });
         });
-        kept.then(|| wheel.chosen().to_owned())
+        let (place, _) = ui.allocate_exact_size(vec2(width, TALL), Sense::hover());
+        ui.scope_builder(egui::UiBuilder::new().id_salt("name-your-buddy").max_rect(place), |ui| {
+            // A unit is a point here.
+            let fit = Fit::new(place.min, 1.0);
+            let left = width - BUTTONS - GAP;
+            let glow = glow_color(super::of(settings).buddy.glow);
+            let entered = face::name_box(ui, fit, Rect::from_min_size(Pos2::ZERO, vec2(left, 78.0)), glow, name, &mut self.fresh);
+            if let Some(idea) = face::under_the_box(ui, fit, Rect::from_min_size(pos2(0.0, 86.0), vec2(left, TALL - 86.0)), glow, name, ideas) {
+                idea.clone_into(name);
+            }
+            let good = !name.trim().is_empty() && !naming::refused(name);
+            let keep = format!("Keep {}", if good { name.trim() } else { "it" });
+            let call = Rect::from_min_size(pos2(width - BUTTONS, 0.0), vec2(BUTTONS, 56.0));
+            let mut kept = room::button(ui, fit, call, room::Kind::Call, &keep, &[Part::Words(&keep)], good).clicked();
+            let other = Rect::from_min_size(pos2(width - BUTTONS, 78.0), vec2(BUTTONS, 46.0));
+            if room::button(ui, fit, other, room::Kind::Key(kit::pal::violet()), "Shuffle", &[Part::Words("Shuffle")], true).clicked() {
+                self.ideas = Some(ideas + 3);
+            }
+            if entered {
+                // Not right away: somebody tapping the ice with Enter would
+                // name it unseen. Nor the one still held from thawing.
+                let fresh = |e: &egui::Event| matches!(e, egui::Event::Key { key: Key::Enter, pressed: true, repeat: false, .. });
+                kept |= since > STEP_OUT * 2.0 && ui.input(|i| i.events.iter().any(fresh));
+                self.fresh = !(kept && good);
+            }
+            (kept && good).then(|| name.trim().to_owned())
+        })
+        .inner
     }
 
     /// The left column: what happens, step by step.
@@ -498,8 +498,7 @@ impl Hatch {
         ui.label(RichText::new(lines::first_impression(b)).font(text(16.0)).color(kit::pal::text()));
         ui.add_space(space::M);
 
-        let mut named = None;
-        centred_row(ui, "buddy-name", |ui| named = self.naming(ui, settings, if tall { 5 } else { 3 }, moves, 0.0));
+        let named = self.naming(ui, settings, ui.available_width().min(720.0));
         ui.add_space(space::S);
         kit::mono_label(ui, "This one picked you.", 11.0, kit::pal::muted(), 0.2);
         named
@@ -550,15 +549,17 @@ mod tests {
         assert!(hatch.out());
         frame(&mut hatch, vec![]);
         let suggested = Buddy::suggested_name(&settings.install_id);
-        assert_eq!(hatch.name.as_ref().map(Wheel::chosen), Some(suggested));
+        assert_eq!(hatch.name.as_deref(), Some(suggested));
         // One tap too many doesn't name it.
         assert_eq!(frame(&mut hatch, press(Key::Enter)), None);
         frame(&mut hatch, vec![]);
-        // The arrow keys pick another, and Enter keeps it.
-        frame(&mut hatch, press(Key::ArrowDown));
-        let next = hatch.name.as_ref().unwrap().chosen().to_owned();
-        assert_ne!(next, suggested);
-        assert_eq!(frame(&mut hatch, press(Key::Enter)), Some(next));
+        // Typing replaces the suggestion, and a bad word is not kept.
+        frame(&mut hatch, vec![egui::Event::Text("Asshole".into())]);
+        assert_eq!(hatch.name.as_deref(), Some("Asshole"));
+        assert_eq!(frame(&mut hatch, press(Key::Enter)), None);
+        frame(&mut hatch, vec![]);
+        frame(&mut hatch, vec![egui::Event::Text("Sir Flaps".into())]);
+        assert_eq!(frame(&mut hatch, press(Key::Enter)), Some("Sir Flaps".to_owned()));
     }
 
     #[test]
@@ -644,8 +645,8 @@ mod tests {
         for _ in 0..8 {
             frame(&mut hatch, &settings, &mut places, vec![]);
         }
-        let name = hatch.name.as_ref().map(Wheel::chosen).unwrap().to_owned();
-        let keep = places[&format!("Keep {name} →")].center();
+        let name = hatch.name.clone().unwrap();
+        let keep = places[&format!("Keep {name}")].center();
         frame(&mut hatch, &settings, &mut places, vec![egui::Event::PointerMoved(keep)]);
         frame(&mut hatch, &settings, &mut places, vec![button(keep, true)]);
         assert_eq!(frame(&mut hatch, &settings, &mut places, vec![button(keep, false)]), Some(Step::Named(name)));

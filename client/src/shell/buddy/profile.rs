@@ -287,7 +287,7 @@ fn played_words(minutes: u32) -> Option<String> {
 
 /// The card over the page. Returns whether it stays open, and what was
 /// pressed.
-pub(super) fn over(ctx: &egui::Context, data: &CardData, foot: &Foot, how: How) -> (bool, Option<Pressed>) {
+pub(super) fn card(ctx: &egui::Context, data: &CardData, foot: &Foot, moves: bool) -> (bool, Option<Pressed>) {
     // Room for the shine around it.
     const SHINE: f32 = 14.0;
     // Escape in the name box only leaves that.
@@ -301,28 +301,10 @@ pub(super) fn over(ctx: &egui::Context, data: &CardData, foot: &Foot, how: How) 
     let modal = egui::Modal::new(egui::Id::unique("friend-card-window")).frame(frame).show(ctx, |ui| {
         let (rect, _) = ui.allocate_exact_size(size * k, Sense::hover());
         ui.set_clip_rect(rect.expand(SHINE + 40.0));
-        face::show(ui, Fit::new(rect.min, k), Rect::from_min_size(Pos2::ZERO, size), false, data, foot, How { closes: true, ..how })
+        face::show(ui, Fit::new(rect.min, k), Rect::from_min_size(Pos2::ZERO, size), false, data, foot, How { moves, closes: true, buddy: None })
     });
     let close = modal.inner == Some(Pressed::Close) || modal.should_close() && !left_names;
     (!close, modal.inner)
-}
-
-/// The same for a place in the lineup. `you`: it is the player's own. `tags`:
-/// what they lead the group in. Also returns what was pressed to send.
-pub(super) fn card(ctx: &egui::Context, place: &Place, you: Option<&You>, tags: &[&'static str], moves: bool, outing: &Outing) -> (bool, Option<Option<Treat>>) {
-    let data = CardData::of(place, you, tags);
-    let foot = if place.key.is_empty() { Foot::None } else { Foot::Friend(SendFoot::of(outing, place.key, place.treats)) };
-    let (keep, pressed) = over(ctx, &data, &foot, How { moves, ..How::default() });
-    let send = match pressed {
-        Some(Pressed::Send(treat)) => Some(treat),
-        _ => None,
-    };
-    (keep, send)
-}
-
-/// The achievements earned that this build knows.
-fn earned(feats: &[String]) -> Vec<Feat> {
-    Feat::ALL.iter().copied().filter(|f| feats.iter().any(|w| w == f.word())).collect()
 }
 
 /// What `me` leads in among `people` (each their standing and best Snow Run):
@@ -439,8 +421,10 @@ mod tests {
         assert!(CardData::of(&place, None, &[]).line.contains("alien"));
     }
 
-    fn card_of(ctx: &egui::Context, friend: &Friend, outing: &Outing) -> (bool, Option<Option<Treat>>) {
-        card(ctx, &of_friend(friend, false, 100), None, &[], true, outing)
+    fn card_of(ctx: &egui::Context, friend: &Friend, outing: &Outing) -> (bool, Option<Pressed>) {
+        let place = of_friend(friend, false, 100);
+        let foot = Foot::Friend(SendFoot::of(outing, place.key, place.treats));
+        card(ctx, &CardData::of(&place, None, &[]), &foot, true)
     }
 
     #[test]
@@ -528,7 +512,7 @@ mod tests {
                 for side in face::Side::ALL {
                     crate::shell::sizes::fits(&format!("Your card, {side:?}, top {top}"), |ui| {
                         face::turn(ui.ctx(), "", side, "Snickerdoodles");
-                        over(ui.ctx(), &own, foot, How::default());
+                        card(ui.ctx(), &own, foot, false);
                     });
                 }
             }
