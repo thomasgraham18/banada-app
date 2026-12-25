@@ -673,7 +673,8 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         if time < solo.side_stays {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(solo.side_stays - time));
         }
-        if let Some(head) = side_head(&show, table, money, small).filter(|_| !big) {
+        if let Some(mut head) = side_head(&show, table, money, small).filter(|_| !big) {
+            head.beside_keys = true;
             labels::headline(ui, places, &mut solo.scene, id * 2, at, &head, true);
         }
     } else if !solo.numbered && (resulted || show.stage == At::Paid && small.is_some()) {

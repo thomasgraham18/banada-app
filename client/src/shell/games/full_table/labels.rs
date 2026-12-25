@@ -173,6 +173,8 @@ pub(in crate::shell::games) struct Head {
     pub amount: String,
     pub under: String,
     pub tone: Option<Tone>,
+    /// It may stand while "Ask Mr. Walrus" is out, and makes room for it.
+    pub beside_keys: bool,
 }
 
 impl Head {
@@ -212,7 +214,14 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
         Tone::Lose => ink::CORAL,
         Tone::Even => ink::CYAN,
     };
-    let most = places.len(places.pick(560.0, 380.0));
+    // A side bet's box stays up while the keys are out: it ends short of "Ask
+    // Mr. Walrus" and that key's letter, on two lines where it has to.
+    let clear = (head.beside_keys && !poker).then(|| places.area(places.ask()).left() - places.len(14.0));
+    let mut most = places.len(places.pick(560.0, 380.0));
+    if let Some(clear) = clear {
+        let room = clear - places.rect.left() - places.len(places.pick(28.0 + 2.0 * 30.0, 8.0 + 2.0 * 10.0));
+        most = most.min(room);
+    }
     // Poker's lines are made smaller rather than broken in two.
     let lay = |words: &str, size: f32, font: &dyn Fn(f32) -> FontId, spacing: f32, color: Color32| {
         let mut job = kit::spaced_job(words, font(size), color, spacing);
@@ -250,6 +259,7 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     let under_gap = places.len(if poker { places.pick(3.0, 1.0) } else { places.pick(7.0, 4.0) });
     let (pad_x, pad_y) = match () {
         _ if poker => places.pick((26.0, 6.0), (14.0, 4.0)),
+        _ if head.beside_keys => places.pick((30.0, 14.0), (10.0, 8.0)),
         _ if aside => places.pick((30.0, 14.0), (16.0, 8.0)),
         _ if quiet => places.pick((14.0, 7.0), (9.0, 4.0)),
         _ if tone == Tone::Win => places.pick((32.0, 13.0), (18.0, 7.0)),
@@ -260,9 +270,16 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     let high = first_high + under.as_ref().map_or(0.0, |u| under_gap + u.size().y) + 2.0 * pad_y;
     let mut top_mid = places.at(top_at);
     // Wholly on the page.
-    let margin = places.len(if poker { 8.0 } else { places.pick(28.0, 18.0) });
+    let margin = places.len(match () {
+        _ if poker => 8.0,
+        _ if clear.is_some() => places.pick(28.0, 8.0),
+        _ => places.pick(28.0, 18.0),
+    });
     let left = places.rect.left() + margin + wide / 2.0;
     top_mid.x = top_mid.x.max(left).min(places.rect.right() - wide / 2.0 - margin);
+    if let Some(clear) = clear {
+        top_mid.x = top_mid.x.min(clear - wide / 2.0);
+    }
     let area = Rect::from_min_size(top_mid - vec2(wide / 2.0, 0.0), vec2(wide, high));
     // For the results line, which keeps out from under it.
     let frame = ui.ctx().cumulative_frame_nr();
@@ -541,6 +558,27 @@ mod tests {
                     let line = Rect::from_min_size(pos2(room.right() - 10.0, room.top()), vec2(10.0, words.size().y));
                     let at = clear_of_headline(ui, &places, line);
                     assert!(drawn.is_some_and(|d| !d.intersects(at)), "{w}x{h} {title}: {drawn:?} {at:?}");
+                }
+            });
+            out.textures_delta.clear();
+        }
+    }
+
+    #[test]
+    fn a_side_bets_box_stays_clear_of_ask_mr_walrus() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        for (w, h) in [(960.0, 624.0), (1280.0, 684.0), (1366.0, 732.0), (1720.0, 1264.0), (1920.0, 1044.0), (3440.0, 1404.0)] {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
+                for (i, title) in ["Pairs wins 200", "King\u{2019}s Bounty wins 12,500"].into_iter().enumerate() {
+                    let mut scene = Scene::default();
+                    scene.begin(1.0, false, &[5]);
+                    let head = Head { beside_keys: true, ..Head::new(title.to_owned(), "Any other pair".to_owned(), Tone::Win) };
+                    let area = headline(ui, &places, &mut scene, i as u64, places.headline(), &head, true);
+                    let ask = places.area(places.ask());
+                    assert!(area.right() + places.len(12.0) <= ask.left(), "{w}x{h} {title}: {area:?} {ask:?}");
+                    assert!(area.left() >= places.rect.left(), "{w}x{h} {title}: {area:?}");
                 }
             });
             out.textures_delta.clear();
