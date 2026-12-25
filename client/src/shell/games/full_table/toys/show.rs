@@ -58,10 +58,11 @@ fn walls(places: &Places, friends: bool) -> Walls {
             Rect::from_min_max(pos2(left, top), pos2(places.cx - p(180.0, 130.0), places.spot - p(100.0, 80.0))),
         ]
     };
-    // Among friends the rules stand top left there: the column, and Restack on
-    // it, start under them.
+    // Among friends the rules and the far friend's cards fill its top: the
+    // column, and Restack on it, start under that friend's name.
     if thin && friends {
-        parts[0].min.y = places.board_rect(true).bottom() + 6.0;
+        let far = places.seat(1).buddy.y + p(50.0, 38.0);
+        parts[0].min.y = far.max(places.board_rect(true).bottom()) + 6.0;
     }
     let mut off = Vec::new();
     if friends {
@@ -86,7 +87,7 @@ fn walls(places: &Places, friends: bool) -> Walls {
         off.push(places.react().expand(places.pick(20.0, 12.0)));
     }
     // And the Restack button.
-    off.push(restack_room(places, pos2(left, top)));
+    off.push(restack_room(places, parts[0].min));
     // And the used cards' spot, with a full pile in it.
     off.push(tray(places));
     if !friends {
@@ -890,6 +891,25 @@ mod tests {
             heap.lay(&counts(1_185_561), walls(&places, true), places.pick(66.0, 46.0) * 0.92);
             let row = heap.piles.iter().map(|p| heap.piles.iter().filter(|q| (q.at.y - p.at.y).abs() < 1.0).count()).max().unwrap_or(0);
             assert!(row >= 3, "{w}x{h}: {:?}", heap.piles.iter().map(|p| p.at).collect::<Vec<_>>());
+        }
+    }
+
+    /// Nor the rules, nor React.
+    #[test]
+    fn no_friends_cards_lie_on_restack() {
+        for w in (960..=3440).step_by(80) {
+            for h in (660..=1920).step_by(60) {
+                let places = Places::friends(Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32 - 36.0)));
+                let key = restack_key(&places, walls(&places, true).parts[0].min);
+                for i in 0..2 {
+                    let (seat, half) = (places.seat(i), places.pick(65.0, 46.0));
+                    let cards = Rect::from_min_max(seat.cards - vec2(half, places.pick(20.0, 14.0)), seat.chip + vec2(half, places.pick(30.0, 22.0)));
+                    assert!(!key.intersects(cards), "{w}x{h}: Restack {key:?} under friend {i}'s cards {cards:?}");
+                }
+                for other in [places.board_rect(true), places.react()] {
+                    assert!(!key.intersects(other), "{w}x{h}: Restack {key:?} on {other:?}");
+                }
+            }
         }
     }
 
