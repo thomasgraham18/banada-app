@@ -45,6 +45,9 @@ pub(in crate::shell::games) fn values(big_blind: u32) -> [u64; 5] {
     super::CHIPS.map(|v| u64::from(v * times(big_blind)))
 }
 
+/// How far words stay off the line round the felt.
+const EDGE: f32 = 6.0;
+
 /// The table's measures that only poker has.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(in crate::shell::games) struct Poker {
@@ -307,9 +310,9 @@ impl Places {
             2 if !self.own().tall => self.seat_picture(4).left() - self.pick(118.0, 90.0),
             3 if !self.own().tall => self.seat_picture(4).left(),
             4 if !self.own().tall => self.seat_cards(4, false)[0].left() - self.pick(12.0, 8.0),
-            _ => self.cx + self.rx,
+            _ => self.cx + self.rx - EDGE,
         };
-        (self.cx - self.rx, right)
+        (self.cx - self.rx + EDGE, right)
     }
 
     /// Your own buddy's words: where they start and where they end at most.
@@ -318,7 +321,7 @@ impl Places {
         let right = if self.own().tall { self.small_keys()[3].left() - 4.0 } else { self.my_picture().left() - 4.0 };
         // Off the Raise key: in a narrow window a long one starts there and
         // ends in the air round the picture.
-        let left = if self.own().tall { self.cx - self.rx } else { self.move_keys()[2].right() + 3.0 };
+        let left = if self.own().tall { self.cx - self.rx + EDGE } else { self.move_keys()[2].right() + 3.0 };
         let y = if self.own().tall { self.print_box().bottom() + 4.0 } else { self.my_picture().center().y - 16.0 };
         (pos2(right, y), (left, right))
     }

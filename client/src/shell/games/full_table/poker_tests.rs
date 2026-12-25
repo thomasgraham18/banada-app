@@ -425,6 +425,10 @@ fn what_friends_say_covers_nothing() {
                         wrong.push(format!("{w}x{h}: {says} of place {i} on {name} by {:?}", both.size()));
                     }
                 }
+                let felt = (places.at(pos2(places.cx - places.rx, 0.0)).x, places.at(pos2(places.cx + places.rx, 0.0)).x);
+                if bubble.left() < felt.0 + places.len(4.0) || bubble.right() > felt.1 - places.len(4.0) {
+                    wrong.push(format!("{w}x{h}: {says} of place {i} on the felt's edge: {bubble:?}, {felt:?}"));
+                }
                 said.push(bubble);
             }
         }
