@@ -60,7 +60,7 @@ fn walls(places: &Places, friends: bool) -> Walls {
                 pos2(seat.chip.x + p(65.0, 46.0), seat.chip.y + p(30.0, 22.0)),
             ));
         }
-        off.push(places.react());
+        off.push(places.react().expand(places.pick(20.0, 12.0)));
     }
     // And the Restack button.
     off.push(restack_room(places, pos2(left, top)));
