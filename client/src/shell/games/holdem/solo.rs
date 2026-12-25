@@ -279,7 +279,7 @@ impl SoloTable {
     /// UI testing and debug builds: the lesson at `step` (0 to 4).
     #[cfg(any(debug_assertions, feature = "ui-testing"))]
     pub fn lesson_at(&mut self, step: usize) {
-        self.lesson.go(step, 0.0);
+        self.lesson.go(step);
     }
 
     /// The page is opened anew: a finished game gives way to the choice.
@@ -301,8 +301,8 @@ impl SoloTable {
         !Self::learning(desk)
     }
 
-    /// The first-time lesson. `ui` is the whole page, under which the top row
-    /// is drawn already.
+    /// The first-time lesson. `ui` is the whole page; the top row is drawn
+    /// over it.
     pub fn lesson(&mut self, ui: &mut egui::Ui, desk: &mut Desk, time: f64) {
         let look = desk.card_look();
         if self.lesson.show(ui, &desk.dressed(), &desk.name(), look, desk.moves, time) {
@@ -409,6 +409,7 @@ impl SoloTable {
             tip: Some(&tip),
             covered,
             card_look: desk.card_look(),
+            lesson: false,
         };
         let pressed = self.table.draw(ui, &places, &input);
         if let Some(pressed) = pressed {

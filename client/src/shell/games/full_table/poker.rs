@@ -515,6 +515,44 @@ impl Places {
     }
 }
 
+/// Where the first-time lesson's own things are on the table: in the place of
+/// the rack, its small keys and the print, which it leaves out.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(in crate::shell::games) struct Teach {
+    /// What your buddy says, beside it.
+    pub talk: Rect,
+    pub go: Rect,
+    /// The row of dots, one a step.
+    pub dots: Rect,
+}
+
+impl Places {
+    /// Poker's table for the lesson: your buddy stands by its words.
+    pub fn lesson(rect: Rect) -> (Places, Teach) {
+        let mut places = Places::poker(rect);
+        let own = places.own();
+        let p = |big: f32, little: f32| places.pick(big, little);
+        // Between the pill under your cards and the big keys, whose letters
+        // stand a little above them.
+        let low = own.lo - p(8.0, 7.0);
+        let (from, high) = if own.tall { (places.rack - 52.0, 96.0) } else { (places.makes().y + p(14.0, 11.0), p(112.0, 86.0)) };
+        let middle = (from + low) / 2.0;
+        let cx = places.cx + if own.tall { 186.0 } else { p(430.0, 312.0) };
+        let me = picture(pos2(cx, 0.0), p(104.0, 68.0));
+        let left = places.cx - if own.tall { places.rx - 12.0 } else { p(356.0, 236.0) };
+        let talk = Rect::from_min_max(pos2(left, middle - high / 2.0), pos2(me.left() - p(10.0, 6.0), middle + high / 2.0));
+        let (wide, dots) = (p(180.0, 136.0), vec2(p(120.0, 105.0), p(24.0, 21.0)));
+        // In a tall window the big keys leave no room beside them.
+        let go = if own.tall { Rect::from_min_size(pos2(cx - wide / 2.0, talk.top() - 96.0), vec2(wide, own.lo_h)) } else { Rect::from_min_size(pos2(cx - wide / 2.0, own.lo), vec2(wide, own.lo_h)) };
+        // Under the button; where that would be the rim, in the corner of the
+        // talk, whose last line is never that long.
+        let dots = if own.tall { Rect::from_center_size(pos2(cx, go.bottom() + 18.0), dots) } else { Rect::from_min_size(talk.max - dots - vec2(p(12.0, 8.0), p(3.0, 0.5)), dots) };
+        let me = pos2(cx, talk.bottom() - p(4.0, 6.0));
+        places.poker = Some(Poker { me, ..own });
+        (places, Teach { talk, go, dots })
+    }
+}
+
 fn picture(feet: Pos2, b: f32) -> Rect {
     Rect::from_min_size(feet - vec2(b / 2.0, 0.91 * b), Vec2::splat(b))
 }
