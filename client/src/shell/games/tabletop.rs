@@ -599,7 +599,7 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
     let mut x = title_end + gap;
     let (mut faces, mut switch_wide) = (faces, switch_wide);
     if switch_wide > 0.0 {
-            if x + switch_wide + gap + short + also_wide(&brief) + right + extra + button_gap + wants > edge || x + switch_wide > door[0] {
+        if x + switch_wide + gap + short + also_wide(&brief) + right + extra + button_gap + wants > edge || x + switch_wide > door[0] {
             faces = row.modes.iter().map(|(_, short)| *short).collect();
             switch_wide = switch_widths(&painter, stage, &faces).iter().sum();
         }
@@ -625,11 +625,12 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
     };
     // Beside a doorway the keys first give up some of the room round their
     // words, then the purse gets smaller.
-    let keys = face.len() + usize::from(row.right.is_some());
-    let over = door[1] + book + extra + right + also_wide(face) + button_gap + wants - end;
+    let keys = face.len() + usize::from(row.right.is_some()) + usize::from(row.book.is_some());
+    let over = door[1] + book + extra + right + also_wide(face) + button_gap + wants - edge;
     let slim = (over / keys.max(1) as f32).clamp(0.0, 8.0);
     let also = also_wide(face) - slim * face.len() as f32;
     let right = if row.right.is_some() { right - slim } else { 0.0 };
+    let book = if row.book.is_some() { book - slim } else { 0.0 };
     let end = (x + book + extra + right + also + button_gap + wants).clamp(end, edge);
     // The book stands before the other two, which stay where they were.
     let (left, room) = right_side(end, drawn - book - extra, x, book + extra + right + also, button_gap, wants);

@@ -148,7 +148,9 @@ impl Holdem {
             short,
             book: None,
         };
-        let pressed = tt::top_row_bare(ui, stage, &row, desk.moves);
+        let line = stage.raised(ui.max_rect().top()).at(0.0, stage.pick(44.0, 23.0)).y;
+        let door = super::full_table::ice::door_sides(&Places::poker(ui.max_rect()), line, tt::row_foot(stage, ui.max_rect().top()));
+        let pressed = tt::top_row_beside(ui, stage, &row, desk.moves, door);
         match pressed {
             Some(Top::AllGames) => return Some(Nav::Go(Page::GameNight)),
             Some(Top::Mode(picked)) => {
