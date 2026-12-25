@@ -11,16 +11,16 @@ use rustrict::{Censor, Type};
 use crate::buddy::{Buddy, NAME_CHARS};
 
 /// Harmless names the filter takes for something else.
-const FINE: [&str; 3] = ["shiitake", "matsushita", "pussy willow"];
+const FINE: [&str; 5] = ["shiitake", "matsushita", "pussy willow", "cummings", "peniston"];
 /// Words it lets through on their own.
 const ALSO: [&str; 3] = ["heil", "negro", "epstein"];
 /// Slurs it lets through on their own, every letter moved 13 on: the repo is
 /// public. Only as a whole word, or one with an s, so names that merely hold
 /// one pass.
-const SLURS: [&str; 32] = [
+const SLURS: [&str; 33] = [
     "nob", "obbat", "puvax", "puvaxv", "puvaxl", "pbbyvr", "qntb", "tbbx", "tbbxl", "tbroory", "tbrevat",
     "tbyyvjbt", "tlccb", "unysoerrq", "wnc", "zratryr", "zbat", "zbatbybvq", "avc", "cnrqb", "crqb", "cvxrl",
-    "cbynpx", "cbbs", "erqfxva", "fnzob", "gnvt", "juvttre", "juvtre", "jvttre", "jbt", "jbc",
+    "cbynpx", "cbbs", "erqfxva", "fnzob", "gnvt", "juvttre", "juvtre", "jvttre", "jbt", "jbc", "gjng",
 ];
 
 /// Is `word` one of `SLURS`?
@@ -93,7 +93,7 @@ mod tests {
 
     #[test]
     fn harmless_names_pass() {
-        for name in ["Whopper", "Swoop", "Woppit", "Nipper", "Snip", "Chinkapin", "Jasper", "Dagobert", "Mongoose", "Poofy", "Taiga", "Wiggle", "Samba", "Waffles", "Scunthorpe", "Cockatoo", "Dickens", "Pussycat", "Shih Tzu", "Peacock", "Shiitake", "Zoë", "Captain O'Fig", "Mr. Whiskers"] {
+        for name in ["Whopper", "Swoop", "Woppit", "Nipper", "Snip", "Chinkapin", "Jasper", "Dagobert", "Mongoose", "Poofy", "Taiga", "Wiggle", "Samba", "Waffles", "Scunthorpe", "Cockatoo", "Dickens", "Pussycat", "Shih Tzu", "Peacock", "Shiitake", "Zoë", "Captain O'Fig", "Mr. Whiskers", "Cummings", "Peniston"] {
             assert!(!refused(name), "{name}");
             assert_eq!(shown(name.to_owned()), name);
         }

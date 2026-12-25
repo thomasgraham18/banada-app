@@ -158,6 +158,7 @@ impl Holdem {
                 if picked == 0 {
                     self.friends.left();
                 } else {
+                    self.solo.put_aside();
                     self.solo.choose_again();
                 }
                 ui.ctx().request_repaint();

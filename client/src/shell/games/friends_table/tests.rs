@@ -76,6 +76,21 @@ fn read(shape: &egui::Shape, words: &mut String) {
 }
 
 #[test]
+fn escape_or_a_click_beside_it_puts_the_reactions_away() {
+    let mut rig = Rig::new("picking");
+    rig.settle();
+    let key = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let press = egui::Event::PointerButton { pos: pos2(500.0, 300.0), button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() };
+    for shut in [key, press] {
+        rig.table.reacting = true;
+        assert!(rig.frames(2).to_uppercase().contains("OH NO"));
+        rig.send(vec![egui::Event::PointerMoved(pos2(500.0, 300.0)), shut]);
+        assert!(!rig.table.reacting);
+        assert!(!rig.frames(2).to_uppercase().contains("OH NO"));
+    }
+}
+
+#[test]
 fn someone_new_at_the_table_is_asked_about_once() {
     let mut rig = Rig::new("picking");
     rig.settle();

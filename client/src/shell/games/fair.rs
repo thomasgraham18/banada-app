@@ -351,6 +351,11 @@ const BODY_SMALL: f32 = 300.0;
 const LOWER: f32 = 90.0;
 
 impl Fair {
+    /// Hold'em's own link opens Hold'em's side.
+    pub fn about_holdem(&mut self) {
+        self.game = Game::Holdem;
+    }
+
     /// `moves`: Windows wants things to move. `save`: the purse in the bar.
     pub fn show(&mut self, ui: &mut egui::Ui, settings: &Settings, save: &IglooSave, moves: bool) -> Option<Nav> {
         let mut nav = None;
