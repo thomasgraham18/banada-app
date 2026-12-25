@@ -10,10 +10,7 @@ mod show;
 #[cfg(test)]
 mod tests;
 
-pub use draw::{Chair, Input, Phase, Pressed, Table, Who};
-// Friends' tables fill these in.
-#[allow(unused_imports)]
-pub use draw::{ModeKey, Turn};
+pub use draw::{Chair, Input, ModeKey, Phase, Pressed, Table, Turn, Who};
 pub use raise::{Raise, Size};
 pub use show::Stage;
 #[cfg(test)]

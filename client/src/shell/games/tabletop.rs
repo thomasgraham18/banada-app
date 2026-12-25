@@ -1,5 +1,5 @@
 //! What the card tables are drawn with: the stage they stand on, the top row,
-//! the walrus's ledge, buttons, words, chips, cards and Hold'em's line that
+//! buttons, words, chips, cards and Hold'em's line that
 //! is also its clock. It draws and lays out, and knows no game
 //! and no save: a table says what to write and hears what was pressed.
 //!
@@ -11,7 +11,6 @@ use std::f32::consts::TAU;
 use std::sync::Arc;
 
 use eframe::egui::{text::LayoutJob, Align, FontId, Galley, Shape, StrokeKind};
-use igloo_art::Walrus;
 use kit::fit::{self, Button, Fit, Kind, Part, Under};
 
 use super::{purse, *};
@@ -684,61 +683,6 @@ pub(super) fn purse_place(ui: &egui::Ui) -> Option<Rect> {
     ui.data(|d| d.get_temp::<Rect>(egui::Id::unique(PURSE)))
 }
 
-// ------------------------------------------------------------- The ledge ---
-
-/// Where Mr. Walrus stands, his line and his bubble, all in units.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(in crate::shell) struct Ledge {
-    /// The middle of where he stands; the line runs at this height.
-    pub foot: Pos2,
-    pub height: f32,
-    /// The line's two ends.
-    pub line: (f32, f32),
-    /// The bubble's top left, and the most it is wide.
-    pub bubble: (Pos2, f32),
-}
-
-impl Ledge {
-    /// At the left, on a short line of his own (Hold'em).
-    pub fn beside(stage: &Stage) -> Ledge {
-        let x0 = stage.cx() - stage.span() / 2.0;
-        if stage.small {
-            Ledge { foot: pos2(x0 + 82.0, 326.0), height: 100.0, line: (x0, x0 + 164.0), bubble: (pos2(x0, 172.0), 164.0) }
-        } else {
-            Ledge { foot: pos2(x0 + 100.0, 470.0), height: 112.0, line: (x0, x0 + 200.0), bubble: (pos2(x0, 304.0), 220.0) }
-        }
-    }
-}
-
-/// How wide `paint_walrus` is asked to be for him to stand this high.
-const WALRUS_WIDTH: f32 = 1.2;
-
-/// Mr. Walrus on his violet line, saying `says`.
-pub(in crate::shell) fn ledge(ui: &egui::Ui, stage: &Stage, ledge: &Ledge, face: Walrus, says: Option<&str>, moves: bool) {
-    let painter = ui.painter();
-    let foot = stage.at(ledge.foot.x, ledge.foot.y);
-    igloo_art::paint_walrus(painter, foot, stage.len(ledge.height * WALRUS_WIDTH), face, super::at_the_table(ui, moves));
-    let violet = kit::pal::violet();
-    hairline(ui, stage, ledge.line, ledge.foot.y, violet.gamma_multiply(0.6));
-    let Some(says) = says else { return };
-    let (corner, most) = ledge.bubble;
-    let mut style = Type::body(stage, stage.pick(16.0, 14.0));
-    style.font = kit::walrus::font(stage.font(kit::walrus::units(says, stage.pick(14.5, 12.5))));
-    let pad = vec2(0.8, 0.5) * style.font.size;
-    let galley = lines_galley(painter, stage.len(most) - 2.0 * pad.x, 8, says, &style, kit::walrus::ink(), Align::Min);
-    let mut bubble = Rect::from_min_size(stage.at(corner.x, corner.y), galley.size() + 2.0 * pad);
-    // Under the purse, however far down that reaches.
-    if let Some(purse) = purse_place(ui) {
-        if bubble.intersects(purse) {
-            bubble = bubble.translate(vec2(0.0, purse.bottom() + 3.0 - bubble.top()));
-        }
-    }
-    painter.rect_filled(bubble, kit::radius::BUTTON, kit::look().ground);
-    painter.rect_stroke(bubble, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), StrokeKind::Inside);
-    painter.galley(bubble.min + pad, galley, kit::walrus::ink());
-    named(ui, bubble, says);
-}
-
 // ------------------------------------------------ Lines, numbers, plates ---
 
 /// How it ended: large glowing words centred on `dx` from the middle at `y`,
@@ -943,7 +887,6 @@ mod tests {
                     let s = Stage::new(ui.ctx(), ui.max_rect());
                     let row = TopRow { title: "Igloo Hold'em", modes: &[("Solo", "Solo"), ("Friends' table", "Friends")], chosen: 0, right: Some("Leave game"), also: None, extra: None, save: &save, note: Some(("not used here, this table has its own chips", kit::pal::muted())), book: None };
                     assert_eq!(top_row(ui, &s, &row, true), None);
-                    ledge(ui, &s, &Ledge::beside(&s), Walrus::Calm, Some("Evening. How much are you in for?"), false);
                     assert!(!action_button(ui, &s, s.mid_area(-100.0, 300.0, 200.0, 80.0), &Action::new("Hit", "take a card", kit::pal::mint()), true));
                     assert!(!action_button(ui, &s, s.mid_area(-45.0, 400.0, 90.0, 40.0), &Action::new("Split", "", kit::pal::violet()).cant("needs two equal cards"), true));
                     headline(ui, &s, 0.0, 350.0, 600.0, "You win 1.8B", "Your 19 beats his 18.", kit::pal::mint(), 1.0);

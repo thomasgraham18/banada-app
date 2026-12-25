@@ -8,6 +8,8 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Changed
+- **Igloo Hold'em has a new table**, solo and with friends: Mr. Walrus deals, the chips fly, you size a raise
+  by laying chips in your ring, and the friends' table has the Rules and the room's sound too.
 - **Brick by Brick looks new:** everything fits one window, with keys for every buy and questions as cards over the ice.
   Every click knocks a brick out of the cube, and the loose ones can be stacked, thrown and juggled.
 

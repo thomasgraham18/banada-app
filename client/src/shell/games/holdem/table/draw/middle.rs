@@ -42,7 +42,7 @@ impl Table {
     pub(super) fn pot_spot(&self, places: &Places, total: u32) -> (Spot, f32) {
         let (_, words) = says::pot(total, self.show.side());
         let size = places.pick(30.0, 20.0);
-        let (at, left) = places.pot_row(words.chars().count() as f32 * size * 0.6, total > 0);
+        let (at, left) = places.pot_row((words.chars().count() as f32 * size * 0.6).min(pot_room(places)), total > 0);
         (Spot::Held(at.x.round() as i32, at.y.round() as i32), left)
     }
 
@@ -61,7 +61,7 @@ impl Table {
         ui.painter().rect(area, round, Color32::from_rgba_unmultiplied(0x0b, 0x17, 0x38, 0x99), Stroke::new(places.len(1.0).max(1.0), Color32::from_rgb(0x4b, 0x56, 0x7f)), StrokeKind::Inside);
         let mut lines = vec![(blinds, true)];
         match input.trouble {
-            Some(trouble) => lines.push((trouble.to_owned(), false)),
+            Some((short, _)) => lines.push((short.to_owned(), false)),
             None => {
                 lines.push((up, false));
                 lines.extend(input.prizes.map(|p| (p.to_owned(), false)));
@@ -82,9 +82,9 @@ impl Table {
             };
             let at = places.at(pos2(rect.center().x, top + step * (i as f32 + 0.5)));
             let r = tt::words(ui.painter(), at, Align2::CENTER_CENTER, area.width() - places.len(8.0), words, &style, color);
-            tt::named(ui, r, words);
+            tt::named(ui, r, input.trouble.filter(|t| words == t.0).map_or(words.as_str(), |t| t.1));
         }
-        ui.interact(area, Id::unique("poker-print"), Sense::hover()).tip(says::TIP_BLINDS);
+        ui.interact(area, Id::unique("poker-print"), Sense::hover()).tip(input.trouble.map_or(says::TIP_BLINDS, |t| t.1));
     }
 
     /// The shared cards, and where the next ones go.
@@ -125,7 +125,7 @@ impl Table {
         let left = if self.show.pot() > 0 { left } else { places.cx - words.chars().count() as f32 * size * 0.3 };
         let small = labels::mono(places, places.pick(12.0, 11.5), 0.12, true);
         let big = labels::mono(places, size, 0.0, false);
-        let room = places.len(places.vw - left - 8.0);
+        let room = places.len((places.vw - left - 8.0).min(pot_room(places)));
         let a = tt::words(ui.painter(), places.at(pos2(left, top + places.pick(10.0, 7.0))), Align2::LEFT_CENTER, room, label, &small, ink::MUTED);
         let b = tt::words(ui.painter(), places.at(pos2(left, top + places.pick(36.0, 25.0))), Align2::LEFT_CENTER, room, &words, &big, ink::WARM);
         tt::named(ui, a.union(b), &format!("{label}: {words}"));
@@ -353,4 +353,10 @@ fn slot(ui: &egui::Ui, places: &Places, rest: Rect) {
     let k = places.len(1.0);
     let line = [area.left_top(), area.right_top(), area.right_bottom(), area.left_bottom(), area.left_top()];
     ui.painter().extend(Shape::dashed_line(&line, Stroke::new((1.5 * k).max(1.0), Color32::from_rgb(0x3d, 0x4a, 0x7a)), 5.0 * k, 4.0 * k));
+}
+
+/// How wide the pot's number may be: on a tall table two seats' cards stand
+/// beside it.
+fn pot_room(places: &Places) -> f32 {
+    if places.poker.is_some_and(|p| p.tall) { 188.0 } else { f32::MAX }
 }

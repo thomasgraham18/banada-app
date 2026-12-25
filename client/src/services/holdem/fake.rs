@@ -16,7 +16,7 @@ use super::{live, Problem};
 
 /// The states there is a picture of.
 #[cfg(any(test, feature = "ui-testing"))]
-pub const STATES: [&str; 14] = ["empty", "seated", "shells", "turn", "raise", "waiting", "runout", "choosing", "showdown", "over", "late", "full", "away", "off"];
+pub const STATES: [&str; 15] = ["empty", "seated", "shells", "turn", "raise", "waiting", "runout", "choosing", "showdown", "over", "late", "full", "away", "off", "six"];
 
 /// The player's seat where a state has one.
 pub const ME: usize = 2;
@@ -27,7 +27,7 @@ pub const TICKET: u64 = 4242;
 /// What this PC would be holding there: the shells of its seat.
 pub fn holding(state: &str) -> Option<u32> {
     match state {
-        "seated" | "turn" | "raise" | "waiting" | "choosing" | "showdown" | "away" => Some(0),
+        "seated" | "turn" | "raise" | "waiting" | "choosing" | "showdown" | "away" | "six" => Some(0),
         "shells" | "runout" | "over" => Some(50),
         _ => None,
     }
@@ -155,10 +155,17 @@ fn table(state: &str, friends: &[String], my_key: &str) -> Answer {
                         }
                     }
                 }
+                // Every chair taken and one of them yours.
+                "six" => {
+                    for (i, friend) in [(3, 2), (4, 3), (5, 4)] {
+                        chairs[i] = chair(friends, friend, true);
+                    }
+                    answer.ticket = Some(TICKET);
+                }
                 _ => answer.ticket = Some(TICKET),
             }
             let script = match state {
-                "late" | "full" | "away" => "turn",
+                "late" | "full" | "away" | "six" => "turn",
                 s => s,
             };
             if let Some((hand, phase)) = hand(script, &chairs) {

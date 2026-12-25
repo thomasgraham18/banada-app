@@ -1334,7 +1334,7 @@ impl eframe::App for App {
         let room = (looking && !s.skip_room_sound).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
         let shown = ctx.input(|i| i.viewport().minimized != Some(true));
         // Poker's table stands in the same room, without the song.
-        let at_poker = !self.hidden && self.page == Page::Holdem && self.games.at_solo_holdem();
+        let at_poker = !self.hidden && self.page == Page::Holdem && self.games.at_poker_table();
         let heard = if at_igloo {
             Some(igloo_sound::Want { song: music, room, hits: card_notch })
         } else {

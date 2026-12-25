@@ -148,7 +148,11 @@ impl Table {
         }
         if let Some(note) = who.note.filter(|_| !gone) {
             let style = labels::sans(places, places.pick(12.0, 11.0));
-            centred(ui, places, pos2(picture.center().x, picture.top()), picture.width() * 1.2, note, note, &style, ink::CYAN);
+            let wide = places.seat_name(at).width().max(picture.width() * 1.2);
+            // A very small window has a shorter word for it.
+            let full = ui.painter().layout_no_wrap(note.to_owned(), style.font.clone(), ink::CYAN).size().x;
+            let shown = if full > places.len(wide) { "Stand-in" } else { note };
+            centred(ui, places, pos2(picture.center().x, picture.top()), wide, shown, note, &style, ink::CYAN);
         }
         let turn = self.on_turn(input, chair);
         let area = places.seat_name(at);
@@ -160,7 +164,13 @@ impl Table {
             _ if turn => ink::MINT,
             _ => ink::TEXT,
         };
-        centred(ui, places, mid, area.width(), &says::clip(&who.name), &who.name, &name, color);
+        // Whose turn it is is said, not only coloured.
+        let spoken = if turn { format!("{}, to play", who.name) } else { who.name.clone() };
+        let r = centred(ui, places, mid, area.width(), &says::clip(&who.name), &spoken, &name, color);
+        if says::clip(&who.name) != who.name || who.standing.is_some() {
+            let whole = who.standing.as_ref().map_or_else(|| who.name.clone(), |s| format!("{} \u{b7} {s}", who.name));
+            ui.interact(r, Id::unique(("poker-name", chair)), Sense::hover()).tip(whole.as_str());
+        }
         let chips = match input.phase {
             Phase::Lobby { stacks, .. } => stacks,
             _ => self.show.stack(chair),

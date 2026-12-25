@@ -45,20 +45,20 @@ impl Table {
                 go.then_some(Pressed::Go).or(pressed)
             }
             Phase::Over { go, .. } => rack::go(ui, places, go, "", false, !input.covered).then_some(Pressed::Go),
-            Phase::Hand if input.leaving => self.leaving(ui, places),
+            Phase::Hand if input.leaving => self.leaving(ui, places, input),
             Phase::Hand => self.hand_keys(ui, places, input, legal),
         }
     }
 
     /// "Leave this game?"
-    fn leaving(&mut self, ui: &mut egui::Ui, places: &Places) -> Option<Pressed> {
+    fn leaving(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input) -> Option<Pressed> {
         let [stay, _, leave] = places.move_keys();
         // The table's keys are off; these two answer the question.
         rack::keys_off(ui.ctx(), false);
         let stayed = key(ui, places, stay, None, "Keep playing", ink::MINT, (false, false, true), "");
         let left = key(ui, places, leave, None, "Leave game", ink::CORAL, (false, false, true), "");
         rack::keys_off(ui.ctx(), true);
-        let under = "counts as finishing last";
+        let under = input.leave_costs;
         let style = labels::sans(places, places.pick(13.0, 12.0));
         let at = places.at(pos2(leave.center().x, leave.bottom() + places.pick(17.0, 13.0)));
         let r = tt::words(ui.painter(), at, Align2::CENTER_CENTER, places.len(leave.width() + 30.0), under, &style, ink::CORAL);
@@ -70,6 +70,9 @@ impl Table {
         let (view, mine) = (input.view?, input.mine);
         let out = mine.is_none_or(|m| self.show.folded(m.seat) || view.seats.get(m.seat).is_some_and(|s| s.out));
         if out || self.show.runout() {
+            if let Some(note) = input.note {
+                note_line(ui, places, note);
+            }
             let skip = input.skip && mine.is_some() && self.show.stage() == Stage::Play && !self.show.runout() && !self.show.hurried();
             if skip && rack::quiet_box(ui, places, places.skip_key(), "Skip ahead", rack::letter::SKIP, "Skip ahead", false) {
                 return Some(Pressed::Skip);
@@ -81,6 +84,10 @@ impl Table {
         let some = legal.filter(|l| l.raise.is_some());
         let to = some.and_then(|l| self.raise.to(&l));
         self.rack(ui, places, input, legal);
+        // Keys of this kind of game stand in the moves' row instead.
+        if input.keys.iter().any(|k| !k.corner) {
+            return None;
+        }
         if input.show_cards {
             let violet = ink::VIOLET;
             return key(ui, places, places.show_key(), Some(rack::letter::SHOW), "Show my cards", violet, (false, false, true), "").then_some(Pressed::ShowCards);
@@ -182,24 +189,37 @@ impl Table {
             self.list = !self.list;
             ui.ctx().request_repaint();
         }
-        // The keys of one kind of game.
-        let row = if places.poker.is_some() { places.skip_key() } else { places.coral() };
+        // The keys of one kind of game: in the corner one under the other, or
+        // side by side where the moves stand, as wide as they have room for.
+        let row = places.skip_key();
+        let [first, _, last] = places.move_keys();
         let count = input.keys.iter().filter(|k| !k.corner).count() as f32;
         let gap = places.pick(12.0, 8.0);
-        let mut x = places.cx - (count * row.width() + (count - 1.0).max(0.0) * gap) / 2.0;
-        let mut up = 0.0;
+        let wide = row.width().min((last.right() - first.left() - (count - 1.0) * gap) / count.max(1.0));
+        let mut x = places.cx - (count * wide + (count - 1.0).max(0.0) * gap) / 2.0;
+        let mut down = 0.0;
         for (i, k) in input.keys.iter().enumerate() {
             let rect = if k.corner {
-                up += 1.0;
-                places.ask().translate(vec2(0.0, (up - 1.0) * (places.ask().height() + gap)))
+                down += 1.0;
+                places.ask().translate(vec2(0.0, (down - 1.0) * (places.ask().height() + gap)))
             } else {
-                x += row.width() + gap;
-                Rect::from_min_size(pos2(x - row.width() - gap, row.top()), row.size())
+                x += wide + gap;
+                Rect::from_min_size(pos2(x - wide - gap, row.top()), vec2(wide, row.height()))
             };
-            if rack::out_button(ui, places, rect, k.words, k.words, k.enabled) {
+            if !input.leaving && rack::out_button(ui, places, rect, k.words, k.words, k.enabled) {
                 pressed = Some(Pressed::Mode(i));
             }
         }
         pressed
     }
+}
+
+/// What to know while you have nothing to bet with.
+fn note_line(ui: &egui::Ui, places: &Places, note: &str) {
+    let [first, _, last] = places.move_keys();
+    let style = labels::sans(places, places.pick(15.0, 12.0));
+    let at = places.at(pos2(places.cx, places.rack - places.pick(30.0, 22.0)));
+    let wide = places.len(last.right() - first.left());
+    let r = tt::paragraph(ui.painter(), at, Align2::CENTER_TOP, wide, 4, note, &style, ink::MUTED);
+    tt::named(ui, r, note);
 }

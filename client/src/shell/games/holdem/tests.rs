@@ -44,10 +44,14 @@ impl Rig {
 
     /// One frame; what it painted.
     fn shapes(&mut self) {
-        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)), time: Some(self.time), events: std::mem::take(&mut self.events), ..Default::default() };
+        let input = egui::RawInput { max_texture_side: Some(8192), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)), time: Some(self.time), events: std::mem::take(&mut self.events), ..Default::default() };
         let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
         let (page, friends) = (&mut self.page, self.friends.others());
         let mut out = self.ctx.run_ui(input, |ui| {
+            // The friends' table hears its site from here.
+            if page.side == Some(Side::Friends) {
+                page.poll(ui.ctx(), friends, desk.igloo, desk.notes);
+            }
             page.show(ui, &mut desk, friends);
         });
         out.textures_delta.clear();
@@ -556,4 +560,127 @@ fn the_table_fits_a_window_on_its_side() {
             }
         }
     }
+}
+
+/// Frames of a friends' table, the made-up site given time to answer.
+fn hear(rig: &mut Rig, frames: usize) {
+    for _ in 0..frames {
+        rig.frame();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+}
+
+fn among(state: &str) -> Rig {
+    let mut rig = Rig::new("new");
+    rig.page.preview_friends(state, &mut rig.igloo, &mut rig.settings, &mut rig.friends);
+    rig
+}
+
+#[test]
+fn a_full_friends_table_with_long_names_fits() {
+    const NAME: &str = "Bartholomew Featherstonehaugh II";
+    let sizes = [vec2(960.0, 660.0), vec2(1366.0, 768.0), vec2(1920.0, 1080.0), vec2(700.0, 1100.0), vec2(1080.0, 1920.0), vec2(3440.0, 1440.0)];
+    for size in sizes {
+        for state in ["six", "full", "late", "choosing", "away", "runout"] {
+            let mut rig = among(state);
+            rig.friends.rename_all(NAME);
+            rig.size = size;
+            hear(&mut rig, 80);
+            let lines = rig.lines();
+            assert!(lines.iter().any(|(w, _)| w.ends_with('\u{2026}')), "{state} {size}: no name cut: {lines:?}");
+            let screen = Rect::from_min_size(Pos2::ZERO, rig.size);
+            for (i, (words, at)) in lines.iter().enumerate() {
+                assert!(screen.expand(1.5).contains_rect(*at), "{state} {size}: off the page: {words} {at:?}");
+                for (other, there) in &lines[i + 1..] {
+                    let both = at.intersect(*there);
+                    assert!(other == words && there.center().distance(at.center()) < 5.0 || !(both.width() > 1.5 && both.height() > 1.5), "{state} {size}: {words} {at:?} and {other} {there:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_friends_table_never_shows_a_card_the_site_keeps() {
+    let (mut mine, mut theirs) = (0, 0);
+    for state in ["turn", "raise", "waiting", "runout", "choosing", "showdown", "late", "full", "away", "six"] {
+        let mut rig = among(state);
+        for i in 0..90 {
+            hear(&mut rig, 1);
+            let Some(answer) = rig.page.friends.service.answer() else { continue };
+            let Some(view) = &answer.table else { continue };
+            for &(chair, card) in rig.page.friends.table.faces.iter() {
+                let own = answer.mine.as_ref().filter(|m| m.seat == chair);
+                if own.is_some_and(|m| m.cards.contains(&card)) {
+                    mine += 1;
+                } else {
+                    theirs += 1;
+                    assert!(view.seats[chair].cards.contains(&card), "{state} frame {i}: chair {chair} shows {card:?}");
+                }
+            }
+        }
+    }
+    assert!(mine > 0 && theirs > 0, "{mine} {theirs}");
+}
+
+#[test]
+fn a_view_that_arrives_mid_deal_is_caught_up_with() {
+    use crate::services::holdem::{fake, Service};
+    let mut rig = among("turn");
+    hear(&mut rig, 4);
+    let keys: Vec<String> = rig.friends.others().iter().map(|f| f.key.clone()).collect();
+    let me = crate::shell::buddy::key(rig.settings.get());
+    // The same hand a street on, while its flop is still coming.
+    rig.page.friends.service = Service::fake(fake::new("raise", &keys, &me));
+    hear(&mut rig, 100);
+    let view = rig.page.friends.service.answer().and_then(|a| a.table.clone()).expect("a table");
+    assert_eq!(view.board.len(), 4);
+    let (board, pot) = rig.page.friends.table.lies();
+    assert_eq!((board, pot), (view.board.as_slice(), view.pots.iter().sum()));
+}
+
+/// A table whose site counts the moves it is sent.
+fn counted() -> (Rig, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use crate::services::holdem::{fake, Service};
+    use std::sync::{atomic::{AtomicUsize, Ordering}, Arc};
+    let mut rig = among("turn");
+    let keys: Vec<String> = rig.friends.others().iter().map(|f| f.key.clone()).collect();
+    let me = crate::shell::buddy::key(rig.settings.get());
+    let (site, count) = (fake::new("turn", &keys, &me), Arc::new(AtomicUsize::new(0)));
+    let seen = count.clone();
+    rig.page.friends.service = Service::fake(Arc::new(move |question| {
+        if matches!(question, Err(banada_core::holdem::Ask::Move { .. })) {
+            seen.fetch_add(1, Ordering::SeqCst);
+        }
+        site(question)
+    }));
+    hear(&mut rig, 80);
+    (rig, count)
+}
+
+#[test]
+fn keys_cant_act_twice_for_one_turn() {
+    let (mut rig, count) = counted();
+    for key in [egui::Key::W, egui::Key::W, egui::Key::S, egui::Key::D] {
+        rig.press(key);
+    }
+    hear(&mut rig, 60);
+    assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_chip_in_a_friends_ring_never_bets_by_itself() {
+    let (mut rig, count) = counted();
+    let sent = || count.load(std::sync::atomic::Ordering::SeqCst);
+    rig.press(egui::Key::Q);
+    assert!(rig.frames(20).contains("Not bet yet"));
+    for key in [egui::Key::Space, egui::Key::Enter] {
+        rig.press(key);
+    }
+    hear(&mut rig, 30);
+    assert!(rig.frame().contains("Not bet yet"));
+    assert_eq!(sent(), 0, "only Raise bets");
+    rig.press(egui::Key::D);
+    hear(&mut rig, 30);
+    assert_eq!(sent(), 1);
 }

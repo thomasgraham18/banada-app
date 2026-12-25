@@ -173,9 +173,9 @@ impl Games {
         self.cards.table.stranger(friends)
     }
 
-    /// Hold'em's solo table is on screen, which has the room's sound.
-    pub fn at_solo_holdem(&self) -> bool {
-        self.holdem.at_solo_table()
+    /// One of Hold'em's tables has a game on screen, which has the room's sound.
+    pub fn at_poker_table(&self) -> bool {
+        self.holdem.at_poker_table()
     }
 
     /// Hold'em's friends' table is on screen.

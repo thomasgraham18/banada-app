@@ -5,7 +5,7 @@ use banada_core::holdem::Card;
 use banada_ui as kit;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Id, Key, Order, Rect, Sense, Stroke, StrokeKind};
 
-use super::{Input, Phase, Table};
+use super::{Input, Phase, Pressed, Table};
 use crate::shell::games::{
     full_table::{ink, labels, places::Places, poker::small_card, rack},
     holdem::words,
@@ -33,6 +33,34 @@ fn example(cards: [(u8, u8); 5]) -> [Card; 5] {
 }
 
 impl Table {
+    /// The reactions, three by two under their key. A click elsewhere or
+    /// Escape puts them away.
+    pub(super) fn picker(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input) -> Option<Pressed> {
+        let (names, ready) = input.picker?;
+        let key = places.ask();
+        let (w, h, g) = (places.pick(110.0, 96.0), places.pick(32.0, 27.0), places.pick(6.0, 4.0));
+        let at = pos2(key.left(), key.bottom() + g);
+        let rows = names.len().div_ceil(3) as f32;
+        let panel = places.area(Rect::from_min_size(at, vec2(3.0 * w + 4.0 * g, rows * (h + g) + g)));
+        let mut pressed = None;
+        egui::Area::new(Id::unique("poker-reactions")).order(Order::Foreground).fixed_pos(panel.min).show(ui.ctx(), |ui| {
+            ui.allocate_rect(panel, Sense::click());
+            ui.painter().rect(panel, places.len(12.0), ink::GROUND, Stroke::new(places.len(1.5).max(1.0), ink::CYAN), StrokeKind::Inside);
+            for (i, name) in names.iter().enumerate() {
+                let (col, row) = ((i % 3) as f32, (i / 3) as f32);
+                let rect = Rect::from_min_size(at + vec2(g + col * (w + g), g + row * (h + g)), vec2(w, h));
+                if rack::out_button(ui, places, rect, name, name, ready) {
+                    pressed = Some(Pressed::Pick(i));
+                }
+            }
+        });
+        let outside = |i: &egui::InputState| i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(|p| !panel.contains(p) && !places.area(key).contains(p));
+        if pressed.is_none() && (ui.input(outside) || rack::typed(ui, Key::Escape)) {
+            pressed = Some(Pressed::ShutPicker);
+        }
+        pressed
+    }
+
     pub(super) fn panels(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input) {
         if !self.list {
             return;

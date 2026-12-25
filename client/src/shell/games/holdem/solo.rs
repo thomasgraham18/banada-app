@@ -397,6 +397,9 @@ impl SoloTable {
             trouble: None,
             walrus,
             leaving: self.leaving,
+            leave_costs: "counts as finishing last",
+            note: None,
+            picker: None,
             ask: true,
             skip: true,
             show_cards: alone && shown == 0 && self.table.said() && solo.as_ref().is_some_and(|s| !s.over()),
@@ -521,7 +524,7 @@ impl SoloTable {
                 (self.leaving, self.ending) = (false, false);
             }
             Pressed::Stay => self.leaving = false,
-            Pressed::Mode(_) => {}
+            Pressed::Mode(_) | Pressed::Pick(_) | Pressed::ShutPicker => {}
         }
     }
 

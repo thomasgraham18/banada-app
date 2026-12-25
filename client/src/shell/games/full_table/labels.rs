@@ -300,6 +300,13 @@ fn bubble_fit(painter: &egui::Painter, places: &Places, says: &str, corner: Pos2
     }
 }
 
+/// Is there room for a long story under the top row and above the card box?
+pub(in crate::shell::games) fn room_for_a_story(painter: &egui::Painter, places: &Places) -> bool {
+    let (corner, most) = places.bubble();
+    let longest = "That\u{2019}s a link off my watch chain in Bartholom\u{2026}\u{2019}s ear. I\u{2019}ll win it back. Any day now.";
+    bubble_fit(painter, places, longest, corner, most).0.y >= places.pick(90.0, 50.0) - 0.5
+}
+
 fn bubble_pad(places: &Places) -> Vec2 {
     vec2(places.len(places.pick(13.0, 9.0) + 1.0), places.len(places.pick(9.0, 6.0) + 1.0))
 }

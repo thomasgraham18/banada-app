@@ -277,6 +277,7 @@ pub fn ordinal(n: u32) -> &'static str {
 /// Under a seat's name.
 pub fn under(chips: u32, away: bool, out: Option<u32>) -> String {
     match out {
+        Some(0) => "out".to_owned(),
         Some(place) => format!("out, {}", ordinal(place)),
         None => format!("{}{}", if away { "Away, " } else { "" }, thousands(chips)),
     }

@@ -30,6 +30,8 @@ pub struct Who {
     /// In full: the table cuts it short where it must.
     pub name: String,
     pub look: Option<Dressed>,
+    /// Their level, said with the whole name on hover.
+    pub standing: Option<String>,
     /// How their cards look; `None`: as the player's own.
     pub cards: Option<CardLook>,
     pub away: bool,
@@ -39,7 +41,7 @@ pub struct Who {
     pub gesture: Option<(Gesture, f64)>,
     pub reaction: Option<(Emote, f64)>,
     pub said: Option<(String, f64)>,
-    /// Out of the game, in this place.
+    /// Out of the game, in this place (0: the place isn't known yet).
     pub placed: Option<u32>,
     pub tusk: bool,
 }
@@ -51,7 +53,6 @@ pub enum Chair {
     #[default]
     Empty,
     /// Nobody has taken it yet (at a friends' table).
-    #[allow(dead_code)]
     Open,
     Taken(Box<Who>),
 }
@@ -105,12 +106,19 @@ pub struct Input<'a> {
     pub me: Option<usize>,
     pub clock: Option<Turn>,
     pub keys: &'a [ModeKey<'a>],
-    /// Something wrong with the server: said where the blinds are.
-    pub trouble: Option<&'a str>,
+    /// Something wrong with the server, short and in full: said where the
+    /// blinds rise.
+    pub trouble: Option<(&'a str, &'a str)>,
     /// Words of the caller's in place of the table's own.
     pub walrus: Option<&'a str>,
     /// "Leave game" asks first: nothing else can be pressed.
     pub leaving: bool,
+    /// What leaving costs, said under its key.
+    pub leave_costs: &'a str,
+    /// A line where your chips to bet with lie, while there are none.
+    pub note: Option<&'a str>,
+    /// The reactions are out: their names, and whether one may be sent.
+    pub picker: Option<(&'a [&'a str], bool)>,
     /// "Ask Mr. Walrus" is offered on your turn.
     pub ask: bool,
     /// "Skip ahead" is offered once you have folded.
@@ -146,6 +154,9 @@ pub enum Pressed {
     Stay,
     /// `Input::keys`.
     Mode(usize),
+    /// `Input::picker`.
+    Pick(usize),
+    ShutPicker,
 }
 
 pub struct Table {
@@ -290,6 +301,7 @@ impl Table {
         pressed = pressed.or(self.corner(ui, places, input, legal));
         self.headline(ui, places, input);
         self.panels(ui, places, input);
+        pressed = pressed.or(self.picker(ui, places, input));
         self.muck(ui, places);
         self.scene.finish(ui, places, &|n| crate::shell::games::thousands(u32::try_from(n).unwrap_or(u32::MAX)));
 
@@ -314,6 +326,12 @@ impl Table {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((at - self.scene.now()).max(0.0)));
         }
         pressed
+    }
+
+    /// The shared cards and the pot as they lie.
+    #[cfg(test)]
+    pub fn lies(&self) -> (&[banada_core::holdem::Card], u32) {
+        (self.show.board(), self.show.pot())
     }
 
     /// Your chips in the ring that are not bet.

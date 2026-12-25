@@ -132,11 +132,11 @@ fn own(step: usize) -> Mine {
 fn seats(me: &str) -> [Option<Seat>; SEATS] {
     std::array::from_fn(|i| {
         if i == ME {
-            return Some(Seat { name: me.to_owned(), ..Seat::default() });
+            return Some(Seat { name: me.to_owned(), look: None });
         }
         let &(name, species, glow, accent, _) = OTHERS.get(i - 1)?;
         let buddy = Buddy { species, glow, accent, temper: Temper::Chatty, aura: None };
-        Some(Seat { name: name.to_owned(), look: Some(Dressed::plain(buddy)), ..Seat::default() })
+        Some(Seat { name: name.to_owned(), look: Some(Dressed::plain(buddy)) })
     })
 }
 
@@ -239,7 +239,7 @@ impl Lesson {
         }
         let mine = own(self.step);
         let seats = seats(name);
-        let scene = Scene { view: &view, mine: Some(&mine), seats: &seats, walrus: "", look, moves, time, clock: None, trouble: None, light: Some(&lit) };
+        let scene = Scene { view: &view, mine: Some(&mine), seats: &seats, look, moves, time, light: Some(&lit) };
         self.felt.draw(ui, &stage, &scene, &mut self.list);
         if let Some(pressed) = self.controls.buttons(ui, &stage, &view, &mine, self.step == TURN, Some(lit.buttons), moves) {
             let which = match pressed {
