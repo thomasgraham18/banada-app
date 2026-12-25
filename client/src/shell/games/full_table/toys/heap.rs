@@ -860,7 +860,8 @@ impl Heap {
                 let p = from + (to - from) * (step as f32 / 8.0);
                 self.walls.inside(p, d, 0.0).distance(p) < 0.5
             });
-            if !open {
+            // And not on a friend, their cards or a button.
+            if !open || self.walls.off.iter().any(|r| r.expand(d * 0.4).contains(to)) {
                 continue;
             }
             let room = self
@@ -1106,7 +1107,9 @@ mod tests {
     #[test]
     fn a_burst_pile_stays_spread_and_a_chip_put_on_another_stacks() {
         let mut h = Heap::default();
-        let walls = heap().walls.clone();
+        let mut walls = heap().walls.clone();
+        let friend = Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 250.0));
+        walls.off.push(friend);
         h.lay(&[(0, 10)], walls, 40.0);
         let foot = h.piles[0].at + vec2(0.0, h.d * 0.34 - h.lift() / 2.0);
         assert!(h.grab(foot, 0.0));
@@ -1118,6 +1121,7 @@ mod tests {
         assert!(h.piles.len() >= 9 && h.piles.iter().all(|p| p.chips.len() <= 2), "{:?}", h.piles);
         for p in &h.piles {
             assert!(h.walls.inside(p.at, h.d, 0.0).distance(p.at) < 0.5, "{p:?}");
+            assert!(!friend.contains(p.at), "on a friend: {p:?}");
         }
         // By hand, one set on another still joins it.
         let (chips, from, to) = (h.chips(), h.piles[0].at, h.piles[1].at);
