@@ -26,7 +26,7 @@ If they ask for a change, keep the file name, so nothing has to be wired again.
 
 | Who | How |
 |---|---|
-| The buddies | Real English, from written lines, some only for certain buddies. The player picks their buddy's voice (Thomas, December 25; the plan and the voices still need their yes, so make no clips before it). The app still plays the older Driftish clips, from `voices::of`, until the new ones are approved. |
+| The buddies | Real English, from written lines, some only for certain buddies. The player picks their buddy's voice, and it ages with the buddy: baby, young, grown, elder, each acted, never pitched. Cartoon voices, never a real child's; mostly American, a few Canadian, never British; **never breathy, whispery or sultry**; no swearing. Record all the lines only after Thomas has heard every voice. The app still plays the older Driftish clips, from `voices::of`, until the new ones are approved. |
 | Mr. Walrus | Warm, jolly British. Near-plain English you can follow. One voice everywhere, by the fixed recipe in memory. |
 | Ellie | Posh British. Near-plain English. |
 | Hunter | His own accent, a word that only he says, and rules about what he may say: all in memory. Near-plain English, or the joke is lost. |
