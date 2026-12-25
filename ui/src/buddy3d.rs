@@ -946,14 +946,15 @@ fn head_whole(d: &Dressed, side: u32) -> Option<Vec<u8>> {
     let (side, pad) = (side as usize, side as usize / 2);
     let big = side + 2 * pad;
     let margin = (side / 24).max(1);
-    let mut room = 1.6;
+    // A crab is little more than its face, and its claws hang on below it: all
+    // of it, as wide as the others' ears and horns.
+    let crab = d.buddy.species == Species::Crab;
+    let mut room = if crab { 2.2 } else { 1.6 };
     loop {
         // Drawn with room all round, to see how far it reaches.
         let (scale, foot) = head_place(&f, &stance, side as u32, room)?;
         let mut all = draw(&f, d, (Play::Idle, 0.0), [big; 2], scale * f.model.size, [foot[0] + pad as f32, foot[1] + pad as f32]);
-        // A crab is little more than its face, and its claws hang on below it:
-        // all of it.
-        if d.buddy.species != Species::Crab {
+        if !crab {
             // The round edge keeps to the head, however small that is drawn.
             round_off_in(&mut all, big as u32, side as u32, side as f32 / 3.2 * 1.12 * 1.6 / room, shades(d.buddy.glow).0);
             keep_joined(&mut all, big);

@@ -1512,8 +1512,6 @@ mod tests {
 mod firm_tests {
     use banada_core::buddy::{Species, Stage};
 
-    use super::*;
-
     /// No buddy's body goes up and down like an accordion in any move of it.
     #[test]
     fn no_buddy_squashes_or_stretches_much() {
