@@ -87,7 +87,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     // The printed rules fold away while a headline is up, or a hand needs
     // their room.
     let show = solo.show.as_ref().filter(|_| !betting);
-    let head = show.is_some_and(|s| s.side_head || s.stage >= At::Result && s.stage < At::Cleared) && !solo.numbered && !solo.scene.number_up() && !solo.owned_up;
+    let head = show.is_some_and(|s| solo.side_up(s, time) || s.stage >= At::Result && s.stage < At::Cleared) && !solo.numbered && !solo.scene.number_up() && !solo.owned_up;
     let dealt: Vec<Rect> = show.map_or_else(Vec::new, |s| {
         let dealt = (0..s.hands.len()).filter(|&h| !s.hands[h].cards.is_empty());
         dealt.flat_map(|h| {
@@ -668,8 +668,12 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     let big = reads.is_some_and(|r| r.1 > 0);
     if solo.owned_up {
         // The practice hand's loss was taken back.
-    } else if show.side_head {
-        if let Some(head) = side_head(&show, table, money, small).filter(|_| !big) {
+    } else if solo.side_up(&show, time) {
+        if time < solo.side_stays {
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(solo.side_stays - time));
+        }
+        if let Some(mut head) = side_head(&show, table, money, small).filter(|_| !big) {
+            head.beside_keys = true;
             labels::headline(ui, places, &mut solo.scene, id * 2, at, &head, true);
         }
     } else if !solo.numbered && (resulted || show.stage == At::Paid && small.is_some()) {

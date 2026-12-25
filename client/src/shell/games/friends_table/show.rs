@@ -9,7 +9,7 @@ use banada_ui::feel::Blow;
 use super::*;
 use crate::services::igloo_sound;
 use crate::shell::games::{
-    cards::{solo::HUGE_STANDS, STANDS as COUNT_STANDS},
+    cards::{solo::HUGE_STANDS, SIDE_LINGERS, STANDS as COUNT_STANDS},
     full_table::{count, Flight, Flights, HandAt, Knock, Paid, Pile, Place as Ring, Places, Scene, Spot, Tally, Width},
 };
 
@@ -19,7 +19,7 @@ const PAY: f64 = 0.35;
 const LANDED: f64 = 0.97;
 const ARRIVES: f64 = 0.52;
 /// How long a side bet's win is called out.
-const CALLED: f64 = 1.7;
+const CALLED: f64 = 1.7 + SIDE_LINGERS;
 /// A side bet's counted number stays for its hit, and no longer: your move may
 /// be next.
 const HIT: f64 = 0.42;
@@ -202,8 +202,18 @@ impl Show {
         }
         self.scene.flights.hurry(now);
         self.scene.drop_count();
+        if side {
+            self.words_stay(now);
+        }
         if owed {
             self.send_home(now);
+        }
+    }
+
+    /// A counted side bet's number has gone: its words stay a while.
+    pub(super) fn words_stay(&mut self, now: f64) {
+        if let Some(called) = &mut self.called {
+            called.0 = now + SIDE_LINGERS;
         }
     }
 
@@ -227,6 +237,7 @@ impl Show {
                 if now >= until {
                     sides.standing = false;
                     self.scene.drop_count();
+                    self.words_stay(now);
                 }
             }
         }
@@ -428,7 +439,10 @@ impl Show {
                 }
                 self.called = words::side_head(&chair.sides, ended, amount).map(|(title, line)| (now + CALLED, title, line));
                 if !answer.over && !chair.fun && !to_pick(answer, chair) && self.count_sides(chair, cloth.round) {
-                    self.called = None;
+                    // Its number says it first; the words follow it.
+                    if let Some(called) = &mut self.called {
+                        called.0 = f64::INFINITY;
+                    }
                 }
             }
         }
