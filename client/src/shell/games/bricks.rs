@@ -221,8 +221,8 @@ impl Bricks {
     }
 
     /// The haul still waiting to be looked at, for Home: not for a short gap.
-    pub fn haul(&self) -> Option<Shells> {
-        self.card.as_ref().filter(|c| !c.start && c.away.seconds >= HOME_HAUL).map(|c| c.away.gain.made)
+    pub fn haul(&self, save: &IglooSave) -> Option<rules::Haul> {
+        self.card.as_ref().filter(|c| !c.start && c.away.seconds >= HOME_HAUL).map(|c| rules::haul_of(&save.bricks, c.away.gain))
     }
 
     /// UI testing: `do haul <shells>`, as after a night away.

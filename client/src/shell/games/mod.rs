@@ -276,8 +276,8 @@ impl Games {
     }
 
     /// Brick by Brick's haul that hasn't been looked at.
-    pub fn haul(&self) -> Option<Shells> {
-        self.bricks.haul()
+    pub fn haul(&self) -> Option<crate::games::bricks::Haul> {
+        self.bricks.haul(self.igloo.get())
     }
 
     pub fn collect_haul(&mut self) {
