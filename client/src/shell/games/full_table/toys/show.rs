@@ -5,7 +5,7 @@ use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Pos2, Rect, Sense, Stro
 
 use banada_ui as kit;
 
-use super::glow;
+use super::edge;
 use super::heap::{outline, Walls};
 use super::stack::counts;
 use crate::services::chip_sounds::{handled, Handling};
@@ -192,7 +192,7 @@ pub(in crate::shell::games) fn stack(
     // up, and fades.
     let painter = ui.painter().clone();
     for (at, fast) in heap.take_bumps() {
-        glow::hit(&mut heap.glows, at, (fast / glow::HARDEST).min(1.0), now, heap.d);
+        edge::hit(&mut heap.glows, at, (fast / edge::HARDEST).min(1.0), now, heap.d);
     }
     if !heap.glows.is_empty() {
         let walls = heap.walls();
@@ -202,7 +202,7 @@ pub(in crate::shell::games) fn stack(
             *p = walls.on_felt(*p, 0.0, 0.0);
         }
         let d = heap.d;
-        glow::paint(&painter, places, &line, &mut heap.glows, d, now);
+        edge::paint(&painter, places, &line, &mut heap.glows, d, now);
         ui.ctx().request_repaint();
     }
 

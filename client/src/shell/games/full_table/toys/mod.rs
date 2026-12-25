@@ -3,8 +3,8 @@
 
 mod bend;
 mod burst;
+mod edge;
 mod felt;
-mod glow;
 mod knock;
 mod poke;
 mod heap;
@@ -14,7 +14,7 @@ mod show;
 mod stack;
 
 pub(super) use bend::Grip;
-pub(super) use burst::burst;
+pub(super) use burst::{burst, glow};
 pub(super) use knock::Knocks;
 pub(super) use poke::Pokes;
 pub(in crate::shell::games) use felt::felt;
