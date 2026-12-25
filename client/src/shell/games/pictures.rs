@@ -14,16 +14,6 @@ fn sticker_tile(painter: &Painter, rect: Rect, what: Sticker, color: Color32) {
     sticker::paint_in(painter, sticker::fitted(rect, what, 0.5), what, pose);
 }
 
-/// A beat over the ice.
-pub fn polar_pulse(painter: &Painter, rect: Rect, color: Color32) {
-    sticker_tile(painter, rect, Sticker::PolarPulse, color);
-}
-
-/// A slope with spikes of ice on it.
-pub fn snow_run(painter: &Painter, rect: Rect, color: Color32) {
-    sticker_tile(painter, rect, Sticker::SnowRun, color);
-}
-
 /// The treat jar.
 pub fn pantry(painter: &Painter, rect: Rect, color: Color32) {
     sticker_tile(painter, rect, Sticker::IconPantry, color);
@@ -34,19 +24,9 @@ pub fn market(painter: &Painter, rect: Rect, color: Color32) {
     sticker_tile(painter, rect, Sticker::IconMarket, color);
 }
 
-/// An ace and a king on a block.
-pub fn igloo21(painter: &Painter, rect: Rect, color: Color32) {
-    sticker_tile(painter, rect, Sticker::Igloo21, color);
-}
-
 /// The same, with everyone's chips.
 pub fn igloo21_pot(painter: &Painter, rect: Rect, color: Color32) {
     sticker_tile(painter, rect, Sticker::Igloo21Pot, color);
-}
-
-/// Two cards face down and stacks of chips.
-pub fn holdem(painter: &Painter, rect: Rect, color: Color32) {
-    sticker_tile(painter, rect, Sticker::Holdem, color);
 }
 
 /// The board, with its ice blocks stacked.
@@ -84,7 +64,3 @@ pub fn walrus_cut(painter: &Painter, rect: Rect, color: Color32) {
     sticker_tile(painter, rect, Sticker::WalrusCut, color);
 }
 
-/// A chip over blocks of ice.
-pub fn plinko(painter: &Painter, rect: Rect, color: Color32) {
-    sticker_tile(painter, rect, Sticker::Plinko, color);
-}

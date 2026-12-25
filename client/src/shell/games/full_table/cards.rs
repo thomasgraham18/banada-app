@@ -39,7 +39,7 @@ impl Cover {
 }
 
 /// A card filling `rect` (points), `s` points a unit; `None`: face down.
-pub(super) fn shapes(painter: &Painter, rect: Rect, s: f32, face: Option<Card>, cover: Cover) -> Vec<Shape> {
+pub(in crate::shell::games) fn shapes(painter: &Painter, rect: Rect, s: f32, face: Option<Card>, cover: Cover) -> Vec<Shape> {
     let w = rect.width() / s;
     // The corners of `border-radius: 9%/6.5%`, which come out round.
     let corner = rect.width() * 0.09;

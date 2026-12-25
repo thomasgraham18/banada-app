@@ -12,7 +12,7 @@
 
 mod auras;
 mod bignum;
-mod cards;
+pub(super) mod cards;
 pub(super) mod chips;
 pub(super) mod cleaned;
 pub(super) mod count;

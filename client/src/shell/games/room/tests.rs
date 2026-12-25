@@ -475,7 +475,8 @@ fn a_full_room_fits_every_window() {
 fn every_game_on_the_shelf_behaves_the_same() {
     let mut rig = Rig::new("shelf", 500, takes_buy_ins());
     rig.settle();
-    assert_eq!(rig.room.lobby.chosen, None);
+    // The first game is on the table from the start.
+    assert_eq!(rig.room.lobby.chosen, Some(Choice::Page(Page::Igloo21)));
     for tile in shown(&Default::default(), false, Filter::All).into_iter().take(9) {
         rig.press(tile.name, 0);
         assert_eq!(rig.room.lobby.chosen, Some(tile.choice), "{}", tile.name);

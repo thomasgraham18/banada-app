@@ -10,7 +10,10 @@ use banada_ui::{
 };
 use eframe::egui::{self, Align};
 
-use super::{games::Picture, stand_buddy};
+use super::games::Picture;
+use crate::shell::buddy;
+use banada_ui::buddy as art;
+use eframe::egui::{Painter, Pos2};
 use super::super::{kind_of, look_of, pot, seated::face, GameRoom};
 use crate::shell::{buddy::lineup, games::Desk};
 
@@ -180,4 +183,11 @@ pub fn nobody(ui: &egui::Ui, fit: Fit, y: f32, width: f32) -> f32 {
     let tall = galley.size().y / fit.k;
     painter.galley(fit.pos(0.0, y), galley, kit::pal::muted());
     tall
+}
+
+/// `d` standing on `ground` in a picture `wide` points square.
+fn stand_buddy(painter: &Painter, d: &Dressed, ground: Pos2, wide: f32, flip: bool) {
+    let size = wide * (0.8 + 0.2 * d.relative_size().min(1.0));
+    let foot = buddy::standing(d, ground, size);
+    art::paint_buddy(painter, d, foot, size, kit::sprite::Pose { flip, ..Default::default() });
 }
