@@ -255,8 +255,13 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
             pose.play = Some((kit::sprite::Play::Happy, since));
         }
     }
-    let stands = buddy::standing(&d, foot, size);
-    art::paint_buddy(ui.painter(), &d, stands, size, pose);
+    let mut stands = buddy::standing(&d, foot, size);
+    // A click opens your card, and it can be picked up.
+    let (by, lifted) = crate::shell::buddy::lineup::your_buddy(ui, Rect::from_min_size(pos2(stands.x - size / 2.0, stands.y - size), Vec2::splat(size)), frame.desk.moves);
+    banada_ui::buddy3d::paint_contact(ui.painter(), pos2(foot.x + by.x, foot.y), size, -by.y);
+    stands += by;
+    (pose.lifted, pose.up) = (lifted, (-by.y).max(0.0));
+    art::paint_buddy(&crate::shell::buddy::lineup::carried_over(ui, (by, lifted)), &d, stands, size, pose);
     solo.emotes.wheel(ui, &d, frame.time);
 }
 

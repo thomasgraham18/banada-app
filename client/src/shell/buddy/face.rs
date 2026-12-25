@@ -243,6 +243,9 @@ pub(in crate::shell) struct Stands {
     walls: f32,
     /// From the wall behind it to just before its front edge.
     floor: egui::Rangef,
+    /// How far the mouse has taken it from where it stands, and whether it
+    /// still has it.
+    pub held: (Vec2, bool),
 }
 
 /// How far from the room's sides it stays with all of it: the picture ends at
@@ -289,12 +292,12 @@ impl Stands {
         // Two rows of words.
         let top = line_y + 36.0;
         let at = |up: f32| pos2(size.x / 2.0, size.y - up);
-        Stands { rest: (at(front), own), back: (at(up), own_back), top, keys: keys.then(|| (size.x / 2.0 - KEY_IN - KEY.x, size.y - if lying { KEY_UP_LYING } else { KEY_UP })), walls: size.x / 2.0 - EDGE, floor: egui::Rangef::new(room::WALL * size.y, size.y - 12.0) }
+        Stands { held: (Vec2::ZERO, false), rest: (at(front), own), back: (at(up), own_back), top, keys: keys.then(|| (size.x / 2.0 - KEY_IN - KEY.x, size.y - if lying { KEY_UP_LYING } else { KEY_UP })), walls: size.x / 2.0 - EDGE, floor: egui::Rangef::new(room::WALL * size.y, size.y - 12.0) }
     }
 
     fn on(self, fit: Fit) -> Stands {
         let on = |(foot, own): (Pos2, f32)| (fit.pos(foot.x, foot.y), fit.len(own));
-        Stands { rest: on(self.rest), back: on(self.back), top: fit.pos(0.0, self.top).y, keys: self.keys.map(|(x, y)| (fit.len(x), fit.pos(0.0, y).y)), walls: fit.len(self.walls), floor: egui::Rangef::new(fit.pos(0.0, self.floor.min).y, fit.pos(0.0, self.floor.max).y) }
+        Stands { held: self.held, rest: on(self.rest), back: on(self.back), top: fit.pos(0.0, self.top).y, keys: self.keys.map(|(x, y)| (fit.len(x), fit.pos(0.0, y).y)), walls: fit.len(self.walls), floor: egui::Rangef::new(fit.pos(0.0, self.floor.min).y, fit.pos(0.0, self.floor.max).y) }
     }
 
     pub fn rest(&self) -> (Pos2, f32) {
@@ -439,13 +442,25 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
         (into >= 0.0 && into < buddy3d::length(dressed, state.play)).then_some((state.play, into))
     });
     let asleep = away || data.mine.as_ref().is_some_and(|m| m.asleep);
+    // A pet or a hello on a click; dragged, it is picked up.
+    let clear = if data.mine.is_some() { size.x - 2.0 * 132.0 } else { size.x };
+    let hit = Rect::from_center_size(foot - vec2(0.0, own * 0.45), vec2((own * 0.8).min(fit.len(clear)), own * 0.9));
+    let id = ui.scope_id().with("say-hi");
+    let held_at = ui.data(|d| d.get_temp::<egui::Vec2>(id)).unwrap_or_default();
+    let response = ui.interact(hit.translate(held_at), id, if away { Sense::hover() } else { Sense::click_and_drag() });
+    let walls = Rect::from_min_max((inside.clip_rect().min - foot + vec2(own * 0.4, own)).to_pos2(), (inside.clip_rect().max - foot - vec2(own * 0.4, 0.0)).to_pos2());
+    let (by, lifted) = super::at_home::picked_up(ui, &response, walls, moves);
+    ui.data_mut(|d| d.insert_temp(id, by));
+    let stands = Stands { held: (by, lifted), ..stands };
     match how.buddy.as_mut() {
         Some(paint) => paint(ui, &inside, &stands, play),
         None => {
             // Asleep, it sleeps on: nobody is there to wave back.
             let play = if asleep { Some((Play::Sleep, time.unwrap_or(0.0))) } else { play };
             let (foot, own) = stands.now(ui, reach(ui, dressed, play));
-            art::paint_stage(&inside, dressed, super::standing(dressed, foot, own), own / relative, Pose { play, room: Some(stands.room()), ..Pose::default() }, time);
+            let pose = Pose { play, room: Some(stands.room()), lifted, up: -by.y, ..Pose::default() };
+            banada_ui::buddy3d::paint_contact(&inside, pos2(foot.x + by.x, foot.y), own, -by.y);
+            art::paint_stage(&inside, dressed, super::standing(dressed, foot + by, own), own / relative, pose, time);
         }
     }
     if asleep && play.is_none() || away {
@@ -455,14 +470,13 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
             ui.ctx().request_repaint();
         }
     }
-    // Clear of the buttons beside it.
-    let clear = if data.mine.is_some() { size.x - 2.0 * 132.0 } else { size.x };
-    let hit = Rect::from_center_size(foot - vec2(0.0, own * 0.45), vec2((own * 0.8).min(fit.len(clear)), own * 0.9));
     let say = if data.mine.is_some() { "Pet" } else { "Say hi" };
-    let response = ui.interact(hit, ui.scope_id().with("say-hi"), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, if data.mine.is_some() { "Pet it" } else { "Say hi" }));
     let mut petted = false;
-    if !away && response.on_hover_cursor(CursorIcon::PointingHand).tip_in(kit::pal::mint(), say).clicked() {
+    // In the hand it is being carried, not petted: no tip over it then.
+    let response = if away { response } else { response.on_hover_cursor(CursorIcon::PointingHand) };
+    let response = if lifted { response } else { response.tip_in(kit::pal::mint(), say) };
+    if !away && response.clicked() {
         state.play = MOVES[state.clicks % MOVES.len()];
         state.clicks += 1;
         state.since = ui.input(|i| i.time);

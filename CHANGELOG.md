@@ -149,6 +149,14 @@ Semantic Versioning.
 - Igloo 21 friends' table: your buddy, its words and the React button keep clear of the rim and of the friend beside you.
 - Igloo 21: in some window sizes the discard pile, the card box, the rules and the friends' totals no longer lie over each other, and Bounty stays inside its arc.
 - Igloo 21: your buddy and the friends' words stay off the table's rim, and the room's lines no longer cross the friends' felt.
+- Hats, glasses, scarves and bows sit properly on the megalodon, crab, narwhal, mammoth, griffin and puffin.
+- Your player card shows what you bought at the Snow Market.
+- Your buddy at Igloo 21 and a visitor on the buddy page open their player card when clicked.
+- A picked-up buddy dangles and kicks, and you can pick yours up on the player card, the buddy page and at Igloo 21 too.
+- Buddies cast a shadow you can see: a longer one on Home, and a soft one on the player card and at Igloo 21.
+- The snowball, snow angel, ice carving and spyglass are drawn properly instead of as outlines.
+- A speech bubble's pointer is no longer crossed by the bubble's own edge, and never runs across the words.
+- A tilting buddy's paws no longer dip through the snow it stands on, and no "Pet" tip hangs over one you're carrying.
 
 ## [0.130.0] - 2026-12-24
 
