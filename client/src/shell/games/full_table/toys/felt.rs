@@ -24,7 +24,8 @@ pub(in crate::shell::games) fn felt(ui: &mut egui::Ui, places: &Places, scene: &
     }
     let up = scene.aloft.is_some_and(|t| now - t < SETTLED);
     let (pressed, down, pointer) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.latest_pos()));
-    let mine = |r: &egui::Response| pressed && r.is_pointer_button_down_on();
+    // (A quick click on a slow frame is down and up at once.)
+    let mine = |r: &egui::Response| pressed && (r.is_pointer_button_down_on() || r.clicked());
 
     // The bare felt, under everything.
     let table = Rect::from_min_max(pos2(places.cx - places.rx, places.yb), pos2(places.cx + places.rx, places.cy + places.ry - places.rim));
@@ -129,32 +130,35 @@ mod tests {
             pressed,
             modifiers: Default::default(),
         };
-        let mut click = |scene: &mut Scene, at: Pos2| {
+        let click = |frame: &mut dyn FnMut(&mut Scene, Vec<Event>) -> bool, scene: &mut Scene, at: Pos2| {
             frame(scene, vec![Event::PointerMoved(at), press(at, true)]);
             frame(scene, vec![press(at, false)]);
             for _ in 0..30 {
                 frame(scene, vec![]);
             }
         };
-        click(&mut scene, pos2(0.0, 0.0));
+        click(&mut frame, &mut scene, pos2(0.0, 0.0));
 
         // The bare felt ripples.
         let bare = places.at(pos2(places.cx - places.rx * 0.6, places.cy));
-        click(&mut scene, bare);
+        click(&mut frame, &mut scene, bare);
         assert!(scene.knocks.moving(), "no ripple");
+        scene.knocks = Default::default();
+        frame(&mut scene, vec![Event::PointerMoved(bare), press(bare, true), press(bare, false)]);
+        assert!(scene.knocks.moving(), "a quick click was missed");
 
         // Mr. Walrus answers, and has had enough at the fourth.
         let walrus = places.area(places.tip_zone()).center();
-        click(&mut scene, walrus);
+        click(&mut frame, &mut scene, walrus);
         assert_eq!(scene.poked(), Some("Yes?"));
         for _ in 0..3 {
-            click(&mut scene, walrus);
+            click(&mut frame, &mut scene, walrus);
         }
         assert_eq!(scene.poked(), Some("Right. That\u{2019}s enough of that."));
 
         // Your buddy hops.
         let (foot, size) = places.me(false);
-        click(&mut scene, places.at(foot - vec2(0.0, size * 0.4)));
+        click(&mut frame, &mut scene, places.at(foot - vec2(0.0, size * 0.4)));
         assert!(scene.hop().is_some(), "no hop");
 
         // His face down card's corner bends, and he says so.
