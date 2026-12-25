@@ -282,7 +282,7 @@ mod tests {
         assert!(shown(&held, Filter::Solo).is_empty());
         assert_eq!(shown(&held, Filter::Table).len(), all.len());
         let real = shown(&banada_core::open_games::Closed::default().shelve().held, Filter::All);
-        for gone in ["The Walrus's Cut", "Cold Bluff", "Snow Doodle", "Snowballs", "Doodles", "Polar Pulse", "Snow Run"] {
+        for gone in ["The Walrus's Cut", "Cold Bluff", "Snow Doodle", "Snowballs", "Doodles", "Polar Pulse", "Snow Run", "Kings of the Ice", "Icefall", "Under the Ice", "Whiteout"] {
             assert!(real.iter().all(|t| t.name != gone), "{gone}");
         }
     }

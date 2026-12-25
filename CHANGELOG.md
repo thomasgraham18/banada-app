@@ -20,11 +20,15 @@ Semantic Versioning.
 - **Emotes at Igloo 21:** right-click your buddy at the solo table for a wheel of eight moves, from a fist pump to a spin and a bow. Click one, or hold, slide and let go.
 
 ### Changed
+- The game room is down to Igloo 21, Igloo Hold'em and Brick by Brick. The other games are put away for
+  more work; your trophies and saves are kept.
 - **New icons:** a neon block for each app, in its own colour. Banada is blue with an igloo, Banada Admin purple with a lookout tower, Banada Panel orange with a server.
 
 ### Fixed
+- **Nobody talks over anybody:** on the tour Mr. Walrus waits for your buddy to finish, and his words appear when he speaks.
 - **Your chip area at Igloo 21** no longer shows two overlapping boxes. Its edge only glows where a chip runs into it.
 - **Mr. Walrus's long lines** no longer cover the card box in smaller windows.
+- Banada could stay running unseen after closing, so it wouldn't open again and an update could fail. Closing now always ends it, and opening it takes over from a leftover.
 
 ## [0.120.0] - 2026-12-24
 
