@@ -131,6 +131,8 @@ pub struct Stance<'a> {
     pub edge: Option<Edge>,
     /// Snow settled on what faces the sky, 0 (none) to 1.
     pub snow: f32,
+    /// Only its head and what is on it. In `render` alone.
+    pub head_only: bool,
 }
 
 /// Columns, as in glTF.
@@ -857,7 +859,7 @@ impl Model {
         let (view, places) = (Self::view(stance.yaw, stance.lies), self.places(stance));
         let screen = Screen { k: scale * fine as f32, foot: foot.map(|v| v * fine as f32), fat: self.size };
         self.draw(&mut canvas, paint, &screen, &view, &places, stance);
-        for (thing, put) in &stance.worn {
+        for (thing, put) in stance.worn.iter().filter(|(_, put)| !stance.head_only || matches!(put.place, "at_head" | "at_eyes")) {
             let Some(m) = self.wearing(&places, *put) else { continue };
             thing.draw(&mut canvas, paint, &screen, &mul(&view, &m), &thing.places(&Stance::default()), &Stance { snow: stance.snow, ..Stance::default() });
         }
@@ -1101,6 +1103,17 @@ impl Model {
         }
     }
 
+    /// Does part `i` hang on the head, by the joint that pulls most of it?
+    fn on_head(&self, i: usize) -> bool {
+        let node = &self.nodes[i];
+        let mut pulls = vec![0.0; node.skin.len()];
+        for (joints, weights) in node.meshes.iter().flat_map(|m| &m.pulls) {
+            joints.iter().zip(weights).for_each(|(j, w)| if *w > 0.0 { pulls[usize::from(*j)] += w });
+        }
+        let most = (0..pulls.len()).max_by(|a, b| pulls[*a].total_cmp(&pulls[*b])).map_or(i, |j| node.skin[j].0);
+        std::iter::successors(Some(most), |at| self.nodes[*at].parent).any(|at| self.nodes[at].name == "head")
+    }
+
     fn draw(&self, canvas: &mut Canvas, paint: &Paint, to: &Screen, view: &Mat, places: &[Mat], stance: &Stance) {
         let (k, fine) = (to.k, canvas.fine as f32);
         let screen = |p: V3| [to.foot[0] + p[0] * k, to.foot[1] - p[1] * k, p[2] * k];
@@ -1108,7 +1121,7 @@ impl Model {
         let mut facings: Vec<V3> = Vec::new();
         let mut shades: Vec<f32> = Vec::new();
         for (i, node) in self.nodes.iter().enumerate() {
-            if node.base.as_deref().is_some_and(|b| stance.without.contains(&b)) {
+            if node.base.as_deref().is_some_and(|b| stance.without.contains(&b)) || stance.head_only && !self.on_head(i) {
                 continue;
             }
             let pulled = self.pulled(i, places, view);

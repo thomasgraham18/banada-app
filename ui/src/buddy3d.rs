@@ -937,8 +937,8 @@ pub fn paint_head(painter: &Painter, d: &Dressed, rect: Rect, alpha: f32) {
     });
 }
 
-/// Its head for a sign: rounded off below, and all of what stands above it,
-/// wings and hat too, inside the picture. Where that takes more height than
+/// Its head for a sign: all of it, ears, horns and hat too, and round behind it
+/// what there is of the rest. Where that takes more height than
 /// there is, the head moves down, and then is drawn smaller.
 fn head_whole(d: &Dressed, side: u32) -> Option<Vec<u8>> {
     let f = figure(d)?;
@@ -955,8 +955,12 @@ fn head_whole(d: &Dressed, side: u32) -> Option<Vec<u8>> {
         let (scale, foot) = head_place(&f, &stance, side as u32, room)?;
         let mut all = draw(&f, d, (Play::Idle, 0.0), [big; 2], scale * f.model.size, [foot[0] + pad as f32, foot[1] + pad as f32]);
         if !crab {
+            let w = worn(d, &f);
+            let things = things(&w);
+            let stance = Stance { without: &w.without, worn: things.iter().map(|(m, put)| (&**m, *put)).collect(), look: painted(d, 0.0), head_only: true, ..stance.clone() };
+            let head = f.model.render(&own_paint(d), &stance, [big; 2], scale, [foot[0] + pad as f32, foot[1] + pad as f32]);
             // The round edge keeps to the head, however small that is drawn.
-            round_off_in(&mut all, big as u32, side as u32, side as f32 / 3.2 * 1.12 * 1.6 / room, shades(d.buddy.glow).0);
+            medallion(&mut all, &head, big, side as f32 / 3.2 * 1.12 * 1.6 / room, shades(d.buddy.glow).0);
             keep_joined(&mut all, big);
         }
         let [left, top, right, bottom] = solid(&all, big)?;
@@ -966,7 +970,9 @@ fn head_whole(d: &Dressed, side: u32) -> Option<Vec<u8>> {
         }
         // Where the picture is cut from it: as near the middle as holds it all.
         let from = |low: usize, high: usize| pad.min(low.saturating_sub(margin)).max((high + margin).saturating_sub(side)).min(2 * pad);
-        let (x, y) = (from(left, right), from(top, bottom));
+        // A crab's feet stand as high as the others' round edge ends.
+        let y = if crab { (from(top, bottom) + side / 10).min(top.saturating_sub(margin)).max(from(top, bottom)) } else { from(top, bottom) };
+        let x = from(left, right);
         return Some((y..y + side).flat_map(|row| all[(row * big + x) * 4..(row * big + x + side) * 4].iter().copied()).collect());
     }
 }
@@ -1052,37 +1058,51 @@ pub(crate) fn paint_villager_head(painter: &Painter, who: Villager, rect: Rect, 
 /// What is under a head ends in a round edge of colour `edge`, and what the
 /// picture's sides would cut is left out.
 fn round_off(pixels: &mut [u8], side: u32, edge: Rgb) {
-    round_off_in(pixels, side, side, side as f32 / 3.2 * 1.12, edge);
-}
-
-/// `round_off` for a head in the middle of `pixels`, `big` across, whose own
-/// picture is the middle `side` of it, ending `reach` from the middle.
-fn round_off_in(pixels: &mut [u8], big: u32, side: u32, reach: f32, edge: Rgb) {
-    let (middle, pad) = (big as f32 / 2.0, (big - side) / 2);
-    let cut = [pad, pad + side - 1].map(|x| (pad..pad + side / 2).any(|y| pixels[((y * big + x) * 4 + 3) as usize] > 0));
+    let (middle, reach) = (side as f32 / 2.0, side as f32 / 3.2 * 1.12);
+    let cut = [0, side - 1].map(|x| (0..side / 2).any(|y| pixels[((y * side + x) * 4 + 3) as usize] > 0));
     for (i, p) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let (x, y) = ((i as u32 % big) as f32 + 0.5 - middle, (i as u32 / big) as f32 + 0.5 - middle);
+        let (x, y) = ((i as u32 % side) as f32 + 0.5 - middle, (i as u32 / side) as f32 + 0.5 - middle);
         if p[3] == 0 {
             continue;
         }
-        // A wing or a tail behind it that the picture's side would cut.
-        let trimmed = cut[usize::from(x > 0.0)];
-        if y <= 0.0 && big == side {
-            if trimmed && x.abs() > reach {
+        if y <= 0.0 {
+            // A wing or a tail behind it that the picture's side would cut.
+            if cut[usize::from(x > 0.0)] && x.abs() > reach {
                 *p = [0; 4];
             }
             continue;
         }
-        if y <= 0.0 && !trimmed {
-            continue;
-        }
-        // Over the middle the edge goes up more than it goes in: ears stay.
-        let far = x.hypot(if y > 0.0 { y } else { y * 0.45 });
+        let far = x.hypot(y);
         let ring = (far - reach * 0.93 + 0.5).clamp(0.0, 1.0) * f32::from(p[3]) / 255.0;
         let inside = (reach + 0.5 - far).clamp(0.0, 1.0);
         for (to, c) in p.iter_mut().zip([edge[0], edge[1], edge[2], 255]) {
             *to = ((f32::from(*to) * (1.0 - ring) + f32::from(c) * ring) * inside) as u8;
         }
+    }
+}
+
+/// Leaves of `all`, `wide` across, a round piece that ends `reach` from the
+/// middle in an edge of colour `edge`, and over that all of its `head`: under
+/// its middle that ends in such an edge too, a wider one, so an ear may hang
+/// beside it but no trunk below.
+fn medallion(all: &mut [u8], head: &[u8], wide: usize, reach: f32, edge: Rgb) {
+    let middle = wide as f32 / 2.0;
+    let edge = [edge[0], edge[1], edge[2], 255].map(f32::from);
+    let cut = |p: [f32; 4], far: f32| {
+        let ring = (far - reach * 0.93 + 0.5).clamp(0.0, 1.0) * p[3] / 255.0;
+        let inside = (reach + 0.5 - far).clamp(0.0, 1.0);
+        std::array::from_fn::<f32, 4, _>(|i| (p[i] * (1.0 - ring) + edge[i] * ring) * inside)
+    };
+    for (i, (p, head)) in all.as_chunks_mut::<4>().0.iter_mut().zip(head.as_chunks::<4>().0).enumerate() {
+        let (x, y) = ((i % wide) as f32 + 0.5 - middle, (i / wide) as f32 + 0.5 - middle);
+        let (whole, head) = (p.map(f32::from), head.map(f32::from));
+        let (far, over) = (x.hypot(y), head[3] / 255.0);
+        // Where both are, the whole one's: there its border isn't in the way.
+        let inside = (reach + 0.5 - far).clamp(0.0, 1.0);
+        let head = std::array::from_fn(|i| head[i] * (1.0 - inside) + whole[i] * inside * over);
+        let head = if y > 0.0 { cut(head, (x * 0.6).hypot(y)) } else { head };
+        let round = cut(whole, far);
+        *p = std::array::from_fn(|i| (head[i] + round[i] * (1.0 - head[3] / 255.0)) as u8);
     }
 }
 
