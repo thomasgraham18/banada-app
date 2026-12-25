@@ -582,6 +582,12 @@ impl Places {
         if self.crowd { apart.min((reach + 4.0) / f32::from(at.k)) } else { apart }
     }
 
+    /// Do these hands, however long, stay right of your stack's column?
+    pub fn leaves_the_column(&self, hands: &[HandAt]) -> bool {
+        let edge = self.cx - self.pick(400.0, 308.0);
+        hands.iter().all(|&at| self.hand_fan(at, 6).x0 > edge && self.hand_x(at) - self.r > edge)
+    }
+
     /// The middle of a hand's bet ring.
     pub fn hand_ring(&self, at: HandAt) -> Pos2 {
         pos2(self.hand_x(at), self.spot - self.lift(at.place))

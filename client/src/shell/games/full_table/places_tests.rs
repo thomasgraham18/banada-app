@@ -119,6 +119,33 @@ fn split_hands_beside_other_places_keep_apart_and_on_the_table() {
     }
 }
 
+/// The tall stack stays beside hands that keep clear of it and falls back
+/// when a split row reaches it, at any size.
+#[test]
+fn a_split_row_that_reaches_the_stack_moves_it() {
+    for p in rooms() {
+        let row = |spots: &[usize]| (0..spots.len()).map(|i| HandAt::of(spots, i)).collect::<Vec<_>>();
+        assert!(p.leaves_the_column(&row(&[1])), "{:?}", p.hand_fan(HandAt::ALONE, 6).x0);
+        assert!(!p.leaves_the_column(&row(&[1, 1, 1, 1, 1])), "five from the middle reach it");
+        // What it says is clear is clear.
+        for spots in [&[1][..], &[1, 1], &[1, 1, 1], &[1, 1, 1, 1], &[2, 1], &[2, 2, 1]] {
+            let at = row(spots);
+            if p.leaves_the_column(&at) {
+                let edge = p.cx - p.pick(400.0, 308.0);
+                assert!(at.iter().all(|&a| (0..6).all(|i| p.card(a, 6, i).left() > edge)), "{spots:?}");
+            }
+        }
+    }
+}
+
+/// The box a held chip lights for a tip lies beside his window, not over him.
+#[test]
+fn the_tip_box_is_not_over_the_walrus() {
+    for p in rooms() {
+        assert!(p.tip().right() + 8.0 < p.cx - p.arch * 0.6, "{:?}", p.tip());
+    }
+}
+
 #[test]
 fn every_move_has_its_own_place_and_never_leaves_it() {
     for p in rooms() {
