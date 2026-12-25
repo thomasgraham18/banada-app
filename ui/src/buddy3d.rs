@@ -551,7 +551,7 @@ fn points_of(f: &Figure, layers: &[(Arc<Model>, Vec<[f32; 4]>)], rect: Rect, pos
 
 /// In its room, whether it is in the middle of a habit or a trick.
 fn busy(pose: Pose) -> bool {
-    pose.room.is_some() && (pose.angle != 0.0 || pose.scale != Vec2::splat(1.0))
+    pose.room.is_some_and(|room| room.busy || pose.angle != 0.0 || pose.scale != Vec2::splat(1.0))
 }
 
 /// How wide its border is on the screen.
@@ -1065,6 +1065,13 @@ pub fn tall(d: &Dressed) -> f32 {
     });
     KNOWN.lock().insert(who, tall);
     tall
+}
+
+/// The middle between its eyes while it stands looking to the right: from its
+/// feet, in squares, down being more.
+pub fn eyes(d: &Dressed) -> Vec2 {
+    let at = figure(d).and_then(|f| Some((f.model.gaze_from(&f.model.hold(&Stance { yaw: f.model.turn, clip: Some((&f.moves, Play::Idle.clip(), 0.0)), ..Stance::default() }), f.model.turn)?, f.model.size)));
+    at.map_or(vec2(0.14, -0.55), |([x, y], size)| vec2(-x, -y) / (SQUARE * size))
 }
 
 /// How far it reaches to the left and to the right of its feet, looking to the

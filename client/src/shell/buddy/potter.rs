@@ -170,6 +170,12 @@ pub fn at(habit: u8, t: f32) -> (Vec2, Pose, Option<Extra>) {
     (shift, pose, extra)
 }
 
+/// Whether a habit has to do with what is to the right, away from the igloo:
+/// the walk, the snowball, the sky it looks at and the block of ice.
+pub fn goes_right(habit: u8) -> bool {
+    matches!(habit, 4 | 6 | 7 | 9)
+}
+
 /// What is still there `since` seconds after a habit's movement, and whether
 /// it still fades.
 pub fn left(habit: u8, since: f32) -> (Option<Extra>, bool) {
@@ -204,13 +210,17 @@ fn arc(painter: &Painter, points: [Pos2; 4], stroke: Stroke) {
     painter.add(egui::epaint::CubicBezierShape::from_points_stroke(points, false, Color32::TRANSPARENT, stroke));
 }
 
+/// How far below `home` the snow angel reaches, of the buddy's size.
+pub const ANGEL: f32 = 30.0 / GROWN;
+
 /// Draw what a habit brought out. `home`: on the ground where it stands at
-/// home; `buddy`: on the ground under it now; `turned`: away from the igloo.
+/// home; `buddy`: on the ground under it now; `right`: which way it faces;
+/// `eyes`: where they are, from its feet, of its size (`buddy3d::eyes`).
 /// The snow angel lies under the buddy, so it is painted before it.
-pub fn paint(painter: &Painter, extra: Extra, home: Pos2, buddy: Pos2, size: f32, turned: bool) {
+pub fn paint(painter: &Painter, extra: Extra, home: Pos2, buddy: Pos2, size: f32, right: bool, eyes: Vec2) {
     let k = size / GROWN;
     // The way it faces.
-    let way = if turned { 1.0 } else { -1.0 };
+    let way = if right { 1.0 } else { -1.0 };
     match extra {
         Extra::Spray(along) => {
             // The look's main line colour: its card outlines are too faint for this.
@@ -228,7 +238,8 @@ pub fn paint(painter: &Painter, extra: Extra, home: Pos2, buddy: Pos2, size: f32
             painter.circle_stroke(middle, r * k, Stroke::new(1.5, kit::pal::cyan()));
         }
         Extra::Spyglass(lit) => {
-            let from = buddy + vec2(way * 0.14 * size, -0.55 * size);
+            // In front of its eyes; it sits, a little lower than it stands.
+            let from = buddy + vec2(way * eyes.x, eyes.y * 0.9) * size;
             let (s, c) = 50f32.to_radians().sin_cos();
             let out = vec2(way * c, -s);
             let end = from + out * 14.0 * k;
@@ -241,7 +252,7 @@ pub fn paint(painter: &Painter, extra: Extra, home: Pos2, buddy: Pos2, size: f32
             }
         }
         Extra::Angel(alpha) => {
-            // Printed in the snow where it lay, seen flat: a wing to each
+            // Printed in the snow (`ANGEL`) where it lay, seen flat: a wing to each
             // side and the skirt below.
             let stroke = Stroke::new(1.5, kit::pal::muted().gamma_multiply(alpha));
             let top = home + vec2(0.45 * size, 4.0 * k);

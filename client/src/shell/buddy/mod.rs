@@ -1210,7 +1210,7 @@ impl BuddyUi {
         let len = potter::length(habit);
         if since < len {
             let (shift, pose, extra) = potter::at(habit, since / len);
-            return Act { x: shift.x * size, lift: -shift.y * size, angle: pose.angle, scale: pose.scale, turned: pose.flip, extra, next: 1.0 / 30.0, ..Act::default() };
+            return Act { habit: (since > 0.0).then_some(habit), x: shift.x * size, lift: -shift.y * size, angle: pose.angle, scale: pose.scale, turned: pose.flip, extra, next: 1.0 / 30.0, ..Act::default() };
         }
         let (extra, fades) = potter::left(habit, since - len);
         Act { extra, next: if fades { 0.1 } else { rest }, ..Act::default() }
@@ -1641,6 +1641,19 @@ fn paint_igloo(painter: &egui::Painter, at: Pos2, awake: bool, k: f32) -> f32 {
 }
 
 impl Act {
+    /// The same on its card. There it stands looking to the right, not to the
+    /// left at its igloo: what it does to the left it does the other way
+    /// round, and where it goes right it already looks there.
+    fn on_card(mut self) -> Act {
+        match self.habit {
+            Some(habit) if potter::goes_right(habit) => self.turned = !self.turned,
+            // The other way round it would lie on its tail, in the air.
+            Some(8) | None => {}
+            Some(_) => (self.x, self.angle) = (-self.x, -self.angle),
+        }
+        self
+    }
+
     /// The short walk the other way, towards the rink, without the waddle.
     /// `t`: how far through it.
     fn glide(mut self, t: f32) -> Act {
@@ -1681,6 +1694,8 @@ struct Act {
     turned: bool,
     /// Turning head over heels, around its middle.
     over: bool,
+    /// The habit it is in the middle of.
+    habit: Option<u8>,
     /// The move it makes, and how far into it. `None`: it just stands.
     play: Option<(Play, f64)>,
     /// What a habit brought out.
@@ -1695,7 +1710,7 @@ struct Act {
 
 impl Default for Act {
     fn default() -> Self {
-        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, over: false, play: None, extra: None, lifted: false, dance: None, next: 60.0 }
+        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, over: false, habit: None, play: None, extra: None, lifted: false, dance: None, next: 60.0 }
     }
 }
 

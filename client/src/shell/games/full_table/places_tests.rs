@@ -241,7 +241,10 @@ fn buddies_and_their_names_stand_on_the_felt() {
 
 #[test]
 fn the_react_button_keeps_clear_of_the_near_friend_and_the_keys() {
-    for (friends, p) in windows() {
+    // And at every size in between: it was a few units' matter.
+    let sizes = (830..3500).step_by(10).flat_map(|w| (600..1500).step_by(20).map(move |h| (w as f32, h as f32)));
+    let more = sizes.map(|(w, h)| (true, Places::friends(Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0)))));
+    for (friends, p) in windows().chain(more) {
         if !friends || p.narrow() && p.tall() {
             continue;
         }
@@ -250,6 +253,8 @@ fn the_react_button_keeps_clear_of_the_near_friend_and_the_keys() {
         let near = Rect::from_min_max(pos2(foot.x - b * 0.65, foot.y - b), pos2(foot.x + b * 0.65, foot.y));
         assert!(!meet(p.react(), near), "{size}: {:?} on {near:?}", p.react());
         for key in p.rack_buttons() {
+            // A key's letter sits out past its corner: clear of that too, with air.
+            let key = Rect::from_min_max(key.min - vec2(p.pick(10.0, 8.0), p.pick(8.0, 6.0)), key.max).expand(3.0);
             assert!(!meet(p.react(), key), "{size}: {:?} on {key:?}", p.react());
         }
     }
