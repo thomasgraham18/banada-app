@@ -260,7 +260,7 @@ impl FriendsSide {
 /// Mr. Walrus's own words where the table's would not do.
 fn walrus_says(answer: &Answer, away: bool, leaving: bool) -> Option<String> {
     let words = match answer.phase {
-        _ if leaving => "Leave this game? Your seat plays by itself.",
+        _ if leaving => "Leave? Your seat plays by itself.",
         _ if answer.settling => "That\u{2019}s the game. Well played, all.",
         _ if away => "You\u{2019}re away, so your seat plays by itself.",
         Phase::Choosing => "All folded. To show, or not to show.",

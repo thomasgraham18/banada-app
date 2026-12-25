@@ -404,6 +404,9 @@ pub(in crate::shell) struct TopRow<'a> {
     pub save: &'a IglooSave,
     /// Something about the purse: what was just won, or that it isn't used.
     pub note: Option<(&'a str, Color32)>,
+    /// The note takes the place of "Your shells": the table has something close
+    /// under the purse. In a small window it always does.
+    pub short: bool,
     /// How many rare hands the little book has, where the table keeps one.
     pub book: Option<usize>,
 }
@@ -652,7 +655,7 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
         }
     }
     let at = pos2(end, stage.at(0.0, stage.pick(14.0, 2.0)).y);
-    let purse = purse::paint(ui, purse::Room::Column { at, wide: room, low: stage.small }, &sizes, row.save, row.note);
+    let purse = purse::paint(ui, purse::Room::Column { at, wide: room, low: stage.small || row.short }, &sizes, row.save, row.note);
     ui.data_mut(|d| d.insert_temp(egui::Id::unique(PURSE), purse));
     pressed
 }
@@ -820,7 +823,7 @@ mod tests {
                 let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                 ctx.run_ui(input, |ui| {
                     let s = Stage::new(ui.ctx(), ui.max_rect());
-                    let row = TopRow { title: "Igloo Hold'em", modes: &[("Solo", "Solo"), ("Friends' table", "Friends")], chosen: 0, right: Some("Leave game"), also: &["Room sound off"], extra: None, save: &save, note: Some(("not used here, this table has its own chips", kit::pal::muted())), book: None };
+                    let row = TopRow { title: "Igloo Hold'em", modes: &[("Solo", "Solo"), ("Friends' table", "Friends")], chosen: 0, right: Some("Leave game"), also: &["Room sound off"], extra: None, save: &save, note: Some(("not used here, this table has its own chips", kit::pal::muted())), short: false, book: None };
                     assert_eq!(top_row(ui, &s, &row, true), None);
                     assert!(!action_button(ui, &s, Rect::from_min_size(s.at(200.0, 300.0), vec2(200.0, 80.0)), &Action::new("Hit", "take a card", kit::pal::mint()), true));
                     card(ui.painter(), Rect::from_min_size(s.at(0.0, 0.0), vec2(80.0, 112.0)), Some(("10", 1)), Shade::Dim, &Default::default());

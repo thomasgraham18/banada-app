@@ -58,11 +58,11 @@ impl Table {
         let stayed = key(ui, places, stay, None, "Keep playing", ink::MINT, (false, false, true), "");
         let left = key(ui, places, leave, None, "Leave game", ink::CORAL, (false, false, true), "");
         rack::keys_off(ui.ctx(), true);
-        let under = input.leave_costs;
+        let costs = input.leave_costs;
         let style = labels::sans(places, places.pick(13.0, 12.0));
-        let at = places.at(pos2(leave.center().x, leave.bottom() + places.pick(17.0, 13.0)));
-        let r = tt::words(ui.painter(), at, Align2::CENTER_CENTER, places.len(leave.width() + 30.0), under, &style, ink::CORAL);
-        tt::named(ui, r, under);
+        let at = places.at(places.leave_note());
+        let r = tt::words(ui.painter(), at, Align2::CENTER_CENTER, places.len(leave.width() + 30.0), costs, &style, ink::CORAL);
+        tt::named(ui, r, costs);
         stayed.then_some(Pressed::Stay).or(left.then_some(Pressed::Leave))
     }
 
