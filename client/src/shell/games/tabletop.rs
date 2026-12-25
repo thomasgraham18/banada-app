@@ -587,6 +587,12 @@ pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, 
 /// The same without the wall behind it: for a table that draws its own room
 /// (`full_table::ice`).
 pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool) -> Option<Top> {
+    top_row_beside(ui, stage, row, moves, f32::INFINITY)
+}
+
+/// The same where the table has a doorway in the middle: the switch says its
+/// short names rather than reach `door`, its left side on the screen.
+pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool, door: f32) -> Option<Top> {
     let stage = &stage.raised(ui.max_rect().top());
     let mut pressed = None;
     let margin = stage.len(stage.pick(40.0, 16.0));
@@ -651,7 +657,7 @@ pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &Top
     let mut x = title_end + gap;
     let (mut faces, mut switch_wide) = (faces, switch_wide);
     if switch_wide > 0.0 {
-        if x + switch_wide + gap + short + also_wide(&brief) + right + button_gap + wants > edge {
+        if x + switch_wide + gap + short + also_wide(&brief) + right + button_gap + wants > edge || x + switch_wide > door {
             faces = row.modes.iter().map(|(_, short)| *short).collect();
             switch_wide = switch_widths(&painter, stage, &faces).iter().sum();
         }
