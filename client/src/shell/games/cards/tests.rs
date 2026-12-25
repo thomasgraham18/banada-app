@@ -479,3 +479,34 @@ fn a_rare_hand_goes_into_the_book_with_the_round_that_made_it() {
     assert_eq!(again.get().found(banada_core::rare::Rare::GoodCatch), 1);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// #65 (it came back once): at the insurance question Space says No thanks,
+/// the key the approved drawing shows there.
+#[test]
+fn space_answers_no_thanks() {
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let mut igloo = Igloo::open(None, "x");
+    igloo.update(|s| {
+        s.shells = 975u32.into();
+        rules::set_up(s, Stake::Shells(25), &[0, 8], &[&[9, 33]]);
+        s.table.round.iter_mut().for_each(|r| r.asks = true);
+    });
+    assert!(igloo.get().table.asking());
+    let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
+    let words = rig.frames(3.0, true);
+    assert!(words.contains("NO THANKS"), "{words}");
+    rig.time += 0.05;
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1500.0, 900.0))),
+        time: Some(rig.time),
+        events: vec![egui::Event::Key { key: egui::Key::Space, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }],
+        ..Default::default()
+    };
+    let mut desk = Desk { igloo: &mut rig.igloo, settings: &mut rig.settings, notes: &mut rig.notes, moves: true, village: &mut Default::default() };
+    let cards = &mut rig.cards;
+    let mut out = rig.ctx.run_ui(input, |ui| drop(cards.show(ui, &mut desk, &[], false)));
+    out.textures_delta.clear();
+    rig.frames(0.5, true);
+    assert!(!rig.igloo.get().table.asking(), "Space did not answer");
+}

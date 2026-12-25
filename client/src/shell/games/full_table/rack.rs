@@ -115,7 +115,11 @@ pub(in crate::shell::games) fn watch_space(ui: &egui::Ui) {
 /// Space as Stand's second key. `ready`: the cards have landed and Stand can
 /// be pressed.
 fn space_stands(ui: &egui::Ui, ready: bool) -> bool {
-    let id = Id::unique("full-table-stand");
+    space_settled(ui, Id::unique("full-table-stand"), ready)
+}
+
+/// Space, once what it presses (`id`) has been ready for a moment.
+fn space_settled(ui: &egui::Ui, id: Id, ready: bool) -> bool {
     let (now, frame) = (ui.input(|i| i.time), ui.ctx().cumulative_frame_nr());
     // (since, the last frame it was ready)
     let seen = ui.data(|d| d.get_temp::<(f64, u64)>(id)).filter(|s| frame <= s.1 + 1);
@@ -132,7 +136,8 @@ fn space_stands(ui: &egui::Ui, ready: bool) -> bool {
 /// Space as No thanks' second key, with Stand's guard: a burst of presses
 /// that dealt the hand never answers the question.
 pub(in crate::shell::games) fn space_declines(ui: &egui::Ui, ready: bool) -> bool {
-    space_stands(ui, ready)
+    // Its own clock: the resting Stand under the question keeps Stand's.
+    space_settled(ui, Id::unique("full-table-declines"), ready)
 }
 
 /// Was Space just typed, for the table? Taken if so.
