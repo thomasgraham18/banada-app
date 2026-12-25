@@ -3,16 +3,14 @@
 #
 #   python scripts/icons.py
 #
-# Mr. Walrus is Banada itself: its exe, window and installer. "face" is the simple
-# drawing for the taskbar; the .ico switches to it at 48 px and below. He is a
-# render of the app's own 3D model, so there is no SVG.
-# Sleepy Bear was Banada's icon before him. Versions up to 0.45 still show
-# assets/icon/banada-256.png on Discord from main, so that file stays the bear.
-# Neon Script B is the small mark: tray, title bar, sign-in page, Admin, Panel.
-# The title bar's mark, one per theme (assets/icon/banada-mark-<theme>-64.rgba),
-# is drawn by the media kit's generator, not here.
-# The tile versions sit on the navy square; "full" is the detailed drawing
-# (64 px and up), "icon" the simple one for small sizes.
+# The neon cubes are the apps' icons, one colour each (assets/brand/neon-cubes/, drawn
+# by its source/render.js): Banada, Admin, Panel, and Banada MC for the Minecraft pack.
+# "small" is the simpler drawing for the taskbar and the tray.
+# Mr. Walrus and Sleepy Bear were Banada's icon before. Older versions still show
+# assets/icon/banada-walrus-256.png and banada-256.png on Discord from main, so those
+# two files stay as they are.
+# The title bar's mark, one per theme (assets/icon/banada-mark-<theme>-64.rgba), is
+# still Neon Script B, drawn by the media kit's generator, not here.
 import os
 import shutil
 
@@ -22,15 +20,18 @@ ROOT = os.path.join(os.path.dirname(__file__), "..")
 BRAND = os.path.join(ROOT, "assets", "brand")
 ICONS = os.path.join(ROOT, "assets", "icon")
 GROUND = (0x07, 0x0B, 0x1F)
-WALRUS, B = "mr-walrus", "neon-script-b"
+CUBES = os.path.join(BRAND, "neon-cubes")
+SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 
 
-def source(mark, name):
-    return os.path.join(BRAND, mark, f"{mark}-{name}.png")
+def load(name):
+    return Image.open(os.path.join(CUBES, f"{name}.png")).convert("RGBA")
 
 
-def load(mark, name):
-    return Image.open(source(mark, name)).convert("RGBA")
+def ico(app, out):
+    """A Windows icon where every size is its own drawing."""
+    images = [load(f"{app}-{n}") for n in SIZES]
+    images[-1].save(out, sizes=[(n, n) for n in SIZES], append_images=images[:-1])
 
 
 def rgba(image, out):
@@ -49,20 +50,17 @@ def wizard(size, mark, out):
 
 
 def main():
-    for mark, app, big, small in (
-        (WALRUS, "banada", "256", "face-256"),
-        (B, "banada-admin", "full-tile-256", "icon-tile-256"),
-        (B, "banada-panel", "full-tile-256", "icon-tile-256"),
-    ):
-        shutil.copyfile(os.path.join(BRAND, mark, f"{mark}.ico"), os.path.join(ICONS, f"{app}.ico"))
-        picture = "banada-walrus-256.png" if app == "banada" else f"{app}-256.png"
-        shutil.copyfile(source(mark, big), os.path.join(ICONS, picture))
+    for app, name in (("banada", "banada"), ("admin", "banada-admin"), ("panel", "banada-panel")):
+        ico(app, os.path.join(ICONS, f"{name}.ico"))
+        picture = "banada-cube-256.png" if app == "banada" else f"{name}-256.png"
+        shutil.copyfile(os.path.join(CUBES, f"{app}-256.png"), os.path.join(ICONS, picture))
         # Shown small on the taskbar: the simple drawing.
-        rgba(load(mark, small), f"{app}-256.rgba")
-    shutil.copyfile(source(WALRUS, "1024"), os.path.join(ICONS, "banada-icon-1024.png"))
-    rgba(load(B, "icon-tile-64"), "banada-tray-64.rgba")
-    wizard((410, 797), load(WALRUS, "512"), "banada-wizard.bmp")
-    wizard((138, 140), load(WALRUS, "512"), "banada-wizard-small.bmp")
+        rgba(load(f"{app}-small-256"), f"{name}-256.rgba")
+    ico("mc", os.path.join(CUBES, "mc.ico"))
+    shutil.copyfile(os.path.join(CUBES, "banada-1024.png"), os.path.join(ICONS, "banada-icon-1024.png"))
+    rgba(load("banada-small-64"), "banada-tray-64.rgba")
+    wizard((410, 797), load("banada-512"), "banada-wizard.bmp")
+    wizard((138, 140), load("banada-512"), "banada-wizard-small.bmp")
 
 
 if __name__ == "__main__":

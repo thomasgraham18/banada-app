@@ -1,11 +1,12 @@
-/* Banada's look, for drawings of pages. Taken from the Igloo 21 table, the key buttons and ui/src/tip.rs.
+/* Banada's look, for drawings of pages. Taken from the Igloo 21 table as built: full_table/keys.rs and
+   rack.rs (keys), ui/src/tip.rs (tips), ui/src/felt.rs and full_table/ice.rs (the table's surface).
    A page is drawn once at 1600 x 1000 units (.pg) and frame.js scales it to the window. */
 @font-face{font-family:Yellowtail;src:url(../../ui/assets/fonts/Yellowtail-Regular.ttf)}
 @font-face{font-family:"DM Mono";font-weight:500;src:url(../../ui/assets/fonts/DMMono-Medium.ttf)}
 @font-face{font-family:"DM Sans";font-weight:500;src:url(../../ui/assets/fonts/DMSans-Medium.ttf)}
 @font-face{font-family:"DM Sans";font-weight:700;src:url(../../ui/assets/fonts/DMSans-Bold.ttf)}
 .win{
-  --bg:#070b1f;--cap:#0a1130;--cap-hover:#101a3d;
+  --bg:#070b1f;--cap:#0a1130;--cap-hover:#142150;--tip:#0b112b;
   --cyan:#7ff0ff;--coral:#ff8a7a;--glow:#ff6a5c;--mint:#5ef2c2;--amber:#ffb36b;--violet:#b49cff;--pink:#ff7fb8;--error:#ff5c86;--warm:#fff3e0;
   --line:#5d6792;--soft:#1f2540;--text:#dfe8ff;--body:#b6c0ea;--muted:#8a96c8;
   position:relative;overflow:hidden;background:var(--bg);color:var(--text);font:500 17px/1.42 "DM Sans",sans-serif;transform-origin:0 0}
@@ -51,17 +52,23 @@
 .go:disabled{background:#a55f58!important;color:#2a1116!important;box-shadow:0 6px 0 #6d3434}
 .narrow .go{font-size:19px!important;min-height:54px;padding:0 26px!important}
 /* A key: something you do to the thing you are looking at. Its colour is its meaning. */
-.key{--c:var(--cyan);display:inline-flex!important;align-items:center;justify-content:center;flex:none;min-width:112px;height:50px;padding:0 20px!important;border-radius:13px;border:2px solid var(--c)!important;background:var(--cap)!important;color:var(--c)!important;font:500 15px/1 "DM Mono",monospace!important;letter-spacing:.07em;text-transform:uppercase;white-space:nowrap;text-align:center!important;box-shadow:0 5px 0 var(--c),0 10px 12px #0008;margin-bottom:5px!important;transition:transform .07s,box-shadow .07s,opacity .2s}
+.key{--c:var(--cyan);display:inline-flex!important;align-items:center;justify-content:center;flex:none;min-width:112px;height:50px;padding:0 20px!important;border-radius:13px;border:2px solid color-mix(in srgb,var(--c) 90%,transparent)!important;background:var(--cap)!important;color:var(--c)!important;font:500 15px/1 "DM Mono",monospace!important;letter-spacing:.07em;text-transform:uppercase;white-space:nowrap;text-align:center!important;box-shadow:0 5px 0 var(--c),0 10px 12px #0008;margin-bottom:5px!important;transition:transform .07s,box-shadow .07s,opacity .2s}
 .key.c-coral{--c:var(--coral)}.key.c-mint{--c:var(--mint)}.key.c-amber{--c:var(--amber)}.key.c-violet{--c:var(--violet)}.key.c-warm{--c:var(--warm)}.key.c-error{--c:var(--error)}.key.c-pink{--c:var(--pink)}
 .key:hover:enabled{background:var(--cap-hover)!important}.key:active:enabled{transform:translateY(5px);box-shadow:0 0 0 var(--c),0 2px 5px #0008}
 .key:disabled{opacity:.34}
 .key.small{min-width:88px;height:40px;border-radius:11px;font-size:14px!important;padding:0 14px!important;box-shadow:0 4px 0 var(--c),0 8px 10px #0008;margin-bottom:4px!important}.key.small:active:enabled{transform:translateY(4px);box-shadow:0 0 0 var(--c)}
 .key svg.run{position:absolute;inset:-2px;width:calc(100% + 4px);height:calc(100% + 4px);overflow:visible;pointer-events:none}
-.key svg.run rect{x:1.5px;y:1.5px;width:calc(100% - 3px);height:calc(100% - 3px);rx:12px;fill:none;stroke:color-mix(in srgb,var(--c) 55%,#fff);stroke-width:3;stroke-linecap:round;stroke-dasharray:22 78;opacity:.75;animation:lap 3s linear infinite}
-.key.lit{box-shadow:0 5px 0 var(--c),0 10px 12px #0008,0 0 8px var(--c),0 0 20px color-mix(in srgb,var(--c) 75%,transparent),inset 0 0 8px color-mix(in srgb,var(--c) 55%,transparent)}
+.key svg.run rect{x:1.5px;y:1.5px;width:calc(100% - 3px);height:calc(100% - 3px);rx:12px;fill:none;stroke:color-mix(in srgb,var(--c) 55%,#fff);stroke-width:2;stroke-linecap:round;stroke-dasharray:22 78;opacity:.75;filter:drop-shadow(0 0 2px var(--c));animation:lap 3s linear infinite}
+.key.lit{box-shadow:0 5px 0 var(--c),0 10px 12px #0008,0 0 10px color-mix(in srgb,var(--c) 75%,transparent),0 0 24px color-mix(in srgb,var(--c) 45%,transparent)}
+.key.small.lit{box-shadow:0 4px 0 var(--c),0 8px 10px #0008,0 0 10px color-mix(in srgb,var(--c) 75%,transparent),0 0 24px color-mix(in srgb,var(--c) 45%,transparent)}
 .key.lit.fresh{animation:flick .8s linear both}
-@keyframes flick{0%{opacity:0}8%{opacity:1}13%{opacity:.1}26%{opacity:.15}30%{opacity:1}38%{opacity:.3}46%{opacity:1}52%{opacity:.55}60%,100%{opacity:1}}
+@keyframes flick{0%{opacity:.15}8%{opacity:1}13%{opacity:.25}26%{opacity:.3}30%{opacity:1}38%{opacity:.45}46%{opacity:1}52%{opacity:.65}60%,100%{opacity:1}}
 @keyframes lap{to{stroke-dashoffset:-100}}
+/* A key that only tidies up (Undo, Clear, x2, Max): grey blue, never lit. Off, it stays solid and dark. */
+.key.minor{--c:#8b97c6}.key.minor:disabled{--c:#333b63;color:#69739e!important;opacity:1}
+/* The keyboard letter. Inside a key's top left corner; on the corner itself of a small one; after the word on coral. */
+.kbd{position:absolute;left:8px;top:8px;min-width:15px;height:15px;padding:0 3px;border:1px solid color-mix(in srgb,currentColor 75%,transparent);border-radius:4px;font:500 10px/13px "DM Mono",monospace;letter-spacing:0;text-align:center;text-transform:uppercase;pointer-events:none}
+.key:has(>.kbd){padding:0 30px!important}.key.small:has(>.kbd){padding:0 14px!important}.key.small>.kbd{left:-7px;top:-8px;background:var(--bg)}.go>.kbd{position:static}
 /* Everything else you press: a thin quiet box, or a plain link. */
 .quiet{display:inline-flex!important;align-items:center;justify-content:center;gap:10px;flex:none;height:44px;padding:0 18px!important;border:1px solid var(--line)!important;border-radius:12px;background:#070b1fcc!important;color:var(--text)!important;font:500 15px/1 "DM Mono",monospace!important;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
 .quiet:hover:enabled{border-color:var(--cyan)!important;color:var(--cyan)!important}.quiet:active:enabled{transform:translateY(2px)}.quiet:disabled{opacity:.4}
@@ -100,7 +107,7 @@
 .pill{display:inline-block;flex:none;background:var(--warm);color:#070b1f;border-radius:14px;padding:3px 11px;font:700 16px/1.25 "DM Sans",sans-serif;white-space:nowrap}
 .box{border:1px solid var(--line);border-radius:14px;background:#070b1fe6;padding:18px 22px}
 /* The one card a page is about. At most one, and only when the page has one subject. */
-.card{--c:var(--cyan);border:3px solid var(--c);border-radius:30px;box-shadow:0 0 12px color-mix(in srgb,var(--c) 55%,transparent),0 0 40px color-mix(in srgb,var(--c) 16%,transparent);padding:32px 36px 34px;margin:6px;display:flex;flex-direction:column;gap:24px}
+.card{border:3px solid var(--c);border-radius:30px;box-shadow:0 0 12px color-mix(in srgb,var(--c) 55%,transparent),0 0 40px color-mix(in srgb,var(--c) 16%,transparent);padding:32px 36px 34px;margin:6px;display:flex;flex-direction:column;gap:24px}
 .card>*{flex:none}.narrow .card{padding:24px 26px 26px;gap:20px}
 .bar{width:100%;height:12px;border-radius:8px;border:1px solid var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--c,var(--cyan));border-radius:8px;transition:width .2s linear}
 .ledge{height:3px;border-radius:3px;background:#7fa8ff;box-shadow:0 0 8px #5a8bff99}
@@ -110,13 +117,17 @@
 .narrow .purse div{font-size:21px;gap:8px}.narrow .purse img{height:24px;width:32px}.narrow .purse .lab{font-size:14px}
 
 /* ---- Over the page: tips, questions, answers ---- */
-.tip{--c:var(--cyan);position:absolute;z-index:9;max-width:360px;border:2px solid var(--c);border-bottom-width:6px;border-radius:14px;background:var(--cap);padding:11px 18px 10px;pointer-events:none;font:500 16px/1.38 "DM Sans",sans-serif;color:var(--text);text-align:center;box-shadow:0 0 14px color-mix(in srgb,var(--c) 38%,transparent);transform-origin:0 0}
-.tip b{display:block;font:500 17px/1.4 "DM Mono",monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--c)}
-.tip::before{content:"";position:absolute;left:var(--tail);top:-8px;width:13px;height:13px;background:var(--cap);border:solid var(--c);border-width:2px 0 0 2px;transform:translateX(-50%) rotate(45deg)}
-.tip.over::before{top:auto;bottom:-12px;border-width:0 2px 2px 0;background:var(--c)}
+:where(.tip,.card){--c:var(--cyan)}
+.tip{position:absolute;z-index:9;max-width:352px;border:2px solid var(--c);border-bottom-width:5px;border-radius:14px;background:var(--tip);padding:9px 14px;pointer-events:none;font:500 14px/1.38 "DM Sans",sans-serif;color:var(--text);text-align:center;box-shadow:0 0 18px 1px color-mix(in srgb,var(--c) 38%,transparent),0 10px 26px #0009;transform-origin:0 0}
+.tip b{display:block;font:500 14px/1.5 "DM Mono",monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--c)}
+.tip::before{content:"";position:absolute;left:var(--tail);top:-7px;width:10px;height:10px;background:var(--tip);border:solid var(--c);border-width:2px 0 0 2px;transform:translateX(-50%) rotate(45deg)}
+.tip.over::before{top:auto;bottom:-10px;border-width:0 2px 2px 0;background:var(--c)}
 .veil{position:absolute;inset:0;z-index:8;background:#070b1fd9;display:grid;place-items:center;padding:24px;transform-origin:0 0}
 .ask{width:min(620px,100%);background:var(--bg);text-align:center;align-items:center}
 .toast{position:absolute;left:50%;bottom:34px;z-index:9;transform:translateX(-50%);background:var(--warm);color:#070b1f;border-radius:10px;padding:10px 18px;font:700 17px/1.25 "DM Sans",sans-serif;box-shadow:0 6px 16px #000a;animation:up .22s}@keyframes up{from{opacity:0;transform:translate(-50%,12px)}}
+
+/* ---- A card table's surface. felt.webp is the app's own picture of it (felt, weave, suits, Banada). ---- */
+.felt{position:relative;margin:19px;border:2px solid #7ff0ff70;border-radius:40px 40px 150px 150px / 40px 40px 130px 130px;background:url(art/felt.webp) center/100% 100%,#0c1b43;box-shadow:0 0 0 17px #132048,0 0 0 19px #8b97c6,0 14px 30px 19px #000a}
 
 /* ---- The signpost on the left and the window's own bar. Never redrawn by a page. ---- */
 .chrome{position:absolute;inset:0 0 auto;height:36px;border-bottom:1px solid #8a96c859;pointer-events:none}.chrome svg{position:absolute;right:12px;top:8px;width:120px;height:20px;fill:none;stroke:#9aa5d2;stroke-width:1.2}
