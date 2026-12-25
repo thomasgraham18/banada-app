@@ -540,11 +540,12 @@ impl FriendsTable {
             i.shells = i.shells.max(Shells::from(if state == "split" { 940u32 } else { 1140 }));
             (i.held, i.last_paid, i.today.table_bonuses) = (held.map(|round| Held { round, shells: fake::BET, unit: Shells::from(1u32) }), 0, 0);
             if state.starts_with("rich") {
-                // A village that makes a chip worth millions.
+                // A village that makes a chip worth millions. The purse first:
+                // a small one holds the chip down, and the loop would not end.
+                i.shells = Shells::from(46_400_000_000u64);
                 while economy::bet_unit(i) < Shells::from(fake::RICH_UNIT) {
                     i.bricks.crew.iter_mut().for_each(|n| *n += 1);
                 }
-                i.shells = Shells::from(46_400_000_000u64);
                 i.held = i.held.map(|h| Held { shells: 150, unit: fake::RICH_UNIT.into(), ..h });
             }
         });

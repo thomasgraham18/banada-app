@@ -18,6 +18,8 @@ Semantic Versioning.
 - **New icons:** a neon block for each app, in its own colour. Banada is blue with an igloo, Banada Admin purple with a lookout tower, Banada Panel orange with a server.
 
 ### Fixed
+- Someone just starting out bets 5, 10 and 25 shells at Igloo 21: a village's earnings no longer set chips the purse can't pay for, at your own table or in games with friends.
+- Mr. Walrus's face-down card is no longer dealt a second time after he peeks at it.
 - **Your chip area at Igloo 21** no longer shows two overlapping boxes. Its edge only glows where a chip runs into it.
 - **Mr. Walrus's long lines** no longer cover the card box in smaller windows.
 
