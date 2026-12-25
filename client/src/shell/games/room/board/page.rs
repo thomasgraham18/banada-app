@@ -404,7 +404,7 @@ impl Side {
         let big = entry.standing.as_ref().filter(|_| words_tall + big < under.height()).map(|standing| (standing, big));
         // On a low step the badge stands before the level instead.
         let small = entry.standing.as_ref().filter(|_| big.is_none()).map(|standing| (standing, value.size().y));
-        let before_value = small.map_or(0.0, |b| b.1 + fit.len(6.0));
+        let before_value = small.map_or(0.0, |b| b.1 + fit.len(12.0));
         let all_tall = words_tall + big.map_or(0.0, |b| b.1);
         let col = called.size().x.max(before_value + value.size().x + unit_wide).max(before.as_ref().map_or(0.0, |g| g.size().x)).max(big.map_or(0.0, |b| b.1));
         let left = block.center().x - (fit.len(number_wide + gap) + col) / 2.0;
@@ -419,7 +419,7 @@ impl Side {
         };
         put(called, &mut y);
         if let Some((standing, side)) = big {
-            levels::emblem(&painter, Rect::from_min_size(pos2(middle - side / 2.0, y), vec2(side, side)), standing, entry.dressed.branch(), false);
+            levels::emblem(&painter, Rect::from_min_size(pos2(middle - side / 2.0, y), vec2(side, side)).shrink(fit.len(4.0)), standing, entry.dressed.branch(), false);
             y += side;
         }
         if let Some(before) = before {
@@ -476,11 +476,14 @@ impl Side {
             let size = unit.size();
             painter.galley(fit.pos(right, middle + 3.0) - vec2(size.x, size.y / 2.0), unit, pal::muted());
         }
-        let value = fit.words(&painter, right - unit_wide, middle, Align::Max, mono_bold, 28.0, 0.0, pal::warm_white(), value_most, &said);
+        // Where both don't fit, the badge says the prestige.
+        let whole = painter.layout_no_wrap(said.clone(), fit.font(mono_bold, 28.0), color).size().x <= fit.len(value_most);
+        let said = if whole || entry.standing.is_none() { &said } else { &entry.value };
+        let value = fit.words(&painter, right - unit_wide, middle, Align::Max, mono_bold, 28.0, 0.0, pal::warm_white(), value_most, said);
         let mut end = (value.left() - fit.origin.x) / fit.k;
         if let Some(standing) = &entry.standing {
             end -= badge;
-            levels::emblem(&painter, fit.rect(end, middle - 30.0, 60.0, 60.0), standing, entry.dressed.branch(), false);
+            levels::emblem(&painter, fit.rect(end, middle - 27.0, 54.0, 54.0), standing, entry.dressed.branch(), false);
         }
         fit.words(&painter, name_x, middle, Align::Min, text_strong, 28.0, 0.0, color, (end - name_x - 14.0).max(30.0), &entry.name);
         response.on_hover_cursor(CursorIcon::PointingHand).clicked()
