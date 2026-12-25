@@ -7,6 +7,9 @@ use eframe::egui::{pos2, vec2, Pos2, Rect};
 use super::physics::{CEILING, FLOAT, LIFT, REACH};
 use super::stack::TALL;
 
+/// The most chips a pile grows to where places are few.
+const TALLEST: u64 = 20;
+
 const GRAVITY: f32 = 30.0;
 /// Seconds of holding until a pile is wound right up, after a short wait.
 const CHARGE: f64 = 1.1;
@@ -213,6 +216,9 @@ pub struct Heap {
     pub ring: Option<(Pos2, f32)>,
     /// A pile's height where it is not `TALL`: 0 for the usual.
     pub high: u64,
+    /// Taller still, where the room has too few places for them all: 0 where
+    /// it has enough.
+    grown: u64,
     /// What was last laid out.
     owns: Vec<(usize, u64)>,
     seed: u32,
@@ -254,7 +260,7 @@ impl Heap {
     }
 
     fn tall(&self) -> u64 {
-        if self.high == 0 { TALL } else { self.high }
+        if self.high == 0 { TALL.max(self.grown) } else { self.high }
     }
 
     pub fn walls(&self) -> &Walls {
@@ -472,6 +478,7 @@ impl Heap {
         self.air.clear();
         self.held = None;
         self.messed = false;
+        self.grow();
         let mut piles: Vec<Vec<usize>> = Vec::new();
         for &(colour, n) in &self.owns {
             let mut left = n;
@@ -513,6 +520,30 @@ impl Heap {
         }
         self.tall_behind();
         self.mix(0);
+    }
+
+    /// With too few places (among friends), piles stand taller rather than
+    /// leave most of your chips undrawn.
+    fn grow(&mut self) {
+        self.grown = 0;
+        if self.high != 0 {
+            return;
+        }
+        let owns = self.owns.clone();
+        let need = |tall: u64| owns.iter().map(|&(_, n)| n.div_ceil(tall) as usize).sum::<usize>();
+        let places = self.slots(need(TALL)).len();
+        let mut best = 0;
+        for tall in TALL + 1..=TALLEST {
+            if need(tall - 1) <= places {
+                break;
+            }
+            self.grown = tall;
+            // Never at the price of a place: a taller pile needs more room.
+            if self.slots(places).len() >= places && need(tall) >= places {
+                best = tall;
+            }
+        }
+        self.grown = best;
     }
 
     /// A short pile is never left behind a tall one: they change places, the
@@ -590,6 +621,18 @@ impl Heap {
 
     /// Up to `want` places for neat piles, rows from the near edge.
     fn slots(&self, want: usize) -> Vec<Pos2> {
+        // On your own, two to a row where that still fits them all: a column
+        // up the left, as drawn, rather than a low block.
+        if self.walls.close && self.high == 0 {
+            let column = self.rows(want, 2);
+            if column.len() >= want {
+                return column;
+            }
+        }
+        self.rows(want, usize::MAX)
+    }
+
+    fn rows(&self, want: usize, a_row: usize) -> Vec<Pos2> {
         let d = self.d;
         let mut slots = Vec::new();
         let full = (self.tall() - 1) as f32 * self.lift();
@@ -617,8 +660,8 @@ impl Heap {
                 .fold(left, f32::max)
                 .min(self.walls.tidy);
             let mut x = left + d * 0.55 + if row % 2 == 1 && !narrow { d * 0.2 } else { 0.0 };
-            let mut laid = false;
-            while x <= right - d * 0.5 && slots.len() < want {
+            let mut laid = 0;
+            while x <= right - d * 0.5 && slots.len() < want && laid < a_row {
                 // By a round corner the row starts further in.
                 let at = pos2(x, y);
                 if self.walls.on_felt(at, d, full).distance(at) > 0.5 {
@@ -627,7 +670,7 @@ impl Heap {
                 }
                 // A full pile reaches this far up from its foot.
                 let covers = Rect::from_min_max(
-                    pos2(x - d * 0.5, y - d * 1.3),
+                    pos2(x - d * 0.5, y - d * 1.3 - self.tall().saturating_sub(TALL) as f32 * self.lift()),
                     pos2(x + d * 0.5, y + d * 0.4),
                 );
                 if self.walls.off.iter().any(|r| r.intersects(covers)) {
@@ -636,11 +679,11 @@ impl Heap {
                     continue;
                 }
                 slots.push(pos2(x, y));
-                laid = true;
+                laid += 1;
                 x += apart;
             }
             // A row that found no room closes up to the next height that does.
-            (y, row) = if laid || !self.walls.close { (y - d * 1.16, row + 1) } else { (y - 4.0, row) };
+            (y, row) = if laid > 0 || !self.walls.close { (y - d * 1.16, row + 1) } else { (y - 4.0, row) };
         }
         // Among friends, and in a tall window, the room comes in scraps: none
         // holds a pile alone, far from all the others.

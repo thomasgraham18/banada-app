@@ -10,6 +10,7 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- At Igloo 21, your spare chips stand in a column of piles where there's room, and in taller piles where there isn't.
 - At Igloo 21's friends' table you get your full time to bet, even when a friend bets the moment a round ends.
 - At Igloo 21's friends' table, Place your bet waits until the last round's cards are swept away.
 - Playing Igloo 21 by the book now says what it paid, quietly under your shells.
