@@ -450,6 +450,8 @@ pub(in crate::shell) enum Top {
     Right,
     /// The one left of it.
     Also,
+    /// The one left of that.
+    Extra,
 }
 
 pub(in crate::shell) struct TopRow<'a> {
@@ -463,6 +465,8 @@ pub(in crate::shell) struct TopRow<'a> {
     pub right: Option<&'a str>,
     /// A second one, left of it: the room's sound at Igloo 21.
     pub also: Option<&'a str>,
+    /// A third, left of both: "Leave game" at Hold'em.
+    pub extra: Option<&'a str>,
     /// The purse as it is to be shown (held back until a hand is over).
     pub save: &'a IglooSave,
     /// Something about the purse: what was just won, or that it isn't used.
@@ -580,7 +584,8 @@ pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &Top
     };
     let right = row.right.map_or(0.0, wide);
     let also = row.also.map_or(0.0, |name| wide(name) + gap);
-    let button = right + also;
+    let extra = row.extra.map_or(0.0, |name| wide(name) + gap);
+    let button = right + also + extra;
     let button_gap = if row.right.is_some() { gap } else { 0.0 };
 
     // The title is written smaller before anything is crowded out.
@@ -607,14 +612,20 @@ pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &Top
     let wants = purse::wants(ui, &sizes, row.save);
     let drawn = if stage.small { stage.at(456.0, 0.0).x } else { stage.at(stage.w - 420.0, 0.0).x };
     let (left, room) = right_side(end, drawn, x, button, button_gap, wants);
+    if let Some(name) = row.extra {
+        let rect = Rect::from_min_size(pos2(left, middle - tall / 2.0), vec2(extra - gap, tall));
+        if action_button(ui, stage, rect, &Action::new(name, "", kit::pal::cyan()).quiet(), moves) {
+            pressed = Some(Top::Extra);
+        }
+    }
     if let Some(name) = row.also {
-        let rect = Rect::from_min_size(pos2(left, middle - tall / 2.0), vec2(also - gap, tall));
+        let rect = Rect::from_min_size(pos2(left + extra, middle - tall / 2.0), vec2(also - gap, tall));
         if action_button(ui, stage, rect, &Action::new(name, "", kit::pal::cyan()).quiet(), moves) {
             pressed = Some(Top::Also);
         }
     }
     if let Some(name) = row.right {
-        let rect = Rect::from_min_size(pos2(left + also, middle - tall / 2.0), vec2(right, tall));
+        let rect = Rect::from_min_size(pos2(left + extra + also, middle - tall / 2.0), vec2(right, tall));
         if action_button(ui, stage, rect, &Action::new(name, "", kit::pal::cyan()).quiet(), moves) {
             pressed = Some(Top::Right);
         }
@@ -887,7 +898,7 @@ mod tests {
                 let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                 ctx.run_ui(input, |ui| {
                     let s = Stage::new(ui.ctx(), ui.max_rect());
-                    let row = TopRow { title: "Igloo Hold'em", modes: &[("Solo", "Solo"), ("Friends' table", "Friends")], chosen: 0, right: Some("Leave game"), also: None, save: &save, note: Some(("not used here, this table has its own chips", kit::pal::muted())) };
+                    let row = TopRow { title: "Igloo Hold'em", modes: &[("Solo", "Solo"), ("Friends' table", "Friends")], chosen: 0, right: Some("Leave game"), also: None, extra: None, save: &save, note: Some(("not used here, this table has its own chips", kit::pal::muted())) };
                     assert_eq!(top_row(ui, &s, &row, true), None);
                     ledge(ui, &s, &Ledge::beside(&s), Walrus::Calm, Some("Evening. How much are you in for?"), false);
                     assert!(!action_button(ui, &s, s.mid_area(-100.0, 300.0, 200.0, 80.0), &Action::new("Hit", "take a card", kit::pal::mint()), true));

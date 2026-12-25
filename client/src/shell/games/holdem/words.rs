@@ -230,17 +230,6 @@ pub fn blinds(view: &TableView) -> (String, String) {
     (format!("Blinds {} and {}", thousands(small), thousands(big)), format!("forced bets that start each pot, {goes}"))
 }
 
-/// What "Next hand" says of the blinds to come.
-pub fn next_blinds(view: &TableView) -> String {
-    let next = ((view.hand / HANDS_A_LEVEL) as usize).min(BLINDS.len() - 1);
-    let (small, big) = BLINDS[next];
-    if next == view.level {
-        format!("blinds stay at {} and {}", thousands(view.blinds.0), thousands(view.blinds.1))
-    } else {
-        format!("blinds go up to {} and {}", thousands(small), thousands(big))
-    }
-}
-
 /// One move button: its accessible name, its face, its line, and whether the
 /// rules allow it.
 #[derive(Clone, PartialEq, Eq, Debug)]

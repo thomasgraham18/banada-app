@@ -23,6 +23,7 @@ mod pulse;
 mod pulse_view;
 mod purse;
 pub mod room;
+mod rules_sheet;
 mod row;
 mod village;
 

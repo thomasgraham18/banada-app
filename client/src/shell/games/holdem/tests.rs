@@ -88,6 +88,15 @@ impl Rig {
         self.frames(8);
     }
 
+    /// Type `key`, and let it take effect.
+    fn press(&mut self, key: egui::Key) {
+        let event = |pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+        self.events = vec![event(true)];
+        self.frame();
+        self.events = vec![event(false)];
+        self.frames(8);
+    }
+
     fn frames(&mut self, n: usize) -> String {
         (0..n).map(|_| self.frame()).last().unwrap_or_default()
     }
@@ -108,10 +117,10 @@ fn read(shape: &egui::Shape, words: &mut String) {
 fn every_state_says_what_it_should() {
     for (state, want) in [
         ("new", "Deal"),
-        ("turn", "What would you do?"),
-        ("showdown", "NEXT HAND"),
-        ("won", "You win!"),
-        ("lost", "You came 2nd"),
+        ("turn", "Ask Mr. Walrus"),
+        ("showdown", "You win"),
+        ("won", "You win the game"),
+        ("lost", "You finish 2nd"),
         ("locked", "Solo opens in a few days."),
         ("lesson", "Nobody else sees them."),
         ("lesson4", "Press one and see what it does."),
@@ -137,7 +146,7 @@ fn the_lesson_goes_step_by_step_and_touches_no_game() {
     rig.click("NEXT");
     rig.click("DEAL ME IN");
     assert!(read(&rig));
-    assert!(rig.frames(3).to_lowercase().contains("who's playing?"));
+    assert!(rig.frames(3).to_lowercase().contains("who’s playing?"));
 }
 
 #[test]
@@ -146,12 +155,12 @@ fn skip_counts_as_read_and_the_list_is_still_there_afterwards() {
     rig.frames(30);
     rig.click("Skip");
     assert!(rig.igloo.get().poker.explained);
-    rig.click("Hands, best to worst");
+    rig.click("Hands");
     let said = rig.frames(3);
-    assert!(said.contains("Best at the top") && said.contains("Full house"), "{said}");
+    assert!(said.contains("Hands, best to worst") && said.contains("Full house"), "{said}");
     rig.events = vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }];
     rig.frame();
-    assert!(!rig.frames(3).contains("Best at the top"), "Escape");
+    assert!(!rig.frames(3).contains("Hands, best to worst"), "Escape");
 }
 
 #[test]
@@ -165,11 +174,11 @@ fn the_page_is_open_from_the_start_and_solo_from_day_four() {
     assert!(said.contains("Sign in with Discord to sit at the friends' table."), "{said}");
     rig.page.side = Some(Side::Solo);
     let said = rig.frames(3);
-    assert!(said.contains("Solo opens in a few days.") && !said.to_lowercase().contains("who's playing?"), "{said}");
+    assert!(said.contains("Solo opens in a few days.") && !said.to_lowercase().contains("who’s playing?"), "{said}");
     // A buddy from before has it all.
     rig.settings.update(|s| s.buddy.gradual = None);
     let said = rig.frames(3);
-    assert!(said.to_lowercase().contains("who's playing?"), "{said}");
+    assert!(said.to_lowercase().contains("who’s playing?"), "{said}");
 }
 
 #[test]
@@ -258,23 +267,26 @@ fn leave_game_asks_first_and_costs_what_it_says() {
 #[test]
 fn the_list_of_hands_is_put_away_and_the_move_still_made() {
     let mut rig = Rig::new("turn");
-    let open = |rig: &mut Rig| rig.frames(2).contains("BEST AT THE TOP");
+    let open = |rig: &mut Rig| rig.frames(2).contains("Hands, best to worst");
     rig.frames(30);
     assert!(!open(&mut rig), "closed until asked for");
-    rig.click("Best hands");
+    rig.click("Hands");
     assert!(open(&mut rig));
-    rig.click("Best hands");
-    assert!(!open(&mut rig));
-    rig.click("Best hands");
-    rig.events = vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }];
-    rig.frame();
+    rig.press(egui::Key::H);
+    assert!(!open(&mut rig), "H again");
+    rig.click("Hands");
+    rig.press(egui::Key::Escape);
     assert!(!open(&mut rig), "Escape");
-    rig.click("Best hands");
+    rig.click("Hands");
     let moved = |rig: &Rig| rig.igloo.get().poker.solo.as_ref().map_or(0, |s| s.moves.len());
     let before = moved(&rig);
+    // While it lies over the table, no key moves and a press only closes it.
+    rig.press(egui::Key::S);
+    assert!(open(&mut rig) && moved(&rig) == before);
     rig.click("Fold");
-    assert!(!open(&mut rig), "a press elsewhere");
-    assert!(moved(&rig) > before, "and it still did its own job");
+    assert!(!open(&mut rig) && moved(&rig) == before, "a press beside it");
+    rig.click("Fold");
+    assert!(moved(&rig) > before, "and the move is still to be made");
 }
 
 #[test]
@@ -395,7 +407,8 @@ fn it_all_fits_the_smallest_window_with_long_names() {
     assert!(lines.len() > 30, "{lines:?}");
     for (i, (words, at)) in lines.iter().enumerate() {
         assert!(screen.expand(0.5).contains_rect(*at), "off the page: {words} {at:?}");
-        for (other, there) in &lines[i + 1..] {
+        // (The number on a pile of chips lies on its own shadow.)
+        for (other, there) in lines[i + 1..].iter().filter(|(w, r)| w != words || r.center().distance(at.center()) > 2.0) {
             let both = at.intersect(*there);
             assert!(!both.is_positive() || both.width() < 1.0 || both.height() < 1.0, "{words} {at:?} and {other} {there:?}");
         }
@@ -436,19 +449,111 @@ fn a_save_from_elsewhere_doesnt_move_the_table() {
     let folder = std::env::temp_dir().join(format!("banada-holdem-still-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let mut rig = Rig::at("showdown", Igloo::open(Some(folder.clone()), "x"));
-    while !rig.frame().to_lowercase().contains("next hand") {
+    while !rig.frame().to_lowercase().contains("you win") {
         std::thread::sleep(std::time::Duration::from_millis(2));
         assert!(rig.time < 200.0);
     }
     rig.frames(30);
     let mut unsettled = 0;
     for _ in 0..150 {
+        // The next hand would come by itself: hold the clock.
+        rig.time -= 0.1;
         rig.igloo.update(|s| s.shells += banada_core::shells::Shells::from(1u32));
         unsettled += u32::from(!rig.igloo.settled());
         let said = rig.frame();
-        assert!(said.to_lowercase().contains("next hand"), "{said}");
+        assert!(said.to_lowercase().contains("you win"), "{said}");
     }
     assert!(unsettled > 0, "no frame was drawn while a save was on its way");
     drop(rig);
     let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn a_chip_in_the_ring_never_bets_by_itself() {
+    let mut rig = Rig::new("turn");
+    rig.frames(30);
+    let moves = |rig: &Rig| rig.igloo.get().poker.solo.as_ref().map_or(0, |s| s.moves.len());
+    let before = moves(&rig);
+    let laid = |rig: &mut Rig| rig.frames(20).contains("Not bet yet");
+    // The quick picks and their keys.
+    for key in [egui::Key::Q, egui::Key::A, egui::Key::X, egui::Key::F] {
+        rig.press(key);
+        assert!(laid(&mut rig), "{key:?}");
+        rig.press(egui::Key::C);
+        assert!(!laid(&mut rig), "{key:?} cleared");
+    }
+    // A chip picked up and put into the ring.
+    rig.press(egui::Key::Num2);
+    let places = crate::shell::games::full_table::places::Places::poker(Rect::from_min_size(Pos2::ZERO, rig.size));
+    let at = places.at(places.your_ring_box().center());
+    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    for event in [egui::Event::PointerMoved(at), button(true), button(false)] {
+        rig.events = vec![event];
+        rig.frame();
+    }
+    assert!(laid(&mut rig));
+    for key in [egui::Key::Space, egui::Key::Enter] {
+        rig.press(key);
+    }
+    rig.time += 60.0;
+    assert!(laid(&mut rig) && moves(&rig) == before, "only Raise bets");
+    rig.press(egui::Key::D);
+    assert!(moves(&rig) > before);
+}
+
+#[test]
+fn the_drawn_table_never_shows_anothers_closed_cards() {
+    let mut rig = Rig::new("new");
+    rig.frames(2);
+    let seats = solo::test_seats(&rig.igloo.get().poker.pals.clone());
+    let start = |rig: &mut Rig, seed| rig.igloo.update(|s| s.poker.solo = Some(crate::games::holdem::Solo::start(seed, seats.clone())));
+    start(&mut rig, 8);
+    let (mut mine, mut theirs, mut over) = (0, 0, 0);
+    for i in 0..3000u64 {
+        rig.frame();
+        for (chair, card) in rig.page.solo.faces() {
+            if chair == ME {
+                mine += 1;
+            } else {
+                theirs += 1;
+                assert!(rig.page.solo.open_cards(chair).contains(&card), "frame {i}: chair {chair} shows {card:?}");
+            }
+        }
+        if i % 4 == 0 {
+            rig.page.solo.act(&mut rig.igloo, rig.time);
+        }
+        // A game that is over is watched to its end, then another begins.
+        if rig.igloo.get().poker.solo.as_ref().is_some_and(|s| s.over()) {
+            over += 1;
+            if over == 60 {
+                over = 0;
+                start(&mut rig, i);
+            }
+        }
+        rig.time += 0.4;
+    }
+    // Hands were seen through, and some went to a showdown.
+    assert!(mine > 100 && theirs > 0, "{mine} {theirs}");
+}
+
+/// High and narrow windows, which the sweep's sizes only brush.
+#[test]
+fn the_table_fits_a_window_on_its_side() {
+    for size in [vec2(700.0, 1100.0), vec2(1080.0, 1920.0), vec2(1366.0, 768.0), vec2(960.0, 660.0)] {
+        for state in ["new", "turn", "showdown", "won"] {
+            let mut rig = Rig::new(state);
+            rig.size = size;
+            rig.frames(60);
+            let lines = rig.lines();
+            let screen = Rect::from_min_size(Pos2::ZERO, rig.size);
+            for (i, (words, at)) in lines.iter().enumerate() {
+                assert!(screen.expand(1.5).contains_rect(*at), "{state} {size}: off the page: {words} {at:?}");
+                for (other, there) in &lines[i + 1..] {
+                    let both = at.intersect(*there);
+                    // (A glow's copies lie on their own words.)
+                    assert!(other == words || !(both.width() > 1.5 && both.height() > 1.5), "{state} {size}: {words} {at:?} and {other} {there:?}");
+                }
+            }
+        }
+    }
 }

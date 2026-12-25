@@ -102,14 +102,6 @@ pub(in crate::shell) fn button(ui: &mut egui::Ui, page: &Stage, name: &str, line
     ui.add_enabled_ui(enabled, |ui| action_button(ui, page, rect, &action, moves)).inner
 }
 
-/// The top row's switch, as a row of a page. Returns a newly picked one.
-pub(in crate::shell) fn choice_row(ui: &mut egui::Ui, page: &Stage, names: &[&str], chosen: usize) -> Option<usize> {
-    let tall = switch_type(page).font.size * 2.3;
-    let wide: f32 = switch_widths(ui.painter(), page, names).iter().sum();
-    let (rect, _) = ui.allocate_exact_size(vec2(wide, tall), Sense::hover());
-    switch(ui, page, rect.left_center(), names, names, chosen)
-}
-
 /// One line of a board: a buddy's head, a name and what it came to.
 pub(in crate::shell) fn score_row(ui: &mut egui::Ui, page: &Stage, wide: f32, name: &str, buddy: &Dressed, score: &str, color: Color32) {
     let k = page.u;
