@@ -32,10 +32,91 @@ pub(in crate::shell::games) fn tier(gain: u64, top: u32) -> u8 {
     }
 }
 
-/// Is his hidden card turned slowly? Only what is yours is asked: what rides,
-/// and each of your hands with whether it was given up. His cards aren't taken.
-pub(in crate::shell::games) fn slow_flip(riding: u64, top: u32, mine: &[(&[Card], bool)]) -> bool {
-    riding >= 3 * u64::from(top) && mine.iter().any(|(cards, given_up)| !given_up && rules::total(cards).0 <= 21)
+/// One of your hands at his turn: its cards, what rides on it, and whether it
+/// was given up.
+pub(in crate::shell::games) type Mine<'a> = (&'a [Card], u64, bool);
+
+/// Where his hand ends from `hard` (aces as one), by the table's rules: he
+/// draws to 17 and stands on every one. 17 to 21, then bust. Any card is as
+/// likely as in a full shoe.
+fn ends(hard: u32, ace: bool, share: f64, out: &mut [f64; 6]) {
+    let total = if ace && hard + 10 <= 21 { hard + 10 } else { hard };
+    if total >= 17 {
+        out[(total.min(22) - 17) as usize] += share;
+        return;
+    }
+    for card in 1..=13u32 {
+        ends(hard + card.min(10), ace || card == 1, share / 13.0, out);
+    }
+}
+
+/// Is the round still open: could what you have standing go either way? Judged
+/// from what everyone can see, his open card `up` and your own cards, and the
+/// fact that he has no blackjack. His hidden card is never asked.
+fn open_round(up: Card, mine: &[Mine]) -> bool {
+    let mut end = [0.0; 6];
+    let ace = up.rank() == 1;
+    // (Under an ace no ten, under a ten no ace: he has looked.)
+    let under: Vec<u32> = (1..=13).filter(|c: &u32| !(ace && *c >= 10) && !(up.value() == 10 && *c == 1)).collect();
+    for card in &under {
+        ends(up.value() + (*card).min(10), ace || *card == 1, 1.0 / under.len() as f64, &mut end);
+    }
+    let (mut won, mut staked, mut dead) = (0.0, 0u64, 0u64);
+    for &(cards, stake, given_up) in mine {
+        let total = rules::total(cards).0;
+        if given_up || total > 21 {
+            dead += stake;
+            continue;
+        }
+        let chance: f64 = end.iter().enumerate().map(|(i, share)| {
+            let his = 17 + i as u32;
+            share * if his > 21 || total > his { 1.0 } else if total == his { 0.5 } else { 0.0 }
+        }).sum();
+        won += chance * stake as f64;
+        staked += stake;
+    }
+    // What still stands is most of what you put down, and near even.
+    staked > 0 && staked >= dead && (0.2..=0.75).contains(&(won / staked as f64))
+}
+
+/// How many rounds "lately" is.
+const LATELY: usize = 12;
+
+/// When his hidden card is turned slowly: it stays something special.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub(in crate::shell::games) struct Reveal {
+    /// What rode on each of your last rounds.
+    lately: std::collections::VecDeque<u64>,
+    /// No slow turn before this round.
+    from: u64,
+    /// Every round, whatever it holds: the test tools' scene of it.
+    pub sure: bool,
+}
+
+impl Reveal {
+    /// His turn begins in round `n`: is it a slow one? Only when the round is
+    /// still open, for at least what you usually put down lately, then only
+    /// now and then (`roll`, any random number), and never soon after the last.
+    pub fn slow(&mut self, n: u64, up: Card, mine: &[Mine], roll: u64) -> bool {
+        let riding: u64 = mine.iter().map(|m| m.1).sum();
+        let mut lately: Vec<u64> = self.lately.iter().copied().collect();
+        lately.sort_unstable();
+        let usual = lately.get(lately.len() / 2).copied().unwrap_or(0);
+        self.lately.push_back(riding);
+        if self.lately.len() > LATELY {
+            self.lately.pop_front();
+        }
+        if !self.sure && (n < self.from || riding == 0 || riding < usual || !roll.is_multiple_of(2) || !open_round(up, mine)) {
+            return false;
+        }
+        self.from = n + 9 + (roll >> 8) % 8;
+        true
+    }
+
+    /// The number to draw with: a real one, and in tests one that never lands.
+    pub fn roll() -> u64 {
+        if cfg!(test) { 1 } else { rules::fresh_seed() }
+    }
 }
 
 /// One note of the count.

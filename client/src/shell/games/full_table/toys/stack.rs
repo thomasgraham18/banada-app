@@ -155,6 +155,24 @@ mod tests {
         }
     }
 
+    /// Winning never makes the stack shrink to a handful, round thousands
+    /// included (#85, #92, #96).
+    #[test]
+    fn a_purse_over_a_round_thousand_keeps_its_stack() {
+        let all = |chips| counts(chips).iter().map(|c| c.1).sum::<u64>();
+        for thousand in (1..=40).map(|k| k * 1_000) {
+            let (below, at, above) = (all(thousand - 5), all(thousand), all(thousand + 5));
+            assert!(at + 10 >= below && above + 10 >= at, "{thousand}: {below} {at} {above}");
+            assert!(at >= 15, "{thousand}: {at}");
+        }
+        let mut last = 0;
+        for chips in (5..=60_000).step_by(5) {
+            let n = all(chips);
+            assert!(n + 10 >= last, "{chips}: {last} then {n}");
+            last = n;
+        }
+    }
+
     #[test]
     fn a_rich_player_has_a_mixed_heap() {
         let c = counts(30_000);

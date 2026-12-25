@@ -296,6 +296,26 @@ pub(crate) fn blank(ctx: &Context) -> bool {
     ctx.data(|d| d.get_temp::<bool>(blank_id())).unwrap_or(false)
 }
 
+/// A picture's texture alone, in the chosen finish, for a shape of the
+/// caller's own. `None` while pictures are off.
+pub(crate) fn pixels_texture(ctx: &Context, key: &str, size: [u32; 2], make: impl FnOnce([u32; 2]) -> Option<Vec<u8>>) -> Option<TextureHandle> {
+    if blank(ctx) {
+        return None;
+    }
+    let coat = crate::finish::current(ctx);
+    let key = match coat {
+        Some(coat) => format!("{key}~{}", coat.n),
+        None => key.to_owned(),
+    };
+    texture(ctx, &key, size, || {
+        let mut rgba = make(size)?;
+        if let Some(coat) = coat {
+            crate::finish::recolor_pixels(&mut rgba, size[0], coat.n);
+        }
+        Some(rgba)
+    })
+}
+
 /// The same for a picture that isn't SVG: `make` gets the size in pixels of
 /// `rect` with `pad` around it, and gives premultiplied RGBA.
 pub(crate) fn paint_pixels(painter: &Painter, key: &str, pad: f32, rect: Rect, pose: Pose, make: impl FnOnce([u32; 2]) -> Option<Vec<u8>>) {

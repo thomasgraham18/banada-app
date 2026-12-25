@@ -60,7 +60,7 @@ fn shell_wide(tall: f32) -> f32 {
 /// The least width the purse asks for: the shell and, at full size, the wider
 /// of the number and the words over it.
 pub(super) fn wants(ui: &egui::Ui, sizes: &Sizes, save: &IglooSave) -> f32 {
-    let number = ui.painter().layout_no_wrap(kit::roll::room_for(&kit::roll::written(ui.ctx(), save.shown())), sizes.digits.clone(), Color32::WHITE);
+    let number = ui.painter().layout_no_wrap(kit::roll::widest(save.shown()), sizes.digits.clone(), Color32::WHITE);
     shell_wide(sizes.shell) + sizes.gap + number.size().x.max(line(ui, sizes, f32::INFINITY, "YOUR SHELLS", Color32::WHITE).size().x)
 }
 
@@ -134,11 +134,17 @@ impl Treats {
     }
 }
 
+/// The least width it is still itself in: the words over the number, beside
+/// the shell.
+pub(super) fn least(ui: &egui::Ui, sizes: &Sizes) -> f32 {
+    shell_wide(sizes.shell) + sizes.gap + line(ui, sizes, f32::INFINITY, "YOUR SHELLS", Color32::WHITE).size().x
+}
+
 /// The shell, `middle` high, left of the number at `number`, and the number's
 /// words for screen readers, tests and the pointer over `all`.
-fn counted(ui: &mut egui::Ui, sizes: &Sizes, shells: &Rolled, number: Rect, middle: f32, all: Rect) {
+fn counted(ui: &mut egui::Ui, sizes: &Sizes, shells: &Rolled, number: Rect, middle: f32, left: f32, all: Rect) {
     let size = vec2(shell_wide(sizes.shell), sizes.shell);
-    let shell = Rect::from_min_size(pos2(all.left(), middle - size.y / 2.0), size);
+    let shell = Rect::from_min_size(pos2(left, middle - size.y / 2.0), size);
     kit::sticker::paint_in(ui.painter(), shell, Sticker::Shell, Default::default());
     let words = format!("Your shells: {}", shells.text);
     let response = ui.interact(all.union(number).union(shell), ui.scope_id().with("purse-shells"), Sense::click());
@@ -173,7 +179,7 @@ fn row(ui: &mut egui::Ui, rect: Rect, sizes: &Sizes, shells: &Rolled, save: &Igl
     let treats = Treats::lay(ui, sizes, save);
     let treats_all = before(sizes, &treats);
     // They stay as long as the number can be read beside them, written smaller.
-    let least = ui.painter().layout_no_wrap(kit::roll::room_for(&shells.text), FontId::new(sizes.least, sizes.digits.family.clone()), Color32::WHITE);
+    let least = ui.painter().layout_no_wrap(kit::roll::widest(save.shown()), FontId::new(sizes.least, sizes.digits.family.clone()), Color32::WHITE);
     let treats = (shell + sizes.gap + least.size().x + treats_all <= rect.width()).then_some(treats);
     let treats_all = treats.as_ref().map_or(0.0, |_| treats_all);
     let room = (rect.width() - shell - sizes.gap - treats_all).max(0.0);
@@ -182,7 +188,7 @@ fn row(ui: &mut egui::Ui, rect: Rect, sizes: &Sizes, shells: &Rolled, save: &Igl
     // The note goes in front; with no room there, in the label's place.
     let own = note.filter(|n| n.0 == PRACTICE);
     let note = note.filter(|_| own.is_none());
-    let used = shell + sizes.gap + laid.size.x + treats_all;
+    let used = shell + sizes.gap + laid.keep + treats_all;
     let beside = note.map(|(words, color)| (ui.painter().layout_no_wrap(words.to_owned(), sizes.count.clone(), color), color));
     let beside = beside.filter(|(g, _)| used + sizes.gap + g.size().x <= rect.width());
     let (over, color) = match (own.or(note), &beside) {
@@ -193,14 +199,18 @@ fn row(ui: &mut egui::Ui, rect: Rect, sizes: &Sizes, shells: &Rolled, save: &Igl
     let label = line(ui, sizes, rect.width() - shell - sizes.gap, &over, color);
     let between = sizes.gap * 0.3;
     let top = middle - (label.size().y + between + laid.size.y) / 2.0;
-    let block = laid.size.x.max(label.size().x);
+    let label_wide = label.size().x;
+    let block = laid.size.x.max(label_wide);
     let number = Rect::from_min_size(pos2(right - laid.size.x, top + label.size().y + between), laid.size);
     against(ui, pos2(right, top), label);
     shells.paint(ui.painter(), &laid, number, true, kit::pal::warm_white());
     let left = right - block - sizes.gap - shell;
-    counted(ui, sizes, shells, number, middle, Rect::from_min_max(pos2(left, top), pos2(right, number.bottom())));
+    // What stands beside it keeps clear of the widest it is written, so that
+    // a click on the total moves nothing.
+    let kept = right - laid.keep.max(label_wide) - sizes.gap - shell;
+    counted(ui, sizes, shells, number, middle, left, Rect::from_min_max(pos2(kept, top), pos2(right, number.bottom())));
 
-    let mut x = left;
+    let mut x = kept;
     if let Some(treats) = treats {
         x -= treats_all;
         treats.paint(ui, x + sizes.gap, middle);
@@ -230,8 +240,10 @@ fn column(ui: &mut egui::Ui, at: Pos2, wide: f32, low: bool, sizes: &Sizes, shel
     let number = Rect::from_min_size(pos2(right - laid.size.x, y), laid.size);
     shells.paint(ui.painter(), &laid, number, true, kit::pal::warm_white());
     let left = number.left() - sizes.gap - shell;
-    counted(ui, sizes, shells, number, number.center().y, Rect::from_min_max(pos2(left, number.top()), number.max));
-    all |= Rect::from_min_max(pos2(left, number.top()), number.max);
+    let kept = right - laid.keep - sizes.gap - shell;
+    let whole = Rect::from_min_max(pos2(kept, number.top()), number.max);
+    counted(ui, sizes, shells, number, number.center().y, left, whole);
+    all |= whole;
     let y = number.bottom();
 
     // The number's name is on the pointer; treats show where they can be bet.

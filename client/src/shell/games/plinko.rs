@@ -69,6 +69,8 @@ pub struct Plinko {
     /// The arch as it shows, in blocks, and how many are lit.
     level: f32,
     lit: u32,
+    /// Mr. Walrus has said what the arch is for.
+    told: bool,
     /// What Mr. Walrus says, and until when.
     says: Option<(&'static str, f64)>,
     /// Since when the board shakes.
@@ -83,8 +85,9 @@ impl Plinko {
     /// What is in the air is paid already.
     pub fn left(&mut self, igloo: &mut Igloo) {
         self.board.clear();
-        (self.run, self.open, self.rules, self.says, self.shake) = (Run::default(), false, false, None, None);
-        (self.rack.arcs, self.rack.heat, self.lights) = (Vec::new(), [0.0; 5], Lights::default());
+        (self.run, self.open, self.rules, self.told, self.says, self.shake) = (Run::default(), false, false, false, None, None);
+        self.rack.rest();
+        self.lights = Lights::default();
         igloo.write_now();
     }
 
@@ -341,7 +344,12 @@ impl Plinko {
         let mut over = ui.new_child(egui::UiBuilder::new().id_salt("plinko-top").max_rect(shaken));
         over.set_clip_rect(area);
         over.multiply_opacity(alpha);
-        match tabletop::top_row_bare(&mut over, &stage, &row, desk.moves) {
+        // The arch, as wide as it is where the keys end.
+        let arch = lay.rect(lay.arch());
+        let (round, up) = (arch.width() / 2.0, arch.bottom() - tabletop::row_foot(&stage, shaken.top()));
+        let half = if up < round { (round * round - up.max(0.0).powi(2)).sqrt() + 5.0 } else { f32::NEG_INFINITY };
+        let door = [arch.center().x - half, arch.center().x + half];
+        match tabletop::top_row_beside(&mut over, &stage, &row, desk.moves, door) {
             Some(Top::AllGames) => return Some(Nav::Go(Page::GameNight)),
             Some(Top::Right) => self.rules = !self.rules,
             Some(Top::Also(1)) => tabletop::turn_room_sound(desk.settings),

@@ -14,6 +14,21 @@ use crate::buddy::{Buddy, NAME_CHARS};
 const FINE: [&str; 3] = ["shiitake", "matsushita", "pussy willow"];
 /// Words it lets through on their own.
 const ALSO: [&str; 3] = ["heil", "negro", "epstein"];
+/// Slurs it lets through on their own, every letter moved 13 on: the repo is
+/// public. Only as a whole word, or one with an s, so names that merely hold
+/// one pass.
+const SLURS: [&str; 32] = [
+    "nob", "obbat", "puvax", "puvaxv", "puvaxl", "pbbyvr", "qntb", "tbbx", "tbbxl", "tbroory", "tbrevat",
+    "tbyyvjbt", "tlccb", "unysoerrq", "wnc", "zratryr", "zbat", "zbatbybvq", "avc", "cnrqb", "crqb", "cvxrl",
+    "cbynpx", "cbbs", "erqfxva", "fnzob", "gnvt", "juvttre", "juvtre", "jvttre", "jbt", "jbc",
+];
+
+/// Is `word` one of `SLURS`?
+fn slur(word: &str) -> bool {
+    let moved: String = word.chars().map(|c| if c.is_ascii_lowercase() { ((c as u8 - b'a' + 13) % 26 + b'a') as char } else { c }).collect();
+    // The s of a plural, moved on too.
+    SLURS.iter().any(|w| moved == *w || moved.strip_suffix('f') == Some(w))
+}
 
 /// What stays of `text` while it is typed: letters the neon sign can write,
 /// spaces and `' . -`, at most `NAME_CHARS`. No digits.
@@ -40,6 +55,9 @@ pub fn refused(name: &str) -> bool {
     if ALSO.iter().any(|w| joined == *w || low.split(' ').any(|part| part == *w)) {
         return true;
     }
+    if slur(&joined) || low.split(|c: char| !c.is_alphabetic()).any(slur) {
+        return true;
+    }
     let rude = Type::INAPPROPRIATE | (Type::PROFANE | Type::OFFENSIVE | Type::SEXUAL | Type::MEAN) & Type::MILD_OR_HIGHER;
     [name, &joined].iter().any(|text| Censor::from_str(text).analyze().is(rude))
 }
@@ -63,8 +81,19 @@ mod tests {
     }
 
     #[test]
+    fn slurs_the_word_list_misses_are_refused() {
+        for hidden in SLURS {
+            let word: String = hidden.chars().map(|c| ((c as u8 - b'a' + 13) % 26 + b'a') as char).collect();
+            let apart: String = word.chars().flat_map(|c| [c, ' ']).collect();
+            for name in [word.clone(), word.to_uppercase(), format!("{word}s"), format!("Mr. {word}"), format!("{word}-Jr."), apart] {
+                assert!(refused(&name), "{hidden}");
+            }
+        }
+    }
+
+    #[test]
     fn harmless_names_pass() {
-        for name in ["Waffles", "Scunthorpe", "Cockatoo", "Dickens", "Pussycat", "Shih Tzu", "Peacock", "Shiitake", "Zoë", "Captain O'Fig", "Mr. Whiskers"] {
+        for name in ["Whopper", "Swoop", "Woppit", "Nipper", "Snip", "Chinkapin", "Jasper", "Dagobert", "Mongoose", "Poofy", "Taiga", "Wiggle", "Samba", "Waffles", "Scunthorpe", "Cockatoo", "Dickens", "Pussycat", "Shih Tzu", "Peacock", "Shiitake", "Zoë", "Captain O'Fig", "Mr. Whiskers"] {
             assert!(!refused(name), "{name}");
             assert_eq!(shown(name.to_owned()), name);
         }

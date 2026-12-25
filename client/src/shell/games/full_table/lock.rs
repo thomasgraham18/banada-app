@@ -75,6 +75,8 @@ pub(super) struct Shut<'a> {
     pub free: f32,
     /// The pointer is on it: 0 to 1.
     pub peek: f32,
+    /// A time is written on it, where the inner dashes run.
+    pub timed: bool,
 }
 
 impl Shut<'_> {
@@ -110,7 +112,7 @@ impl Shut<'_> {
     }
 
     fn spot(&self, painter: &Painter) {
-        let Shut { c, d, free, peek, .. } = *self;
+        let Shut { c, d, free, peek, timed, .. } = *self;
         let (r, color) = (0.465 * d, self.color());
         if free < 0.5 {
             // A dark well, deepest at its edge.
@@ -118,7 +120,9 @@ impl Shut<'_> {
                 painter.add(draw::filled(draw::ellipse(c, r * k, r * k), rgba(dark)));
             }
             painter.add(draw::closed(draw::ellipse(c, r, r), (0.02 * d).max(1.2), color.gamma_multiply(0.26 + 0.2 * peek)));
-            painter.extend(draw::dashed(&draw::ellipse(c, 0.78 * r, 0.78 * r), 0.035 * d, 0.042 * d, (0.012 * d).max(1.0), color.gamma_multiply(0.3)));
+            if !timed {
+                painter.extend(draw::dashed(&draw::ellipse(c, 0.78 * r, 0.78 * r), 0.035 * d, 0.042 * d, (0.012 * d).max(1.0), color.gamma_multiply(0.3)));
+            }
             // As far round as you are.
             let near = self.near.clamp(0.0, 1.0);
             if near > 0.0 {

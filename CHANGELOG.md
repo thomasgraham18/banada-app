@@ -10,7 +10,25 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **Buddy names**: more unkind words are turned down.
+- **This PC**: a chosen app shows a real tick.
+- In very tall, narrow windows your chip stack stands up the left, not along the bottom.
+- Your chip stack no longer stands under the left hand's bets.
+- A bought deck shows on the card box, and its covered cards keep a whole suit.
+- The standard chips' big one is matte black with red.
+- At Igloo 21's friends' table your chip stack is a proper stack up the left again.
+- At Igloo 21: hands waiting their turn are darker instead of see-through, Left reaches the empty left place, and the table says what is left for another hand.
+- At Igloo 21, Mr. Walrus's slow card turn is saved for rounds that could go either way, and he only sometimes peeks under his hidden card.
+- **While you were out:** come home and what your crew cut counts up, each job says what it brought, and Collect (or Space) sends the shells flying into your purse.
+- **Cleaned out at Igloo 21:** when you can't cover the smallest chip, Mr. Walrus says so kindly, each chip shows how long until your village brings it, and B opens Brick by Brick.
+- At Igloo 21: Repeat shows its R, Space answers No thanks, Ask Mr. Walrus answers during insurance, and a push reads "last 0".
+- At Igloo 21, holding a chip lights the Tip box instead of laying a box over Mr. Walrus.
+- At Igloo 21 your spare chips stand up the whole left side while nothing lies on the left place.
+- At Igloo 21, Double, Split and Surrender each keep their own place and only show when you can use them.
+- At Igloo 21, split hands beside other places share one row, so none lies over another, off the table or in your chips.
 - At Igloo 21's friends' table you get your full time to bet, even when a friend bets the moment a round ends.
+- **A mitten for a mouse:** it points, opens over anything you can pick up and closes when you hold it. Settings > Look turns it off.
+- **While you were out:** come home and what your crew cut counts up, each job says what it brought, and Collect (or Space) sends the shells flying into your purse.
 - At Igloo 21's friends' table, Place your bet waits until the last round's cards are swept away.
 - Playing Igloo 21 by the book now says what it paid, quietly under your shells.
 - Your chip stack no longer turns all one colour at some purse sizes.
@@ -32,6 +50,7 @@ Semantic Versioning.
 - Downloads shows a picture or the first lines of a text file before you fetch it, and marks what was put up in the last week. Banada Admin makes these when it publishes.
 
 ### Changed
+- **Mr. Walrus is a real 3D figure now**, everywhere he shows up: soft skin, a woven vest, ivory tusks, gold buttons, and eyes with lids that blink, wink and look around. No dark outline and no sticker edge. He moves just as he did.
 - **Igloo Hold'em has a new table**, solo and with friends: Mr. Walrus deals, the chips fly, you size a raise
   by laying chips in your ring, and the friends' table has the Rules and the room's sound too.
 - **The Snow Market looks new:** six tabs over a night scene, where whatever you pick stands beside your igloo before you buy it. Card decks and chips are together under Games, and everything the village does together is under Together.
@@ -68,12 +87,23 @@ Semantic Versioning.
 - Downloads: the "Downloaded before" list and the "Use Downloads folder" button. What you have now says "Downloaded" where it stands.
 
 ### Fixed
+- The first-start questions and every block of ice are drawn in neon blocks, no more old sticker art.
+- The first-start questions and the three blocks of ice stand in the middle and grow with a big window.
+- At the smallest size, the lantern note, the bell's count and the shell total in the game room keep clear of their neighbours.
+- Clicking your shells no longer pushes what stands beside the number.
+- Help keeps its lifebuoy beside it in small windows.
+- No leftover lines under the games in the game room.
+- On your buddy's card, the buy key stays, dimmed, when your shells don't reach far.
+- Mr. Walrus's lantern note and the emote tip glow like every other tip.
+- On the Minecraft page, the button under a failed download is no longer cut off in the smallest window.
 - Brick by Brick writes every large price the same short way, such as 13M, and says it right when one friend lives in the Guest igloo.
 - Each pair of Mittens in Brick by Brick adds at least one shell a tap, for a young buddy too.
 - Mr. Walrus's tour points more clearly: the Pantry keeps its tabs and your shells on screen, and no pointer lies over a key's letter or the bricks.
 - The questions before your egg hatches: the sun and moon no longer cover an hour's name, and the tilted cards keep apart.
 - Plinko's Auto key says Stop while it drops and Waiting at your floor.
+- The Minecraft sign that lights up after your buddy hatches always says something: how long the download takes, that it looks for the list, or Try again.
 - On its sign a buddy shows its whole head: a hare's hanging ear, wide horns, and both of a crab's claws.
+- **Igloo Hold'em:** a win counts up on the felt before it flies to your chips, as at Igloo 21, and friends meet at the same table between games.
 - **Igloo Hold'em alone against buddies** is open from the first day. Levels still thaw on day four.
 - **Brick by Brick:** the crew works the whole day while Banada is closed, up from 12 hours. Long nights still adds two more each.
 - Holding or pointing at a chip, a crate, a treat or anything else you can pick up shows the hand, not Windows' four arrows.
@@ -83,6 +113,8 @@ Semantic Versioning.
 - On Home, what your buddy says no longer lies over a name, a sign or a face.
 - On Home, names no longer cover the weather vane, the chimney or the star on a roof.
 - **Voices that had nowhere to play now do:** Ellie Mae pipes up at treat time and over a spring she has found, and Mr. Walrus has a few more things to say at his tables and when your buddy levels up.
+- **Mr. Walrus talks about your fold:** at Hold'em his words about folding now come when you fold, not when a buddy does.
+- **Mr. Walrus keeps his accent:** some of his table and tour lines are new takes. Two short tour moments are words only for now.
 - **Folded sidebar:** the small buttons no longer all say "Help". They are four pictures, each with its own name when you point at it.
 - The sharp crack in Igloo 21's room sound and in the campfire on Home is gone. The rest of the fire sounds as it did.
 - The chips that burst out on a blackjack at Igloo 21 fly every way now, not in two clumps.

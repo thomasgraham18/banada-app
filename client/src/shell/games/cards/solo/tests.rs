@@ -213,6 +213,11 @@ fn the_walrus_answers_only_when_asked_and_by_the_book() {
         let desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: false, village: &mut Default::default() };
         cards.ask(&desk);
         assert_eq!(cards.solo.asked, answer, "{state}");
+        // His view is what he says, during the insurance question too (#67).
+        if let Some(said) = answer {
+            let words = painted(&mut cards, &mut igloo, &mut settings);
+            assert!(words.iter().any(|w| w == said), "{state}: {words:?}");
+        }
     }
 }
 
@@ -274,9 +279,11 @@ fn a_counted_round_tells_nothing_early_and_ends_on_exactly_what_is_paid() {
         (random >> 33) % n
     };
     let (mut won, mut lost, mut sided, mut slow, mut skipped, mut tiers) = (0, 0, 0, 0, 0, [0; 4]);
-    for seed in 1..=260u64 {
+    for seed in 1..=420u64 {
         let skipping = seed % 2 == 0;
         let mut table = Played::new(true);
+        // (Half are turned slowly, so that both ways are tried.)
+        table.cards.solo.reveal.sure = seed % 2 == 0;
         let spots: &[u8] = [&[1u8][..], &[2, 1], &[2, 1, 0], &[0]][roll(4) as usize];
         // (All sizes of bet, so that every tier comes.)
         let size = [5, 25, 80, 200, 200, 200][roll(6) as usize];

@@ -389,12 +389,12 @@ impl Felt<'_> {
             self.buddy(ui, d, i, chair, foot + vec2(0.0, 0.05 * size), 0.76 * size, matches!(slot, Some(0 | 1)), won.flatten(), None, None);
         }
         let fade = |c: Color32| if dim { c.gamma_multiply(0.55) } else { c };
-        // As wide as drawn, or what the page's edge leaves.
-        let room = (2.0 * foot.x.min(p.vw - foot.x) - 8.0).min(110.0);
+        let room = self.label_room(foot.x);
         // Under the paws, which reach a little past the feet.
         let y = foot.y + p.pick(8.0, 4.0);
         let (big, little) = (p.pick(14.0, 12.0), p.pick(13.0, 11.0));
-        self.name(ui, face, pos2(foot.x, y + big * 0.65), room, fade(if playing { kit::pal::mint() } else { kit::pal::warm_white() }), i);
+        let reach = p.name_reach(slot, y + big * 0.65, big * 1.3);
+        self.name(ui, face, pos2(foot.x, y + big * 0.65), reach, fade(if playing { kit::pal::mint() } else { kit::pal::warm_white() }), i);
         // Buddy and name open the friend's card.
         if face.named && answer.me != Some(i) {
             let size = p.len(p.pick(96.0, 62.0));
@@ -423,17 +423,24 @@ impl Felt<'_> {
         // Their turn's clock under them.
         if let Some(part) = self.clock.filter(|_| playing) {
             let size = p.pick(vec2(72.0, 5.0), vec2(52.0, 4.0));
-            let bar = Rect::from_min_size(pos2(foot.x - size.x / 2.0, foot.y + p.pick(44.0, 32.0)), size);
+            let bar = Rect::from_min_size(pos2(foot.x - size.x / 2.0, foot.y + p.pick(45.0, 35.5)), size);
             labels::clock(ui, p, bar, part, &format!("{}'s clock", face.pal));
         }
     }
 
-    /// A friend's name, with today's rank before it where all of it fits.
-    fn name(&self, ui: &egui::Ui, face: &Face, middle: Pos2, room: f32, color: Color32, seat: usize) {
+    /// The words under a friend: as wide as drawn, or what the page's edge
+    /// leaves.
+    fn label_room(&self, x: f32) -> f32 {
+        (2.0 * x.min(self.places.vw - x) - 8.0).min(110.0)
+    }
+
+    /// A friend's name between `reach`, with today's rank before it where all
+    /// of it fits.
+    fn name(&self, ui: &egui::Ui, face: &Face, middle: Pos2, reach: (f32, f32), color: Color32, seat: usize) {
         let p = &self.places;
         let painter = ui.painter();
         let font = text_strong(p.font(p.pick(15.0, 12.5)));
-        let room_at = p.len(room);
+        let room_at = p.len(self.label_room(middle.x).min(reach.1 - reach.0));
         let name = painter.layout_no_wrap(face.pal.clone(), font.clone(), color);
         let tag_high = p.len(p.pick(16.0, 13.0)).max(11.0);
         let rank = face.standing.as_ref().map_or(0.0, |st| levels::rank_tag_width(painter, tag_high, st) + 3.0);
@@ -444,9 +451,8 @@ impl Felt<'_> {
         let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
         let left_of = room_at - rank - before;
         let wide = rank + before + left_of.min(name.size().x);
-        // Never onto the rim: a long name moves in from it.
-        let inside = p.rx - p.pick(20.0, 14.0);
-        let (left, right) = (p.at(pos2(p.cx - inside, middle.y)).x, p.at(pos2(p.cx + inside, middle.y)).x);
+        // Never onto the rim or a ring: a long name moves in from it.
+        let (left, right) = (p.at(pos2(reach.0, middle.y)).x, p.at(pos2(reach.1, middle.y)).x);
         let mut start = p.at(middle) - vec2(wide / 2.0, 0.0);
         start.x = start.x.min(right - wide).max(left);
         if let Some(standing) = face.standing.as_ref().filter(|_| rank > 0.0) {

@@ -10,7 +10,7 @@ use super::{
     brush::Brush,
     draw,
     layout::{Layout, CHIP},
-    lights::Lights,
+    lights::{Lights, Room},
     logic::{self, Run, Table},
     Plinko,
 };
@@ -62,6 +62,96 @@ fn no_chip_is_ever_in_a_beam() {
                 assert!(off > 30.0, "{w}x{h}: chip {i} is {off} from the beam to slot {k}");
             }
         }
+    }
+}
+
+/// Drop held from an empty arch until it pours, after a while on the page: the
+/// chips at the side hop faster and higher, and never shake.
+#[test]
+fn the_chips_at_the_side_hop_and_never_shake() {
+    const DT: f32 = 1.0 / 60.0;
+    for (since, rich) in [(0.0, true), (1800.0, true), (1800.0, false)] {
+        let (mut save, mut board, mut run, lay) = (purse(50_000_000), Board::default(), Run::default(), lay());
+        let (mut lights, mut rack) = (Lights::default(), super::rack::Rack::default());
+        board.time = since;
+        let (mut before, mut way, mut turns) = ([0.0f32; 5], [0.0f32; 5], [Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()]);
+        let (mut quickest, mut most, mut poured) = (0.0f32, 0.0f32, 0);
+        table(&mut save, &mut board, &mut run, Shells::ZERO, |t| t.press());
+        for frame in 0..60 * 90 {
+            table(&mut save, &mut board, &mut run, Shells::ZERO, |t| t.tick(DT));
+            board.advance(&lay, DT, true, &mut Vec::new());
+            let hot = board.keys.iter().map(|k| k.heat).sum();
+            let room = Room { pouring: board.raining(), banner: false, full: (board.fill / rules::FULL as f32).min(1.0), hot };
+            lights.step(&lay, room, board.time, DT, true);
+            // One chip that can only just be paid comes and goes.
+            let off = [false, false, false, false, !rich && frame / 20 % 2 == 0];
+            rack.wake(&mut board, &lay, 0, off, lights.wild, DT);
+            for i in 0..5 {
+                let step = rack.lift[i].0 - before[i];
+                before[i] = rack.lift[i].0;
+                quickest = quickest.max(step.abs());
+                most = most.max(-before[i]);
+                if step.abs() > 0.3 && step * way[i] <= 0.0 {
+                    way[i] = step;
+                    turns[i].push(frame);
+                }
+            }
+            poured += usize::from(room.pouring);
+        }
+        // A whole hop turns round twice, and there are three a second at most.
+        let busiest = turns.iter().flat_map(|t| t.iter().map(|&a| t.iter().filter(|&&b| (a..a + 60).contains(&b)).count())).max().unwrap_or(0);
+        println!("since {since}: {quickest:.1} units in a frame, {busiest} turns in a second, {most:.1} high, pours {poured} frames");
+        assert!(poured > 60 && most > 12.0, "the arch filled and they hop: {most}");
+        assert!(quickest < 4.6, "a chip jumps {quickest} units in one frame");
+        assert!(busiest <= 8, "a chip turns round {busiest} times in a second");
+    }
+}
+
+/// Many chips at once, at every window size: the block that lights up is the
+/// one the chip is on, and the slot that pays is the one it is seen to land in.
+#[test]
+fn what_lights_up_is_what_the_chip_touches() {
+    for (w, h) in WINDOWS {
+        let lay = Layout::new(Rect::from_min_size(pos2(0.0, 36.0), vec2(w, h - 36.0)));
+        let (mut save, mut board, mut run) = (purse(50_000_000), Board::default(), Run::default());
+        let mut table = |board: &mut Board, change: &mut dyn FnMut(&mut Table)| change(&mut Table { save: &mut save, board, run: &mut run, lay: &lay, floor: Shells::ZERO, says: Vec::new(), poured: false });
+        table(&mut board, &mut |t| t.line_up(900));
+        let (mut blocks, mut landed, mut together) = (0, 0, 0);
+        for _ in 0..60 * 60 {
+            table(&mut board, &mut |t| t.tick(1.0 / 60.0));
+            // So that only what is touched now is lit, and heated.
+            board.hit = Default::default();
+            board.keys.iter_mut().for_each(|k| (k.heat, k.glow, k.down) = (0.0, 0.0, 0.0));
+            let mut events = Vec::new();
+            board.advance(&lay, 1.0 / 60.0, true, &mut events);
+            together = together.max(board.balls.len());
+            let mut touched = [[false; ROWS + 2]; ROWS];
+            let mut hit = [false; ROWS + 1];
+            for event in events {
+                match event {
+                    Event::Block { row, x, .. } => {
+                        // The block nearest to the chip, of those drawn.
+                        let away = |i: &usize| (lay.peg(row, *i as i32 - 1).x - x).abs();
+                        let near = (0..row + 3).min_by(|a, b| away(a).total_cmp(&away(b))).unwrap();
+                        assert!(away(&near) < 28.0, "{w}x{h}: the chip is {} from any block", away(&near));
+                        touched[row][near] = true;
+                        blocks += 1;
+                    }
+                    Event::Landed { k, x, .. } => {
+                        assert!((lay.slot_x(k) - x).abs() < super::layout::SLOT.x / 2.0, "{w}x{h}: slot {k} pays, the chip is at {x}");
+                        hit[k] = true;
+                        landed += 1;
+                    }
+                    Event::Close => {}
+                }
+            }
+            for (r, row) in board.hit.iter().enumerate() {
+                assert_eq!(row.map(|b| b.0 > 0.03), touched[r], "{w}x{h}: the lit blocks of row {r}");
+            }
+            assert_eq!(board.keys.map(|k| k.glow > 0.03), hit, "{w}x{h}: the lit slots");
+        }
+        println!("{w}x{h}: {blocks} blocks and {landed} landings, up to {together} chips at once");
+        assert!(landed > 900 && together > 20);
     }
 }
 
@@ -244,6 +334,7 @@ fn typed_amounts_are_exact() {
     assert_eq!(logic::floor_words(huge), "3 quadrillion");
     assert_eq!(logic::typed(&logic::floor_words(Shells::pow10(30))), Some(Shells::pow10(30)));
     assert_eq!([logic::brief(4_035), logic::brief(12_500), logic::brief(1_250_000)], ["4,035", "12K", "1.2M"]);
+    assert_eq!([logic::capitals("Drop 18.4Qi"), logic::capitals("40 left")], ["DROP 18.4Qi", "40 LEFT"]);
     assert_eq!([logic::brief(4_000_000_000_000), logic::brief(u64::MAX)], ["4T", "18.4Qi"]);
 }
 
@@ -344,6 +435,43 @@ fn the_page_drops_and_leaves() {
     page.left(&mut igloo);
     assert_eq!(igloo.get().shells, real);
     assert!(page.board.held().is_zero() && page.board.air() == 0);
+}
+
+/// The keys of the top row stand beside Mr. Walrus's arch, however long the
+/// purse is.
+#[test]
+fn no_key_lies_on_the_arch() {
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    ctx.enable_accesskit();
+    let (mut settings, mut notes, mut time) = (settings(), Notifications::default(), 0.0);
+    for shells in [250_000u64.into(), 92_600_004u64.into(), 999_999_999_999u64.into(), Shells::pow10(40).times(888)] {
+        let mut igloo = Igloo::open(None, "test");
+        igloo.update(|s| (*s, s.shells) = (purse(1), shells));
+        for (w, h) in WINDOWS.into_iter().chain([(700.0, 1100.0)]) {
+            let mut page = Plinko::default();
+            let mut keys = Vec::new();
+            for _ in 0..3 {
+                time += 1.0;
+                let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0))), time: Some(time), focused: true, ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut Default::default() };
+                    page.show(ui, &mut desk);
+                });
+                out.textures_delta.clear();
+                keys = out.platform_output.accesskit_update.expect("it is on").nodes.into_iter().filter(|(_, n)| n.label().is_some_and(|l| l.starts_with("Sound o") || l == "Rules")).filter_map(|(_, n)| n.bounds()).collect();
+            }
+            assert_eq!(keys.len(), 2);
+            let lay = page.lay.expect("drawn");
+            let arch = lay.rect(lay.arch());
+            let foot = pos2(arch.center().x, arch.bottom());
+            for key in keys {
+                let near = foot.distance(pos2(key.x0 as f32, key.y1 as f32));
+                assert!(near > arch.width() / 2.0 + 2.0, "{w}x{h}, {} shells: a key {} into the arch", shells.words(), arch.width() / 2.0 - near);
+                assert!(key.x1 < f64::from(w), "{w}x{h}: {key:?} leaves the window");
+            }
+        }
+    }
 }
 
 /// A number typed into "At once" is taken, and its digits and letters pick no
@@ -563,6 +691,12 @@ fn a_tape_of_the_page() {
     println!("peak {:.1} dBFS, {} samples over", 20.0 * peak.log10(), tape.out.iter().filter(|s| s.abs() > 1.0).count());
     let floats: Vec<u8> = tape.out.iter().flat_map(|s| s.to_le_bytes()).collect();
     std::fs::write(to, floats).unwrap();
+}
+
+/// Mr. Walrus says how many free chips the arch pours.
+#[test]
+fn the_pour_is_told_right() {
+    assert!(logic::POURS.contains(&format!("{} free chips", rules::POUR)));
 }
 
 /// While Auto runs its key says what a press does.

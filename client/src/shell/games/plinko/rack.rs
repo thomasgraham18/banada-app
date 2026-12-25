@@ -20,9 +20,22 @@ use crate::shell::games::full_table::{
 /// called, and whether each can.
 type Row = (Step, &'static str, &'static str, &'static str, &'static str, [bool; 2]);
 
+/// Where the chips at the side are in their hops. It adds up frame by frame:
+/// worked out from the clock, the least change of pace would throw them to
+/// another part of the hop, further the longer the page is open.
+#[derive(Default)]
+struct Dance {
+    /// Hops since the page was opened, going round every two.
+    beat: f32,
+    swell: f32,
+    /// How awake each chip is: a chip that can be paid again wakes, not jumps.
+    awake: [f32; 5],
+}
+
 #[derive(Default)]
 pub struct Rack {
     pub heat: [f32; 5],
+    dance: Dance,
     /// How far each is off its place (units) and tilted (radians).
     pub lift: [(f32, f32); 5],
     pub arcs: Vec<(f64, [Pos2; 8])>,
@@ -70,8 +83,11 @@ impl Rack {
     /// The chips at the side wake up as the room darkens, the one being
     /// dropped first.
     pub fn wake(&mut self, board: &mut Board, lay: &Layout, picked: usize, off: [bool; 5], wild: f32, dt: f32) {
-        let time = board.time as f32;
+        use std::f32::consts::{PI, TAU};
         let at = lay.chips();
+        // The pace picks up most in the last blocks.
+        self.dance.beat = (self.dance.beat + dt * (1.5 + wild * wild * 1.6)) % 2.0;
+        self.dance.swell = (self.dance.swell + dt * 2.2) % TAU;
         for i in 0..5 {
             let mine = i == picked;
             let want = match () {
@@ -80,13 +96,14 @@ impl Rack {
                 _ => (wild - 0.38 - (i as f32 - picked as f32).abs() * 0.05).max(0.0) * 3.6,
             };
             self.heat[i] += (want - self.heat[i]) * (1.0 - (-dt * 2.2).exp());
-            let v = if off[i] { 0.0 } else { wild };
+            self.dance.awake[i] += (if off[i] { 0.0 } else { wild } - self.dance.awake[i]) * (1.0 - (-dt * 5.0).exp());
+            let v = self.dance.awake[i];
             // First a slow swell down the row, then hops, one after another.
-            let beat = time * (1.5 + v * 1.6) - i as f32 * 0.16;
-            let hop = (beat * std::f32::consts::TAU).sin().max(0.0).powi(2) * 13.0 * (v - 0.3).max(0.0) / 0.7;
-            let sway = (time * 2.2 - i as f32 * 0.7).sin() * 3.0 * (v * 2.5).min(1.0);
-            let tilt = (beat * std::f32::consts::PI).sin() * 9.0 * (v - 0.45).max(0.0);
-            self.lift[i] = if v > 0.02 { (sway - hop, if v > 0.45 { tilt.to_radians() } else { 0.0 }) } else { (0.0, 0.0) };
+            let beat = self.dance.beat - i as f32 * 0.16;
+            let hop = (beat * TAU).sin().max(0.0).powi(2) * 13.0 * ((v - 0.3).max(0.0) / 0.7).powf(1.4);
+            let sway = (self.dance.swell - i as f32 * 0.7).sin() * 3.0 * (v * 2.5).min(1.0);
+            let tilt = (beat * PI).sin() * 9.0 * (v - 0.45).max(0.0);
+            self.lift[i] = (sway - hop, tilt.to_radians());
             let h = self.heat[i];
             if h > 0.8 && board.rand.roll() < dt * h * 5.0 {
                 let x = at[i].x + (board.rand.roll() - 0.5) * 70.0;
@@ -111,6 +128,11 @@ impl Rack {
             }
         }
         self.arcs.retain(|a| board.time - a.0 < 0.3);
+    }
+
+    /// The page is left: cold and still.
+    pub fn rest(&mut self) {
+        (self.arcs, self.heat, self.dance) = (Vec::new(), [0.0; 5], Dance::default());
     }
 
     /// The five chips, as at Igloo 21.
@@ -191,7 +213,7 @@ impl Rack {
         let cap = key.paint(ui, u, &response, Id::unique(("plinko-key", letter)));
         let ink = if on { Color32::WHITE } else { hex(color) };
         let size = super::brush::font_size(&brush.lay, 15.0 * grown);
-        let galley = brush.painter.layout_job(kit::spaced_job(&words.to_uppercase(), mono(size), ink, 0.07));
+        let galley = brush.painter.layout_job(kit::spaced_job(&logic::capitals(words), mono(size), ink, 0.07));
         brush.painter.galley(cap.center() - galley.size() / 2.0, galley, ink);
         // On the key's corner, a little outside it.
         self.letter(brush, cap.min + vec2(7.0, 1.0) * u, letter, ink, u);
@@ -404,7 +426,7 @@ impl Rack {
         let rect = brush.lay.rect(brush.lay.arch());
         let response = ui.interact(rect, Id::unique("plinko-arch"), Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, "Mr. Walrus's arch"));
-        response.tip("Every drop fills it. When the arch is full, it pours.");
+        response.tip("Every drop fills it. When it is full, it pours 90 free chips.");
     }
 }
 

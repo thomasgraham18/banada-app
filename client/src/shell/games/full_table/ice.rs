@@ -138,11 +138,15 @@ fn surface(painter: &Painter, places: &Places) {
 /// sits over the far right seat. `alpha`: it folds away when a hand needs the
 /// room.
 pub(in crate::shell::games) fn board(ui: &egui::Ui, places: &Places, friends: bool, alpha: f32) {
+    board_in(ui, places, places.board_rect(friends), alpha);
+}
+
+/// The same, standing at `stands` (units).
+pub(in crate::shell::games) fn board_in(ui: &egui::Ui, places: &Places, stands: Rect, alpha: f32) {
     if alpha <= 0.0 {
         return;
     }
     let painter = ui.painter();
-    let stands = places.board_rect(friends);
     let wide = stands.width();
     let (head, small) = places.board_type();
     let (head, small) = (kit::mono_bold(head), kit::mono_bold(small));
@@ -270,12 +274,18 @@ fn door(places: &Places, r: f32) -> Vec<Pos2> {
     points
 }
 
-/// Where the doorway's frame first stands at the height of a line whose
-/// middle is `y` (on the screen), from the left; none below the line.
-pub(in crate::shell::games) fn door_reach(places: &Places, y: f32) -> f32 {
+/// The doorway's frame for a row of words whose middle is `y` and of keys
+/// that reach down to `foot` (on the screen): where it first stands beside the
+/// words, from the left, and where it last stands beside the keys. None of it
+/// is there below the row.
+pub(in crate::shell::games) fn door_sides(places: &Places, y: f32, foot: f32) -> [f32; 2] {
     let frame = door(places, places.arch + places.pick(24.0, 15.0));
     // Its two feet are left out: they are under the table's edge.
-    frame[1..frame.len() - 1].iter().map(|p| places.at(*p)).filter(|p| p.y <= y + 8.0).map(|p| p.x - 6.0).fold(f32::INFINITY, f32::min)
+    let over = |low: f32| frame[1..frame.len() - 1].iter().map(|p| places.at(*p)).filter(move |p| p.y <= low);
+    [
+        over(y + 8.0).map(|p| p.x - 6.0).fold(f32::INFINITY, f32::min),
+        over(foot + 2.0).map(|p| p.x + 6.0).fold(f32::NEG_INFINITY, f32::max),
+    ]
 }
 
 /// How high up the doorway reaches `dx` from its middle.

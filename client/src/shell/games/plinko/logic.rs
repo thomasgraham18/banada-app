@@ -20,7 +20,8 @@ pub const HOUSE: &str = "On the house.";
 pub const SMALLER: &str = "Try a smaller chip.";
 pub const EMPTY: &str = "Your purse is empty.";
 pub const FLOOR: &str = "That is your floor.";
-pub const HEADS_UP: &str = "Heads up!";
+pub const FILLS: &str = "Free chips when full.";
+pub const POURS: &str = "Full! 90 free chips.";
 pub const NEVER: &str = "Well. I never.";
 
 /// Who is dropping, between frames.
@@ -100,7 +101,7 @@ impl Table<'_> {
         if !drop.pour.is_empty() {
             self.board.rain(&drop.pour);
             self.poured = true;
-            self.says.push(HEADS_UP);
+            self.says.push(POURS);
         }
         true
     }
@@ -198,6 +199,12 @@ pub fn brief(n: u64) -> String {
         1_000_000_000..1_000_000_000_000 => format!("{}B", tenth(1_000_000_000)),
         _ => Shells::from(n).short(),
     }
+}
+
+/// A key's words in capitals. A number keeps its letters: "DROP 18.4Qi".
+pub fn capitals(words: &str) -> String {
+    let word = |word: &str| if word.starts_with(|c: char| c.is_ascii_digit()) { word.to_owned() } else { word.to_uppercase() };
+    words.split(' ').map(word).collect::<Vec<_>>().join(" ")
 }
 
 /// Every digit, with commas.

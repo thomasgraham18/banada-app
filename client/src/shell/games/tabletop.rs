@@ -517,12 +517,23 @@ pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, 
 /// The same without the wall behind it: for a table that draws its own room
 /// (`full_table::ice`).
 pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool) -> Option<Top> {
-    top_row_beside(ui, stage, row, moves, f32::INFINITY)
+    top_row_beside(ui, stage, row, moves, NO_DOOR)
 }
 
-/// The same where the table has a doorway in the middle: the switch says its
-/// short names rather than reach `door`, its left side on the screen.
-pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool, door: f32) -> Option<Top> {
+/// No doorway beside the top row: its left and right side.
+const NO_DOOR: [f32; 2] = [f32::INFINITY, f32::NEG_INFINITY];
+
+/// How far down the screen the keys of a top row reach whose place starts at
+/// `top`.
+pub(in crate::shell) fn row_foot(stage: &Stage, top: f32) -> f32 {
+    let stage = stage.raised(top);
+    stage.at(0.0, stage.pick(44.0, 23.0)).y + stage.len(stage.pick(36.0, 30.0)).max(26.0) / 2.0
+}
+
+/// The same where the table has a doorway in the middle, with its left and
+/// right side on the screen: the switch says its short names rather than reach
+/// it, and the purse is written smaller rather than push the keys onto it.
+pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool, door: [f32; 2]) -> Option<Top> {
     let stage = &stage.raised(ui.max_rect().top());
     let mut pressed = None;
     let margin = stage.len(stage.pick(40.0, 16.0));
@@ -588,7 +599,7 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
     let mut x = title_end + gap;
     let (mut faces, mut switch_wide) = (faces, switch_wide);
     if switch_wide > 0.0 {
-            if x + switch_wide + gap + short + also_wide(&brief) + right + extra + button_gap + wants > edge || x + switch_wide > door {
+        if x + switch_wide + gap + short + also_wide(&brief) + right + extra + button_gap + wants > edge || x + switch_wide > door[0] {
             faces = row.modes.iter().map(|(_, short)| *short).collect();
             switch_wide = switch_widths(&painter, stage, &faces).iter().sum();
         }
@@ -598,6 +609,12 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
         x += switch_wide + gap;
     }
 
+    // In a very small window the purse's own words come before the doorway.
+    // (Each key can give up 8, below.)
+    let give = 8.0 * (brief.len() + usize::from(row.right.is_some()) + usize::from(row.book.is_some())) as f32;
+    let least = short - give + also_wide(&brief) + right + extra + button_gap + purse::least(ui, &sizes);
+    let door = [door[0], door[1].min(edge - least)];
+    let x = x.max(door[1]);
     // Room for the three keys beside the whole purse.
     let space = edge - x - button_gap - wants - right - extra;
     // In a small window two keys at their full length would lie on the arch in
@@ -611,7 +628,14 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
     } else {
         (short, "Hands", &brief[..])
     };
-    let also = also_wide(face);
+    // Beside a doorway the keys first give up some of the room round their
+    // words, then the purse gets smaller.
+    let keys = face.len() + usize::from(row.right.is_some()) + usize::from(row.book.is_some());
+    let over = door[1] + book + extra + right + also_wide(face) + button_gap + wants - edge;
+    let slim = (over / keys.max(1) as f32).clamp(0.0, 8.0);
+    let also = also_wide(face) - slim * face.len() as f32;
+    let right = if row.right.is_some() { right - slim } else { 0.0 };
+    let book = if row.book.is_some() { book - slim } else { 0.0 };
     let end = (x + book + extra + right + also + button_gap + wants).clamp(end, edge);
     // The book stands before the other two, which stay where they were.
     let (left, room) = right_side(end, drawn - book - extra, x, book + extra + right + also, button_gap, wants);
@@ -634,8 +658,8 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
     let left = left + extra;
     let mut x = left;
     for (i, (name, face)) in row.also.iter().zip(face).enumerate() {
-        let rect = Rect::from_min_size(pos2(x, middle - tall / 2.0), vec2(wide(face), tall));
-        x += wide(face) + gap;
+        let rect = Rect::from_min_size(pos2(x, middle - tall / 2.0), vec2(wide(face) - slim, tall));
+        x += wide(face) - slim + gap;
         if action_button(ui, stage, rect, &Action::new(name, "", kit::pal::cyan()).quiet().shows(face), moves) {
             pressed = Some(Top::Also(i));
         }

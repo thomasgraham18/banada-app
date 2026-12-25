@@ -27,6 +27,8 @@ pub(super) enum Pressed {
     Reply(Reply),
     /// "Ask Mr. Walrus".
     Ask,
+    /// The key to Brick by Brick of somebody cleaned out.
+    Bricks,
     /// A tip of this many chips, from the button or from where a chip was let
     /// go.
     Tip(u32, Option<Spot>),
@@ -54,6 +56,23 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     ice::wall(ui.painter(), places);
     solo.scene.walrus(ui.painter(), places);
     ice::table(ui.painter(), places);
+    // The stack stands up the whole left side until a hand or a bet comes there.
+    solo.scene.roomy = {
+        let left = &solo.bets.on[0];
+        let empty = left.main == 0 && left.sides.iter().all(|&n| n == 0);
+        solo.show.as_ref().map_or(empty, |s| {
+            // A split row from another place can reach over there too.
+            let at: Vec<_> = (0..s.hands.len()).map(|h| s.at(h)).collect();
+            // (A bet put there for the next round counts while the last one is
+            // still being cleared away.)
+            let waits = betting && !solo.dealing() || s.stage >= At::Cleared;
+            s.hands.iter().all(|h| h.spot != 0) && (empty || !waits) && places.leaves_the_column(&at)
+        })
+    };
+    solo.scene.row = solo.show.as_ref().filter(|s| s.stage < At::Cleared).and_then(|s| {
+        let at: Vec<_> = (0..s.hands.len()).map(|h| s.at(h)).collect();
+        places.row_by_the_column(&at)
+    });
     full_table::felt_toys(ui, places, &mut solo.scene, false);
     solo.scene.box_look = solo.swap.look(&save.table, betting, time);
     solo.scene.shoe(ui.painter(), places);
@@ -69,18 +88,19 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     // their room.
     let show = solo.show.as_ref().filter(|_| !betting);
     let head = show.is_some_and(|s| s.side_head || s.stage >= At::Result && s.stage < At::Cleared) && !solo.numbered && !solo.scene.number_up() && !solo.owned_up;
-    let crowded = show.is_some_and(|s| s.hands_at(2).len() > usize::from(!places.small) || s.hands_at(MIDDLE).len() > 2);
-    // In a narrow window a hand at the right reaches the board on its own.
-    let (x, _, wide) = places.board(false);
-    let crowded = crowded || show.is_some_and(|s| {
-        (0..s.hands.len()).any(|h| {
+    let dealt: Vec<Rect> = show.map_or_else(Vec::new, |s| {
+        let dealt = (0..s.hands.len()).filter(|&h| !s.hands[h].cards.is_empty());
+        dealt.flat_map(|h| {
             let fan = places.hand_fan(s.at(h), s.hands[h].cards.len());
-            !s.hands[h].cards.is_empty() && fan.x0 + fan.all() + places.pick(14.0, 10.0) > x - wide / 2.0
-        })
+            let cards: Vec<_> = s.hands[h].cards.iter().map(|c| c.1).collect();
+            [fan.rect_all(), labels::badge_room(places, &fan, &cards)]
+        }).collect()
     });
-    if !head && !crowded {
-        ice::board(ui, places, false, 1.0);
+    if let Some(stands) = places.board_clear(&dealt).filter(|_| !head) {
+        ice::board_in(ui, places, stands, 1.0);
     }
+    let down = solo.bets.mains() > 0 || solo.dealing() || solo.practice;
+    solo.cleaned = ft::cleaned::look(ui.ctx(), betting, save.total(), MIN_BET, down);
     let says = solo.scene.poked().map_or_else(|| walrus_says(&frame, solo, aside), str::to_owned);
     // The penguin walks where he speaks.
     if !says.is_empty() && solo.scene.box_look.swap.is_none() {
@@ -119,6 +139,10 @@ fn walrus_says(frame: &Frame, solo: &Solo, aside: Option<&str>) -> String {
     }
     let table = &frame.save.table;
     let Some(show) = solo.show.as_ref().filter(|_| !solo.betting()) else {
+        if let Some(cleaned) = solo.cleaned {
+            let earns = !crate::games::bricks::base_rate(frame.save).is_zero();
+            return ft::cleaned::line(cleaned, walrus_would_help(frame.save), earns).to_owned();
+        }
         return if table.untouched() { "Evening. How much are you in for?".into() } else { "Mind the cold ones.".into() };
     };
     if show.stage >= At::Result {
@@ -129,7 +153,8 @@ fn walrus_says(frame: &Frame, solo: &Solo, aside: Option<&str>) -> String {
         return "Let me see...".into();
     }
     if table.current().is_some_and(|r| r.asks) {
-        return "An ace. Care to insure?".into();
+        // Asked for his view, he gives it.
+        return solo.asked.unwrap_or("An ace. Care to insure?").to_owned();
     }
     if let Some(asked) = solo.asked {
         return asked.to_owned();
@@ -265,15 +290,31 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
         hint(ui, places, FIRST_HAND);
     } else if gift.is_some() && bets.mains() == 0 {
         hint(ui, places, GIFT);
+    } else if bets.mains() > 0 {
+        // Short of a full bet on another hand: say what there is for it.
+        let left = purse.saturating_sub(bets.total());
+        if left < MAX_BET {
+            hint(ui, places, &match left {
+                0 => "Nothing left for another hand".to_owned(),
+                n => format!("{} left for your other hands", money.named(n)),
+            });
+        }
     }
 
     let faces = CHIPS.map(|v| (short(v), format!("{} chip", short(v))));
     let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1, near: rack::near(purse.saturating_sub(bets.total()).into(), CHIPS[i]) });
+    solo.scene.timed = solo.cleaned.is_some() && !crate::games::bricks::base_rate(save).is_zero();
     match rack::rack(ui, places, &mut solo.scene, &chips, bets.lit(), open) {
         Some(rack::Racked::Pick(i)) => pressed = Some(Press::Chip(i)),
         Some(rack::Racked::Again(_)) => pressed = Some(Press::Ring(bets.cursor)),
         Some(rack::Racked::Side(chip, side)) => pressed = Some(Press::Quick(bets.cursor, side, chip)),
         None => {}
+    }
+    if solo.cleaned.is_some() {
+        ft::cleaned::times(ui, places, &CHIPS, save.total(), crate::games::bricks::base_rate(save));
+        if open && ft::cleaned::key(ui, places) {
+            return Some(Pressed::Bricks);
+        }
     }
     // The arrows move the glow from hand to hand.
     let arrow = [(egui::Key::ArrowLeft, false), (egui::Key::ArrowRight, true)].into_iter().find(|a| open && rack::typed(ui, a.0));
@@ -549,7 +590,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     // Mr. Walrus's cards.
     let n = show.dealer.max(2);
     let fan = places.dealer_fan(n);
-    let lift = solo.peek_since.filter(|_| !show.open()).map_or(0.0, |since| crate::shell::games::full_table::lifted(time - since));
+    let lift = solo.peek_since.filter(|_| !show.open()).map_or(0.0, |(since, long)| crate::shell::games::full_table::lifted(time - since, long));
     let mut here = Vec::new();
     for (i, &card) in first.dealer.iter().enumerate().take(if swept { 0 } else { show.dealer }) {
         let face = show.face_up(i).then_some(card);
@@ -679,7 +720,8 @@ fn question(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Opt
     kit::guide::mark(ui, crate::shell::tour::CARDS, rack::with_letters(ui, places, no, false), kit::guide::Side::Above);
     rack::resting_keys(ui, places);
     let mut pressed = None;
-    if rack::answer_button(ui, places, no, "No thanks", "", ready, false) {
+    let spaced = rack::space_declines(ui, ready && ui.is_enabled());
+    if rack::answer_button(ui, places, no, "No thanks", "", ready, false) || spaced {
         pressed = Some(Reply::Decline);
     }
     if rack::answer_button(ui, places, offer, q.shows, &q.yes, ready && (even || can_insure), true) {
@@ -713,10 +755,9 @@ fn moves(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Option
     if ready {
         let pair = can.iter().zip(&rects).filter(|(c, _)| matches!(c.0, Turn::Hit | Turn::Stand)).map(|(_, r)| rack::with_letters(ui, places, *r, true));
         if let Some(both) = pair.reduce(Rect::union) {
-            if kinds.len() > 2 {
-                // Other keys stand right over them: no room for a frame there.
-                kit::guide::arrow(ui, crate::shell::tour::CARDS, both, kit::guide::Side::Left);
-            } else {
+            // With other keys right over them there is only room for an arrow
+            // beside Hit, which would read as advice: then none.
+            if kinds.len() <= 2 {
                 kit::guide::mark(ui, crate::shell::tour::CARDS, both, kit::guide::Side::Above);
             }
         }

@@ -95,14 +95,75 @@ fn it_burns_from_two_and_a_half_top_bets() {
     assert_eq!(Count::new(0, 499, &[499], TOP, 0.0, true).burns_at(), None);
 }
 
+/// The slow turn: only a round still open, never two close together, uneven,
+/// and about one round in fifteen to twenty, also for someone who always bets
+/// the same big amount. His hidden card is not even handed to it.
 #[test]
-fn only_your_own_cards_and_stakes_decide_the_slow_flip() {
-    let cards = |c: &[u8]| c.iter().map(|c| Card(*c)).collect::<Vec<_>>();
-    let (standing, bust) = (cards(&[9, 8]), cards(&[9, 8, 5]));
-    assert!(slow_flip(600, TOP, &[(&standing, false)]));
-    assert!(!slow_flip(599, TOP, &[(&standing, false)]));
-    assert!(!slow_flip(900, TOP, &[(&bust, false), (&standing, true)]));
-    assert!(slow_flip(900, TOP, &[(&bust, false), (&standing, false)]));
+fn the_slow_turn_is_rare_and_only_for_an_open_round() {
+    let mut roll = 0x2545_F491_4F6C_DD1Du64;
+    let mut random = move || {
+        roll ^= roll << 13;
+        roll ^= roll >> 7;
+        roll ^= roll << 17;
+        roll
+    };
+    let card = |r: u64| Card((r % 52) as u8);
+    // (name, hands, flat: false for a bet that wanders)
+    for (name, places, flat) in [("max, one hand", 1, true), ("max, three hands", 3, true), ("wandering", 1, false)] {
+        let mut reveal = Reveal::default();
+        let (mut shown, rounds, mut last) = (0u64, 40_000u64, 0u64);
+        let mut gaps = std::collections::BTreeSet::new();
+        for n in 0..rounds {
+            let up = card(random() >> 11);
+            let bet = if flat { 200 } else { 5 + (random() >> 9) % 196 };
+            let mut hands: Vec<(Vec<Card>, u64)> = (0..places).map(|_| (vec![card(random() >> 11), card(random() >> 11)], bet)).collect();
+            for (cards, stake) in &mut hands {
+                let (t, soft) = rules::total(cards);
+                if !soft && (t == 10 || t == 11) {
+                    *stake *= 2;
+                    cards.push(card(random() >> 11));
+                    continue;
+                }
+                loop {
+                    let (t, soft) = rules::total(cards);
+                    let low = up.value() <= 6 && up.rank() != 1;
+                    if (soft && t >= 18) || (!soft && (t >= 17 || t >= 12 && low)) {
+                        break;
+                    }
+                    cards.push(card(random() >> 11));
+                }
+            }
+            let mine: Vec<Mine> = hands.iter().map(|(c, s)| (c.as_slice(), *s, false)).collect();
+            if reveal.slow(n, up, &mine, random()) {
+                assert!(hands.iter().any(|(c, _)| rules::total(c).0 <= 21), "nothing stands");
+                if shown > 0 {
+                    assert!(n - last >= 9, "{name}: {} apart", n - last);
+                    gaps.insert(n - last);
+                }
+                (shown, last) = (shown + 1, n);
+            }
+        }
+        let every = rounds as f64 / shown as f64;
+        println!("{name}: one in {every:.1}");
+        assert!((14.0..22.0).contains(&every) && gaps.len() > 10, "{name}: one in {every:.1}, {} gaps", gaps.len());
+    }
+    // A twenty against his six is as good as won: no drama.
+    let twenty = [Card(9), Card(22)];
+    let mut reveal = Reveal::default();
+    assert!((0..300).all(|n| !reveal.slow(n, Card(5), &[(&twenty, 200, false)], n * 3)));
+}
+
+/// The look under his card comes about every other time it could, with its own
+/// timing each time.
+#[test]
+fn his_look_keeps_no_count() {
+    use super::super::habit;
+    let rolls: Vec<u64> = (0..4000u64).map(|i| i.wrapping_mul(0x9E37_79B9_7F4A_7C15)).map(|r| r ^ (r >> 31)).collect();
+    let looks = rolls.iter().filter(|&&r| habit(r).is_some()).count();
+    assert!((1850..2150).contains(&looks), "{looks}");
+    for (after, long) in rolls.iter().filter_map(|&r| habit(r)) {
+        assert!((0.0..0.7).contains(&after) && (0.95..1.4).contains(&long), "{after} {long}");
+    }
 }
 
 /// Poker's chips leave the pot and come to your stack one note at a time, and

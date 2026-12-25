@@ -115,7 +115,11 @@ pub(in crate::shell::games) fn watch_space(ui: &egui::Ui) {
 /// Space as Stand's second key. `ready`: the cards have landed and Stand can
 /// be pressed.
 fn space_stands(ui: &egui::Ui, ready: bool) -> bool {
-    let id = Id::unique("full-table-stand");
+    space_settled(ui, Id::unique("full-table-stand"), ready)
+}
+
+/// Space, once what it presses (`id`) has been ready for a moment.
+fn space_settled(ui: &egui::Ui, id: Id, ready: bool) -> bool {
     let (now, frame) = (ui.input(|i| i.time), ui.ctx().cumulative_frame_nr());
     // (since, the last frame it was ready)
     let seen = ui.data(|d| d.get_temp::<(f64, u64)>(id)).filter(|s| frame <= s.1 + 1);
@@ -127,6 +131,13 @@ fn space_stands(ui: &egui::Ui, ready: bool) -> bool {
     ui.data_mut(|d| d.insert_temp(id, (since, frame)));
     let fresh = ui.data(|d| d.get_temp::<Spaced>(Id::unique("full-table-space"))).is_some_and(|s| s.fresh);
     fresh && now - since >= STAND_SETTLES && typed(ui, Letter::Space)
+}
+
+/// Space as No thanks' second key, with Stand's guard: a burst of presses
+/// that dealt the hand never answers the question.
+pub(in crate::shell::games) fn space_declines(ui: &egui::Ui, ready: bool) -> bool {
+    // Its own clock: the resting Stand under the question keeps Stand's.
+    space_settled(ui, Id::unique("full-table-declines"), ready)
 }
 
 /// Was Space just typed, for the table? Taken if so.
@@ -203,7 +214,7 @@ pub(in crate::shell::games) fn with_letters(ui: &egui::Ui, places: &Places, rect
 }
 
 /// A key's letter in its little box, its middle at `c`.
-fn kbd(painter: &egui::Painter, places: &Places, c: Pos2, words: &str, color: Color32, fill: Color32) {
+pub(super) fn kbd(painter: &egui::Painter, places: &Places, c: Pos2, words: &str, color: Color32, fill: Color32) {
     let size = places.label(places.pick(10.0, 8.5));
     let galley = painter.layout_no_wrap(words.to_uppercase(), kit::mono_bold(size), color);
     let area = Rect::from_center_size(c, kbd_size(painter, places, words));
@@ -229,6 +240,9 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
         // Only the chip itself is it, not its square's corners.
         let near = |p: Option<Pos2>| p.is_none_or(|p| p.distance(centre) <= d / 2.0 + 1.0);
         let over = enabled && response.hovered() && near(response.hover_pos());
+        if over {
+            ui.ctx().set_cursor_icon(if shut { CursorIcon::NotAllowed } else { CursorIcon::Grab });
+        }
         let shows = over || response.has_focus();
         let peek = scene.motion.glide(motion::key("peek", i), pos2(if shows { 1.0 } else { 0.0 }, 0.0), 0.18, draw::EASE).x;
         let down = over && response.is_pointer_button_down_on();
@@ -258,7 +272,7 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
             let mut painter = ui.painter().clone();
             painter.multiply_opacity(alpha);
             let c = centre + vec2(places.len(shaken), 0.0);
-            lock::Shut { set: scene.look.chips, chip: i, words: chip.label, c, d, near: chip.near, free, peek }.paint(&painter);
+            lock::Shut { set: scene.look.chips, chip: i, words: chip.label, c, d, near: chip.near, free, peek, timed: scene.timed }.paint(&painter);
         } else {
             shapes.extend(chips::face(ui.painter(), scene.look.chips, centre, d, i, chip.label));
         }
@@ -294,7 +308,7 @@ pub(in crate::shell::games) fn rack(ui: &mut egui::Ui, places: &Places, scene: &
 /// and, when greyed, why under its name.
 fn quiet_key(ui: &mut egui::Ui, places: &Places, rect: Rect, face: &str, why: &str, name: &str, enabled: bool) -> bool {
     let area = places.area(rect);
-    let response = press(ui, id(("out", name)), area, name, enabled);
+    let response = kit::cursor::over_key(press(ui, id(("out", name)), area, name, enabled), enabled);
     let round = places.len(places.pick(13.0, 11.0));
     let dead = Some(rgb(0x333b63));
     let key = keys::Key { rect: area, round, depth: places.len(5.0), edge: places.len(2.0).max(1.0), color: rgb(0x8b97c6), lit: keys::Lit::None, enabled, dead, fill: cap() };
@@ -413,7 +427,9 @@ pub(in crate::shell::games) fn coral_at(ui: &mut egui::Ui, places: &Places, rect
 /// doesn't glow.
 pub(in crate::shell::games) fn go(ui: &mut egui::Ui, places: &Places, words: &str, under: &str, quiet: bool, enabled: bool) -> bool {
     let pressed = enabled && (typed(ui, Letter::Space) || words == "Repeat" && typed(ui, letter::REPEAT));
-    filled(ui, places, places.coral(), words, under, "Space", quiet, enabled) || pressed
+    // Repeat shows its own letter (Space presses it too).
+    let letter = if words == "Repeat" { "R" } else { "Space" };
+    filled(ui, places, places.coral(), words, under, letter, quiet, enabled) || pressed
 }
 
 /// The lesson's "Next": the coral button in a place of its own, with no letter.
@@ -427,7 +443,7 @@ pub(in crate::shell::games) fn next(ui: &mut egui::Ui, places: &Places, rect: Re
 #[allow(clippy::too_many_arguments)]
 fn filled(ui: &mut egui::Ui, places: &Places, rect: Rect, words: &str, under: &str, letter: &str, quiet: bool, enabled: bool) -> bool {
     let area = places.area(rect);
-    let response = press(ui, id("coral"), area, words, enabled);
+    let response = kit::cursor::over_key(press(ui, id("coral"), area, words, enabled), enabled);
     let p = if enabled { kit::feel::press(ui, &response).clamp(-0.3, 1.0) } else { 0.0 };
     let depth = places.len(6.0);
     let shown = area.translate(vec2(0.0, depth * p));

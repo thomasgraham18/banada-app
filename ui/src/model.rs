@@ -13,7 +13,8 @@
 //! border (`line`, `border` on the part), and each material's flat colour
 //! steps (`ramp`) and job (`slot`). The buddy's own two colours are put in
 //! here, so one file does for every friend. Newer models are drawn with more
-//! than flat steps: `drawn.rs`.
+//! than flat steps: `drawn.rs`. Mr. Walrus has pictures of his own, no dark
+//! line and no border: `real.rs`.
 
 use crate::aura::Edge;
 use std::{
@@ -33,6 +34,7 @@ pub(crate) use touch::Touch;
 use crate::{
     drawn::{self, Drawn, Own, Spot},
     look::{self, LookAt},
+    real::{self, Real},
 };
 
 /// A colour, 0 to 255.
@@ -443,6 +445,7 @@ struct Material {
     /// From where on the light scale (0 dark, 1 light) each colour counts.
     ramp: Vec<(f32, Rgb)>,
     drawn: Option<Drawn>,
+    real: Option<Real>,
 }
 
 /// How wet or polished a material is, by its name: a lit scene puts a glint
@@ -463,6 +466,8 @@ struct Mesh {
     normals: Vec<V3>,
     /// Each point's tint and shade. Empty: none has any.
     own: Vec<Own>,
+    /// Where each point is on the model's pictures (`real.rs`), up being up. Empty: nowhere.
+    sheet: Vec<[f32; 2]>,
     faces: Vec<[u32; 3]>,
     /// For a part that bends: which joints (of its node's `skin`) pull each
     /// point, and how much. Empty: the whole part goes with its node.
@@ -494,7 +499,8 @@ struct Node {
     parent: Option<usize>,
     rest: Place,
     meshes: Vec<Mesh>,
-    /// Its dark line's width; 0 for none.
+    /// Its dark line's width; 0 for none. Below 0: it is a hair this thin, and
+    /// is never drawn thinner than can be seen.
     line: f32,
     border: bool,
     /// The place it is worn, if it is an accessory of the model's own.
@@ -543,6 +549,10 @@ pub(crate) struct Baked {
     /// A node, and the way back from its rest.
     pub slots: Vec<(usize, Mat)>,
     pub coats: Vec<Coat>,
+    /// Has any of it a dark line; does any count for the border; has any pictures?
+    pub lined: bool,
+    pub bordered: bool,
+    pub pictured: bool,
 }
 
 /// One after the other as `gpu.rs` tells the card: numbers with a point, then four bytes.
@@ -557,6 +567,7 @@ pub(crate) struct Corner {
     pub line: f32,
     pub border: f32,
     pub own: Own,
+    pub sheet: [f32; 2],
 }
 
 /// Parts that always have the same colours.
@@ -633,7 +644,7 @@ impl Model {
                     _ => Slot::Own,
                 };
                 let drawn = Drawn::read(word("drawn"), colour(word("weave")));
-                Material { name: m.name().unwrap_or_default().to_owned(), slot, ramp, drawn }
+                Material { name: m.name().unwrap_or_default().to_owned(), slot, ramp, drawn, real: Real::read(word("real")) }
             })
             .collect();
         let mut turn = -0.2;
@@ -688,7 +699,9 @@ impl Model {
                 }
                 let own: Vec<Own> = reader.read_colors(0).map(|c| c.into_rgba_u8().collect()).unwrap_or_default();
                 (own.is_empty() || own.len() == points.len()).then_some(())?;
-                meshes.push(Mesh { own, pulls, material: p.material().index()?, points, normals, faces: faces.as_chunks::<3>().0.to_vec() });
+                let sheet: Vec<[f32; 2]> = reader.read_tex_coords(0).map(|c| c.into_f32().collect()).unwrap_or_default();
+                (sheet.is_empty() || sheet.len() == points.len()).then_some(())?;
+                meshes.push(Mesh { own, sheet, pulls, material: p.material().index()?, points, normals, faces: faces.as_chunks::<3>().0.to_vec() });
             }
             let own = nodes.len();
             spots.insert(node.index(), own);
@@ -1001,6 +1014,9 @@ impl Model {
             let mut out = Baked::default();
             for (i, node) in self.nodes.iter().enumerate() {
                 for mesh in &node.meshes {
+                    out.lined |= node.line > 0.0;
+                    out.bordered |= node.border;
+                    out.pictured |= self.materials[mesh.material].real.is_some();
                     let kind = look::kind(&node.name, &self.materials[mesh.material].name, node.base.as_deref() == Some("neck"));
                     let coat = Coat { material: mesh.material, base: node.base.clone(), trim: node.base.is_some() && ["stripe", "fringe"].iter().any(|n| node.name.starts_with(n)), kind };
                     let coat = out.coats.iter().position(|c| *c == coat).unwrap_or_else(|| {
@@ -1022,7 +1038,7 @@ impl Model {
                                 (std::array::from_fn(one), if weights[0] >= 0.999 { [1.0, 0.0, 0.0, 0.0] } else { *weights })
                             }
                         };
-                        out.corners.push(Corner { at: *at, facing: *facing, joints, weights, coat, line: node.line, border: if node.border { 1.0 } else { 0.0 }, own: mesh.own.get(n).copied().unwrap_or(drawn::PLAIN) });
+                        out.corners.push(Corner { at: *at, facing: *facing, joints, weights, coat, line: node.line, border: if node.border { 1.0 } else { 0.0 }, own: mesh.own.get(n).copied().unwrap_or(drawn::PLAIN), sheet: mesh.sheet.get(n).copied().unwrap_or_default() });
                     }
                     out.faces.extend(mesh.faces.iter().flatten().map(|v| v + first));
                 }
@@ -1051,7 +1067,10 @@ impl Model {
             out.extend((0..STEPS).map(|i| ramp.get(i).map_or([0.0, 0.0, 0.0, 9.0], |(from, c)| [f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0, f32::from(c[2]) / 255.0, from.max(0.0)])));
             let mut rows = match stance.look {
                 Some(look) => look.rows(coat.kind),
-                None => Drawn::rows(self.materials[coat.material].drawn.as_ref(), self.ink),
+                None => match &self.materials[coat.material].real {
+                    Some(real) => real.rows(),
+                    None => Drawn::rows(self.materials[coat.material].drawn.as_ref(), self.ink),
+                },
             };
             rows[3][2] = shine(&self.materials[coat.material].name);
             out.extend(rows);
@@ -1149,6 +1168,15 @@ impl Model {
                 let (drawn, sharp) = (self.materials[mesh.material].drawn.as_ref(), k / fine);
                 // None stays on an eye.
                 let wet = shine(&self.materials[mesh.material].name) > 0.0;
+                if let (Some(real), Some(sheets), None, false) = (&self.materials[mesh.material].real, real::sheets(), stance.look, mesh.sheet.is_empty()) {
+                    let snow = if wet { 0.0 } else { stance.snow };
+                    let fat = if node.line < 0.0 { (THINNEST * 0.85 * fine + node.line * to.fat * k).max(0.0) } else { 0.0 };
+                    for (p, [x, y, z]) in points.iter_mut().zip(&facings) {
+                        *p = [p[0] + x * fat, p[1] - y * fat, p[2] + z * fat];
+                    }
+                    self.pictured(canvas, real, sheets, mesh, (&points, &facings), node.border, snow);
+                    continue;
+                }
                 for &[a, b, c] in &mesh.faces {
                     let (a, b, c) = (a as usize, b as usize, c as usize);
                     canvas.fill([points[a], points[b], points[c]], true, node.border, |[u, v, w]| {
@@ -1192,6 +1220,39 @@ impl Model {
             }
         }
     }
+}
+
+impl Model {
+    /// One part with pictures of its own (`real.rs`); `points` and `facings` as seen.
+    #[allow(clippy::too_many_arguments)]
+    fn pictured(&self, canvas: &mut Canvas, real: &Real, sheets: &real::Sheets, mesh: &Mesh, (points, facings): (&[V3], &[V3]), border: bool, snow: f32) {
+        for &[a, b, c] in &mesh.faces {
+            let [a, b, c] = [a as usize, b as usize, c as usize];
+            let (pa, pb, pc) = (points[a], points[b], points[c]);
+            let (ta, tb, tc) = (mesh.sheet[a], mesh.sheet[b], mesh.sheet[c]);
+            // Two of its sides, on the picture with up being up, and on the sheet.
+            let side = |to: V3| [to[0] - pa[0], pa[1] - to[1], to[2] - pa[2]];
+            let sides = [side(pb), side(pc)];
+            let on = [[tb[0] - ta[0], tb[1] - ta[1]], [tc[0] - ta[0], tc[1] - ta[1]]];
+            let twice = |p: [f32; 2], q: [f32; 2]| (p[0] * q[1] - p[1] * q[0]).abs();
+            let area = twice([sides[0][0], sides[0][1]], [sides[1][0], sides[1][1]]);
+            let level = sheets.level((twice(on[0], on[1]) / area.max(1e-6)).sqrt());
+            canvas.fill([pa, pb, pc], true, border, |[u, v, w]| {
+                let shape = unit(std::array::from_fn(|i| facings[a][i] * u + facings[b][i] * v + facings[c][i] * w));
+                let own = sheets.at(level, std::array::from_fn(|i| ta[i] * u + tb[i] * v + tc[i] * w));
+                let facing = real::tilted(shape, sides, on, own.tilt);
+                let at = std::array::from_fn(|i| mesh.points[a][i] * u + mesh.points[b][i] * v + mesh.points[c][i] * w);
+                let snow = if snow > 0.0 { snow_on(shape, at, snow) } else { 0.0 };
+                real.fill(&real::Spot { shape, facing, snow, own }, LIGHT)
+            });
+        }
+    }
+}
+
+/// How much of the snow that settles lies here: `snowy`, with a soft edge.
+fn snow_on(facing: V3, at: V3, amount: f32) -> f32 {
+    let over = facing[1] + 0.09 * (at[0] * 2.3 + at[2]).sin() * (at[2] * 1.9 - at[1]).sin() - (1.0 - 0.45 * amount);
+    eased(over / 0.06 + 0.5)
 }
 
 /// Where the model's units go in the fine picture.
@@ -1408,7 +1469,8 @@ mod tests {
                 for spot in ["root", "body", "head", "at_head", "at_eyes", "at_neck"] {
                     assert!(m.has(spot), "{name} {age} {spot}");
                 }
-                assert!(m.triangles() <= 10_000);
+                // Mr. Walrus is the best looking of all, and has the finest shape.
+                assert!(m.triangles() <= if *name == "walrus" { 46_000 } else { 10_000 }, "{name} {age}");
                 for clip in ["idle", "sleep", "wake", "walk", "wave", "happy", "shiver", "special"] {
                     assert!(moves.length(clip).is_some_and(|l| l > 0.2), "{name} {age} {clip}");
                 }

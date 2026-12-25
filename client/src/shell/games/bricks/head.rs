@@ -74,6 +74,8 @@ fn purse(ui: &mut egui::Ui, lay: &Layout, view: &View, right: f32, limit: f32) -
         Arr::Tall => 11,
     };
     let long = rolled.text.len() > most;
+    // Room for the longest it is written, so that a click moves nothing.
+    let keep = ui.painter().layout_no_wrap(kit::roll::widest(shown), font.clone(), Color32::WHITE).size().x.min(room);
     let number = if long {
         let words = if lay.arr == Arr::Tall { shown.words() } else { shown.words_steady() };
         let galley = kit::fit::line(ui.painter(), room, LEAST_TEXT, font, 0.0, kit::pal::warm_white(), &words);
@@ -99,6 +101,6 @@ fn purse(ui: &mut egui::Ui, lay: &Layout, view: &View, right: f32, limit: f32) -
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
     let hint = kit::roll::hint(ui.ctx());
     tips::show(response, title, format!("{} shells\n{hint}", rolled.text), Vec::new());
-    all.left()
+    all.left().min(end.x - keep - fit.len(9.0) - shell.x)
 }
 

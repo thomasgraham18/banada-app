@@ -125,29 +125,6 @@ fn place_your_bet_waits_for_the_old_cards_to_be_swept_away() {
 }
 
 #[test]
-fn a_clock_with_the_result_time_on_top_waits_for_the_bets() {
-    let mut other = Rig::new("over");
-    for _ in 0..50 {
-        if other.table.service.answer().is_some() {
-            break;
-        }
-        other.frames(1);
-    }
-    let mut over = other.table.service.answer().expect("the site answered").clone();
-    over.left_ms = 24_000;
-    let mut rig = Rig::new("over");
-    let site = std::sync::Arc::new(std::sync::Mutex::new(over));
-    rig.table.service = Service::fake(held_site(site));
-    let said = rig.frames(70);
-    let clock = |table: &FriendsTable| table.service.answer().and_then(|a| table.clock(a)).map(|c| c.2);
-    assert!(said.contains("YOU WIN 90"), "{said}");
-    assert_eq!(clock(&rig.table), None, "no clock standing still under the result");
-    let said = rig.frames(100);
-    assert!(said.contains("PLACE YOUR BET"), "{said}");
-    assert_eq!(clock(&rig.table), Some(15));
-}
-
-#[test]
 fn a_result_stands_for_its_moment_and_then_the_bets_show() {
     let mut rig = Rig::new("over");
     let said = rig.frames(70);
@@ -248,6 +225,36 @@ fn friends_cards_keep_clear_of_your_split_hands() {
             }
         }
     }
+}
+
+/// Of all four friends, their names with a badge and at their longest.
+#[test]
+fn no_buddy_or_name_lies_on_a_bet_ring() {
+    let mut wrong = Vec::new();
+    for w in (960..=3440).step_by(40) {
+        for h in (660..=1920).step_by(40) {
+            let p = Places::friends(Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32 - 36.0)));
+            let rings = [0, 1, 2, 3].map(|i| Rect::from_center_size(p.seat(i).chip, p.friend_ring() * 2.0));
+            for slot in 0..4 {
+                let (foot, size) = (p.seat(slot).buddy, p.pick(96.0, 62.0));
+                let buddy = Rect::from_min_max(foot - vec2(size * 0.36, size * 0.76), foot + vec2(size * 0.36, 0.0));
+                let (top, high) = (foot.y + p.pick(8.0, 4.0), p.pick(18.2, 15.6));
+                let (left, right) = p.name_reach(Some(slot), top + high / 2.0, high);
+                let half = (right - left).min(110.0) / 2.0;
+                if half < 32.0 {
+                    wrong.push(format!("{w}x{h}: name {slot} has only {}", half * 2.0));
+                }
+                let x = foot.x.clamp(left + half, right - half);
+                let name = Rect::from_min_max(pos2(x - half, top), pos2(x + half, top + high));
+                for (what, area) in [("buddy", buddy), ("name", name)] {
+                    if rings.iter().any(|r| r.intersects(area)) {
+                        wrong.push(format!("{w}x{h}: {what} {slot} {area:?} on {rings:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} sizes:\n{}", wrong.len(), wrong.iter().step_by(wrong.len().div_ceil(14)).cloned().collect::<Vec<_>>().join("\n"));
 }
 
 #[test]
@@ -648,6 +655,8 @@ fn a_win_counts_to_the_sites_gain_whatever_comes_between() {
         let dealt = deal(&mut roll);
         let site = Arc::new(Mutex::new(dealt.played.clone()));
         let mut rig = Rig::new("seated");
+        // (Every round turned slowly, so that all of these are tried on one.)
+        rig.table.big.reveal.sure = true;
         rig.table.service = Service::fake(held_site(site.clone()));
         rig.igloo.update(|s| {
             (s.shells, s.held, s.counted.table) = (1000u32.into(), Some(Held { round: 99, shells: dealt.staked, unit: 1u32.into(), halves: 0 }), 0);

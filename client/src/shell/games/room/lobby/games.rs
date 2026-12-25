@@ -12,7 +12,7 @@ use banada_ui::{
 
 use banada_core::{gamenight_result::NightGame, rooms::GameKind};
 use banada_ui::{self as kit, fit::Fit, text, text_strong};
-use eframe::egui::{self, emath::Rot2, vec2, Align, Color32, CursorIcon, Painter, Rect, Response, Sense, Shape, Stroke};
+use eframe::egui::{self, emath::Rot2, vec2, Align, Color32, CursorIcon, Painter, Rect, Response, Sense, Shape};
 
 use super::super::{kind_of, kinds, look_of};
 use crate::shell::{
@@ -281,7 +281,6 @@ pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, how: &Shelf, tiles:
         if over || on {
             lit(&painter, cell, fit.len(5.0), one.color);
         }
-        painter.hline(cell.x_range(), fit.pos(0.0, top + how.row - 2.0).y, Stroke::new(fit.len(1.0).max(1.0), kit::look().line));
 
         // Since when it has been pointed at.
         let now = ui.input(|i| i.time);

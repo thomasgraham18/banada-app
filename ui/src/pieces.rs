@@ -10,7 +10,7 @@ use crate::tip::Tip as _;
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, emath::GuiRounding as _, pos2, text::LayoutJob, vec2, Align, Align2, Color32, CursorIcon, FontId, Galley, Id, Layout, Margin, Painter, Pos2, Rect, Response,
+    self, emath::GuiRounding as _, pos2, text::LayoutJob, vec2, Align, Align2, Color32, FontId, Galley, Id, Layout, Margin, Painter, Pos2, Rect, Response,
     Role, ScrollArea, Sense, Shape as Paint, Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 
@@ -456,11 +456,7 @@ pub fn shine(painter: &Painter, size: Size, rect: Rect, radius: f32, color: Colo
 }
 
 fn pointer(response: Response, enabled: bool) -> Response {
-    if enabled {
-        response.on_hover_cursor(CursorIcon::PointingHand)
-    } else {
-        response
-    }
+    crate::cursor::over_key(response, enabled)
 }
 
 /// An outline button.

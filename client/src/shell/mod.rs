@@ -1471,6 +1471,7 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
         self.screen.look(ctx.input(|i| i.focused));
+        kit::cursor::use_mitten(!self.settings.get().skip_mitten);
         kit::smooth::set(self.settings.get().graphics);
         kit::smooth::set_animations(self.buddy.moves());
         if kit::roll::take_switch(ui.ctx()) {
