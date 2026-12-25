@@ -302,18 +302,23 @@ impl Quiz {
         let glide = if moves { 0.18 } else { 0.0 };
         let at = ui.ctx().animate_value_with_time(ui.scope_id().with("sun"), self.hour as f32, glide);
         let night = ui.ctx().animate_value_with_time(ui.scope_id().with("stars"), if self.hour >= 4 { 1.0 } else { 0.0 }, glide);
+        // The names under the ground, and what to do, stand on one line.
+        let mut row = 0.0;
         for (i, name) in HOURS.into_iter().enumerate() {
             let stop = quiz_art::sky_stop(i as f32);
             let place = |p: Pos2| sky.min + p.to_vec2() * k;
             ui.painter().circle_filled(place(stop), 3.0, kit::pal::muted());
-            hour_name(ui, place(stop), k, i, name);
+            let named = hour_name(ui, place(stop), k, i, name);
+            if i == 0 {
+                row = named.center().y;
+            }
         }
         quiz_art::paint_sky(ui.painter(), sky, at, night);
 
         let width = 460.0;
         let left = room.center().x - width / 2.0;
         let y = sky.bottom() + 8.0;
-        mono_at(ui, pos2(room.center().x, y + 4.0), "Drag the sun across the sky", 11.0, kit::pal::muted(), 0.2);
+        mono_at(ui, pos2(room.center().x, row), "Drag the sun", 11.0, kit::pal::muted(), 0.2);
         self.hour = slider(ui, pos2(left, y + 10.0), width, "When do you feel most like yourself", self.hour, 6, moves);
     }
 
@@ -384,11 +389,12 @@ impl Quiz {
 }
 
 /// An hour's name outside the arc, clear of it and of the sun that stops at
-/// `stop`; the first and the last under the ground.
-fn hour_name(ui: &egui::Ui, stop: Pos2, k: f32, i: usize, name: &str) {
+/// `stop`; the first and the last under the ground. Returns where it stands.
+fn hour_name(ui: &egui::Ui, stop: Pos2, k: f32, i: usize, name: &str) -> Rect {
     let words = ui.painter().layout_job(kit::spaced_job(&name.to_uppercase(), mono(11.0), kit::pal::muted(), 0.18));
     let at = hour_at(stop, k, i, words.size());
     ui.painter().galley(at.min, words, kit::pal::muted());
+    at
 }
 
 fn hour_at(stop: Pos2, k: f32, i: usize, size: Vec2) -> Rect {
