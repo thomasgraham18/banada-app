@@ -37,9 +37,9 @@ pub struct Loose {
     bounced: bool,
     /// You have hit it up: the count of hits is its own.
     pub counted: bool,
-    /// Burst out of a pile or thrown: nothing pulls it, it lies where it
-    /// falls.
-    stays: bool,
+    /// Flipped off a pile: where it comes back to. Nothing pulls any other
+    /// chip, which lies where it falls.
+    back: Option<Pos2>,
     /// Its share of gravity: less once you have hit it up again.
     float: f32,
 }
@@ -789,10 +789,11 @@ impl Heap {
                         colour,
                         h.from,
                         height,
-                        vec2((a - 0.5) * 2.6, b - 0.5) * d * force,
+                        vec2((a - 0.5) * 0.6, (b - 0.5) * 0.3) * d,
                         rise,
                         turns,
                     );
+                    self.air.last_mut().expect("just flipped").back = Some(h.from);
                 } else {
                     let rise =
                         (2.0 * GRAVITY * d * d * (0.25 + 0.65 * b) * (0.6 + k as f32 / n as f32))
@@ -806,7 +807,6 @@ impl Heap {
                     let hop = if down > d * BOUNCES { down * 0.24 } else { 0.0 };
                     let speed = (to - h.from) / ((rise + down + hop) / g);
                     self.fly(colour, h.from, height, speed, rise, if b > 0.7 { 1.0 } else { 0.0 });
-                    self.air.last_mut().expect("just thrown").stays = true;
                 }
             }
             return true;
@@ -820,7 +820,6 @@ impl Heap {
             let cap = (d * 22.0 / fast.length()).min(1.0);
             let at = self.walls.inside(h.at, d, d * 0.3);
             self.fly(h.chips[0], at, d * 0.3, fast * cap * 0.45, d * 8.5, 1.0);
-            self.air.last_mut().expect("just thrown").stays = true;
             return false;
         }
         self.land(h.chips, h.at);
@@ -908,7 +907,7 @@ impl Heap {
             turn_to: turns * 360.0,
             bounced: false,
             counted: false,
-            stays: false,
+            back: None,
             float: 1.0,
         });
     }
@@ -964,7 +963,7 @@ impl Heap {
         c.speed = vec2(way * wide / long, (a - 0.5) * d * 0.6 / long);
         (c.float, c.bounced) = (float, false);
         c.turn_to = ((c.turn + 200.0) / 360.0).ceil() * 360.0;
-        c.counted = true;
+        (c.counted, c.back) = (true, None);
         self.streak += 1;
         true
     }
@@ -981,15 +980,19 @@ impl Heap {
             c.turn += (c.turn_to - c.turn) * (dt / left.max(dt)).min(1.0);
             c.rise -= g * dt;
             c.h += c.rise * dt - g * dt * dt / 2.0;
-            // A little magnet: coming down near a pile, it is drawn onto it.
+            // What it comes down on: its own pile if it was flipped off one,
+            // else whatever lies right under it.
             let near = self
                 .piles
                 .iter()
                 .map(|p| (p.at, p.chips.len() as f32 * lift))
-                .find(|(at, _)| at.distance(c.at) < d * 1.2);
-            if let Some((at, _)) = near.filter(|_| c.rise < 0.0 && c.float >= 1.0 && !c.stays) {
-                c.speed += (at - c.at) * 60.0 * dt;
-                c.speed *= 1.0 - 6.0 * dt;
+                .filter(|(at, _)| at.distance(c.back.unwrap_or(c.at)) <= d * 0.5)
+                .min_by(|a, b| a.0.distance_sq(c.at).total_cmp(&b.0.distance_sq(c.at)));
+            // A flipped chip is drawn home on its way down, however the edge
+            // turned it while it was high.
+            if let Some(home) = c.back.filter(|_| c.rise < 0.0) {
+                c.speed *= 1.0 - (8.0 * dt).min(1.0);
+                c.at += (home - c.at) * (10.0 * dt).min(1.0);
             }
             let next = c.at + c.speed * dt;
             let held_in = self.walls.inside(next, d, c.h.max(0.0));
@@ -1007,6 +1010,9 @@ impl Heap {
             let floor = near
                 .filter(|(at, _)| at.distance(c.at) <= d * 0.5)
                 .map_or(0.0, |(_, h)| h);
+            if c.rise < 0.0 && c.h <= floor {
+                c.at = c.back.unwrap_or(c.at);
+            }
             if c.rise < 0.0 && c.h <= floor {
                 let hit = -c.rise;
                 hard = Some(hard.unwrap_or(0.0).max((hit / (d * 9.0)).min(1.0)));
@@ -1135,6 +1141,38 @@ mod tests {
         h.drag(to + vec2(h.d * 0.2, 0.0), 22.0);
         h.release(23.0);
         assert!(h.piles.len() < piles && h.chips() == chips, "{:?}", h.piles);
+    }
+
+    #[test]
+    fn a_flipped_chip_comes_back_to_its_own_pile_whichever_it_was() {
+        // Piles close by each other, and close under the edge.
+        let mut walls = heap().walls.clone();
+        walls.edge = vec![pos2(0.0, 0.0), pos2(400.0, 0.0), pos2(400.0, 600.0), pos2(0.0, 600.0)];
+        let mut h = Heap::default();
+        h.lay(&[(0, 40), (1, 40), (2, 40), (3, 40)], walls, 60.0);
+        let neat: Vec<Pile> = h.piles.clone();
+        for round in 0..3 {
+            for i in 0..neat.len() {
+                let at = neat[i].at;
+                let n = h.piles.iter().position(|p| p.at == at).expect("still there");
+                let top = h.drawn(n, h.piles[n].chips.len() - 1) - vec2(0.0, h.d * 0.2);
+                if h.pick(top).is_none_or(|p| h.piles[p.0].at != at) {
+                    continue;
+                }
+                let t = (round * 100 + i * 10) as f64;
+                assert!(h.grab(top, t));
+                h.release(t + 0.1);
+                for _ in 0..600 {
+                    h.step(1.0 / 60.0);
+                }
+                assert!(h.air.is_empty());
+                assert_eq!(h.piles.len(), neat.len(), "pile {i}: {:?}", h.piles);
+                for was in &neat {
+                    let now = h.piles.iter().find(|p| p.at.distance(was.at) < 0.5);
+                    assert_eq!(now.map(|p| p.chips.len()), Some(was.chips.len()), "pile {i}");
+                }
+            }
+        }
     }
 
     #[test]
