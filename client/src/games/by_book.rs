@@ -192,7 +192,7 @@ mod tests {
 
     /// The friends' table at the end of round 7, with this many chips held.
     fn friends(s: &mut IglooSave, chips: u32) {
-        let held = Held { round: 7, shells: chips, unit: Shells::from(1u32) };
+        let held = Held { round: 7, shells: chips, unit: Shells::from(1u32), halves: 0 };
         let mut hand = Hand { cards: vec![], doubled: false, done: true, outcome: None };
         hand.cards = [8u8, 22].map(banada_core::blackjack::Card).to_vec();
         hand.outcome = Some(banada_core::blackjack::Outcome::Win);
@@ -204,7 +204,7 @@ mod tests {
             seats: vec![chair],
             walrus: [5u8, 24].map(banada_core::blackjack::Card).to_vec(),
             over: true,
-            owed: vec![Settled { round: 7, staked: chips, back: chips, bonus: false, at: 0 }],
+            owed: vec![Settled { round: 7, staked: chips, back: chips, bonus: false, at: 0, staked_halves: 0, back_halves: 0 }],
             ..Default::default()
         };
         stats::friends21(s, &answer, Some(held));

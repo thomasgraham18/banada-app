@@ -72,6 +72,8 @@ struct Sitter {
     sides: [u32; 3],
     /// Shells a chip of it, to show the others.
     unit: Shells,
+    /// Their app can be paid half chips on it.
+    halves: bool,
     /// What their app sent with it, for the shuffle.
     salt: u64,
     pick: Option<Play>,
@@ -320,7 +322,8 @@ impl Game {
             who.misses = 0;
             let sides = std::mem::take(&mut who.sides);
             let bust = third == rules::SideKind::Bust && sides[2] > 0;
-            seated.push((Seated { seat, bet, salt: (!who.show).then_some(who.salt), bust }, fun, sides));
+            let halves = !fun && !who.show && who.halves;
+            seated.push((Seated { seat, bet, salt: (!who.show).then_some(who.salt), bust }, fun, sides, halves));
         }
         self.seated = seated.iter().map(|s| s.0).collect();
         self.plays.clear();
@@ -332,8 +335,8 @@ impl Game {
         let walrus = Table::shuffled(walrus_seed);
         let mut cards = 2;
         // Seat 4 first; the bets are within the limits.
-        for &(Seated { seat, bet, .. }, fun, sides) in seated.iter().rev() {
-            if let Some(spot) = Spot::deal_with(bet, sides, third, &mut self.shoe, &walrus) {
+        for &(Seated { seat, bet, .. }, fun, sides, halves) in seated.iter().rev() {
+            if let Some(spot) = Spot::deal_for(halves, bet, sides, third, &mut self.shoe, &walrus) {
                 cards += 2;
                 self.places[usize::from(seat)].spot = Some(Spot { fun, ..spot });
             }
@@ -415,14 +418,14 @@ impl Game {
             .iter()
             .filter_map(|p| Some((p.who.as_ref().filter(|w| !w.show)?.key.clone(), p.spot.as_ref()?)))
             .collect();
-        let ahead = |s: &Spot| s.table.round.as_ref().is_some_and(|r| r.hand_gain().shells > 0);
+        let ahead = |s: &Spot| s.table.round.as_ref().is_some_and(|r| { let g = r.hand_gain(); 2 * g.shells + g.halves > 0 });
         let bonus = bets.len() >= 2 && bets.iter().all(|(_, s)| ahead(s));
         let at_secs = at / 1000;
         let round = self.round;
         self.scored.extend(bets.iter().filter_map(|(key, s)| {
             // The hand only: a side bet says nothing of how it was played.
-            let gain = s.table.round.as_ref()?.hand_gain().shells;
-            Some((round, key.clone(), i32::try_from(gain * 2 / i64::from(s.bet.max(1))).ok()?))
+            let gain = s.table.round.as_ref()?.hand_gain();
+            Some((round, key.clone(), i32::try_from((gain.shells * 2 + gain.halves) / i64::from(s.bet.max(1))).ok()?))
         }));
         // Nobody may be listening.
         self.scored.drain(..self.scored.len().saturating_sub(50));
@@ -430,8 +433,8 @@ impl Game {
             .into_iter()
             .filter(|(_, s)| !s.fun || bonus)
             .map(|(key, s)| {
-                let (staked, back) = if s.fun { (0, 0) } else { (s.staked, s.back) };
-                (key, Settled { round: self.round, staked, back, bonus, at: at_secs })
+                let (staked, back, staked_halves, back_halves) = if s.fun { (0, 0, 0, 0) } else { (s.staked, s.back, s.staked_halves, s.back_halves) };
+                (key, Settled { round: self.round, staked, back, staked_halves, back_halves, bonus, at: at_secs })
             })
             .collect();
         for (key, settled) in settled {
@@ -505,7 +508,7 @@ impl Game {
                     }
                 }
             }
-            Ask::Bet { round, amount, fun, salt, unit, sides, third } => {
+            Ask::Bet { round, amount, fun, salt, unit, sides, third, halves } => {
                 if self.phase != Phase::Betting || round != self.round || !(MIN_BET..=MAX_BET).contains(&amount) {
                     return;
                 }
@@ -524,6 +527,7 @@ impl Game {
                 }
                 (who.bet, who.salt, who.left, who.misses) = (Some((amount, fun)), salt, false, 0);
                 who.unit = unit;
+                who.halves = halves;
                 who.sides = if fun { [0; 3] } else { sides };
                 self.third = Some(this);
                 self.deadline.get_or_insert(now.max(self.laid) + BET_SECS * 1000);
@@ -663,7 +667,13 @@ impl Game {
                     }
                 }
                 if !who.show {
-                    chair.gain = self.over.then(|| round.gain().shells);
+                    let gain = round.gain();
+                    // Whole chips first, so an app from before, which reads
+                    // only `gain`, is never out by more than the half.
+                    let halves = 2 * gain.shells + gain.halves;
+                    chair.gain = self.over.then_some(halves / 2);
+                    chair.gain_halves = if self.over { i32::try_from(halves % 2).unwrap_or(0) } else { 0 };
+                    chair.half = round.half;
                     if self.phase == Phase::Betting {
                         (chair.past_bet, chair.past_unit) = (spot.bet, place.unit);
                     } else {

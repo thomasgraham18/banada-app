@@ -119,6 +119,16 @@ pub struct Held {
     pub shells: u32,
     /// Shells a chip (`blackjack::in_shells`).
     pub unit: Shells,
+    /// Half chips put down on top (insurance on an odd bet).
+    #[serde(default)]
+    pub halves: u32,
+}
+
+impl Held {
+    /// What is out of the purse.
+    pub fn out(&self) -> Shells {
+        banada_core::blackjack::in_shells(self.shells.into(), self.unit) + banada_core::blackjack::half_chip(self.unit).times(self.halves.into())
+    }
 }
 
 /// What a given-up round moved when the site told its ending after all.
@@ -301,7 +311,7 @@ impl IglooSave {
     /// table (`held`), a seat at Hold'em's (`PokerSave::hold`) and what is set aside for the village while the site is
     /// asked (`VillageSave::pending`). Each hold is settled by its own answer.
     pub fn total(&self) -> Shells {
-        let held = self.held.map_or(Shells::ZERO, |h| banada_core::blackjack::in_shells(h.shells.into(), h.unit));
+        let held = self.held.map_or(Shells::ZERO, |h| h.out());
         let seat = self.poker.hold.map_or(Shells::ZERO, |h| h.put());
         self.shown() + held + seat
     }

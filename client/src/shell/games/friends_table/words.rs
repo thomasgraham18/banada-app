@@ -6,7 +6,7 @@ use super::*;
 /// A chair's cards as a round of the rules, for its words and sums.
 pub(super) fn round_of(chair: &Chair, answer: &Answer) -> Round {
     let bet = if chair.bet > 0 { chair.bet } else { chair.past_bet };
-    Round { stake: Stake::Shells(bet), dealer: answer.walrus.clone(), hands: chair.hands.clone(), asks: chair.asks, insured: chair.insured, sides: Vec::new(), half: false }
+    Round { stake: Stake::Shells(bet), dealer: answer.walrus.clone(), hands: chair.hands.clone(), asks: chair.asks, insured: chair.insured, sides: Vec::new(), half: chair.half }
 }
 
 /// What a bet would bring by the rules, if the hand ended so.
