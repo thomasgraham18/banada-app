@@ -31,6 +31,7 @@ Semantic Versioning.
 - **Cleaned out at Igloo 21:** when you can't cover the smallest chip, Mr. Walrus says so kindly, each chip shows how long until your village brings it, and B opens Brick by Brick.
 - At Igloo 21: Repeat shows its R, Space answers No thanks, Ask Mr. Walrus answers during insurance, and a push reads "last 0".
 - At Igloo 21, after Mr. Walrus asks for a tip he waits a few seconds before anything more, grumbles only now and then, and answers a tip.
+- At Igloo 21 a blackjack fans your two cards out in electric purple neon and counts the win in purple, instead of throwing a ring of chips.
 - At Igloo 21, holding a chip lights the Tip box instead of laying a box over Mr. Walrus.
 - At Igloo 21 your spare chips stand up the whole left side while nothing lies on the left place.
 - At Igloo 21, Double and Surrender stand joined in the middle and slide aside to let Split in.

@@ -330,6 +330,11 @@ impl Auras {
         }
     }
 
+    /// The rings that have just gone out are not wanted.
+    pub(super) fn drop_rings(&mut self) {
+        self.rings.clear();
+    }
+
     /// The rings run over the felt here, under what is painted after it.
     pub fn rings_under(&mut self, at: egui::layers::ShapeIdx) {
         self.under = Some(at);
