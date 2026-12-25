@@ -355,33 +355,31 @@ impl Hatch {
             }
         });
         let (place, _) = ui.allocate_exact_size(vec2(width, TALL), Sense::hover());
-        ui.scope_builder(egui::UiBuilder::new().id_salt("name-your-buddy").max_rect(place), |ui| {
-            // A unit is a point here.
-            let fit = Fit::new(place.min, 1.0);
-            let left = width - BUTTONS - GAP;
-            let glow = glow_color(super::of(settings).buddy.glow);
-            let entered = face::name_box(ui, fit, Rect::from_min_size(Pos2::ZERO, vec2(left, 78.0)), glow, name, &mut self.fresh);
-            if let Some(idea) = face::under_the_box(ui, fit, Rect::from_min_size(pos2(0.0, 86.0), vec2(left, TALL - 86.0)), glow, name, ideas) {
-                idea.clone_into(name);
-            }
-            let good = !name.trim().is_empty() && !naming::refused(name);
-            let keep = format!("Keep {}", if good { name.trim() } else { "it" });
-            let call = Rect::from_min_size(pos2(width - BUTTONS, 0.0), vec2(BUTTONS, 56.0));
-            let mut kept = room::button(ui, fit, call, room::Kind::Call, &keep, &[Part::Words(&keep)], good).clicked();
-            let other = Rect::from_min_size(pos2(width - BUTTONS, 78.0), vec2(BUTTONS, 46.0));
-            if room::button(ui, fit, other, room::Kind::Key(kit::pal::violet()), "Shuffle", &[Part::Words("Shuffle")], true).clicked() {
-                self.ideas = Some(ideas + 3);
-            }
-            if entered {
-                // Not right away: somebody tapping the ice with Enter would
-                // name it unseen. Nor the one still held from thawing.
-                let fresh = |e: &egui::Event| matches!(e, egui::Event::Key { key: Key::Enter, pressed: true, repeat: false, .. });
-                kept |= since > STEP_OUT * 2.0 && ui.input(|i| i.events.iter().any(fresh));
-                self.fresh = !(kept && good);
-            }
-            (kept && good).then(|| name.trim().to_owned())
-        })
-        .inner
+        let ui = &mut ui.new_child(egui::UiBuilder::new().id_salt("name-your-buddy").max_rect(place));
+        // A unit is a point here.
+        let fit = Fit::new(place.min, 1.0);
+        let left = width - BUTTONS - GAP;
+        let glow = glow_color(super::of(settings).buddy.glow);
+        let entered = face::name_box(ui, fit, Rect::from_min_size(Pos2::ZERO, vec2(left, 78.0)), glow, name, &mut self.fresh);
+        if let Some(idea) = face::under_the_box(ui, fit, Rect::from_min_size(pos2(0.0, 86.0), vec2(left, TALL - 86.0)), glow, name, ideas) {
+            idea.clone_into(name);
+        }
+        let good = !name.trim().is_empty() && !naming::refused(name);
+        let keep = format!("Keep {}", if good { name.trim() } else { "it" });
+        let call = Rect::from_min_size(pos2(width - BUTTONS, 0.0), vec2(BUTTONS, 56.0));
+        let mut kept = room::button(ui, fit, call, room::Kind::Call, &keep, &[Part::Words(&keep)], good).clicked();
+        let other = Rect::from_min_size(pos2(width - BUTTONS, 78.0), vec2(BUTTONS, 46.0));
+        if room::button(ui, fit, other, room::Kind::Key(kit::pal::violet()), "Shuffle", &[Part::Words("Shuffle")], true).clicked() {
+            self.ideas = Some(ideas + 3);
+        }
+        if entered {
+            // Not right away: somebody tapping the ice with Enter would
+            // name it unseen. Nor the one still held from thawing.
+            let fresh = |e: &egui::Event| matches!(e, egui::Event::Key { key: Key::Enter, pressed: true, repeat: false, .. });
+            kept |= since > STEP_OUT * 2.0 && ui.input(|i| i.events.iter().any(fresh));
+            self.fresh = !(kept && good);
+        }
+        (kept && good).then(|| name.trim().to_owned())
     }
 
     /// The left column: what happens, step by step.

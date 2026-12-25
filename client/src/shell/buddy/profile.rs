@@ -13,7 +13,7 @@ use banada_core::{
 use banada_ui::{
     self as kit,
     buddy::{Dressed, Hat},
-    fit::{self, Fit},
+    fit::Fit,
     sprite::Play,
 };
 use eframe::egui::{self, vec2, Painter, Pos2, Rect, Sense};
@@ -295,15 +295,21 @@ fn played_words(minutes: u32) -> Option<String> {
 pub(super) fn card(ctx: &egui::Context, data: &CardData, foot: &Foot, moves: bool) -> (bool, Option<Pressed>) {
     // Room for the shine around it.
     const SHINE: f32 = 14.0;
+    const LARGEST: f32 = 1.3;
     // Escape in the name box only leaves that.
     let left_names = face::leave_names(ctx, &data.key);
     let screen = ctx.content_rect();
-    let room = vec2(screen.width() - 2.0 * SHINE - 16.0, screen.height() - kit::TITLE_BAR_HEIGHT - 2.0 * SHINE);
+    // As drawn: nearly the window's height, with a little more air in a tall one.
+    let air = (screen.height() * 0.05 - 20.0).max(2.0 * SHINE);
+    let room = vec2(screen.width() - 2.0 * SHINE - 16.0, screen.height() - kit::TITLE_BAR_HEIGHT - air);
     let size = vec2(face::CARD.x, face::tall(data, foot));
     // As if it were the tallest, so friends' cards are all one size.
-    let k = (room.x / size.x).min(room.y / face::CARD.y).min(1.1 * fit::USUAL * fit::comfort(ctx));
+    let k = (room.x / size.x).min(room.y / face::CARD.y).min(LARGEST);
     let frame = egui::Frame::new().inner_margin(SHINE as i8);
-    let modal = egui::Modal::new(egui::Id::unique("friend-card-window")).frame(frame).show(ctx, |ui| {
+    // In the middle of what is under the title bar.
+    let id = egui::Id::unique("friend-card-window");
+    let area = egui::Modal::default_area(id).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, kit::TITLE_BAR_HEIGHT / 2.0));
+    let modal = egui::Modal::new(id).area(area).frame(frame).show(ctx, |ui| {
         let (rect, _) = ui.allocate_exact_size(size * k, Sense::hover());
         ui.set_clip_rect(rect.expand(SHINE + 40.0));
         face::show(ui, Fit::new(rect.min, k), Rect::from_min_size(Pos2::ZERO, size), false, data, foot, How { moves, closes: true, buddy: None })

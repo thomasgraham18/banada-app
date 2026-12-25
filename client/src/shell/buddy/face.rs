@@ -36,6 +36,7 @@ pub(in crate::shell) const CARD: Vec2 = Vec2::new(600.0, 934.0);
 /// The big room's height at least, and lying down its width.
 const ROOM: f32 = 548.0;
 /// Lying down: how tall it is, and the least it is wide.
+#[cfg(test)]
 pub(in crate::shell) const LYING: Vec2 = Vec2::new(870.0, 390.0);
 const BESIDE: f32 = 390.0;
 /// The first row of little rooms, the second, and what is between things.
@@ -229,7 +230,7 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
         let said = fit.words(&painter, middle + 9.0, line_y, Align::Center, text, 18.0, 0.0, color, size.x * 0.72 - 30.0, words);
         painter.circle_filled(pos2(said.left() - fit.len(14.0), said.center().y), fit.len(5.0), color);
     } else if let Some(said) = data.mine.as_ref().and_then(|m| m.said.as_ref()) {
-        let most = size.x * if lying { 0.86 } else { 0.72 } - 16.0;
+        let most = size.x * 0.72 - 16.0;
         fit.two_lines(&painter, middle, line_y, Align::Center, text, 18.0, kit::pal::mint(), most, said);
     }
 
@@ -425,7 +426,7 @@ fn rooms(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, data: &CardData
             let press = has && !mine.young;
             let air = if on { Air::On } else if has { lit } else { Air::Dark };
             let (back, response) = cube(ui, fit, at, air, hat.label(), press);
-            let side = if press && response.hovered() { 70.0 } else { 63.0 };
+            let side = back.width().min(63.0) * if press && response.hovered() { 1.1 } else { 1.0 };
             let place = Rect::from_center_size(back.center(), Vec2::splat(side));
             let place = fit.rect(place.left(), place.top(), side, side);
             if has {
@@ -579,6 +580,15 @@ pub(super) fn name_box(ui: &mut egui::Ui, fit: Fit, at: Rect, glow: Color32, nam
     if ui.interact(place, id.with("box"), Sense::click()).on_hover_cursor(CursorIcon::Text).clicked() {
         ui.memory_mut(|m| m.request_focus(id));
     }
+    // The last letter leans out of its own width, where the field would cut it.
+    let lean = fit.len(units * 0.3);
+    let written = font.clone();
+    let mut leaning = move |ui: &egui::Ui, words: &dyn egui::TextBuffer, _: f32| {
+        let galley = ui.painter().layout_no_wrap(words.as_str().to_owned(), written.clone(), kit::pal::warm_white());
+        let mut wider = egui::Galley::clone(&galley);
+        wider.rect.max.x += lean;
+        std::sync::Arc::new(wider)
+    };
     let edit = egui::TextEdit::singleline(name)
         .id(id)
         .font(font)
@@ -587,8 +597,7 @@ pub(super) fn name_box(ui: &mut egui::Ui, fit: Fit, at: Rect, glow: Color32, nam
         .align(egui::Align2::CENTER_CENTER)
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
-        // The last letter leans out of its own width.
-        .clip_text(false)
+        .layouter(&mut leaning)
         .desired_width(field.width());
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(field));
     let response = child.add(edit);
@@ -627,7 +636,7 @@ pub(super) fn under_the_box(ui: &mut egui::Ui, fit: Fit, at: Rect, glow: Color32
         let idea = idea(ideas + i);
         let place = Rect::from_min_size(pos2(at.left() + i as f32 * (each + 11.0), at.top()), vec2(each, at.height()));
         let (back, response) = cube(ui, fit, place, Air::Lit(glow), idea, true);
-        fit.words(ui.painter(), back.center().x, back.center().y, Align::Center, script, 31.0, 0.0, kit::pal::warm_white(), back.width() - 8.0, idea);
+        fit.words(ui.painter(), back.center().x, back.center().y, Align::Center, script, (at.height() * 0.58).min(31.0), 0.0, kit::pal::warm_white(), back.width() - 8.0, idea);
         if response.clicked() {
             picked = Some(idea);
         }
