@@ -41,6 +41,9 @@ pub(in crate::shell::games) enum Pile {
     Hand(u8),
     /// A friend's bet.
     Seat(u8),
+    /// Poker's pot.
+    #[allow(dead_code)] // Poker's drawer.
+    Pot,
 }
 
 /// What a landing does to its pile, and the colour of the ring.
@@ -69,11 +72,15 @@ pub(in crate::shell::games) struct Flight {
     pub start: f64,
     /// Milliseconds.
     pub long: f32,
+    /// The way it takes, instead of the arc.
+    pub via: Option<Spot>,
+    /// No number on the chips that fly.
+    pub plain: bool,
 }
 
 impl Flight {
     pub fn new(amount: u64, from: Spot, to: Spot, start: f64) -> Flight {
-        Flight { amount, from, to, from_width: Width::BET, to_width: Width::BET, onto: None, knock: Knock::None, start, long: FLY }
+        Flight { amount, from, to, from_width: Width::BET, to_width: Width::BET, onto: None, knock: Knock::None, start, long: FLY, via: None, plain: false }
     }
     pub fn widths(mut self, from: Width, to: Width) -> Flight {
         (self.from_width, self.to_width) = (from, to);
@@ -90,6 +97,16 @@ impl Flight {
     }
     pub fn ms(mut self, long: f32) -> Flight {
         self.long = long;
+        self
+    }
+    #[allow(dead_code)] // Poker's drawer.
+    pub fn via(mut self, spot: Spot) -> Flight {
+        self.via = Some(spot);
+        self
+    }
+    #[allow(dead_code)] // Poker's drawer.
+    pub fn plain(mut self) -> Flight {
+        self.plain = true;
         self
     }
     pub fn lands(&self) -> f64 {
@@ -221,7 +238,8 @@ impl Flights {
         let p = ((now - f.start) / (f.lands() - f.start)) as f32;
         let (from, to) = (places.spot_at(f.from), places.spot_at(f.to));
         let small = places.width(f.from_width) / places.width(f.to_width);
-        let top = pos2((from.x + to.x) / 2.0, from.y.min(to.y) - ARC);
+        let way = f.via.map(|spot| places.spot_at(spot));
+        let top = way.unwrap_or(pos2((from.x + to.x) / 2.0, from.y.min(to.y) - ARC));
         let high = (small + 1.0) / 2.0 * 1.12;
         // Out of the hand it only settles: no wind-up and no arc.
         if matches!(f.from, Spot::Held(..)) {
@@ -233,7 +251,7 @@ impl Flights {
         let wind = if kit::smooth::lively() { WIND } else { 0.0 };
         if p < wind {
             let back = (std::f32::consts::PI * p / wind).sin();
-            return Some((from - (to - from).normalized() * PULL * back, small * (1.0 - 0.08 * back)));
+            return Some((from - (way.unwrap_or(to) - from).normalized() * PULL * back, small * (1.0 - 0.08 * back)));
         }
         Some(if p < 0.45 {
             let t = bezier(EASE_OUT, (p - wind) / (0.45 - wind));
@@ -268,7 +286,7 @@ impl Flights {
             let mut pile = chips::stack(f.amount, &self.values);
             pile.drain(..pile.len().saturating_sub(3));
             let at = places.at(spot);
-            let shapes = chips::pile(painter, self.set, at, places.len(d), places.small, &pile, &say(f.amount));
+            let shapes = chips::pile(painter, self.set, at, places.len(d), places.small, &pile, &if f.plain { String::new() } else { say(f.amount) });
             let about = at + vec2(0.0, places.len(0.03 * d));
             draw::paint(painter, shapes, Xf { scale: vec2(size, size), ..Xf::about(about) });
         }

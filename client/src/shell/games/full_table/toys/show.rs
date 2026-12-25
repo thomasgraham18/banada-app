@@ -6,13 +6,23 @@ use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, Rect, Sense, Stroke, St
 use banada_ui as kit;
 
 use super::heap::Walls;
-use super::stack::counts;
+use super::stack::{counts, WORTH};
+use super::Heap;
 use crate::services::card_sounds::{self, Cue};
-use crate::shell::games::full_table::{chips, draw, Places, Scene};
+use crate::shell::games::full_table::{auras::Auras, chips, draw, Places, Scene, Spot};
+use banada_ui::chip_sets::ChipSet;
 
 /// Your part of the felt, in the table's units: everything left of the bets and
 /// the buttons, and across the top to your cards.
 fn walls(places: &Places, friends: bool) -> Walls {
+    if let Some(poker) = places.poker {
+        let parts: Vec<Rect> = poker.felt.into_iter().flatten().collect();
+        // Neat piles keep to the column; a tall table has none, only rows.
+        let rights = parts.iter().map(|r| r.max.x);
+        let tidy = if poker.tall { rights.fold(0.0, f32::max) } else { rights.fold(f32::MAX, f32::min) };
+        let off = parts.first().map(|r| restack_button(places, r.min)).into_iter().collect();
+        return Walls { parts, tidy, off };
+    }
     let p = |big, little| places.pick(big, little);
     let left = places.cx - places.rx + 8.0;
     let foot = places.cy + places.ry - places.rim - 8.0;
@@ -81,13 +91,42 @@ pub(in crate::shell::games) fn stack(
     owns: u64,
     friends: bool,
 ) {
+    play(ui, places, scene, owns, friends, false);
+}
+
+/// Poker's stack, worth `chips`. `ring_open`: it is your turn and you may
+/// raise. Returns what of it was dropped into your ring, and from where: the
+/// screen adds it to the raise, or says why not.
+#[allow(dead_code)] // Poker's drawer.
+pub(in crate::shell::games) fn poker_stack(
+    ui: &mut egui::Ui,
+    places: &Places,
+    scene: &mut Scene,
+    chips: u64,
+    ring_open: bool,
+) -> Option<(u64, Spot)> {
+    play(ui, places, scene, chips, false, ring_open)
+}
+
+fn play(
+    ui: &mut egui::Ui,
+    places: &Places,
+    scene: &mut Scene,
+    owns: u64,
+    friends: bool,
+    ring_open: bool,
+) -> Option<(u64, Spot)> {
     let (now, moves) = (scene.now(), scene.moves());
-    let d = places.pick(66.0, 46.0) * 0.92;
+    let poker = places.poker;
+    let d = poker.map_or(places.pick(66.0, 46.0) * 0.92, |p| p.felt_d);
+    // Once the chips are worth ten times as much, so is each of the stack's.
+    let times = poker.map_or(1, |_| (scene.flights.values.first().copied().unwrap_or(5) / WORTH[0]).max(1));
     let heap = &mut scene.heap;
-    heap.lay(&counts(owns), walls(places, friends), d);
+    heap.lay(&counts(owns / times), walls(places, friends), d);
     if heap.chips() == 0 {
-        return;
+        return None;
     }
+    let mut given = None;
     let to_units = |p: egui::Pos2| ((p - places.rect.min) / places.s).to_pos2();
     let pointer = ui.input(|i| i.pointer.latest_pos()).map(to_units);
 
@@ -108,8 +147,17 @@ pub(in crate::shell::games) fn stack(
         }
         heap.drag(p, now);
     }
-    if heap.held.is_some() && !ui.input(|i| i.pointer.primary_down()) && heap.release(now) {
-        card_sounds::play(Cue::Bet, now);
+    if heap.held.is_some() && !ui.input(|i| i.pointer.primary_down()) {
+        let ring = poker.filter(|_| ring_open);
+        let over = |at: egui::Pos2| ring.is_some_and(|p| (at.x - p.ring.x).hypot((at.y - p.ring.y) * 1.15) < p.r * 1.05);
+        let at = heap.held.as_ref().map_or(pos2(0.0, 0.0), |h| h.at);
+        if let Some(chips) = heap.give(over, now) {
+            let worth = chips.iter().map(|&c| WORTH[c] * times).sum();
+            given = Some((worth, Spot::Held(at.x.round() as i32, at.y.round() as i32)));
+            card_sounds::play(Cue::Bet, now);
+        } else if heap.release(now) {
+            card_sounds::play(Cue::Bet, now);
+        }
     }
     let dt = ui.input(|i| i.stable_dt).min(0.032);
     if heap.step(dt).is_some() {
@@ -132,22 +180,13 @@ pub(in crate::shell::games) fn stack(
         }
     }
 
-    let (d, lift) = (heap.d, heap.lift());
+    let lift = heap.lift();
+    let d = heap.d;
     let size = places.len(d);
-    // One chip with its face's middle at `face`; only the lowest of a pile
-    // throws a shadow.
-    let (set, small) = (scene.look.chips, places.small);
+    let set = scene.look.chips;
     let auras = &mut scene.auras;
     let mut chip = |colour: usize, face: egui::Pos2, shadow: bool| {
-        let face = places.at(face);
-        let face = face - vec2(0.0, auras.hop(face, size));
-        auras.chip(face, size, chips::lift(1) * size / 100.0);
-        let at = face - vec2(0.0, chips::sits(1) * size / 100.0);
-        let mut shapes = chips::pile(&painter, set, at, size, small, &[colour], "");
-        if !shadow {
-            let _ = shapes.remove(0);
-        }
-        painter.extend(shapes);
+        one_chip(&painter, places, set, auras, size, colour, face, shadow)
     };
     let mut order: Vec<usize> = (0..heap.piles.len()).collect();
     order.sort_by(|&a, &b| heap.piles[a].at.y.total_cmp(&heap.piles[b].at.y));
@@ -166,22 +205,13 @@ pub(in crate::shell::games) fn stack(
             );
         }
     }
-    if let Some(held) = &heap.held {
-        // Held still, it shivers, harder the longer you hold.
-        let shake = (now * 45.0).sin() as f32 * wound * d * 0.07;
-        for (level, &colour) in held.chips.iter().enumerate() {
-            chip(colour, held.at + vec2(shake, -(level as f32) * lift), false);
-        }
-    }
-    for c in &heap.air {
-        chip(c.colour, c.at - vec2(0.0, c.h), false);
+    // Poker draws these at the end of the frame, over the cards.
+    if poker.is_none() {
+        in_air(heap, wound, now, &mut chip);
     }
 
     let corner = heap.walls().parts.first().map_or(pos2(0.0, 0.0), |r| r.min);
-    let button = places.area(Rect::from_min_size(
-        corner + vec2(4.0, 4.0),
-        vec2(places.pick(84.0, 64.0), places.pick(26.0, 20.0)),
-    ));
+    let button = places.area(restack_button(places, corner));
     let restack = ui.interact(button, ui.scope_id().with("restack"), Sense::click());
     let ink = if restack.hovered() {
         draw::ink::CYAN
@@ -205,4 +235,47 @@ pub(in crate::shell::games) fn stack(
         heap.restack();
         card_sounds::play(Cue::Bet, now);
     }
+    given
+}
+
+fn restack_button(places: &Places, corner: egui::Pos2) -> Rect {
+    Rect::from_min_size(corner + vec2(4.0, 4.0), vec2(places.pick(84.0, 64.0), places.pick(26.0, 20.0)))
+}
+
+/// One chip with its face's middle at `face` (units), `size` points across;
+/// only the lowest of a pile throws a shadow.
+#[allow(clippy::too_many_arguments)]
+fn one_chip(painter: &egui::Painter, places: &Places, set: Option<ChipSet>, auras: &mut Auras, size: f32, colour: usize, face: egui::Pos2, shadow: bool) {
+    let face = places.at(face);
+    let face = face - vec2(0.0, auras.hop(face, size));
+    auras.chip(face, size, chips::lift(1) * size / 100.0);
+    let at = face - vec2(0.0, chips::sits(1) * size / 100.0);
+    let mut shapes = chips::pile(painter, set, at, size, places.small, &[colour], "");
+    if !shadow {
+        let _ = shapes.remove(0);
+    }
+    painter.extend(shapes);
+}
+
+/// The chips in your fingers and in the air.
+fn in_air(heap: &Heap, wound: f32, now: f64, chip: &mut impl FnMut(usize, egui::Pos2, bool)) {
+    let (d, lift) = (heap.d, heap.lift());
+    if let Some(held) = &heap.held {
+        // Held still, it shivers, harder the longer you hold.
+        let shake = (now * 45.0).sin() as f32 * wound * d * 0.07;
+        for (level, &colour) in held.chips.iter().enumerate() {
+            chip(colour, held.at + vec2(shake, -(level as f32) * lift), false);
+        }
+    }
+    for c in &heap.air {
+        chip(c.colour, c.at - vec2(0.0, c.h), false);
+    }
+}
+
+/// What `in_air` draws, at the end of a poker table's frame.
+pub(in crate::shell::games::full_table) fn loose(painter: &egui::Painter, places: &Places, scene: &mut Scene) {
+    let (now, set) = (scene.now(), scene.look.chips);
+    let (heap, auras) = (&scene.heap, &mut scene.auras);
+    let size = places.len(heap.d);
+    in_air(heap, heap.charged(now), now, &mut |colour, face, shadow| one_chip(painter, places, set, auras, size, colour, face, shadow));
 }

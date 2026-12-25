@@ -425,6 +425,25 @@ impl Heap {
         true
     }
 
+    /// What you hold is let go where `over` says it goes into your ring: it
+    /// leaves the stack. A thrown chip never does. If what you have turns out
+    /// unchanged at the next `lay`, the chips come back.
+    pub fn give(&mut self, over: impl Fn(Pos2) -> bool, now: f64) -> Option<Vec<usize>> {
+        let h = self.held.as_ref()?;
+        let thrown = now - h.last < 0.08 && h.speed.length() >= self.d * THROWN;
+        if !h.moved || thrown || !over(h.at) {
+            return None;
+        }
+        let chips = self.held.take()?.chips;
+        for colour in &chips {
+            if let Some(own) = self.owns.iter_mut().find(|o| o.0 == *colour) {
+                own.1 = own.1.saturating_sub(1);
+            }
+        }
+        self.owns.retain(|o| o.1 > 0);
+        Some(chips)
+    }
+
     fn take_pile(&mut self, at: Pos2) -> Option<Pile> {
         let i = self.piles.iter().position(|p| p.at == at)?;
         Some(self.piles.remove(i))

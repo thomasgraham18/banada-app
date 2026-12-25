@@ -20,6 +20,7 @@ pub(super) mod ice;
 mod keys;
 pub(super) mod labels;
 mod motion;
+pub(super) mod poker;
 mod toys;
 pub(super) mod places;
 pub(super) mod rack;
@@ -51,6 +52,8 @@ pub(super) use why::Why;
 pub(super) use places::{Fan, HandAt, Move, Place, Places, Spot, Width};
 pub(super) use cards::Cover;
 pub(super) use toys::stack as play_stack;
+#[allow(unused_imports)] // Poker's drawer, which comes next.
+pub(super) use toys::poker_stack;
 
 /// The chips of a full rack. A screen with fewer says so in `Places::chips`.
 pub(super) const RACK: usize = 5;
@@ -124,6 +127,8 @@ pub(super) struct Scene {
     drag: Option<drag::Drag>,
     /// Your own stack, to play with.
     heap: toys::Heap,
+    /// The chips of poker's piles, as they were laid.
+    laid: poker::Laid,
     /// Your bets in play, tossed.
     juggles: toys::Juggles,
     /// Blackjacks bursting into chips: where, and since when.
@@ -336,7 +341,13 @@ impl Scene {
     pub fn pile(&mut self, painter: &Painter, places: &Places, pile: Pile, total: u64, spot: Spot, width: Width, say: &dyn Fn(u64) -> String, plain: bool) {
         let shake = self.motion.shake(Nudge::Pile(pile).key());
         let lying = self.flights.lying(pile, total, self.now);
-        if lying == 0 || self.holds(pile) {
+        let poker = places.poker.is_some();
+        // At poker your raise comes off what you have bet already.
+        let held = self.held(pile);
+        if lying == 0 {
+            self.laid.forget(pile);
+        }
+        if lying == 0 || held.is_some_and(|n| !poker || n >= lying) {
             return;
         }
         let rest = places.spot_at(spot);
@@ -344,11 +355,18 @@ impl Scene {
         let slid = self.motion.slide(motion::key("pile", pile), pos2(rest.x, 0.0), 0.25);
         let at = places.at(pos2(slid.x + shake, rest.y));
         let d = places.len(places.width(width));
-        let words = if plain { String::new() } else { say(lying) };
-        let mut stack = chips::stack(lying, &self.flights.values);
+        let shown = lying - held.unwrap_or(0);
+        let words = if plain { String::new() } else { say(shown) };
+        let mut stack = if poker { self.laid.of(pile, lying, &self.flights.values) } else { chips::stack(lying, &self.flights.values) };
+        let mut off = held.unwrap_or(0);
+        while off > 0 {
+            let Some(chip) = stack.pop() else { break };
+            off = off.saturating_sub(self.flights.values[chip]);
+        }
         // Side bets keep low in their arcs, a friend's bet lower than yours.
         let high = match pile {
             Pile::Side(..) => places.pick(3, 2),
+            Pile::Seat(_) if poker => 3,
             Pile::Seat(_) => 4,
             _ => stack.len(),
         };
@@ -364,7 +382,8 @@ impl Scene {
         }
         // The aura is told where its top is and how high its side.
         let kind = match pile {
-            Pile::Seat(_) => auras::Kind::Theirs,
+            // No fire on the pot: it is not yours yet.
+            Pile::Seat(_) | Pile::Pot => auras::Kind::Theirs,
             Pile::Side(..) => auras::Kind::Side,
             _ => auras::Kind::Main,
         };
@@ -402,6 +421,10 @@ impl Scene {
         self.flights.set = self.look.chips;
         self.juggles.finish(ui, places, self.look.chips, self.now, self.moves);
         self.flights.paint(ui.painter(), places, self.now, say);
+        // At poker what your stack has in the air lies over the cards.
+        if places.poker.is_some() {
+            toys::loose(ui.painter(), places, self);
+        }
         toys::burst(ui.painter(), places, &mut self.bursts, self.now);
         self.jolt(ui);
         self.paint_note(ui, places);

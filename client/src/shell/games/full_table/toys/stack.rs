@@ -5,7 +5,7 @@
 pub(in crate::shell::games) const BIG: usize = 5;
 /// What each colour is worth, in chips of the table's unit, the least first.
 /// The big one is worth ten of the largest.
-const WORTH: [u64; 6] = [5, 10, 25, 50, 100, 1000];
+pub(super) const WORTH: [u64; 6] = [5, 10, 25, 50, 100, 1000];
 const MOST_BIG: u64 = 30;
 /// Never more chips than this.
 const MOST: u64 = 130;

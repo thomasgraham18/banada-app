@@ -11,4 +11,6 @@ mod stack;
 pub(super) use burst::burst;
 pub(super) use heap::Heap;
 pub(super) use juggle::Juggles;
-pub(in crate::shell::games) use show::stack;
+#[allow(unused_imports)] // Poker's drawer.
+pub(in crate::shell::games) use show::{poker_stack, stack};
+pub(super) use show::loose;

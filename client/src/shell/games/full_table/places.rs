@@ -9,6 +9,8 @@ use eframe::egui::{pos2, vec2, Pos2, Rect, Vec2};
 
 use crate::shell::games::tabletop::{LEAST_LABEL, LEAST_WORDS};
 
+use super::poker::Poker;
+
 /// The squash of the tabs round a ring.
 pub(in crate::shell::games) const FLAT: f32 = 0.78;
 
@@ -98,6 +100,15 @@ pub(in crate::shell::games) enum Spot {
     Buddy(u8),
     /// A friend's bet.
     Seat(u8),
+    /// Poker's pot.
+    #[allow(dead_code)] // Poker's drawer.
+    Pot,
+    /// The ways round your cards at poker: chips from the rack pass below
+    /// them, chips from your ring to the pot rise over them first.
+    #[allow(dead_code)] // Poker's drawer.
+    UnderCards,
+    #[allow(dead_code)] // Poker's drawer.
+    AboveCards,
 }
 
 /// A width in units: on the big table and on the small one.
@@ -121,6 +132,11 @@ impl Width {
     pub const BACK: Width = Width::new(53.0, 36.0);
     /// A friend's bet.
     pub const SEAT: Width = Width::new(42.0, 32.0);
+    /// A buddy's bet at poker, and poker's pot.
+    #[allow(dead_code)] // Poker's drawer.
+    pub const SEAT_BET: Width = Width::new(44.0, 32.0);
+    #[allow(dead_code)] // Poker's drawer.
+    pub const POT: Width = Width::new(64.0, 44.0);
     /// The same on both tables.
     pub const fn both(w: f32) -> Width {
         Width::new(w, w)
@@ -249,6 +265,8 @@ pub(in crate::shell::games) struct Places {
     /// Friends sit beside you: your split hands draw together so that they
     /// stay clear of the two near seats.
     pub crowd: bool,
+    /// Poker's own measures; `None` on every other table.
+    pub poker: Option<Poker>,
 }
 
 impl Places {
@@ -299,6 +317,7 @@ impl Places {
             shoeless: false,
             long: false,
             crowd: false,
+            poker: None,
         }
     }
 
@@ -411,6 +430,8 @@ impl Places {
             Spot::Rack(i) => self.rack_chip(usize::from(i)),
             Spot::Held(x, y) => pos2(x as f32, y as f32),
             Spot::RackMiddle => pos2(self.cx, self.rack),
+            Spot::Double if self.poker.is_some() => self.small_keys()[2].center(),
+            Spot::Max if self.poker.is_some() => self.small_keys()[5].center(),
             Spot::Double => self.rack_buttons()[2].center(),
             Spot::Max => self.rack_buttons()[3].center(),
             Spot::Bet(place) => self.ring(place),
@@ -418,8 +439,13 @@ impl Places {
             Spot::Hand(at) => self.hand_ring(at),
             Spot::Side(at, i) => self.petal(self.hand_ring(HandAt { h: 0, ..at }), self.pick(1.84, 1.89), usize::from(i)),
             Spot::Walrus | Spot::Pay => pos2(self.cx, self.yb + 12.0),
+            Spot::Buddy(i) if self.poker.is_some() => self.poker_home(usize::from(i)),
             Spot::Buddy(i) => self.seat(usize::from(i)).buddy,
+            Spot::Seat(i) if self.poker.is_some() => self.poker_seat(usize::from(i)).bet,
             Spot::Seat(i) => self.seat(usize::from(i)).chip,
+            Spot::Pot => pos2(self.cx, self.poker.map_or(self.yb, |p| p.pot)),
+            Spot::UnderCards => self.poker.map_or(pos2(self.cx, self.rack), |p| pos2(p.ring.x + p.r * 0.5, self.rack - p.d * 0.75)),
+            Spot::AboveCards => self.poker.map_or(pos2(self.cx, self.yb), |p| pos2(p.ring.x + (self.cx - p.ring.x) * 0.3, p.pot - p.pot_d * 0.4)),
         }
     }
 
@@ -427,7 +453,7 @@ impl Places {
 
     /// How far apart the rack's chips lie.
     fn rack_step(&self) -> f32 {
-        self.pick(96.0, 64.0)
+        self.poker.map_or(self.pick(96.0, 64.0), |p| p.gap)
     }
 
     /// The middle of a chip of the rack.
@@ -448,8 +474,9 @@ impl Places {
 
     /// The coral button.
     pub fn coral(&self) -> Rect {
-        let w = self.pick(240.0, 180.0);
-        Rect::from_min_size(pos2(self.cx - w / 2.0, self.act), vec2(w, self.pick(52.0, 40.0)))
+        let w = if self.poker.is_some() { self.pick(290.0, 226.0) } else { self.pick(240.0, 180.0) };
+        let h = self.poker.map_or(self.pick(52.0, 40.0), |p| p.lo_h);
+        Rect::from_min_size(pos2(self.cx - w / 2.0, self.act), vec2(w, h))
     }
 
     /// The betting clock's bar.
@@ -481,6 +508,10 @@ impl Places {
 
     /// The middle of a place's bet ring.
     pub fn ring(&self, place: Place) -> Pos2 {
+        // Poker has one ring, yours, left of the middle.
+        if let Some(p) = self.poker {
+            return p.ring;
+        }
         pos2(self.place_x(place), self.spot - self.lift(place))
     }
 
@@ -638,6 +669,9 @@ impl Places {
 
     /// Where `paint_buddy` stands your buddy and its size: bottom right.
     pub fn me(&self, friends: bool) -> (Pos2, f32) {
+        if self.poker.is_some() {
+            return self.poker_painted(self.my_picture());
+        }
         let out = if friends {
             // Beside the near friend, where a narrow table brings them together.
             let drawn: f32 = self.pick(470.0, 300.0);
@@ -666,22 +700,30 @@ impl Places {
 
     /// The speech bubble's top left and the most it is wide.
     pub fn bubble(&self) -> (Pos2, f32) {
-        (pos2(self.cx + self.pick(200.0, 112.0), self.pick(104.0, 66.0)), self.pick(215.0, 150.0))
+        (pos2(self.cx + self.pick(200.0, 112.0), self.line()), self.pick(215.0, 150.0))
+    }
+
+    /// The height of his words and of what stands level with them.
+    fn line(&self) -> f32 {
+        self.poker.map_or(self.pick(104.0, 66.0), |p| p.line)
     }
 
     /// "Ask Mr. Walrus", level with his speech bubble.
     pub fn ask(&self) -> Rect {
-        Rect::from_min_size(pos2(self.cx - self.pick(384.0, 252.0), self.pick(104.0, 66.0)), vec2(self.pick(184.0, 140.0), self.pick(36.0, 27.0)))
+        Rect::from_min_size(pos2(self.cx - self.pick(384.0, 252.0), self.line()), vec2(self.pick(184.0, 140.0), self.pick(36.0, 27.0)))
     }
 
     /// The recent results' line, where that stands otherwise.
     pub fn log(&self) -> Rect {
-        Rect::from_min_size(pos2(self.cx - self.pick(500.0, 412.0), self.pick(104.0, 66.0)), vec2(300.0, self.pick(36.0, 27.0)))
+        let tall = self.poker.is_some_and(|p| p.tall);
+        let x = self.cx - if tall { 292.0 } else { self.pick(500.0, 412.0) };
+        Rect::from_min_size(pos2(x, self.line()), vec2(if tall { 180.0 } else { 300.0 }, self.pick(36.0, 27.0)))
     }
 
     /// The tip button.
     pub fn tip(&self) -> Rect {
-        let c = if self.small { pos2(self.cx - 134.0, self.yb - 27.0) } else { pos2(self.cx - 208.0, self.yb - 36.0) };
+        let off = if self.poker.is_some() { self.pick(212.0, 144.0) } else { self.pick(208.0, 134.0) };
+        let c = pos2(self.cx - off, self.yb - self.pick(36.0, 27.0));
         Rect::from_center_size(c, self.pick(vec2(66.0, 36.0), vec2(54.0, 28.0)))
     }
 
@@ -694,7 +736,7 @@ impl Places {
     /// Where a headline's top middle stands: left of him alone, in the middle
     /// with friends.
     pub fn headline(&self, friends: bool) -> Pos2 {
-        if friends {
+        if friends || self.poker.is_some() {
             pos2(self.cx, self.head)
         } else {
             pos2(self.cx - (self.rx * 0.8).min(self.pick(660.0, 420.0)), self.pick(96.0, 56.0))

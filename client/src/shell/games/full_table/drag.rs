@@ -95,9 +95,12 @@ fn under(places: &Places, spots: &[(Place, At)], p: Pos2) -> Option<(Place, At)>
 }
 
 impl Scene {
-    /// Is this pile in hand, and so not on the table?
-    pub(super) fn holds(&self, pile: Pile) -> bool {
-        matches!(&self.drag, Some(Drag { held: Held::Bet(place, at, _), moving: true, .. }) if pile_at(*place, *at).0 == pile)
+    /// How much of this pile is in hand, and so not on the table.
+    pub(super) fn held(&self, pile: Pile) -> Option<u64> {
+        match &self.drag {
+            Some(Drag { held: Held::Bet(place, at, n), moving: true, .. }) if pile_at(*place, *at).0 == pile => Some(*n),
+            _ => None,
+        }
     }
 
     /// Follow the pointer and light the spots that take what is in hand. Call

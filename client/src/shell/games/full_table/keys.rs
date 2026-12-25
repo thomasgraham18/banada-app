@@ -51,6 +51,8 @@ pub(super) struct Key {
     /// Its colour when it can't be pressed, at full strength; `None`: its own,
     /// faint.
     pub dead: Option<Color32>,
+    /// The cap's own colour, for one that stays picked.
+    pub fill: Option<Color32>,
 }
 
 /// When a lit key was first seen, and the last frame it was.
@@ -95,7 +97,7 @@ impl Key {
         // The edge it stands on, then the cap.
         let under = Rect::from_min_max(cap.min, pos2(cap.max.x, self.rect.max.y + self.depth));
         painter.rect_filled(under, self.round, color.gamma_multiply(alpha));
-        let fill = if self.enabled && response.hovered() { rgb(0x142150) } else { rgb(0x0a1130) };
+        let fill = if self.enabled && response.hovered() { rgb(0x142150) } else { self.fill.unwrap_or(rgb(0x0a1130)) };
         painter.rect_filled(cap, self.round, fill);
         painter.rect_stroke(cap, self.round, Stroke::new(self.edge, color.gamma_multiply(alpha * 0.9)), StrokeKind::Inside);
         if let Some(since) = since.filter(|s| *s > FLICKER) {

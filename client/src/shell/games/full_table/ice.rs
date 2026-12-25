@@ -34,7 +34,8 @@ fn built(painter: &Painter, places: &Places) -> Arc<Built> {
     let id = Id::unique("full-table-ice");
     let pixels = painter.ctx().pixels_per_point();
     // The doorway too: Kings of the Ice stands a smaller one in the same room.
-    let same = |b: &Built| (b.places.rect, b.places.yb, b.places.arch, b.places.long) == (places.rect, places.yb, places.arch, places.long) && b.pixels == pixels;
+    let shape = |p: &Places| (p.rect, p.yb, p.arch, p.long, p.poker.is_some());
+    let same = |b: &Built| shape(&b.places) == shape(places) && b.pixels == pixels;
     if let Some(built) = painter.ctx().data(|d| d.get_temp::<Arc<Built>>(id)).filter(|b| same(b)) {
         return built;
     }
