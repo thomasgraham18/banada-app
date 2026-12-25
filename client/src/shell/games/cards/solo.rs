@@ -352,23 +352,24 @@ impl Solo {
             }
         }
         let unit = save.table_unit;
-        if more > 0 {
-            shown.shells += rules::in_shells(more, unit);
-        }
-        if less > 0 {
-            shown.shells = shown.shells.saturating_sub(rules::in_shells(less, unit));
-        }
         // And the half chips of an odd bet, the same way.
+        let (mut add, mut take) = (rules::in_shells(more, unit), rules::in_shells(less, unit));
         if let Some(s) = self.show.as_ref().filter(|s| s.started) {
             let half = rules::half_chip(unit);
             let now = show::halves_taken(&save.table);
-            shown.shells += half.times(now.saturating_sub(s.taken_halves).into());
+            add += half.times(now.saturating_sub(s.taken_halves).into());
             if s.stage < show::Stage::Counted && save.table.over() {
                 let back = i64::from(now) + save.table.gain().halves;
                 let by = half.times(back.unsigned_abs());
-                shown.shells = if back > 0 { shown.shells.saturating_sub(by) } else { shown.shells + by };
+                if back > 0 {
+                    take += by;
+                } else {
+                    add += by;
+                }
             }
         }
+        // All at once: a purse near empty must not stop at nothing half way.
+        shown.shells = (shown.shells + add).saturating_sub(take);
         // What is put down for the next bet (not while a deal is being saved:
         // the purse has paid it then).
         if self.betting() && !self.dealing() && self.bets.total() > 0 {
@@ -485,7 +486,7 @@ impl Solo {
             self.decide_slow(&mut show, table);
         }
         let wait = show.wait(step, table);
-        fly::send(&mut self.scene, step, &before, &show, table);
+        fly::send(&mut self.scene, step, &before, &show, table, save.table_unit);
         let mut wait = wait;
         match step {
             // Now and then he takes a long look at you first.
@@ -543,7 +544,7 @@ impl Solo {
     /// Write the result down among the recent ones.
     fn record(&mut self, save: &IglooSave) {
         let table = &save.table;
-        let net = words::net_of(table);
+        let net = words::net_of(table, save.table_unit);
         let sign = match net {
             1.. => "+",
             0 => "",
@@ -637,7 +638,7 @@ impl Solo {
                 piles.push(Paid { pile: side_pile(side.spot, side.kind), at, width, chips: u64::from(side.pile - had) });
             }
         }
-        let to = u64::try_from(table.gain().shells).unwrap_or(0);
+        let to = show::whole_chips(table.gain());
         let natural = table.rounds().flat_map(|r| &r.hands).any(|h| h.outcome == Some(Outcome::Blackjack));
         let title = if natural { "Blackjack" } else { "You win" };
         let why = words::head_of(table, Money { unit: save.table_unit, play: false }).under;

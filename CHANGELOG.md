@@ -66,6 +66,7 @@ Semantic Versioning.
 - The sharp crack in Igloo 21's room sound and in the campfire on Home is gone. The rest of the fire sounds as it did.
 - The chips that burst out on a blackjack at Igloo 21 fly every way now, not in two clumps.
 - Igloo 21: on an odd bet, a blackjack pays exactly 3 to 2, and giving up and insurance are exact too. The friends' table still rounds down for now.
+- Igloo 21: on an odd bet, a blackjack, giving up and insurance pay the half chip too, instead of rounding it away. The friends' table still rounds down for now.
 - Igloo 21: your own chip stack stays on the felt round the table's curved corners.
 - Igloo 21: the colours in your chip stack are mixed instead of lying in rows.
 - Igloo 21: the key letters on Hit, Stand, Double, Split, Surrender and insurance sit on the button's corner.

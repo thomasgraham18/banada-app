@@ -122,7 +122,7 @@ fn walrus_says(frame: &Frame, solo: &Solo, aside: Option<&str>) -> String {
         return if table.untouched() { "Evening. How much are you in for?".into() } else { "Mind the cold ones.".into() };
     };
     if show.stage >= At::Result {
-        return if show.told && words::net_of(table) > 0 { "Well played. That’s yours.".into() } else { String::new() };
+        return if show.told && words::net_of(table, frame.save.table_unit) > 0 { "Well played. That’s yours.".into() } else { String::new() };
     }
     let dealing = show.side_head || show.dealer < 2 || show.hands.iter().any(|h| h.cards.len() < 2);
     if show.stage > At::Play || dealing {
@@ -168,7 +168,7 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
     let mut pose = kit::sprite::Pose::default();
     let table = &frame.save.table;
     let result = solo.resulting() && show.is_some_and(|s| s.told);
-    let net = if result { words::net_of(table) } else { 0 };
+    let net = if result { words::net_of(table, frame.save.table_unit) } else { 0 };
     let cheers = net > 0 || show.is_some_and(|s| s.side_head) && !solo.scene.counting();
     // What Mr. Walrus may make a noise about.
     let hands: Vec<_> = table.rounds().flat_map(|r| &r.hands).collect();
@@ -513,7 +513,10 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
 
     // The chips, and the fire on them, before the cards: no flame covers one.
     for (h, hand) in show.hands.iter().enumerate() {
-        solo.scene.pile(ui.painter(), places, Pile::Hand(hand.key), hand.bet.into(), Spot::Hand(show.at(h)), Width::BET, &say, false);
+        // A paid pile of an odd bet says the half chip too.
+        let exact = show.of(table, h).and_then(|(r, i)| super::show::exact_pile(r, i, hand.bet, money.unit)).filter(|_| !money.play);
+        let said = |n: u64| exact.map_or_else(|| say(n), |x| x.short());
+        solo.scene.pile(ui.painter(), places, Pile::Hand(hand.key), hand.bet.into(), Spot::Hand(show.at(h)), Width::BET, &said, false);
     }
     for (i, side) in show.sides.iter().enumerate() {
         let (spot, width) = side_spot(&show, i);
@@ -613,7 +616,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         let mut head = words::head_of(table, money);
         if let Some(n) = small {
             let won = table.gain();
-            let said = if won.halves != 0 && i64::try_from(n) == Ok(won.shells) { money.change(won) } else { worth(money, n) };
+            let said = if won.halves != 0 && n == super::show::whole_chips(won) { money.change(won) } else { worth(money, n) };
             head.title = format!("You win {said}");
         }
         labels::headline(ui, places, &mut solo.scene, id * 2 + 1, at, &head, true);

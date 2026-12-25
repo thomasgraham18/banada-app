@@ -11,11 +11,18 @@ pub(in crate::shell::games) fn worth(money: Money, n: u64) -> String {
 }
 
 /// What the whole table came to, in shells: hands, side bets and insurance.
+/// Only which way counts: up (1), down (-1) or even (0), as the purse moves.
 /// (An old treat round counts its sardines and salmon.)
-pub(in crate::shell::games) fn net_of(table: &Table) -> i64 {
+pub(in crate::shell::games) fn net_of(table: &Table, unit: banada_core::shells::Shells) -> i64 {
     let gain = table.gain();
-    // In halves, so that half a chip still tips it.
-    2 * (gain.shells + gain.sardines + gain.salmon) + gain.halves
+    if gain.sardines != 0 || gain.salmon != 0 {
+        return (gain.shells + gain.sardines + gain.salmon).signum();
+    }
+    match gain.at(unit) {
+        (_, by) if by == banada_core::shells::Shells::ZERO => 0,
+        (true, _) => 1,
+        (false, _) => -1,
+    }
 }
 
 /// The headline: what you are up or down, and one short line only where the
@@ -24,7 +31,7 @@ pub(in crate::shell::games) fn head_of(table: &Table, money: Money) -> ft::label
     use ft::labels::{Head, Tone};
     let Some(first) = table.round.as_ref() else { return Head::default() };
     let gain = table.gain();
-    let net = net_of(table);
+    let net = net_of(table, money.unit);
     let hands: Vec<_> = table.rounds().flat_map(|r| &r.hands).collect();
     let all = |want: Outcome| !hands.is_empty() && hands.iter().all(|h| h.outcome == Some(want));
     let amount = if (gain.shells, gain.halves) == (0, 0) { amount_of(gain, money) } else { money.change(gain) };

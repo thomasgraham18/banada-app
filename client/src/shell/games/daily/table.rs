@@ -178,7 +178,7 @@ impl Felt {
             let before = show.clone();
             show.apply(step, table);
             let wait = show.wait(step, table);
-            fly::send(&mut self.scene, step, &before, show, table);
+            fly::send(&mut self.scene, step, &before, show, table, banada_core::shells::Shells::ZERO);
             if step == Step::Result {
                 self.result_at = time;
             }
