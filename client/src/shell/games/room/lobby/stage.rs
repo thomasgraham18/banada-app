@@ -460,7 +460,7 @@ fn outline(shaped: Shaped, w: f32, d: f32, inset: f32) -> Vec<[f32; 2]> {
     };
     match shaped {
         Shaped::Blackjack => {
-            let front = (d * 0.3).min(1.25).max(0.2) - inset;
+            let front = (d * 0.3).clamp(0.2, 1.25) - inset;
             let front = front.max(0.2);
             let back = ((d * 0.11).min(0.45) - inset * 0.5).max(0.1);
             curve([x - back, -y], [x, -y], [x, -y + back], 6);
@@ -999,7 +999,7 @@ mod tests {
 
     #[test]
     fn he_sits_behind_the_table() {
-        assert!(WALRUS[2] < -DEEP / 2.0 - 1.5);
+        const { assert!(WALRUS[2] < -DEEP / 2.0 - 1.5) };
     }
 
     #[test]

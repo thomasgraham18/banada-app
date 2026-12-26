@@ -676,7 +676,7 @@ fn fair_games(ui: &mut egui::Ui, fit: Fit, w: f32, h: f32) -> bool {
     let words = painter.layout_job(kit::spaced_job("FAIR GAMES", mono_bold(fit.len(26.0).max(9.0)), ink, 0.1));
     let gap = fit.len(18.0);
     // Never past the key: the scales give way first.
-    let scales = (96.0 * k + gap + words.size().x + fit.len(36.0) <= rect.width()).then_some(96.0 * k + gap).unwrap_or(0.0);
+    let scales = if 96.0 * k + gap + words.size().x + fit.len(36.0) <= rect.width() { 96.0 * k + gap } else { 0.0 };
     let left = face.center().x - (scales + words.size().x) / 2.0;
     painter.galley(egui::pos2(left + scales, face.center().y - words.size().y / 2.0), words, ink);
     if scales > 0.0 {
