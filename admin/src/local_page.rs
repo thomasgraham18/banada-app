@@ -89,8 +89,9 @@ struct Door {
     workspace: PathBuf,
     key: String,
     port: u16,
-    /// Who is in the server, as the bot last said, and when (seconds).
-    members: Option<(u64, Vec<(String, String)>)>,
+    /// The last answer about who is in the server, good or not, and when
+    /// (seconds): a bot that doesn't answer isn't asked again at once.
+    members: Option<(u64, Vec<(String, String)>, Option<String>)>,
 }
 
 #[derive(Deserialize)]
@@ -205,9 +206,9 @@ impl Door {
     /// wrong if the bot couldn't say and an older list is shown.
     fn members(&mut self) -> (Vec<(String, String)>, Option<String>) {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        if let Some((at, list)) = &self.members {
+        if let Some((at, list, trouble)) = &self.members {
             if now.saturating_sub(*at) < MEMBERS_FOR.as_secs() {
-                return (list.clone(), None);
+                return (list.clone(), trouble.clone());
             }
         }
         let pairs = |members: Vec<crate::community::Member>| {
@@ -220,14 +221,12 @@ impl Door {
         };
         let link = discord::load(&self.workspace);
         let heard = if link.is_set_up() { link.members() } else { Err("The Discord bot isn't set up in Banada Admin.".to_owned()) };
-        match heard {
-            Ok(members) => {
-                let list = pairs(members);
-                self.members = Some((now, list.clone()));
-                (list, None)
-            }
+        let (list, trouble) = match heard {
+            Ok(members) => (pairs(members), None),
             Err(why) => (pairs(Community::load(&self.workspace.join("usage")).members), Some(why)),
-        }
+        };
+        self.members = Some((now, list.clone(), trouble.clone()));
+        (list, trouble)
     }
 
     fn data(&mut self) -> String {

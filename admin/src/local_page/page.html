@@ -232,6 +232,8 @@ function more() {
 function dialog() {
   if (!popup) return '';
   const p = data.playtest?.people.find(x => x.id === popup.id);
+  // They can be gone by the time the page is drawn again.
+  if (popup.kind !== 'close' && !p) { popup = null; return ''; }
   let colour = 'cyan', body;
   if (popup.kind === 'close') {
     colour = 'coral';
