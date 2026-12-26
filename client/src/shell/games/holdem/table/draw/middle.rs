@@ -154,11 +154,7 @@ impl Table {
         let sum = u64::from(bet) + u64::from(laid);
         let name = format!("Your bet: {}", if sum > 0 { number(sum) } else { "nothing yet".to_owned() });
         let clock = input.clock.filter(|c| c.chair == me).map(|c| spot::Clock { left: c.left, low: c.secs <= 5 });
-        let makes = match legal.map(|l| self.raise.comes(&l)) {
-            Some(Comes::Call) => Some(ink::MINT),
-            Some(Comes::Raise) => Some(ink::AMBER),
-            _ => None,
-        };
+        let makes = legal.is_some_and(|l| self.raise.comes(&l) == Comes::Raise).then_some(ink::AMBER);
         let empty = !lobby && !matches!(input.phase, Phase::Over { .. }) && total == 0 && laid == 0 && !gone;
         let look = spot::YourRing { name: &name, empty, turn: legal.is_some(), makes, enabled: legal.is_some(), clock };
         let pressed = spot::your_ring(ui, places, &mut self.scene, &look);
