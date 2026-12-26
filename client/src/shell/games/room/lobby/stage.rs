@@ -67,7 +67,7 @@ pub struct Stage<'a> {
 
 /// What must stay in view.
 fn keep() -> Vec<P> {
-    let mut keep = vec![[-6.5, 2.6, -1.4], [0.0, 4.9, -4.55], [0.0, 4.9, -3.95], [-3.6, 0.5, 2.85], [3.6, 0.5, 2.85]];
+    let mut keep = vec![[-7.2, 2.6, -1.4], [-7.3, 1.0, -1.1], [-8.4, 1.0, -7.4], [8.4, 1.0, -7.4], [0.0, 4.9, -4.55], [0.0, 4.9, -3.95], [-3.6, 0.5, 2.85], [3.6, 0.5, 2.85]];
     for x in [-4.75, 4.75] {
         for y in [0.3, 1.2] {
             keep.extend([[x, y, -2.4], [x, y, 2.5]]);
@@ -106,6 +106,11 @@ pub fn name_place(camera: &Camera, i: usize, games: usize) -> Pos2 {
     camera.point([x, HIGH - 0.4, 2.75])
 }
 
+/// The foot of the table's front, under which the names go.
+pub fn table_foot(camera: &Camera) -> f32 {
+    camera.point([0.0, HIGH - THICK, DEEP / 2.0]).y
+}
+
 /// The eye for this room of the window, `under` points of which are words and buttons.
 pub fn camera(area: Rect, under: f32) -> Camera {
     Camera::fit(area, under, &keep())
@@ -120,22 +125,57 @@ fn blue() -> Color32 {
     pal::violet().lerp_to_gamma(pal::run(), 0.6)
 }
 
-/// The room's colour for the game picked: it turns softly from one to the next.
-fn mood(ctx: &Context, color: Color32, moves: bool) -> Color32 {
+/// How the room looks for one game, the approved drawing's numbers: the wall
+/// of the room from the middle outwards, the cloth from its lamp to its edge,
+/// and what the ice blocks' own colour is times.
+#[derive(Clone, Copy)]
+struct Mood {
+    room: [Color32; 3],
+    cloth: [Color32; 2],
+    wall: [f32; 3],
+}
+
+const fn rgb(c: u32) -> Color32 {
+    Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
+}
+
+/// Igloo 21 (blue-green), the pot (red), Hold'em (violet), Plinko (amber).
+const MOODS: [Mood; 4] = [
+    Mood { room: [rgb(0x1b6a72), rgb(0x0d2f4c), rgb(0x06141f)], cloth: [rgb(0x1b3274), rgb(0x0b1644)], wall: [0.7, 1.3, 1.15] },
+    Mood { room: [rgb(0x7a2f55), rgb(0x3a1434), rgb(0x14081c)], cloth: [rgb(0x33245f), rgb(0x130f3c)], wall: [1.7, 0.75, 0.85] },
+    Mood { room: [rgb(0x4a3aa0), rgb(0x201558), rgb(0x0b0828)], cloth: [rgb(0x2b2472), rgb(0x100d3e)], wall: [1.2, 0.85, 1.45] },
+    Mood { room: [rgb(0x8a5420), rgb(0x3c2234), rgb(0x150c18)], cloth: [rgb(0x12406e), rgb(0x081a42)], wall: [1.7, 1.15, 0.65] },
+];
+
+/// The mood for the game picked: it turns softly from one to the next.
+fn mood(ctx: &Context, kind: Kind, moves: bool) -> Mood {
+    let at = match kind {
+        Kind::Pot => 1,
+        Kind::Holdem => 2,
+        Kind::Plinko => 3,
+        _ => 0,
+    };
     let id = Id::unique("room-mood");
     let dt = ctx.input(|i| i.stable_dt).min(0.1);
-    let now = ctx.data_mut(|d| {
-        let kept = d.get_temp_mut_or(id, egui::Rgba::from(color));
+    let shares: [f32; 4] = ctx.data_mut(|d| {
+        let want: [f32; 4] = std::array::from_fn(|i| if i == at { 1.0 } else { 0.0 });
+        let kept = d.get_temp_mut_or(id, want);
         let k = if moves { (dt * TURN).min(1.0) } else { 1.0 };
-        let to = egui::Rgba::from(color);
-        *kept = *kept * (1.0 - k) + to * k;
-        Color32::from(*kept)
+        kept.iter_mut().zip(want).for_each(|(v, w)| *v += (w - *v) * k);
+        *kept
     });
-    let off = |a: u8, b: u8| a.abs_diff(b) > 2;
-    if off(now.r(), color.r()) || off(now.g(), color.g()) || off(now.b(), color.b()) {
+    if shares[at] < 0.98 {
         kit::smooth::next(ctx);
     }
-    now
+    let blend = |of: &dyn Fn(&Mood) -> Color32| {
+        let part = |c: usize| MOODS.iter().zip(shares).map(|(m, share)| f32::from(of(m).to_array()[c]) * share).sum::<f32>().round().clamp(0.0, 255.0) as u8;
+        Color32::from_rgb(part(0), part(1), part(2))
+    };
+    Mood {
+        room: std::array::from_fn(|i| blend(&|m| m.room[i])),
+        cloth: std::array::from_fn(|i| blend(&|m| m.cloth[i])),
+        wall: std::array::from_fn(|i| MOODS.iter().zip(shares).map(|(m, share)| m.wall[i] * share).sum()),
+    }
 }
 
 /// Light that adds to what is under it.
@@ -494,13 +534,13 @@ fn woven(ctx: &Context, shaped: Shaped, outline: &[[f32; 2]]) -> Option<TextureH
 /// A table standing at `at` on the floor, `w` by `d` and `h` high, edged in
 /// its game's colour.
 #[allow(clippy::too_many_arguments)]
-fn table(painter: &Painter, camera: &Camera, at: [f32; 2], w: f32, d: f32, h: f32, shaped: Shaped, color: Color32, lit: Color32, real: bool) {
+fn table(painter: &Painter, camera: &Camera, at: [f32; 2], w: f32, d: f32, h: f32, shaped: Shaped, color: Color32, felt: [Color32; 2], real: bool) {
     let place = |ring: &[[f32; 2]], y: f32| ring.iter().map(|p| [at[0] + p[0], y, at[1] + p[1]]).collect::<Vec<P>>();
     let rim = if w > 5.0 { RIM } else { 0.24 };
     let outer = outline(shaped, w, d, 0.0);
     let inner = outline(shaped, w, d, rim);
     let thick = if real { THICK } else { THICK * 0.8 };
-    let body = ground().lerp_to_gamma(blue(), 0.2);
+    let body = rgb(0x16256a);
 
     // Its shadow, and its foot.
     let shade = flat_circle(at[0], 0.02, at[1], w * 0.62, d * 0.75);
@@ -520,8 +560,8 @@ fn table(painter: &Painter, camera: &Camera, at: [f32; 2], w: f32, d: f32, h: f3
         let j = (i + 1) % over.len();
         panel(painter, camera, [over[i], over[j], under[j], under[i]], body);
     }
-    neon(painter, camera, &under, 0.022, blue().gamma_multiply(0.55), true);
-    fill(painter, camera, &over, ground().lerp_to_gamma(blue(), 0.27));
+    neon(painter, camera, &under, 0.022, rgb(0x46549c), true);
+    fill(painter, camera, &over, rgb(0x14225e));
     // The rim is laid in tiles.
     for i in 0..48 {
         let a = over[i * over.len() / 48];
@@ -536,10 +576,10 @@ fn table(painter: &Painter, camera: &Camera, at: [f32; 2], w: f32, d: f32, h: f3
 
     // The cloth: its colour, lit from the middle, and the real weave over it.
     let cloth = place(&inner, h + 0.002);
-    let deep = ground().lerp_to_gamma(lit, 0.12);
+    let [lamp, deep] = felt;
     let mut mesh = Mesh::default();
     let middle = camera.point([at[0], h, at[1] - d * 0.1]);
-    mesh.colored_vertex(middle, ground().lerp_to_gamma(lit, 0.3));
+    mesh.colored_vertex(middle, lamp);
     cloth.iter().for_each(|&p| mesh.colored_vertex(camera.point(p), deep));
     let n = cloth.len() as u32;
     (0..n).for_each(|i| mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n));
@@ -568,7 +608,7 @@ fn table(painter: &Painter, camera: &Camera, at: [f32; 2], w: f32, d: f32, h: f3
         }
     }
     neon(painter, camera, &place(&inner, h + 0.006), 0.035, color, true);
-    neon(painter, camera, &over, 0.035, pal::violet().lerp_to_gamma(pal::warm_white(), 0.25), true);
+    neon(painter, camera, &over, 0.035, rgb(0xa9b8ff), true);
 }
 
 // ----------------------------------------------------------- What lies on it ---
@@ -744,18 +784,20 @@ fn lay<'a>(list: &mut Vec<Thing<'a>>, camera: &'a Camera, look: &'a Look, kind: 
 
 // ------------------------------------------------------------- The room ---
 
-/// The room behind: its colour, a wall of ice blocks and four lamps.
-fn walls(painter: &Painter, camera: &Camera, over: Rect, mood: Color32, t: f64, moves: bool) {
-    let (near, mid, far) = (ground().lerp_to_gamma(mood, 0.42), ground().lerp_to_gamma(mood, 0.2), ground().lerp_to_gamma(mood, 0.04));
+/// The room behind: its colour, a wall of ice blocks and four lamps. No lamp
+/// hangs into `clear`, where the words are.
+#[allow(clippy::too_many_arguments)]
+fn walls(painter: &Painter, camera: &Camera, over: Rect, mood: &Mood, clear: Rect, t: f64, moves: bool) {
+    let [near, mid, far] = mood.room;
     painter.rect_filled(over, 0.0, far);
     let middle = pos2(over.center().x, over.top() + over.height() * 0.62);
     let ring = |k: f32| (0..48).map(move |i| {
         let a = i as f32 / 48.0 * std::f32::consts::TAU;
-        middle + vec2(a.cos() * over.width() * 0.85 * k, a.sin() * over.height() * 0.8 * k)
+        middle + vec2(a.cos() * over.width() * 1.2 * k, a.sin() * over.height() * 0.9 * k)
     });
     let mut mesh = Mesh::default();
     mesh.colored_vertex(middle, near);
-    ring(0.5).for_each(|p| mesh.colored_vertex(p, mid));
+    ring(0.45).for_each(|p| mesh.colored_vertex(p, mid));
     ring(1.0).for_each(|p| mesh.colored_vertex(p, far));
     for i in 0..48u32 {
         let j = (i + 1) % 48;
@@ -764,21 +806,28 @@ fn walls(painter: &Painter, camera: &Camera, over: Rect, mood: Color32, t: f64, 
         mesh.add_triangle(1 + i, 49 + j, 1 + j);
     }
     painter.add(Shape::mesh(mesh));
+    // The blue of the floor.
+    let floor = flat_circle(0.0, 0.0, 0.0, 20.0, 15.0);
+    glow(painter, camera.point([0.0, 0.0, 0.0]), points(camera, &floor), Color32::from_rgba_unmultiplied(46, 66, 150, 140));
 
-    // Blocks of ice round the back.
+    // Blocks of ice round the back, lit in the game's colour.
+    let lit = |color: Color32, much: f32| {
+        let part = |i: usize| (f32::from(color.to_array()[i]) * mood.wall[i] * much).round().clamp(0.0, 255.0) as u8;
+        Color32::from_rgba_premultiplied(part(0), part(1), part(2), (much.min(1.0) * 255.0) as u8)
+    };
     let step = 0.098_f32;
-    for j in 0..10_i32 {
+    for j in 0..12_i32 {
         let round = 13.0 - ((j as f32 - 4.0).max(0.0)).powi(2) * 0.16;
-        let fade = 0.28 + j as f32 * 0.045;
-        for n in -12..=12_i32 {
+        let fade = 0.2 + j as f32 * 0.04;
+        for n in -22..=22_i32 {
             let a = (n as f32 + if j % 2 == 0 { 0.0 } else { 0.5 }) * step;
             let (s, c) = a.sin_cos();
             let low = j as f32 * 1.22;
             let corner = |across: f32, up: f32| [s * round + c * across, low + up, -c * round + s * across];
-            let face = [corner(-0.56, 0.06), corner(0.56, 0.06), corner(0.56, 1.16), corner(-0.56, 1.16)];
-            let own = if (n + j * 3).rem_euclid(7) == 0 { pal::violet() } else { blue() };
-            fill(painter, camera, &face, own.gamma_multiply(0.16 * (1.0 - fade)));
-            line(painter, camera, &face, 0.04, own.gamma_multiply(0.55 * (1.0 - fade)), true);
+            let face = [corner(-0.55, 0.07), corner(0.55, 0.07), corner(0.55, 1.15), corner(-0.55, 1.15)];
+            let own = if (n + j * 3).rem_euclid(7) == 0 { rgb(0x6a55d8) } else { rgb(0x2e52c8) };
+            fill(painter, camera, &face, lit(own, 0.34 * (1.0 - fade)));
+            line(painter, camera, &face, 0.075, lit(own, 0.85 * (1.0 - fade)), true);
         }
     }
     for (i, (x, y, z, color)) in [(-4.3_f32, 3.4_f32, -4.0_f32, pal::amber()), (4.3, 3.4, -4.0, pal::cards()), (-8.0, 2.8, -1.0, pal::run()), (8.0, 2.8, -1.0, pal::violet())].into_iter().enumerate() {
@@ -786,6 +835,9 @@ fn walls(painter: &Painter, camera: &Camera, over: Rect, mood: Color32, t: f64, 
         let x = x + swing;
         line(painter, camera, &[[x - swing, y + 6.0, z], [x, y + 0.2, z]], 0.015, blue().gamma_multiply(0.4), false);
         let at = camera.point([x, y, z]);
+        if Rect::from_center_size(at, egui::Vec2::splat(0.9 * camera.scale([x, y, z]))).intersects(clear) {
+            continue;
+        }
         kit::fit::pool(painter, at, egui::Vec2::splat(1.3 * camera.scale([x, y, z])), light(color, 0.28 + 0.02 * (i % 2) as f32));
         block(painter, camera, [x - 0.21, y - 0.21, z - 0.21], [0.42, 0.42, 0.42], 0.14, color);
     }
@@ -805,7 +857,8 @@ fn snow(painter: &Painter, over: Rect, t: f64) {
 /// The two tables behind his.
 fn behind(painter: &Painter, camera: &Camera) {
     for (x, shaped, color) in [(-6.1, Shaped::Oval, pal::violet()), (6.1, Shaped::Blackjack, pal::coral())] {
-        table(painter, camera, [x, -7.4], 4.4, 2.5, 1.0, shaped, color, color, false);
+        let felt = MOODS[if shaped == Shaped::Oval { 2 } else { 1 }].cloth;
+        table(painter, camera, [x, -7.4], 4.4, 2.5, 1.0, shaped, color, felt, false);
         let y = 1.02;
         for (i, dx) in [-0.62_f32, -0.31, 0.0, 0.31, 0.62].into_iter().enumerate() {
             let face = [[x + dx - 0.12, y, -7.75], [x + dx + 0.12, y, -7.75], [x + dx + 0.12, y, -7.35], [x + dx - 0.12, y, -7.35]];
@@ -821,7 +874,7 @@ fn behind(painter: &Painter, camera: &Camera) {
 
 /// The room, his table and everything on it, in `area`; the wall behind fills
 /// `over`. Returns where each game's block stands on the window.
-pub fn draw(ui: &egui::Ui, camera: &Camera, over: Rect, stage: &Stage) -> Vec<Rect> {
+pub fn draw(ui: &egui::Ui, camera: &Camera, over: Rect, clear: Rect, stage: &Stage) -> Vec<Rect> {
     let ctx = ui.ctx().clone();
     let painter = ui.painter().with_clip_rect(over.intersect(ui.clip_rect()));
     let t = if stage.moves { ui.input(|i| i.time) } else { 0.0 };
@@ -831,14 +884,14 @@ pub fn draw(ui: &egui::Ui, camera: &Camera, over: Rect, stage: &Stage) -> Vec<Re
     }
     let picked = stage.games.get(stage.chosen);
     let color = picked.map_or_else(pal::violet, |g| g.color);
-    let lit = mood(&ctx, color, stage.moves);
     let chosen = picked.map_or(Kind::Other, |g| kind(g.choice));
+    let mood = mood(&ctx, chosen, stage.moves);
 
-    walls(&painter, camera, over, lit, t, stage.moves);
+    walls(&painter, camera, over, &mood, clear, t, stage.moves);
     behind(&painter, camera);
     // The light on the floor.
     let floor = flat_circle(0.0, 0.03, -0.4, 9.5, 5.5);
-    glow(&painter, camera.point([0.0, 0.03, -0.4]), points(camera, &floor), light(lit, 0.2));
+    glow(&painter, camera.point([0.0, 0.03, -0.4]), points(camera, &floor), light(color, 0.17));
 
     // Mr. Walrus, behind the table, which is painted over him.
     let foot = camera.point(WALRUS);
@@ -858,7 +911,7 @@ pub fn draw(ui: &egui::Ui, camera: &Camera, over: Rect, stage: &Stage) -> Vec<Re
     art::paint_buddy(&painter, &stage.dressed, stands, size, crate::shell::games::at_the_table(ui, stage.moves));
 
     let shaped = if chosen == Kind::Holdem { Shaped::Oval } else { Shaped::Blackjack };
-    table(&painter, camera, [0.0, 0.0], WIDE, if shaped == Shaped::Oval { DEEP * 0.92 } else { DEEP }, HIGH, shaped, color, lit, true);
+    table(&painter, camera, [0.0, 0.0], WIDE, if shaped == Shaped::Oval { DEEP * 0.92 } else { DEEP }, HIGH, shaped, color, mood.cloth, true);
     print(&painter, camera, chosen);
 
     let spots = places(stage.games.len());

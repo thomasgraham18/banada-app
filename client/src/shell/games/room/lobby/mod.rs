@@ -314,9 +314,9 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
     let play_tall = if low { 70.0 } else { 112.0 };
     let width = (w - 2.0 * EDGE).min(MOST_BET);
     let notes = offer.as_ref().map(|o| bet::notes(ui, fit, width, o, true));
-    // On a low window the words wait under the pointer, unless they say why
-    // no table can be opened.
-    let tip = offer.as_ref().filter(|o| low && o.can_open && !o.notes.is_empty()).map(|o| o.notes.join(" "));
+    // The words on who is paid what wait under the pointer: on the page stand
+    // only those that say why no table can be opened.
+    let tip = offer.as_ref().filter(|o| o.can_open && !o.notes.is_empty()).map(|o| o.notes.join(" "));
     // With the room the chips' glow takes over their top.
     let notes_tall = notes.as_ref().filter(|n| tip.is_none() && n.1 > 0.0).map_or(0.0, |n| n.1 + 14.0);
     let zoom = if low { 0.6 } else { 1.0 };
@@ -335,7 +335,8 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
     // The names of the games stand between the table and these.
     let few = seen.tiles.len() <= stage::FEW;
     let (titles, spread, rows_tall) = lay_names(ui, fit, w, room, desk, seen);
-    let names_tall = if few { fit.len(66.0) } else { rows_tall + fit.len(8.0) };
+    let tallest = titles.iter().map(|n| n.size.y).fold(0.0, f32::max);
+    let names_tall = if few { tallest + fit.len(22.0) } else { rows_tall + fit.len(8.0) };
 
     let camera = stage::camera(area, fit.len(h - foot_top) + names_tall);
     let games: Vec<stage::Game> = seen.tiles.iter().map(|t| stage::Game { choice: t.choice, color: t.color, open: opened(desk, t.choice) }).collect();
@@ -344,7 +345,9 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
         kit::smooth::next(ui.ctx());
     }
     let scene = stage::Stage { games: &games, chosen: chosen.unwrap_or(0), dressed: desk.dressed(), cards: desk.card_look(), since, moves: desk.moves, small: low };
-    let hits = stage::draw(ui, &camera, over, &scene);
+    // The title and its tabs, where no lamp may hang.
+    let clear = Rect::from_min_max(egui::pos2(over.left(), over.top()), fit.pos(EDGE + 300.0, 205.0));
+    let hits = stage::draw(ui, &camera, over, clear, &scene);
 
     did.nav = bar(ui, fit, w, desk);
     title(room, ui, fit);
@@ -354,9 +357,9 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
         .enumerate()
         .map(|(i, &by)| {
             if few {
-                // Never down among the words.
-                let at = stage::name_place(&camera, i, seen.tiles.len()) + vec2(0.0, fit.len(8.0));
-                egui::pos2(at.x, at.y.min(fit.pos(0.0, foot_top).y - titles[i].size.y / 2.0))
+                // Their tops on one line under the table, never on it.
+                let x = stage::name_place(&camera, i, seen.tiles.len()).x;
+                egui::pos2(x, stage::table_foot(&camera) + fit.len(10.0) + titles[i].size.y / 2.0)
             } else {
                 egui::pos2(fit.pos(w / 2.0, 0.0).x, fit.pos(0.0, foot_top).y - rows_tall) + by
             }
@@ -392,7 +395,9 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
     match tile.map(|t| t.choice) {
         Some(choice @ Choice::Page(page)) => {
             let wide = width.min(if low { 330.0 } else { 390.0 });
-            if bet::play(ui, fit, fit.rect(middle - wide / 2.0, h - EDGE - play_tall, wide, play_tall), 25.0, choice) {
+            let key = fit.rect(middle - wide / 2.0, h - EDGE - play_tall, wide, play_tall - 7.0);
+            edge(ui, fit, key);
+            if bet::play(ui, fit, key, 25.0, choice) {
                 did.nav = Some(Nav::Go(page));
             }
         }
@@ -413,7 +418,13 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
                 // Clear of the buttons in the two corners.
                 let span = width.min(720.0).min(w - 2.0 * (EDGE + corner(w) + 16.0));
                 let (left, top) = (middle - span / 2.0, h - EDGE - play_tall);
-                let open = fit.rect(left, top, span * OPEN, play_tall);
+                let open = fit.rect(left, top, span * OPEN, play_tall - 7.0);
+                if offer.can_open {
+                    // Alone it stands in the middle (`bet::buttons`).
+                    let alone = offer.kind.pot == banada_core::pot::Pot::Only || offer.kind.fill == 0;
+                    let both = open.union(fit.rect(left, top, span, play_tall - 7.0));
+                    edge(ui, fit, if alone { Rect::from_center_size(both.center(), open.size()) } else { open });
+                }
                 let buddies = fit.rect(left + span * OPEN + 20.0, top, span - span * OPEN - 20.0, play_tall);
                 did.bet = bet::buttons(ui, fit, open, buddies, &bet::Look { open: if low { 20.0 } else { 25.0 }, buddies: if low { 16.0 } else { 19.0 }, tip }, &offer).or(pressed);
             }
@@ -425,6 +436,12 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
     more(room, ui, fit, w, h, seen);
     panel(room, ui, fit, w, h, desk, friends, seen, did);
     ui.allocate_rect(fit.rect(0.0, 0.0, w, h), Sense::hover());
+}
+
+/// The edge a lit key stands on, as drawn.
+fn edge(ui: &egui::Ui, fit: Fit, key: Rect) {
+    let under = kit::pal::coral().lerp_to_gamma(kit::look().ground, 0.35);
+    ui.painter().rect_filled(key.translate(vec2(0.0, fit.len(7.0))), fit.len(20.0), under);
 }
 
 /// Is this game opened to the player yet?
