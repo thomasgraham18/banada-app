@@ -296,6 +296,12 @@ impl Store {
         let _ = self.change(now, |_| Err::<(), _>(No::Refused));
     }
 
+    /// Can the file be read (or is there none)?
+    pub fn readable(&self) -> Result<(), No> {
+        let _lock = lock(&LOCK);
+        self.read().map(|_| ())
+    }
+
     /// The owner opens it. The first time makes the code, which stays.
     pub fn open(&self) -> Result<(), No> {
         let _lock = lock(&LOCK);

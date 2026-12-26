@@ -1514,6 +1514,8 @@ fn stamp(shared: &Shared, key: &str) -> Stamp {
 
 mod hatch_route;
 mod playtest_route;
+#[cfg(test)]
+mod playtest_tests;
 mod village_route;
 
 /// Keeps `Shared::waiting` right, also if the thread panics.

@@ -12,9 +12,12 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use super::*;
 use crate::playtest::{No, Store};
 
-/// Joining, and wrong codes at the download, each have their own count.
 const JOINS_PER_HOUR: u32 = 60;
 const JOINS_PER_IP_PER_HOUR: u32 = 10;
+/// Wrong codes at the download, counted apart: the same for one address, and
+/// far more in all, so that strangers can't keep the download from a friend of
+/// the owner's.
+const MISSES_PER_HOUR: u32 = 6000;
 
 /// The one answer to a wrong code, somebody removed and somebody blocked.
 const REFUSED: (u16, &str) = (404, "not found\n");
@@ -42,6 +45,8 @@ pub(super) fn loggable(url: &str) -> Option<String> {
     let path = path(url);
     Some(match path {
         "/playtest/join" | "/playtest/check" | "/playtest/note" | "/playtest/stats" | SETUP => path.to_owned(),
+        // Another route with a `code=` it doesn't take: the path alone.
+        _ if !low.contains("playtest") && !path.contains('%') => clean(path, LOG_PATH_LIMIT),
         _ => "/playtest/…".to_owned(),
     })
 }
@@ -96,7 +101,7 @@ pub(super) fn blocked(request: tiny_http::Request, shared: &Shared) -> (u16, u64
 fn used_up(counter: &Mutex<Posts>, ip: &str, now: u64) -> bool {
     let ip = block::address_key(ip).unwrap_or_else(|| ip.to_owned());
     let posts = lock(counter);
-    posts.0 == now / 3600 && (posts.1 >= JOINS_PER_HOUR || posts.2.get(&ip).is_some_and(|n| *n >= JOINS_PER_IP_PER_HOUR))
+    posts.0 == now / 3600 && (posts.1 >= MISSES_PER_HOUR || posts.2.get(&ip).is_some_and(|n| *n >= JOINS_PER_IP_PER_HOUR))
 }
 
 /// `GET /playtest/setup?code=`: the newest installer that is open to everyone,
@@ -119,7 +124,7 @@ pub(super) fn setup(request: tiny_http::Request, shared: &Shared) -> (u16, u64) 
         (Err(No::Closed), _) => page(request, shared, 403, "The playtest is closed right now."),
         (Err(No::Broken), _) => page(request, shared, 503, "Please try again later."),
         _ => {
-            within_limits(&shared.setup_misses, JOINS_PER_HOUR, JOINS_PER_IP_PER_HOUR, ip, now);
+            within_limits(&shared.setup_misses, MISSES_PER_HOUR, JOINS_PER_IP_PER_HOUR, ip, now);
             page(request, shared, 404, DOESNT_WORK)
         }
     }
@@ -174,7 +179,7 @@ pub(super) fn post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u6
     let guest = match (client, bearer(&request)) {
         (Some(client), Some(token)) => store.guest(&client.id, &token),
         // Damaged is 503 whoever asks.
-        _ => Err(store.view(now).err().unwrap_or(No::Refused)),
+        _ => Err(store.readable().err().unwrap_or(No::Refused)),
     };
     let guest = match guest {
         Ok(guest) => guest,
