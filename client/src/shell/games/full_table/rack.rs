@@ -810,6 +810,20 @@ pub(in crate::shell::games) fn ask_button(ui: &mut egui::Ui, places: &Places, ke
     response.clicked() || typed
 }
 
+/// A small key on the night itself: "Review".
+pub(in crate::shell::games) fn pill_button(ui: &mut egui::Ui, places: &Places, area: Rect, name: &str) -> bool {
+    let response = press(ui, id(name), area, name, true);
+    let painter = ui.painter();
+    let edge = if response.hovered() { ink::AMBER } else { ink::LINE };
+    painter.rect(area, places.len(11.0), rgba(0x070b_1fe6), Stroke::new(places.len(1.0).max(1.0), edge), StrokeKind::Inside);
+    let style = mono(places, places.pick(12.0, 10.5), 0.07, true);
+    top::words(painter, area.center(), Align2::CENTER_CENTER, area.width() - places.len(8.0), &name.to_uppercase(), &style, ink::WARM);
+    if response.has_focus() {
+        painter.rect_stroke(area.expand(3.0), places.len(11.0), Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
+    }
+    response.clicked()
+}
+
 /// The tip button: "Tip" over what it would give. A drop of a chip on the
 /// Walrus does the same.
 pub(in crate::shell::games) fn tip_button(ui: &mut egui::Ui, places: &Places, amount: &str) -> Response {

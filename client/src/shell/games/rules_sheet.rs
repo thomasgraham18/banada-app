@@ -12,12 +12,41 @@ use crate::services::settings::Settings;
 /// Paint it over `page`, each line a name and what it says. `open` is closed by
 /// a click beside it. True when the odds were asked for.
 pub(super) fn show(ui: &mut egui::Ui, page: Rect, title: &str, lines: &[(String, String)], settings: &Settings, open: &mut bool) -> bool {
+    let small = Places::long(page).small;
+    let places = Places::long(page);
+    let pick = |big: f32, little: f32| places.len(if small { little } else { big }).max(if small { little * 0.85 } else { big * 0.7 });
+    let (size, name_wide, gap) = (pick(15.0, 12.5), pick(118.0, 96.0), pick(20.0, 12.0));
+    let cyan = kit::pal::cyan();
+    let mut odds = false;
+    pop_up(ui, page, title, open, |ui| {
+        for (name, what) in lines {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                let (rect, _) = ui.allocate_exact_size(vec2(name_wide, size * 1.3), Sense::hover());
+                ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, name, text_strong(size), cyan);
+                ui.add(egui::Label::new(RichText::new(what).font(text(size)).color(kit::pal::text())).wrap());
+            });
+        }
+        if title == "Igloo 21" {
+            let skip = insure::get(ui.ctx()).skip;
+            let words = if skip { "Insurance and even money: off. Ask me again" } else { "Stop asking me about insurance and even money" };
+            if kit::link(ui, words, kit::accent(), true) {
+                insure::switch(ui.ctx(), !skip);
+            }
+        }
+        odds = super::odds_link(ui, settings);
+    });
+    odds
+}
+
+/// The box such a pop-up stands in, what `inside` draws scrolling under its
+/// title. A click beside it closes it.
+pub(super) fn pop_up(ui: &mut egui::Ui, page: Rect, title: &str, open: &mut bool, inside: impl FnOnce(&mut egui::Ui)) {
     let places = Places::long(page);
     let beside = ui.interact(page, ui.scope_id().with("rules-behind"), Sense::click());
     ui.painter().rect_filled(page, 0, Color32::from_rgba_unmultiplied(7, 11, 31, 128));
     let small = places.small;
     let pick = |big: f32, little: f32| places.len(if small { little } else { big }).max(if small { little * 0.85 } else { big * 0.7 });
-    let (size, name_wide, gap) = (pick(15.0, 12.5), pick(118.0, 96.0), pick(20.0, 12.0));
     let pad = vec2(pick(30.0, 20.0), pick(24.0, 16.0));
     let right = page.right() - places.len(if small { 190.0 } else { 292.0 });
     let top = page.top() + places.len(if small { 72.0 } else { 78.0 }).max(64.0);
@@ -25,7 +54,6 @@ pub(super) fn show(ui: &mut egui::Ui, page: Rect, title: &str, lines: &[(String,
     let left = (right - wide).max(page.left() + 12.0);
     let room = Rect::from_min_max(pos2(left, top), pos2(left + wide, page.bottom() - 12.0));
     let mut over = ui.new_child(egui::UiBuilder::new().id_salt("rules").max_rect(room));
-    let mut odds = false;
     let cyan = kit::pal::cyan();
     let ground = Color32::from_rgb(7, 11, 31);
     let glow = over.painter().add(egui::Shape::Noop);
@@ -33,24 +61,7 @@ pub(super) fn show(ui: &mut egui::Ui, page: Rect, title: &str, lines: &[(String,
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = pick(8.0, 5.0);
         ui.label(RichText::new(title).font(kit::script(pick(32.0, 24.0))).color(kit::pal::warm_white()));
-        egui::ScrollArea::vertical().max_height(room.height() - pad.y * 2.0 - pick(80.0, 60.0)).show(ui, |ui| {
-            for (name, what) in lines {
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap;
-                    let (rect, _) = ui.allocate_exact_size(vec2(name_wide, size * 1.3), Sense::hover());
-                    ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, name, text_strong(size), cyan);
-                    ui.add(egui::Label::new(RichText::new(what).font(text(size)).color(kit::pal::text())).wrap());
-                });
-            }
-            if title == "Igloo 21" {
-                let skip = insure::get(ui.ctx()).skip;
-                let words = if skip { "Insurance and even money: off. Ask me again" } else { "Stop asking me about insurance and even money" };
-                if kit::link(ui, words, kit::accent(), true) {
-                    insure::switch(ui.ctx(), !skip);
-                }
-            }
-            odds = super::odds_link(ui, settings);
-        });
+        egui::ScrollArea::vertical().max_height(room.height() - pad.y * 2.0 - pick(80.0, 60.0)).show(ui, inside);
     });
     let card = shown.response.rect;
     let shadow = egui::epaint::Shadow { offset: [0, 0], blur: 18, spread: 1, color: cyan.gamma_multiply(0.38) };
@@ -67,5 +78,4 @@ pub(super) fn show(ui: &mut egui::Ui, page: Rect, title: &str, lines: &[(String,
         *open = false;
         ui.ctx().request_repaint();
     }
-    odds
 }

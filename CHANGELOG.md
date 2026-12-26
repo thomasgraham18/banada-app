@@ -9,6 +9,8 @@ Semantic Versioning.
 
 ### Added
 - Igloo 21: after three "No thanks" to insurance in a row, Mr. Walrus offers to stop asking. Turn it back on in Rules.
+- Igloo 21: "Review" between rounds lists each choice of the last one against the book, green or red.
+- Igloo 21 and poker: Restack stays readable and pressable when chips lie on it.
 
 ### Changed
 - Game Night and the friends' tables hear of a new or closed table within a few seconds, and a table still waiting to start goes a few minutes after its host does.

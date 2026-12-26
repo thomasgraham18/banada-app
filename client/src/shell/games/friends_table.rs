@@ -101,6 +101,8 @@ pub struct FriendsTable {
     pending: Option<Pending>,
     /// The insurance question last answered by itself (round and beat), and when.
     unasked: Option<((u64, u32), f64)>,
+    /// The last round's choices against the book.
+    pub(in crate::shell::games) review: super::cards::review::Review,
     /// Rounds to say `got` for, once the shells are on disk.
     tell: Vec<u64>,
     /// When the site last answered.
@@ -162,6 +164,7 @@ impl Default for FriendsTable {
             service: Service::default(),
             pending: None,
             unasked: None,
+            review: Default::default(),
             tell: Vec::new(),
             heard: Instant::now(),
             open: false,

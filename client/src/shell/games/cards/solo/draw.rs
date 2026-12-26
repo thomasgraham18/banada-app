@@ -306,6 +306,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     let total = bets.total();
     sign::total(ui, places, frame.desk.moves, &written(money, total), riding(total.into()));
     solo.log(ui, places);
+    solo.review.button(ui, places);
     if save.table.untouched() {
         hint(ui, places, FIRST_HAND);
     } else if gift.is_some() && bets.mains() == 0 {
