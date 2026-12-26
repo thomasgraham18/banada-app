@@ -9,6 +9,7 @@
 mod app;
 mod gate;
 mod get_help;
+mod key;
 mod screens;
 mod tell;
 #[cfg(test)]
@@ -57,6 +58,20 @@ pub(in crate::shell) fn titled(ctx: &egui::Context, rect: Rect) {
 fn title(ctx: &egui::Context) -> Option<Rect> {
     let (frame, rect): (u64, Rect) = ctx.data(|d| d.get_temp(title_id()))?;
     (frame == ctx.cumulative_frame_nr()).then_some(rect)
+}
+
+fn covered_id() -> Id {
+    Id::unique("playtest-covered")
+}
+
+/// A box of "Tell Thomas" is open: what would stick out from under it at a
+/// table (the tip key) is left out.
+pub(in crate::shell) fn covered(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp(covered_id())).unwrap_or(false)
+}
+
+fn set_covered(ctx: &egui::Context, open: bool) {
+    ctx.data_mut(|d| d.insert_temp(covered_id(), open));
 }
 
 fn spot_id() -> Id {

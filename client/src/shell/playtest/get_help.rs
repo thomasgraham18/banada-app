@@ -11,7 +11,10 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, text::LayoutJob, vec2, Align2, Event, Key, Modifiers, Rect, Stroke, TextFormat, UiBuilder, ViewportCommand};
 
-use super::tell;
+use super::{
+    key::{self, Cap},
+    tell,
+};
 use crate::{
     services::{
         help::{megabytes, Help, Over, Post, State},
@@ -112,6 +115,10 @@ impl GetHelp {
         }
     }
 
+    pub(super) fn box_open(&self) -> bool {
+        self.asking.is_some()
+    }
+
     pub(super) fn shut_box(&mut self) {
         self.asking = None;
     }
@@ -191,17 +198,9 @@ impl GetHelp {
             let mut words = ui.new_child(UiBuilder::new().max_rect(fit.rect(30.0, 88.0, 415.0, 100.0)));
             words.label(job);
 
-            let mut child = ui.new_child(UiBuilder::new().max_rect(fit.rect(30.0, 193.0, 420.0, 30.0)));
-            child.spacing_mut().icon_width = 22.0 * k;
-            let widgets = &mut child.visuals_mut().widgets;
-            for widget in [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active] {
-                (widget.bg_stroke, widget.fg_stroke) = (Stroke::new(1.5, kit::pal::cyan()), Stroke::new(2.0, kit::pal::cyan()));
-            }
-            child.checkbox(&mut mouse, egui::RichText::new("Thomas can use my mouse and keyboard too").font(text(16.0 * k)).color(kit::pal::text()));
+            key::tick(ui, fit.rect(30.0, 190.0, 420.0, 36.0), k, &mut mouse, "Thomas can use my mouse and keyboard too");
 
-            let parts = [Part::Words("Request help")];
-            let ready = self.help.ready();
-            go = fit.button(ui, fit.rect(30.0, 244.0, 248.0, 60.0), &Button { size: 20.0, enabled: ready, ..Button::lit("Request help", &parts) }).clicked();
+            go = key::raised(ui, fit.rect(30.0, 242.0, 248.0, 66.0), k, "Request help", 20.0, Cap::Call, 6.0, self.help.ready());
         });
         self.asking = (!back && !go).then_some(mouse);
         go.then_some(mouse)
@@ -268,13 +267,15 @@ impl GetHelp {
 
             let name = if connected { "Stop" } else if failed { "OK" } else { "Cancel" };
             let parts = [Part::Words(name)];
-            let button = if connected {
-                Button { size: 14.0, glow: true, ..Button::outline(name, &parts, kit::pal::coral()) }
-            } else {
-                Button { size: 14.0, ..Button::quiet(name, &parts, kit::pal::text()) }
-            };
+            let button = Button { size: 14.0, enabled: failed || !stopping, ..Button::quiet(name, &parts, kit::pal::text()) };
             let rect = Rect::from_min_size(button_at, shape.button);
-            if Fit::new(card.min, if shape.low { 1.0 } else { k }).button(ui, rect, &Button { enabled: failed || !stopping, ..button }).clicked() {
+            let k = if shape.low { 1.0 } else { k };
+            let pressed = if connected {
+                key::raised(ui, rect, k, name, 14.0, Cap::Key(kit::pal::coral()), if shape.low { 3.0 } else { 5.0 }, !stopping)
+            } else {
+                Fit::new(card.min, k).button(ui, rect, &button).clicked()
+            };
+            if pressed {
                 if failed {
                     self.help.dismiss();
                 } else {

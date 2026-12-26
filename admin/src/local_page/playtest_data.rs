@@ -1,15 +1,13 @@
 //! The playtest as the owner's page shows it, and its changes. The rules are
 //! `playtest`'s.
 
-use banada_core::playtest::{Game, Happened, Stats};
+use banada_core::playtest::{Game, Happened, Place, Stats};
 use serde_json::{json, Value};
 
 use super::{text, Reply};
-use crate::playtest::{No, Person, Store};
+use crate::playtest::{No, Person, Store, ONLINE_SECS};
 
 const LINK: &str = "https://thomasg.ca/play#";
-/// An open Banada is heard from every two minutes at least.
-const ONLINE_SECS: u64 = 3 * 60;
 const BROKEN: &str = "The playtest file can't be read, so nobody gets in. Nothing was changed.";
 
 fn ago(then: u64, now: u64) -> String {
@@ -80,9 +78,24 @@ fn last(stats: &Stats) -> String {
     format!("{what}: {}", last.at.words())
 }
 
-fn person(p: &Person, now: u64) -> Value {
+/// Where somebody is now, and for how long. Everybody starts in the game room.
+fn here(at: Option<Place>, secs: u64) -> String {
+    let at = match at {
+        None | Some(Place::Room) => "In the game room".to_owned(),
+        Some(at) => format!("At {}", at.words()),
+    };
+    match (secs / 3600, secs / 60) {
+        (0, 0) => at,
+        (0, 1) => format!("{at}, 1 minute"),
+        (0, m) => format!("{at}, {m} minutes"),
+        _ => format!("{at}, {}", long(secs)),
+    }
+}
+
+/// `help`: where they were when they asked for help, until their numbers come.
+fn person(p: &Person, help: Option<Place>, now: u64) -> Value {
     let online = now.saturating_sub(p.heard) < ONLINE_SECS;
-    let at = p.stats.last.map_or("Here now".to_owned(), |l| format!("Here now: {}", l.at.words()));
+    let at = here(help.or(p.stats.last.map(|l| l.at)), now.saturating_sub(p.since));
     let games: Vec<_> = Game::ALL
         .into_iter()
         .filter(|g| played(&p.stats, *g))
@@ -117,7 +130,9 @@ pub(super) fn data(store: &Store, now: u64) -> Value {
         return json!({ "trouble": BROKEN, "open": false, "link": "", "people": [], "notes": [], "help": [] });
     };
     let link = view.code.map_or(String::new(), |c| format!("{LINK}{}", c.as_str()));
-    let people: Vec<_> = view.people.iter().map(|p| person(p, now)).collect();
+    let rows = store.help_rows(now);
+    let asked = |p: &Person| rows.iter().find(|r| r.id == p.id).map(|r| r.place).filter(|_| p.stats.last.is_none());
+    let people: Vec<_> = view.people.iter().map(|p| person(p, asked(p), now)).collect();
     let notes: Vec<_> = view
         .notes
         .iter()
@@ -126,8 +141,7 @@ pub(super) fn data(store: &Store, now: u64) -> Value {
             json!({ "id": n.id, "from": n.from, "where": at, "text": n.text, "picture": n.picture, "unread": n.unread })
         })
         .collect();
-    let help: Vec<_> = store
-        .help_rows(now)
+    let help: Vec<_> = rows
         .into_iter()
         .map(|r| {
             let state = if r.connected { "connected" } else { "waiting" };
@@ -158,5 +172,18 @@ pub(super) fn change(store: &Store, what: &str, id: Option<&str>, name: Option<&
         Err(No::Broken) => text(503, BROKEN),
         Err(No::Name(why)) => text(400, why),
         Err(_) => text(400, "That didn't work."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn where_they_are_and_for_how_long() {
+        assert_eq!(here(None, 5), "In the game room");
+        assert_eq!(here(Some(Place::Room), 60), "In the game room, 1 minute");
+        assert_eq!(here(Some(Place::Igloo21), 12 * 60 + 3), "At Igloo 21, 12 minutes");
+        assert_eq!(here(Some(Place::Holdem), 3 * 3600), "At Hold'em, 3 h 0 min");
     }
 }

@@ -225,6 +225,22 @@ fn counts_never_go_down_and_numbers_are_clamped() {
 }
 
 #[test]
+fn a_stay_counts_from_where_they_went_and_anew_after_a_silence() {
+    let (s, code) = open();
+    let (token, _) = s.1.join(&code, "Dex", PC, NOW).unwrap();
+    let guest = s.1.guest(PC, &token).unwrap();
+    let since = || s.1.view(NOW).unwrap().people[0].since;
+    let at = |place, what| Stats { last: Some(Last { at: place, what }), ..Stats::default() };
+    assert_eq!(since(), NOW);
+    s.1.stats(&guest, at(Place::Igloo21, Happened::Looked), NOW + 20).unwrap();
+    s.1.stats(&guest, at(Place::Igloo21, Happened::Won), NOW + 100).unwrap();
+    s.1.check(&guest, NOW + 160).unwrap();
+    assert_eq!(since(), NOW + 20);
+    s.1.check(&guest, NOW + 5000).unwrap();
+    assert_eq!(since(), NOW + 5000);
+}
+
+#[test]
 fn after_ninety_days_only_the_numbers_stay() {
     let (s, code) = open();
     let (token, _) = s.1.join(&code, "Dex", PC, NOW).unwrap();

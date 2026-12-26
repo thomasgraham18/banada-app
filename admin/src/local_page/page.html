@@ -186,6 +186,7 @@ function playtest() {
     t.notes.map(n => h('div', { class: 'note' },
       h('div', { class: 'name' }, n.from), h('small', {}, n.where), h('p', {}, n.text),
       n.picture && picture(n.id))),
+    t.notes.length === 0 && h('p', {}, 'Nothing yet.'),
     unread > 0 && h('div', { class: 'acts', style: 'margin-top:14px' }, quiet('Mark read', () => act('notes-read'))));
 
   return h('div', { class: 'cols' }, card, people, h('div', {}, help, notes));

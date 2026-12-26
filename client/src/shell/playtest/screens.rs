@@ -10,7 +10,10 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, vec2, Align2, Rect, Stroke, UiBuilder};
 
-use super::gate::Door;
+use super::{
+    gate::Door,
+    key::{self, Cap},
+};
 use crate::{services::playtest::Kept, shell::games::room::backdrop};
 
 pub(super) const WRONG_CODE: &str = "That code doesn't work.";
@@ -101,13 +104,13 @@ pub(super) fn name(ui: &mut egui::Ui, form: &mut Form, kept: &Kept, dressed: Dre
     let k = scale(area);
     let ask_code = form.refused || kept.code().is_none();
     let extra = if ask_code { 76.0 * k } else { 0.0 };
-    let title_y = area.bottom() - 210.0 * k - extra;
-    behind(ui, area, title_y + 4.0 * k, dressed, moves);
-    shade(ui, area, title_y - 190.0 * k, title_y - 10.0 * k);
+    let title_y = area.bottom() - 226.0 * k - extra;
+    behind(ui, area, title_y - 50.0 * k, dressed, moves);
+    shade(ui, area, title_y - 170.0 * k, title_y - 44.0 * k);
     let middle = area.center().x;
     script(ui, pos2(middle, title_y), 66.0 * k, "Who\u{2019}s playing?");
 
-    let top = title_y + 49.0 * k;
+    let top = title_y + 65.0 * k;
     let (wide, button, gap) = (430.0 * k, 188.0 * k, 22.0 * k);
     let left = middle - (wide + gap + button) / 2.0;
     let at = Rect::from_min_size(pos2(left, top), vec2(wide, 62.0 * k));
@@ -121,9 +124,7 @@ pub(super) fn name(ui: &mut egui::Ui, form: &mut Form, kept: &Kept, dressed: Dre
         form.asking = false;
     }
     let ready = form.name.trim().chars().count() >= 2 && !form.asking && (!ask_code || !form.code.trim().is_empty());
-    let parts = [Part::Words("Sit down")];
-    let key = Button { size: 22.0, enabled: ready, ..Button::lit("Sit down", &parts) };
-    let pressed = Fit::new(at.min, k).button(ui, Rect::from_min_size(pos2(left + wide + gap, top - 2.0 * k), vec2(button, 64.0 * k)), &key).clicked();
+    let pressed = key::raised(ui, Rect::from_min_size(pos2(left + wide + gap, top - 1.0 * k), vec2(button, 68.0 * k)), k, "Sit down", 22.0, Cap::Call, 6.0, ready);
     if ask_code {
         let at = Rect::from_min_size(pos2(middle - wide / 2.0, top + 76.0 * k), vec2(wide, 62.0 * k));
         let code = field(ui, at, &mut form.code, "Code from Thomas", 22.0, 100);
