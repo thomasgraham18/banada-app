@@ -664,6 +664,7 @@ fn hotbar(show: &mut Show, ui: &mut egui::Ui, fit: Fit, row: &Row) {
 enum Look {
     /// Made of blocks: the island draws it.
     Blocks,
+    /// Of blocks too, with a name over it.
     Snowman,
     Buddy(Dressed),
 }
@@ -687,7 +688,7 @@ fn isle(show: &mut Show, ui: &mut egui::Ui, place: Rect, fit: Fit, seen: &Seen) 
     let person = |look, who: String, spot| (look, Thing { who, spot, model: None });
     all.extend(seen.crowd.friends.iter().zip(SPOTS).map(|(f, spot)| person(Look::Buddy(Dressed::from_card(&f.card)), lineup::owner(f).to_owned(), spot)));
     if seen.crowd.more > 0 && seen.awake {
-        all.push(person(Look::Snowman, format!("{} more", seen.crowd.more), SNOWMAN));
+        all.push((Look::Snowman, Thing { who: format!("{} more", seen.crowd.more), spot: SNOWMAN, model: Some(Model::Snowman) }));
     }
     all.retain(|t| share + 0.005 >= t.1.spot.from);
     if let Some(me) = seen.me {
@@ -760,10 +761,7 @@ fn isle(show: &mut Show, ui: &mut egui::Ui, place: Rect, fit: Fit, seen: &Seen) 
         let (thing, spot) = (&things[n], things[n].spot);
         let rect = view.rect(Rect::from_min_max(foot - vec2(spot.w / 2.0, spot.h), foot + vec2(spot.w / 2.0, 0.0)));
         match &looks[n] {
-            Look::Blocks => {}
-            Look::Snowman => {
-                sticker::paint_in(&painter, sticker::fitted(rect, Sticker::Snowman, 1.0), Sticker::Snowman, Pose::default());
-            }
+            Look::Blocks | Look::Snowman => {}
             Look::Buddy(d) => {
                 let mine = thing.who.is_empty();
                 let size = rect.height() * 1.12 * (0.8 + 0.2 * d.relative_size().min(1.0));
@@ -809,8 +807,11 @@ fn isle(show: &mut Show, ui: &mut egui::Ui, place: Rect, fit: Fit, seen: &Seen) 
 
     if show.isle.moving() || riding || came.is_some() {
         ctx.request_repaint();
-    } else if moves && (looks.iter().any(|l| matches!(l, Look::Buddy(_))) || things.iter().any(|t| t.model == Some(Model::Fire))) {
+    } else if moves && looks.iter().any(|l| matches!(l, Look::Buddy(_))) {
         kit::smooth::next(&ctx);
+    } else if moves && things.iter().any(|t| t.model == Some(Model::Fire)) {
+        // Its flames only step from block to block: a few looks a second do.
+        ctx.request_repaint_after(Duration::from_millis(80));
     }
     if let Some(wait) = show.isle.again_in(now) {
         ctx.request_repaint_after(Duration::from_secs_f64(wait));

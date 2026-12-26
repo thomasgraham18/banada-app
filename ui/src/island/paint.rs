@@ -164,6 +164,9 @@ fn bit_colors(bit: Bit) -> ([Color32; 3], Option<Kind>) {
         Bit::Mint => of(0xa9_ffe0, 0x5e_f2c2, 0x3c_c79c),
         Bit::Ember => of(0xff_9a5c, 0xff_6f45, 0xe2_502f),
         Bit::Flame => of(0xff_e9a0, 0xff_c24f, 0xff_9a3c),
+        Bit::White => of(0xff_ffff, 0xdc_e8ff, 0xb9_cbf0),
+        Bit::Coal => of(0x2b_376f, 0x1d_2a5e, 0x1d_2a5e),
+        Bit::Hat => of(0xb7_9bff, 0x8f_6be8, 0x6d_4cc4),
     }
 }
 
