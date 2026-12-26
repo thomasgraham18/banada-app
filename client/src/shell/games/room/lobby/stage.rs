@@ -831,6 +831,11 @@ fn walls(painter: &Painter, camera: &Camera, over: Rect, mood: &Mood, clear: Rec
         }
     }
     for (i, (x, y, z, color)) in [(-4.3_f32, 3.4_f32, -4.0_f32, pal::amber()), (4.3, 3.4, -4.0, pal::cards()), (-8.0, 2.8, -1.0, pal::run()), (8.0, 2.8, -1.0, pal::violet())].into_iter().enumerate() {
+        // A lamp the window's edge would cut is left out, and its twin with it.
+        let whole = |side: f32| over.shrink(0.8 * camera.scale([side, y, z])).contains(camera.point([side, y, z]));
+        if !(whole(x.abs()) && whole(-x.abs())) {
+            continue;
+        }
         let swing = if moves { (t as f32 * 0.7 + x).sin() * 0.06 } else { 0.0 };
         let x = x + swing;
         line(painter, camera, &[[x - swing, y + 6.0, z], [x, y + 0.2, z]], 0.015, blue().gamma_multiply(0.4), false);

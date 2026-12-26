@@ -433,7 +433,11 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
     }
 
     corners(room, ui, fit, w, h, seen);
-    more(room, ui, fit, w, h, seen);
+    let fair = Who::of(desk.settings.get()).opened.has(Page::Fair);
+    if fair && !room.lobby.panel && fair_games(ui, fit, w, h) {
+        did.nav = Some(Nav::Go(Page::Fair));
+    }
+    more(room, ui, fit, w, h, if fair { FAIR_TALL + 14.0 } else { 0.0 }, seen);
     panel(room, ui, fit, w, h, desk, friends, seen, did);
     ui.allocate_rect(fit.rect(0.0, 0.0, w, h), Sense::hover());
 }
@@ -592,8 +596,48 @@ fn corner(w: f32) -> f32 {
     180.0_f32.min(w * 0.16)
 }
 
-/// Bottom left: the other waiting tables and Game Night, when there are any.
-fn more(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, w: f32, h: f32, seen: &Seen) {
+/// How tall the Fair games key stands.
+const FAIR_TALL: f32 = 60.0;
+
+/// The bottom left corner: the way to the Fair games page, a mint key with its
+/// scales, filled when pointed at. True when pressed.
+fn fair_games(ui: &mut egui::Ui, fit: Fit, w: f32, h: f32) -> bool {
+    let wide = corner(w);
+    let rect = fit.rect(EDGE, h - EDGE - FAIR_TALL, wide, FAIR_TALL - 7.0);
+    let stands = rect.translate(vec2(0.0, fit.len(7.0)));
+    let response = ui.interact(rect.union(stands), ui.scope_id().with("fair-games-key"), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Fair games"));
+    let (over, down) = (response.hovered(), response.is_pointer_button_down_on());
+    let (mint, ground) = (kit::pal::mint(), kit::look().ground);
+    let face = if down { rect.translate(vec2(0.0, fit.len(4.0))) } else { rect };
+    let painter = ui.painter();
+    painter.rect_filled(stands, fit.len(16.0), mint.lerp_to_gamma(ground, 0.45));
+    painter.rect_filled(face, fit.len(16.0), if over { mint } else { ground });
+    painter.rect_stroke(face, fit.len(16.0), egui::Stroke::new(fit.len(2.0).max(1.0), mint), egui::StrokeKind::Inside);
+    let ink = if over { kit::pal::on_fill() } else { mint };
+    // The scales, drawn in a box of 96 by 82.
+    let k = fit.len(32.0) / 96.0;
+    // Never under what can be read, and never past the key.
+    let spaced = |spacing: f32| painter.layout_job(kit::spaced_job("FAIR GAMES", mono_bold(fit.len(17.0).max(9.0)), ink, spacing));
+    let gap = fit.len(10.0);
+    let roomy = spaced(0.12);
+    let words = if 96.0 * k + gap + roomy.size().x + fit.len(16.0) > rect.width() { spaced(0.0) } else { roomy };
+    let left = face.center().x - (96.0 * k + gap + words.size().x) / 2.0;
+    let at = |x: f32, y: f32| egui::pos2(left + x * k, face.center().y + (y - 46.0) * k);
+    let line = egui::Stroke::new((6.0 * k).max(1.0), ink);
+    for [a, b] in [[at(48.0, 10.0), at(48.0, 72.0)], [at(28.0, 76.0), at(68.0, 76.0)], [at(16.0, 22.0), at(80.0, 22.0)]] {
+        painter.line_segment([a, b], line);
+    }
+    for x in [16.0, 80.0] {
+        painter.add(egui::Shape::closed_line(vec![at(x, 22.0), at(x - 12.0, 50.0), at(x + 12.0, 50.0)], line));
+    }
+    painter.galley(egui::pos2(left + 96.0 * k + gap, face.center().y - words.size().y / 2.0), words, ink);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// Above it: the other waiting tables and Game Night, when there are any.
+/// `under`: the room the Fair games key takes.
+fn more(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, w: f32, h: f32, under: f32, seen: &Seen) {
     if room.lobby.panel {
         return;
     }
@@ -606,7 +650,7 @@ fn more(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, w: f32, h: f32, seen: 
     let parts = [Part::Words(word)];
     let button = Button { size: 16.0, ..Button::outline("More tables and Game Night", &parts, kit::accent()) };
     let wide = corner(w);
-    if fit.button(ui, fit.rect(EDGE, h - EDGE - 56.0, wide, 56.0), &button).clicked() {
+    if fit.button(ui, fit.rect(EDGE, h - EDGE - 56.0 - under, wide, 56.0), &button).clicked() {
         room.lobby.panel = true;
         ui.ctx().request_repaint();
     }
