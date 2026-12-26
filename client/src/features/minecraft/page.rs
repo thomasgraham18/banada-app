@@ -1,7 +1,8 @@
 //! The page, drawn on a sheet (`kit::fit`): the pack's sign, its island (built
 //! as far as the download is, with the friends who play standing on it), the
-//! one button, and what there is to know about the pack at its side. The
-//! questions open over it (`ask`). It only asks for `Action`s.
+//! row of nine blocks to build with, the one button, and what there is to know
+//! about the pack at its side. The questions open over it (`ask`). It only asks
+//! for `Action`s; what is built on the island is its own (`house`).
 //!
 //! Sizes are units: the approved drawing's, times 1.5.
 
@@ -20,7 +21,7 @@ use banada_ui::{
         Arrangement, Button, Fit, Part, Sheet, Under,
     },
     human_size,
-    island::{self, Isle, Kind, Spot, Thing},
+    island::{self, Isle, Model, Spot, Thing, ROW},
     mono_bold, pal,
     sprite::{Play, Pose},
     sticker::{self, Sticker},
@@ -28,7 +29,7 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, CursorIcon, Painter, Rect, Sense, Shape, Stroke, StrokeKind};
 
-use super::{server_of, servers, setting_parts, sign, Action, Installed, Job, List, Minecraft, Pack, PRISM_TASK};
+use super::{house, server_of, servers, setting_parts, sign, Action, Installed, Job, List, Minecraft, Pack, PRISM_TASK};
 use crate::{
     features::{Cx, SignState},
     services::island_sounds,
@@ -39,12 +40,40 @@ use crate::{
 #[derive(Default)]
 pub struct Show {
     isle: Isle,
+    /// What keeps the island's blocks on this PC.
+    keep: house::Keep,
+    /// "Start over?" is being asked.
+    asking: bool,
     /// Whether the game ran when last looked.
     in_game: Option<bool>,
     /// When it started under the player's eyes: their buddy runs in.
     came: Option<f64>,
     /// The player's buddy is on the island.
     pub buddy_out: bool,
+}
+
+impl Show {
+    /// Read what was built from `path`, and keep it there from now on.
+    pub fn open(&mut self, path: std::path::PathBuf) {
+        self.keep = house::Keep::open(path, &mut self.isle);
+    }
+
+    /// Every frame: write what has settled. How long until something is due.
+    pub fn save_due(&mut self) -> Option<Duration> {
+        self.keep.tick(&self.isle, std::time::Instant::now())
+    }
+
+    /// Banada is closing.
+    pub fn flush(&mut self) {
+        self.keep.flush(&self.isle);
+    }
+
+    /// The made-up house, in place of the player's own.
+    #[cfg(any(test, feature = "ui-testing"))]
+    pub fn example(&mut self) {
+        self.flush();
+        self.isle.show_example();
+    }
 }
 
 /// Friends on the island at the most.
@@ -77,21 +106,20 @@ const fn spot(x: usize, y: usize, w: f32, h: f32) -> Spot {
 }
 
 /// Where friends stand, in the order they take their places.
-const SPOTS: [Spot; MOST] = [spot(5, 1, 118.0, 128.0), spot(1, 4, 100.0, 124.0), spot(2, 7, 100.0, 118.0), spot(2, 2, 100.0, 118.0), spot(5, 5, 96.0, 112.0)];
-const SNOWMAN: Spot = spot(6, 4, 80.0, 96.0).low(8.0);
-const ME: Spot = Spot::new(4, 6, 132.0, 120.0);
+const SPOTS: [Spot; MOST] = [spot(9, 1, 92.0, 100.0), spot(1, 9, 72.0, 97.0), spot(1, 3, 82.0, 98.0), spot(10, 8, 82.0, 98.0), spot(7, 10, 82.0, 98.0)];
+const SNOWMAN: Spot = spot(10, 6, 62.0, 74.0).low(8.0);
+const ME: Spot = Spot::new(3, 10, 102.0, 93.0);
 
-/// The trees, the flag and the fire, all of blocks: their pictures were drawn
-/// for this island.
-fn scenery(awake: bool) -> impl Iterator<Item = (Sticker, Thing)> {
-    let thing = |who: &str, spot, gives| Thing { who: who.to_owned(), spot, gives };
+/// The trees, the flag and the fire, all made of blocks.
+fn scenery(awake: bool) -> impl Iterator<Item = Thing> {
+    let thing = |who: &str, spot, model| Thing { who: who.to_owned(), spot, model: Some(model) };
     [
-        (Sticker::BlockGreatSpruce, thing("great spruce", Spot::new(3, 0, 100.0, 140.0).low(5.0).from(0.55), Some(Kind::Wood))),
-        (Sticker::BlockSpruce, thing("spruce", Spot::new(0, 3, 100.0, 112.0).low(5.0).from(0.6), Some(Kind::Wood))),
-        (Sticker::BlockFlag, thing("flag", Spot::new(0, 5, 40.0, 80.0).low(5.0).from(0.7), None)),
+        thing("great spruce", Spot::new(4, 0, 90.0, 124.0).from(0.55), Model::GreatSpruce),
+        thing("spruce", Spot::new(0, 4, 90.0, 99.0).from(0.6), Model::Spruce),
+        thing("flag", Spot::new(1, 7, 38.0, 76.0).from(0.7), Model::Flag),
     ]
     .into_iter()
-    .chain(awake.then(|| (Sticker::BlockFireA, thing("fire", Spot::new(3, 3, 60.0, 56.0).low(6.0).from(0.9), Some(Kind::Lamp)))))
+    .chain(awake.then(|| thing("fire", Spot::new(10, 3, 56.0, 50.0).from(0.9), Model::Fire)))
 }
 
 /// How the big button's place stands.
@@ -310,7 +338,7 @@ pub fn sky(painter: &Painter, place: Rect) {
     for i in 0..70_u32 {
         let (x, y) = (((i * 379) % 1920) as f32, ((i * 197) % 460) as f32);
         // None behind the small words on the right, where they look like dirt.
-        if x > 1400.0 && y > 100.0 {
+        if y > 100.0 && at(x, y).x > place.right() - place.width() * 0.36 {
             continue;
         }
         let color = if i % 4 != 0 { rgb(0xcf_e0ff) } else { rgb(0x7f_f0ff) };
@@ -322,6 +350,10 @@ pub fn sky(painter: &Painter, place: Rect) {
     for i in 0..34_u32 {
         let (x, y) = (((i * 283) % 1900) as f32, (664 + (i * 71) % 400) as f32);
         let wide = (40 + (i * 37) % 90) as f32;
+        // Nor through the words and buttons at the bottom right.
+        if y > 860.0 && at(x + wide, y).x > place.right() - place.width() * 0.36 {
+            continue;
+        }
         painter.line_segment([at(x, y), at(x + wide, y)], Stroke::new(2.5 * k, light.gamma_multiply(0.1 + (i % 4) as f32 * 0.05)));
     }
 }
@@ -429,6 +461,16 @@ pub fn draw(mc: &Minecraft, show: &mut Show, ui: &mut egui::Ui, cx: &Cx, action:
     let reach = vec2(ui.available_width(), fit.len(bottom) - if full { kit::space::XL } else { 0.0 });
     ui.allocate_rect(Rect::from_min_size(fit.origin, reach.max(vec2(0.0, 0.0))), Sense::hover());
     ask(mc, ui, action);
+    // One question at a time: the pack's own come first.
+    if show.asking && mc.ask_close.is_none() && mc.choice.is_none() && mc.confirm_repair.is_none() && mc.confirm_remove.is_none() {
+        if let Some(over) = ask::start_over(ui) {
+            if over {
+                show.isle.clear();
+            }
+            show.asking = false;
+            ui.ctx().request_repaint();
+        }
+    }
 }
 
 fn header(ui: &mut egui::Ui, fit: Fit, wide: f32, seen: &Seen, can_refresh: bool, action: &mut Option<Action>) {
@@ -460,13 +502,172 @@ fn hero(show: &mut Show, ui: &mut egui::Ui, fit: Fit, place: Rect, seen: &Seen, 
         top += hang + high + 6.0;
     }
     let press_top = press_area(ui, fit, place, seen, action);
-    let land = Rect::from_min_max(pos2(place.left(), top), pos2(place.right(), (press_top - 15.0).max(top + 150.0)));
-    isle(show, ui, fit.rect(land.left(), land.top(), land.width(), land.height()), fit, seen);
+    let row = Row::new(place, press_top, small);
+    let land = Rect::from_min_max(pos2(place.left(), top), pos2(place.right(), (row.top - 6.0).max(top + 150.0)));
+    let land = fit.rect(land.left(), land.top(), land.width(), land.height());
+    keys(show, ui, fit, &row, island::View::fit(land).rect(island::BOX).intersect(land));
+    isle(show, ui, land, fit, seen);
+    hotbar(show, ui, fit, &row);
+}
+
+/// Where the row of nine stands, above the button (units).
+struct Row {
+    left: f32,
+    top: f32,
+    slot: f32,
+    gap: f32,
+}
+
+/// Room kept at the row's right for "Start over".
+const LINK: f32 = 180.0;
+
+impl Row {
+    fn new(place: Rect, press_top: f32, small: bool) -> Row {
+        let count = ROW.len() as f32;
+        // Smaller in a small window, and smaller still where the page is narrow.
+        let most: f32 = if small { 72.0 / 81.0 } else { 1.0 };
+        let by = ((place.width() - LINK) / (81.0 * count + 13.5 * (count - 1.0))).min(most);
+        let (slot, gap) = (81.0 * by, 13.5 * by);
+        let wide = slot * count + gap * (count - 1.0);
+        // In the middle, or as near it as leaves the link its room.
+        let left = (place.center().x - wide / 2.0).min(place.right() - wide - LINK).max(place.left());
+        Row { left, top: press_top - 24.0 - slot, slot, gap }
+    }
+
+    fn wide(&self) -> f32 {
+        ROW.len() as f32 * (self.slot + self.gap) - self.gap
+    }
+
+    fn slot(&self, fit: Fit, n: usize) -> Rect {
+        fit.rect(self.left + n as f32 * (self.slot + self.gap), self.top, self.slot, self.slot)
+    }
+}
+
+/// 1 to 9 and the wheel change the block, R turns it. Only while nothing lies
+/// over the page and nothing is being typed.
+fn keys(show: &mut Show, ui: &mut egui::Ui, fit: Fit, row: &Row, land: Rect) {
+    let ctx = ui.ctx().clone();
+    if show.asking || !ui.is_enabled() || ctx.memory(|m| m.top_modal_layer()).is_some() || ctx.text_edit_focused() || egui::Popup::is_any_open(&ctx) {
+        return;
+    }
+    let now = ctx.input(|i| i.time);
+    const NUMBERS: [egui::Key; 9] = [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5, egui::Key::Num6, egui::Key::Num7, egui::Key::Num8, egui::Key::Num9];
+    let over = ui.rect_contains_pointer(land) || ui.rect_contains_pointer(fit.rect(row.left, row.top, row.wide(), row.slot));
+    let events = ctx.input(|i| i.events.clone());
+    for event in events {
+        match event {
+            egui::Event::Key { key, pressed: true, modifiers, .. } if !(modifiers.ctrl || modifiers.command || modifiers.alt) => {
+                if let Some(n) = NUMBERS.iter().position(|&k| k == key) {
+                    show.isle.choose(n as isize, now);
+                } else if key == egui::Key::R {
+                    show.isle.turn();
+                }
+            }
+            // Ctrl and the wheel zoom.
+            egui::Event::MouseWheel { unit, delta, modifiers, .. } if over && !modifiers.command => {
+                let by = if unit == egui::MouseWheelUnit::Point { 1.0 } else { 50.0 };
+                show.isle.roll(-delta.y * by, now);
+            }
+            _ => {}
+        }
+    }
+    // Over the island the wheel is the island's, not the page's.
+    if over && !ctx.input(|i| i.modifiers.command) {
+        ctx.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO);
+    }
+}
+
+/// Seconds the chosen block's name shows, longer where R turns it, and takes
+/// to go.
+const NAMED: (f64, f64, f64) = (1.3, 3.2, 0.25);
+
+/// The nine blocks, the chosen one's name for a moment, and "Start over".
+fn hotbar(show: &mut Show, ui: &mut egui::Ui, fit: Fit, row: &Row) {
+    let ctx = ui.ctx().clone();
+    let painter = ui.painter().clone();
+    let now = ctx.input(|i| i.time);
+    let look = kit::look();
+    let small = row.slot / 81.0;
+    let chosen = show.isle.slot();
+    for (n, (kind, name)) in ROW.iter().enumerate() {
+        let rect = row.slot(fit, n);
+        let response = ui.interact(rect, ui.scope_id().with(("mc-slot", n)), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, n == chosen, *name));
+        let edge = if n == chosen {
+            pal::mint()
+        } else if response.hovered() || response.has_focus() {
+            pal::text_body()
+        } else {
+            look.line
+        };
+        if n == chosen {
+            kit::fit::soft(&painter, rect, fit.len(18.0), pal::mint().gamma_multiply(0.45 * look.glow), fit.len(21.0), false);
+        }
+        painter.rect(rect, fit.len(18.0), look.surface, Stroke::new(fit.len(3.0).max(1.0), edge), StrokeKind::Inside);
+        island::icon(&painter, rect.center(), fit.len(69.0 * small), *kind);
+        if response.on_hover_cursor(CursorIcon::PointingHand).tip(name).clicked() {
+            show.isle.choose(n as isize, now);
+            ctx.request_repaint();
+        }
+    }
+    // The numbers sit on the corners, outside the slots.
+    for n in 0..ROW.len() {
+        let corner = row.slot(fit, n).right_bottom() + fit.vec(7.5, 10.5) * small;
+        let badge = Rect::from_min_max(corner - fit.vec(30.0, 30.0) * small, corner);
+        let color = if n == chosen { pal::mint() } else { look.line };
+        painter.rect(badge, fit.len(9.0), look.surface, Stroke::new(fit.len(2.25).max(1.0), color), StrokeKind::Inside);
+        let color = if n == chosen { pal::mint() } else { pal::text() };
+        painter.text(badge.center(), Align2::CENTER_CENTER, (n + 1).to_string(), fit.font(kit::mono, 19.5 * small), color);
+    }
+
+    // The name, over the row.
+    if let Some(at) = show.isle.chosen_at() {
+        let (kind, name) = ROW[show.isle.slot()];
+        let stays = if kind.turns() { NAMED.1 } else { NAMED.0 };
+        let fade = (1.0 - (now - at - stays) / NAMED.2).clamp(0.0, 1.0) as f32;
+        if fade > 0.0 {
+            let words = painter.layout_no_wrap(name.to_owned(), fit.font(text_strong, 24.0), pal::text().gamma_multiply(fade));
+            let key = kind.turns().then(|| {
+                let of = |w: &str, f| painter.layout_no_wrap(w.to_owned(), f, pal::text().gamma_multiply(fade));
+                (of("R", fit.font(kit::mono, 21.0)), of("turns it", fit.font(text_strong, 24.0)))
+            });
+            let more = key.as_ref().map_or(0.0, |(r, turns)| r.size().x + turns.size().x + fit.len(51.0));
+            let size = vec2(words.size().x + more + fit.len(42.0), words.size().y + fit.len(12.0));
+            let middle = fit.pos(row.left + row.wide() / 2.0, row.top - 7.5);
+            let pill = Rect::from_min_size(middle - vec2(size.x / 2.0, size.y), size);
+            painter.rect(pill, fit.len(15.0), look.surface.gamma_multiply(fade), Stroke::new(fit.len(2.25).max(1.0), look.line.gamma_multiply(fade)), StrokeKind::Inside);
+            let mut x = pill.left() + fit.len(21.0);
+            let put = |x: f32, galley: std::sync::Arc<egui::Galley>| painter.galley(pos2(x, pill.center().y - galley.size().y / 2.0), galley, pal::text());
+            put(x, words.clone());
+            x += words.size().x + fit.len(12.0);
+            if let Some((r, turns)) = key {
+                let cap = Rect::from_min_size(pos2(x, pill.center().y - r.size().y / 2.0), r.size() + fit.vec(21.0, 0.0));
+                painter.rect_stroke(cap, fit.len(9.0), Stroke::new(fit.len(2.25).max(1.0), look.line.gamma_multiply(fade)), StrokeKind::Inside);
+                painter.galley(pos2(cap.left() + fit.len(10.5), cap.top()), r, pal::cyan());
+                put(cap.right() + fit.len(12.0), turns);
+            }
+            let left = stays - (now - at);
+            if left > 0.0 {
+                ctx.request_repaint_after(Duration::from_secs_f64(left));
+            } else {
+                ctx.request_repaint();
+            }
+        }
+    }
+
+    if show.isle.has_built() {
+        let x = row.left + row.wide() + 50.0;
+        if link(ui, fit, x, row.top + row.slot / 2.0, Align::Min, 25.5, None, "Start over").1 {
+            show.asking = true;
+            ctx.request_repaint();
+        }
+    }
 }
 
 /// What a thing on the island is drawn as.
 enum Look {
-    Scenery(Sticker),
+    /// Made of blocks: the island draws it.
+    Blocks,
     Snowman,
     Buddy(Dressed),
 }
@@ -479,37 +680,47 @@ fn isle(show: &mut Show, ui: &mut egui::Ui, place: Rect, fit: Fit, seen: &Seen) 
     let view = island::View::fit(place);
     let painter = ui.painter().clone();
     let share = seen.share;
-    show.isle.visit(ctx.cumulative_pass_nr());
+    if !show.isle.visit(ctx.cumulative_pass_nr()) {
+        show.asking = false;
+    }
     show.isle.build(share, now, moves);
+    let share = show.isle.share();
 
     // Who and what stands where. A buddy's name is its tag; the player's is "".
-    let mut all: Vec<(Look, Thing)> = scenery(seen.awake).map(|(what, thing)| (Look::Scenery(what), thing)).collect();
-    let person = |look, who: String, spot| (look, Thing { who, spot, gives: None });
+    let mut all: Vec<(Look, Thing)> = scenery(seen.awake).map(|thing| (Look::Blocks, thing)).collect();
+    let person = |look, who: String, spot| (look, Thing { who, spot, model: None });
     all.extend(seen.crowd.friends.iter().zip(SPOTS).map(|(f, spot)| person(Look::Buddy(Dressed::from_card(&f.card)), lineup::owner(f).to_owned(), spot)));
     if seen.crowd.more > 0 && seen.awake {
         all.push(person(Look::Snowman, format!("{} more", seen.crowd.more), SNOWMAN));
     }
-    all.retain(|t| share >= t.1.spot.from);
+    all.retain(|t| share + 0.005 >= t.1.spot.from);
     if let Some(me) = seen.me {
         all.push(person(Look::Buddy(me), String::new(), ME));
     }
-    all.sort_by_key(|t| t.1.spot.x + t.1.spot.y);
     let (looks, things): (Vec<Look>, Vec<Thing>) = all.into_iter().unzip();
 
     // The whole island is one thing to the pointer; which block is worked out.
     let response = ui.interact(view.rect(island::BOX).intersect(place), ui.scope_id().with("mc-island"), Sense::click_and_drag());
     // Not a button to egui: its blocks have sounds of their own, not the tap.
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Dig and build on the island"));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "The island. Left click breaks, right click places."));
     let pointer = ctx.input(|i| i.pointer.latest_pos()).map(|p| view.back(p));
     let mut heard = Vec::new();
-    // A buddy is pressed on itself, unless a tower stands before it.
-    for (n, (look, thing)) in looks.iter().zip(&things).enumerate() {
-        let tower = pointer.is_some_and(|p| thing.spot.body(&show.isle.land).contains(p) && show.isle.over(p, &things) != Some(n));
-        if !matches!(look, Look::Buddy(_)) || tower {
+    // A buddy is pressed on itself, unless something stands before it.
+    let over = pointer.and_then(|p| show.isle.target(p, &things)).and_then(|a| a.who);
+    // Front ones first: one behind gives up what they cover of it.
+    let mut front: Vec<usize> = (0..things.len()).filter(|&n| matches!(looks[n], Look::Buddy(_))).collect();
+    front.sort_by_key(|&n| std::cmp::Reverse(things[n].spot.x + things[n].spot.y));
+    let mut taken = Vec::new();
+    for n in front {
+        let thing = &things[n];
+        let body = thing.spot.body(show.isle.stand(thing.spot.x, thing.spot.y));
+        let hidden = pointer.is_some_and(|p| body.contains(p) && over != Some(n));
+        if hidden {
             continue;
         }
+        let hit = taken.iter().fold(view.rect(body), |hit, &other| beside(hit, other));
+        taken.push(hit);
         let name = thing.who.as_str();
-        let hit = view.rect(thing.spot.body(&show.isle.land));
         let buddy = ui.interact(hit, ui.scope_id().with(("mc-buddy", name)), Sense::click());
         buddy.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, if name.is_empty() { "Your buddy" } else { name }));
         if buddy.clicked() || buddy.secondary_clicked() {
@@ -536,47 +747,32 @@ fn isle(show: &mut Show, ui: &mut egui::Ui, place: Rect, fit: Fit, seen: &Seen) 
     for sound in heard {
         island_sounds::play(sound, now);
     }
+    // What was just built is saved a moment from now.
+    if let Some(wait) = show.save_due() {
+        ctx.request_repaint_after(wait);
+    }
 
     let (highs, riding) = show.isle.settle(&things, now, moves);
     let pointer = pointer.filter(|_| response.contains_pointer() || here && ctx.input(|i| i.pointer.any_down()));
-    let lit = pointer.and_then(|p| show.isle.lit(p, &things));
     if pointer.is_some_and(|p| show.isle.clickable(p, &things)) {
         ctx.set_cursor_icon(CursorIcon::PointingHand);
     }
+    // The run across the island, in the drawing's points.
     let came = show.came.map(|at| (now - at) as f32 / 0.8).filter(|t| *t < 1.0 && moves);
     let island = &show.isle;
-    island.paint(&painter, view, now, seen.awake, lit, &things, |n| {
-        let (thing, high) = (&things[n], highs[n]);
-        let spot = thing.spot;
-        let shaken = island.shaken(&thing.who, now).filter(|_| moves);
-        // Art hops when shaken; what is made of blocks bends.
-        let hop = shaken.map_or(0.0, |t| {
-            let up = if t < 0.6 { 46.0 * (t / 0.6 * std::f32::consts::PI).sin() } else { 14.0 * ((t - 0.6) / 0.4 * std::f32::consts::PI).sin() };
-            up * view.k
-        });
-        spot.shadow(&painter, view, high, if matches!(looks[n], Look::Scenery(_)) { spot.w * 0.8 } else { spot.w });
-        let rect = view.rect(spot.place(high));
+    island.paint(&painter, view, now, moves, seen.awake, pointer, &things, &highs, |n, foot, shaken| {
+        let (thing, spot) = (&things[n], things[n].spot);
+        let rect = view.rect(Rect::from_min_max(foot - vec2(spot.w / 2.0, spot.h), foot + vec2(spot.w / 2.0, 0.0)));
         match &looks[n] {
-            &Look::Scenery(mut what) => {
-                if what == Sticker::BlockFireA && moves {
-                    // Shaken, it burns faster.
-                    let time = now + 0.9 * f64::from(shaken.unwrap_or(0.0));
-                    what = [Sticker::BlockFireA, Sticker::BlockFireB, Sticker::BlockFireC][(time / FLICKER) as usize % 3];
-                }
-                let lean = shaken.map_or(0.0, |t| (t * 22.0).sin() * 0.07 * (1.0 - t));
-                sticker::bent(&painter, rect.center_bottom(), view.k, what, lean);
-                if thing.gives == Some(Kind::Lamp) {
-                    island::halo(&painter, view, spot.ground(high) - vec2(0.0, 14.0), if shaken.is_some() { 150.0 } else { 110.0 }, 0.3);
-                }
-            }
+            Look::Blocks => {}
+            // The round one: the market's, of blocks, is dark on snow.
             Look::Snowman => {
-                let rect = sticker::fitted(rect, Sticker::Snowman, 1.0).translate(vec2(0.0, -hop));
-                sticker::paint_in(&painter, rect, Sticker::Snowman, Pose::default());
+                sticker::paint_in(&painter, sticker::fitted(rect, Sticker::RoundSnowman, 1.0), Sticker::RoundSnowman, Pose::default());
             }
             Look::Buddy(d) => {
                 let mine = thing.who.is_empty();
                 let size = rect.height() * 1.12 * (0.8 + 0.2 * d.relative_size().min(1.0));
-                let mut ground = pos2(rect.center().x, rect.bottom() - 4.0 * view.k - hop);
+                let mut ground = pos2(rect.center().x, rect.bottom() - 3.0 * view.k);
                 // Those at the right look in.
                 let mut pose = Pose { flip: !mine && spot.x > spot.y, play: moves.then_some((Play::Idle, now)), ..Pose::default() };
                 if let Some(t) = shaken {
@@ -584,7 +780,7 @@ fn isle(show: &mut Show, ui: &mut egui::Ui, place: Rect, fit: Fit, seen: &Seen) 
                 }
                 if let Some(t) = came.filter(|_| mine) {
                     // Runs in from the signpost, over in an arc.
-                    let (start, over) = (vec2(-420.0, 160.0), vec2(-180.0, -150.0));
+                    let (start, over) = (vec2(-320.0, 120.0), vec2(-140.0, -110.0));
                     let from = if t < 0.5 { start + (over - start) * (t * 2.0) } else { over * (2.0 - t * 2.0) };
                     ground += from * view.k;
                 }
@@ -592,24 +788,25 @@ fn isle(show: &mut Show, ui: &mut egui::Ui, place: Rect, fit: Fit, seen: &Seen) 
             }
         }
     });
-    if let Some(p) = pointer {
-        show.isle.paint_hand(&painter, view, p);
-    }
 
-    // The names, the lowest first: one that would cover another goes over it.
-    let mut named: Vec<(&str, Color32, egui::Pos2)> = looks
-        .iter()
-        .zip(&things)
-        .zip(&highs)
+    // The names, the lowest first: one that would cover another, or somebody's
+    // face, goes over it.
+    let mut placed: Vec<Rect> = Vec::new();
+    let mut named: Vec<(&str, Color32, egui::Pos2)> = Vec::new();
+    for ((look, thing), &high) in looks.iter().zip(&things).zip(&highs) {
+        if matches!(look, Look::Blocks) {
+            continue;
+        }
+        let spot = view.rect(thing.spot.place(high));
+        placed.push(Rect::from_min_max(pos2(spot.left() + spot.width() * 0.2, spot.top()), pos2(spot.right() - spot.width() * 0.2, spot.top() + spot.height() * 0.55)));
         // The player's own name shows once they are in.
-        .filter(|((look, thing), _)| !matches!(look, Look::Scenery(_)) && (!thing.who.is_empty() || seen.playing))
-        .map(|((_, thing), &high)| {
-            let (words, edge) = if thing.who.is_empty() { ("You're in", pal::mint()) } else { (thing.who.as_str(), pal::cyan()) };
-            (words, edge, view.pos(thing.spot.place(high).center_top()) - vec2(0.0, 4.0))
-        })
-        .collect();
+        if thing.who.is_empty() && !seen.playing {
+            continue;
+        }
+        let (words, edge) = if thing.who.is_empty() { ("You're in", pal::mint()) } else { (thing.who.as_str(), pal::cyan()) };
+        named.push((words, edge, spot.center_top() - vec2(0.0, 4.0 * view.k)));
+    }
     named.sort_by(|a, b| b.2.y.total_cmp(&a.2.y));
-    let mut placed = Vec::new();
     for (words, edge, at) in named {
         let color = if edge == pal::mint() { pal::mint() } else { pal::text() };
         tag(&painter, fit, at, words, (color, edge), place, &mut placed);
@@ -619,16 +816,28 @@ fn isle(show: &mut Show, ui: &mut egui::Ui, place: Rect, fit: Fit, seen: &Seen) 
         ctx.request_repaint();
     } else if moves && looks.iter().any(|l| matches!(l, Look::Buddy(_))) {
         kit::smooth::next(&ctx);
-    } else if moves && things.iter().any(|t| t.gives == Some(Kind::Lamp)) {
-        ctx.request_repaint_after(Duration::from_secs_f64(FLICKER - now % FLICKER));
+    } else if moves && things.iter().any(|t| t.model == Some(Model::Fire)) {
+        // Its flames only step from block to block: a few looks a second do.
+        ctx.request_repaint_after(Duration::from_millis(80));
     }
     if let Some(wait) = show.isle.again_in(now) {
         ctx.request_repaint_after(Duration::from_secs_f64(wait));
     }
 }
 
-/// Seconds each picture of the fire shows.
-const FLICKER: f64 = 0.25;
+/// The most of `rect` that leaves `other` alone.
+fn beside(rect: Rect, other: Rect) -> Rect {
+    if !rect.intersects(other) {
+        return rect;
+    }
+    let cut = [
+        Rect::from_min_max(rect.min, pos2(other.left() - 1.0, rect.bottom())),
+        Rect::from_min_max(pos2(other.right() + 1.0, rect.top()), rect.max),
+        Rect::from_min_max(rect.min, pos2(rect.right(), other.top() - 1.0)),
+        Rect::from_min_max(pos2(rect.left(), other.bottom() + 1.0), rect.max),
+    ];
+    cut.into_iter().filter(Rect::is_positive).max_by(|a, b| a.area().total_cmp(&b.area())).unwrap_or(Rect::from_min_size(rect.min, egui::Vec2::ZERO))
+}
 
 /// A name over a head: its foot at `at`, or higher than the names `placed`
 /// that it would cover, and kept inside `place`.

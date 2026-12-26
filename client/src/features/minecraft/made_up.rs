@@ -4,7 +4,7 @@
 
 use super::*;
 
-pub const STATES: [&str; 9] = ["ready", "update", "new", "busy", "playing", "offline", "failed", "two", "keep"];
+pub const STATES: [&str; 10] = ["ready", "update", "new", "busy", "playing", "offline", "failed", "two", "keep", "house"];
 
 const SERVER: &str = "mc.example.net";
 
@@ -83,6 +83,11 @@ impl Minecraft {
             });
             self.running.push(Running { task, pack: "banada".into(), job: Job::Install });
             self.pressed = Some(("banada".into(), sign::Chain::new(true)));
+        }
+        // The example house stays on the island from here on, whatever state
+        // comes next. It is never saved.
+        if state == "house" {
+            self.show.example();
         }
         if state == "keep" {
             let files = ["options.txt", "config/xaerominimap.txt", "config/iris.properties"];

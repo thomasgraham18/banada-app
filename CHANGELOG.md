@@ -15,12 +15,14 @@ Semantic Versioning.
 - Igloo 21: after three "No thanks" to insurance in a row, Mr. Walrus offers to stop asking. Turn it back on in Rules.
 - Igloo 21: "Review" between rounds lists each choice of the last one against the book, green or red.
 - Igloo 21 and poker: Restack stays readable and pressable when chips lie on it.
+- **Build a house on the Minecraft island:** planks, glass, a door and a roof, picked from a row of nine blocks under the island. It saves by itself, and "Start over" makes the island whole again.
 
 ### Changed
 - Game Night and the friends' tables hear of a new or closed table within a few seconds, and a table still waiting to start goes a few minutes after its host does.
 - The light that runs round a key goes once when the key lights up, then only every 10 seconds.
 - Voices are louder, the buddies' and Mr. Walrus's alike, and Home's wind, fire and footsteps step back while somebody speaks.
 - Fair games is new: deal or drop a hundred and watch them land, with the odds in plain words and what a hot Plinko run can do. The full table of numbers is behind "All the numbers".
+- Breaking a block on the Minecraft island has a new sound, one for each kind of block.
 - The Pick a game page is new: every game lies on Mr. Walrus's own table. Point at one and its cloth, light and buttons are there. Fair games has a key of its own.
 - **Home:** the land, the sea and the sky are made of blocks now, by night, at dawn, by day and at dusk. There are three backgrounds, a polar sunset, block mountains and a frozen waterfall, and everyone has the same one at a time.
 - **Home:** the things by your igloo and in the village stand further apart, so less of them hides behind something else.
