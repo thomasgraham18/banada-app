@@ -12,11 +12,10 @@ const LONG: f32 = 6.0 * CUBE;
 const WIDE: f32 = 5.0 * CUBE;
 /// Between the arrow's tip and the thing.
 const GAP: f32 = 12.0;
-/// How far the arrow dips toward the thing, and how long one dip takes.
+/// How far the arrow dips toward the thing, and how long one dip takes. It
+/// goes on hopping for as long as it points.
 const BOB: f32 = 10.0;
 const BEAT: f64 = 0.9;
-/// It hops this long, then stands still and a little dimmer.
-const HOPS: f64 = 6.0 * BEAT;
 /// What a page leaves free beside a thing for the arrow to stand in.
 pub const ROOM: f32 = LONG + BOB + GAP;
 
@@ -123,11 +122,6 @@ pub fn mark(ui: &Ui, key: &'static str, rect: Rect, side: Side) {
     point(ui, key, rect, Some(side), true);
 }
 
-/// The outline alone, where an arrow on any side would lie on words.
-pub fn outline(ui: &Ui, key: &'static str, rect: Rect) {
-    point(ui, key, rect, None, true);
-}
-
 /// The arrow alone, for a thing that is no box: an outline would run across
 /// whatever lies round it.
 pub fn arrow(ui: &Ui, key: &'static str, rect: Rect, side: Side) {
@@ -175,14 +169,13 @@ fn point(ui: &Ui, key: &'static str, rect: Rect, side: Option<Side>, framed: boo
         let arrow = side.map_or(Vec2::ZERO, |s| s.out() * room(ctx));
         ui.scroll_to_rect(rect.union(rect.translate(arrow)).expand(GAP), None);
     }
-    let calm = now - since >= HOPS;
-    let moves = moves && !calm && crate::smooth::watched(ctx);
+    let moves = moves && crate::smooth::watched(ctx);
     if moves {
         crate::smooth::next(ctx);
     }
     // 0 at the top of a hop, 1 at rest against the thing.
     let beat = if moves { (0.5 - 0.5 * ((now - since) / BEAT * std::f64::consts::TAU).cos()) as f32 } else { 1.0 };
-    let lit = if calm { 0.75 } else { 1.0 };
+    let lit = 1.0;
     let screen = ctx.content_rect();
     let painter = ctx.layer_painter(LayerId::new(Order::Foreground, store()));
     let k = small(ctx);

@@ -7,6 +7,9 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+- The tour: your first real bet at Igloo 21 has the hopping arrow too, and the arrows keep hopping until you press.
+
 ## [0.140.1] - 2026-12-26
 
 ### Fixed

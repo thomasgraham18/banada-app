@@ -340,8 +340,8 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     let arrow = [(egui::Key::ArrowLeft, false), (egui::Key::ArrowRight, true)].into_iter().find(|a| open && rack::typed(ui, a.0));
     // The tour: a chip first, then Deal.
     if bets.mains() == 0 && !empty {
-        let chip = Rect::from_center_size(places.at(places.rack_chip(bets.picked)), Vec2::splat(places.len(places.rack_d)));
-        kit::guide::outline(ui, crate::shell::tour::CARDS, chip);
+        let chip = rack::chip_with_number(ui, places, bets.picked);
+        kit::guide::mark(ui, crate::shell::tour::CARDS, chip, kit::guide::Side::Above);
     }
     let max_name = format!("The most: {}", short(bets.most(purse)));
     let free = purse.saturating_sub(bets.total());
