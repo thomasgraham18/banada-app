@@ -22,6 +22,7 @@ pub(super) mod emotes;
 pub(super) mod drag;
 pub(super) mod flights;
 pub(super) mod ice;
+pub(super) mod insure;
 pub(in crate::shell) mod keys;
 pub(super) mod labels;
 mod lock;

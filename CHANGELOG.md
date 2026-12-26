@@ -7,6 +7,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- Igloo 21: after three "No thanks" to insurance in a row, Mr. Walrus offers to stop asking. Turn it back on in Rules.
+
+### Changed
+- The light that runs round a key goes once when the key lights up, then only every 10 seconds.
+
 ## [0.140.1] - 2026-12-26
 
 ### Fixed

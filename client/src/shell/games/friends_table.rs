@@ -99,6 +99,8 @@ struct Pending {
 pub struct FriendsTable {
     service: Service,
     pending: Option<Pending>,
+    /// The insurance question last answered by itself (round and beat), and when.
+    unasked: Option<((u64, u32), f64)>,
     /// Rounds to say `got` for, once the shells are on disk.
     tell: Vec<u64>,
     /// When the site last answered.
@@ -159,6 +161,7 @@ impl Default for FriendsTable {
             thanks: None,
             service: Service::default(),
             pending: None,
+            unasked: None,
             tell: Vec::new(),
             heard: Instant::now(),
             open: false,
@@ -532,7 +535,7 @@ impl FriendsTable {
         let asked = self.asked.filter(|a| (a.0, a.1) == (answer.round, answer.beat.into())).map(|a| a.2.to_owned());
         let told = self.anim.told(answer.round);
         let poked = self.anim.scene.poked().map(str::to_owned);
-        let says = poked.or(thanks).or(asked).or(aside).unwrap_or_else(|| walrus_says(&cloth, &answer, bare, told).to_owned());
+        let says = poked.or(thanks).or(asked).or(aside).unwrap_or_else(|| super::full_table::insure::said(ui.ctx(), walrus_says(&cloth, &answer, bare, told).to_owned()));
         // While his card turns slowly the room is quiet.
         let says = if cloth.hushed() { String::new() } else { says };
         if !says.is_empty() {

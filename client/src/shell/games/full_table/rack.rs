@@ -730,6 +730,14 @@ pub(in crate::shell::games) fn answer_button(ui: &mut egui::Ui, places: &Places,
     framed(ui, places, rect, ink::WARM, false, lit, name, under, letter, enabled) || typed
 }
 
+/// His offer to stop asking about insurance, small, over the two answers.
+pub(in crate::shell::games) fn stop_button(ui: &mut egui::Ui, places: &Places, enabled: bool) -> bool {
+    let [no, offer] = places.answers();
+    let size = vec2(no.width() * 0.8, no.height() * 0.66);
+    let rect = Rect::from_center_size(pos2((no.center().x + offer.center().x) / 2.0, no.top() - size.y * 0.5 - places.len(12.0)), size);
+    framed(ui, places, rect, ink::WARM, false, keys::Lit::None, "Stop asking me", "", "", enabled)
+}
+
 /// Hit and Stand while a question waits: in their places, not to be pressed.
 pub(in crate::shell::games) fn resting_keys(ui: &mut egui::Ui, places: &Places) {
     let [hit, stand] = [Move::Hit, Move::Stand].map(|m| (m, places.moves(&[m])[0]));

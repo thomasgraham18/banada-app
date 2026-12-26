@@ -5,6 +5,7 @@ use banada_ui as kit;
 use banada_ui::{text, text_strong};
 use eframe::egui::{self, pos2, vec2, Color32, Rect, RichText, Sense, Stroke};
 
+use super::full_table::insure;
 use super::full_table::places::Places;
 use crate::services::settings::Settings;
 
@@ -40,6 +41,13 @@ pub(super) fn show(ui: &mut egui::Ui, page: Rect, title: &str, lines: &[(String,
                     ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, name, text_strong(size), cyan);
                     ui.add(egui::Label::new(RichText::new(what).font(text(size)).color(kit::pal::text())).wrap());
                 });
+            }
+            if title == "Igloo 21" {
+                let skip = insure::get(ui.ctx()).skip;
+                let words = if skip { "Insurance and even money: off. Ask me again" } else { "Stop asking me about insurance and even money" };
+                if kit::link(ui, words, kit::accent(), true) {
+                    insure::switch(ui.ctx(), !skip);
+                }
             }
             odds = super::odds_link(ui, settings);
         });

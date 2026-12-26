@@ -562,6 +562,15 @@ impl FriendsTable {
         }
         let play = felt.move_row(ui, &round, answer.phase == Phase::Asking, &said, ready, can);
         let Some(play) = play else { return };
+        if answer.phase == Phase::Asking && ft::insure::get(ui.ctx()).skip {
+            // Once; again only if the site still asks a while later.
+            let (now, key) = (ui.input(|i| i.time), (answer.round, answer.beat));
+            if self.unasked.is_some_and(|(k, at)| k == key && now - at < 3.0) {
+                ui.ctx().request_repaint_after(Duration::from_secs(1));
+                return;
+            }
+            self.unasked = Some((key, now));
+        }
         let judged = match play {
             Play::Decline => Some(Judged::ace(Did::Refused)),
             Play::Insure => Some(Judged::ace(Did::Insurance)),

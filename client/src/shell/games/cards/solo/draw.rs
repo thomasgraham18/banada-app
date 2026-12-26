@@ -101,7 +101,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     }
     let down = solo.bets.mains() > 0 || solo.dealing() || solo.practice;
     solo.cleaned = ft::cleaned::look(ui.ctx(), betting, save.total(), MIN_BET, down);
-    let says = solo.scene.poked().map_or_else(|| walrus_says(&frame, solo, aside), str::to_owned);
+    let says = solo.scene.poked().map_or_else(|| ft::insure::said(ui.ctx(), walrus_says(&frame, solo, aside)), str::to_owned);
     // The penguin walks where he speaks.
     if !says.is_empty() && solo.scene.box_look.swap.is_none() {
         labels::bubble(ui, places, &mut solo.scene, &says);
@@ -825,6 +825,10 @@ fn question(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Opt
     let [no, offer] = places.answers();
     kit::guide::mark(ui, crate::shell::tour::CARDS, rack::with_letters(ui, places, no, false), kit::guide::Side::Above);
     rack::resting_keys(ui, places);
+    // Turned off: it answers itself, once the cards are down.
+    if ft::insure::get(ui.ctx()).skip && !frame.practice {
+        return ready.then_some(Reply::Decline);
+    }
     let mut pressed = None;
     let spaced = rack::space_declines(ui, ready && ui.is_enabled());
     if rack::answer_button(ui, places, no, "No thanks", "", ready, false) || spaced {
@@ -832,6 +836,15 @@ fn question(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Opt
     }
     if rack::answer_button(ui, places, offer, q.shows, &q.yes, ready && (even || can_insure), true) {
         pressed = Some(if even { Reply::EvenMoney } else { Reply::Insure });
+    }
+    if !frame.practice {
+        if let Some(reply) = pressed {
+            ft::insure::answered(ui.ctx(), reply != Reply::Decline);
+        }
+        if ft::insure::offers(ui.ctx()) && rack::stop_button(ui, places, ready) {
+            ft::insure::switch(ui.ctx(), true);
+            pressed = Some(Reply::Decline);
+        }
     }
     pressed
 }
