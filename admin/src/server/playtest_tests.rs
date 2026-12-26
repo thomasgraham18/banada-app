@@ -117,7 +117,7 @@ impl Site {
 }
 
 /// Every POST the server takes, and whether anybody at all may send it.
-const POSTS: [(&str, bool); 26] = [
+const POSTS: [(&str, bool); 27] = [
     ("/event", false),
     ("/report", true),
     ("/help", false),
@@ -144,6 +144,7 @@ const POSTS: [(&str, bool); 26] = [
     ("/playtest/check", true),
     ("/playtest/note", true),
     ("/playtest/stats", true),
+    ("/playtest/help", true),
 ];
 
 /// Every GET that isn't a file.
@@ -429,4 +430,29 @@ fn asking_to_join_a_closed_playtest_every_minute_is_not_counted() {
     }
     site.store().open().unwrap();
     assert_eq!(site.join(&code, "Dex", PC, "203.0.113.1").0, 200, "seen as soon as it opens");
+}
+
+#[test]
+fn a_guest_asks_for_help_by_their_own_route_and_closing_ends_it() {
+    let site = site();
+    let code = site.open();
+    let token = site.guest(&code);
+    let session = "0123456789abcdef0123456789abcdef";
+    let ask = format!(r#"{{"do":"ask","session":"{session}","remote_id":"424242424","password":"zzzzzzzzzzzzzzzzzzzz","mouse":false,"place":"room"}}"#);
+    let alive = format!(r#"{{"do":"alive","session":"{session}"}}"#);
+    let post = |body: &str| site.as_guest("POST /playtest/help", &token, body).0;
+    assert_eq!(post(&alive), 409);
+    assert_eq!(post(&ask), 200);
+    assert_eq!(post(&alive), 200);
+    assert_eq!(post(&format!(r#"{{"do":"alive","session":"{session}","pc":{{}}}}"#)), 400);
+    assert_eq!(post(&format!("{}{}", alive, " ".repeat(300))), 413);
+    // The friends' door stays shut to a guest's token.
+    let friends = format!(r#"{{"do":"ask","session":"{session}","remote_id":"424242424","password":"zzzzzzzzzzzzzzzzzzzz"}}"#);
+    assert_ne!(site.as_guest("POST /help", &token, &friends).0, 200);
+    assert_eq!(site.as_guest("POST /playtest/help", "wrong", &ask).0, 404);
+    site.store().close().unwrap();
+    assert_eq!(post(&alive), 403);
+    assert!(site.store().help_rows(now_secs()).is_empty());
+    let log = format!("{:?}", lock(&site.log));
+    assert!(log.contains("/playtest/help") && !log.contains("zzzzzzzzzzzzzzzzzzzz") && !log.contains("424242424"));
 }

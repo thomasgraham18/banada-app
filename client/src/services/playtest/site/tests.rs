@@ -78,3 +78,15 @@ fn a_kept_token_is_checked_at_once_and_then_every_minute() {
     assert!(matches!(heard, Heard::Checked(Checked::Here { open: false, .. })));
     assert!(CHECK_EVERY <= Duration::from_secs(60));
 }
+
+#[test]
+fn get_help_sends_their_tick_and_nothing_about_the_pc() {
+    use banada_core::{pc::PcInfo, remote_help};
+
+    let post = HelpPost::Ask { session: remote_help::new_session(), remote_id: "123456789".into(), password: "a".repeat(20), pc: Some(Box::new(PcInfo::default())) };
+    let json = serde_json::to_value(help_ask(&post, false, Place::Plinko)).unwrap();
+    let mut keys: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort();
+    assert_eq!(keys, ["do", "mouse", "password", "place", "remote_id", "session"]);
+    assert_eq!((json["mouse"].as_bool(), json["do"].as_str()), (Some(false), Some("ask")));
+}

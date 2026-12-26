@@ -14,7 +14,8 @@ use std::{
 use banada_core::{
     identity::ClientId,
     net::Server,
-    playtest::{self as wire, CheckAnswer, JoinAnswer, JoinAsk, NoteAsk, Place, Stats},
+    playtest::{self as wire, CheckAnswer, HelpAsk, JoinAnswer, JoinAsk, NoteAsk, Place, Stats},
+    remote_help::HelpPost,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 
@@ -180,6 +181,26 @@ impl Line {
 
     fn stats(&self, stats: &Stats) {
         let _ = self.post("/playtest/stats", stats);
+    }
+}
+
+/// A guest's "Get help" post, as the help session sends it: their own route
+/// with their token. What a friend's request says about the PC is left out.
+pub fn help_post(url: &str, id: ClientId, token: String, mouse: bool, place: Place) -> crate::services::help::Post {
+    let line = Line { url: url.to_owned(), id, token: Some(token) };
+    Arc::new(move |post: &HelpPost| {
+        let ask = help_ask(post, mouse, place);
+        let server = Server::new(&line.url)?.identified(&line.id)?;
+        let server = server.signed_in(&line.id, line.token.as_deref().unwrap_or_default())?;
+        server.post_status("/playtest/help", &serde_json::to_value(ask).unwrap_or_default())
+    })
+}
+
+fn help_ask(post: &HelpPost, mouse: bool, place: Place) -> HelpAsk {
+    match post.clone() {
+        HelpPost::Ask { session, remote_id, password, pc: _ } => HelpAsk::Ask { session, remote_id, password, mouse, place },
+        HelpPost::Alive { session } => HelpAsk::Alive { session },
+        HelpPost::End { session } => HelpAsk::End { session },
     }
 }
 

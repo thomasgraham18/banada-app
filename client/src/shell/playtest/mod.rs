@@ -8,6 +8,7 @@
 
 mod app;
 mod gate;
+mod get_help;
 mod screens;
 mod tell;
 #[cfg(test)]

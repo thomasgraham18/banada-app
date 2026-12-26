@@ -25,6 +25,29 @@ pub struct Note {
     pub picture: Option<Picture>,
 }
 
+/// What was pressed in the box.
+pub enum Pressed {
+    Send(Note),
+    /// "Get help": the box is shut, its words are kept.
+    Help,
+}
+
+/// Where the key right of the title at `at` stands, and the box's scale.
+fn key_at(screen: Rect, at: Rect) -> (Rect, f32) {
+    let k = (screen.width() / 1600.0).clamp(0.82, 1.3);
+    let wide = 136.0 * k;
+    let min = pos2((at.right() + 30.0 * k).min(screen.right() - wide - 8.0), at.center().y - 20.0 * k);
+    (Rect::from_min_size(min, vec2(wide, 40.0 * k)), k)
+}
+
+/// Where a box of `size` (at 1600 wide) stands under that key, and the scale.
+pub(super) fn card_at(screen: Rect, title: Rect, size: egui::Vec2) -> (Rect, f32) {
+    let (key, k) = key_at(screen, title);
+    let size = size * k;
+    let min = pos2((key.left() - 160.0 * k).clamp(16.0, screen.right() - size.x - 16.0), (key.bottom() + 18.0 * k).min(screen.bottom() - size.y - 8.0));
+    (Rect::from_min_size(min, size), k)
+}
+
 #[derive(Default)]
 struct Box_ {
     text: String,
@@ -66,14 +89,14 @@ impl Tell {
         Tell { state: State::Open(Box_ { text: text.to_owned(), with_picture: true, picture: Some(picture), why: Some("That's a lot of notes. Try again later."), ..Box_::default() }), draft: String::new() }
     }
 
-    fn open(&self) -> bool {
+    pub fn is_open(&self) -> bool {
         matches!(self.state, State::Open(_))
     }
 
     /// While the box is open, keys are the box's: taken out before the page
     /// is drawn. Escape shuts it.
     pub fn hold_keys(&mut self, ctx: &egui::Context) -> Vec<Event> {
-        if !self.open() {
+        if !self.is_open() {
             return Vec::new();
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
@@ -91,7 +114,7 @@ impl Tell {
         ctx.input_mut(|i| i.events.extend(held));
     }
 
-    fn shut(&mut self) {
+    pub fn shut(&mut self) {
         if let State::Open(open) = std::mem::take(&mut self.state) {
             self.draft = open.text;
         }
@@ -116,13 +139,10 @@ impl Tell {
         }
     }
 
-    /// The key right of the title at `at`, and the box. Returns a note to
-    /// send.
-    pub fn show(&mut self, ctx: &egui::Context, at: Rect, place: Place) -> Option<Note> {
-        let screen = ctx.content_rect();
-        let k = (screen.width() / 1600.0).clamp(0.82, 1.3);
-        let wide = 136.0 * k;
-        let key_at = Rect::from_min_size(pos2((at.right() + 30.0 * k).min(screen.right() - wide - 8.0), at.center().y - 20.0 * k), vec2(wide, 40.0 * k));
+    /// The key right of the title at `at`, and the box. `help`: may "Get
+    /// help" be pressed now?
+    pub fn show(&mut self, ctx: &egui::Context, at: Rect, place: Place, help: bool) -> Option<Pressed> {
+        let (key_at, k) = key_at(ctx.content_rect(), at);
         let pressed = egui::Area::new(egui::Id::unique("tell-thomas-key"))
             .order(egui::Order::Middle)
             .fixed_pos(key_at.min)
@@ -160,16 +180,13 @@ impl Tell {
             State::Open(_) if pressed => self.shut(),
             _ => {}
         }
-        self.boxed(ctx, key_at, k, place)
+        self.boxed(ctx, at, place, help)
     }
 
-    fn boxed(&mut self, ctx: &egui::Context, key: Rect, k: f32, place: Place) -> Option<Note> {
+    fn boxed(&mut self, ctx: &egui::Context, title: Rect, place: Place, help: bool) -> Option<Pressed> {
         let State::Open(open) = &mut self.state else { return None };
-        let screen = ctx.content_rect();
-        let size = vec2(470.0, 414.0) * k;
-        let min = pos2((key.left() - 160.0 * k).clamp(16.0, screen.right() - size.x - 16.0), (key.bottom() + 18.0 * k).min(screen.bottom() - size.y - 8.0));
-        let card = Rect::from_min_size(min, size);
-        let (mut shut, mut send) = (false, false);
+        let (card, k) = card_at(ctx.content_rect(), title, vec2(470.0, 414.0));
+        let (mut shut, mut send, mut ask) = (false, false, false);
         egui::Area::new(egui::Id::unique("tell-thomas-box")).order(egui::Order::Foreground).fixed_pos(card.min).show(ctx, |ui| {
             ui.interact(card, ui.scope_id().with("card"), egui::Sense::click());
             ui.painter().rect(card, 22.0 * k, kit::look().ground, Stroke::new(2.0, kit::pal::violet()), egui::StrokeKind::Inside);
@@ -211,24 +228,27 @@ impl Tell {
             let parts = [Part::Words("Send")];
             let ready = !open.text.trim().is_empty() && !open.sending;
             send = fit.button(ui, fit.rect(30.0, 320.0, 128.0, 60.0), &Button { size: 20.0, enabled: ready, ..Button::lit("Send", &parts) }).clicked();
+            let parts = [Part::Words("Get help")];
+            let get = Button { size: 14.0, glow: true, enabled: help, ..Button::outline("Get help", &parts, kit::pal::cyan()) };
+            ask = fit.button(ui, fit.rect(178.0, 326.0, 124.0, 52.0), &get).clicked();
             if let Some(why) = open.why {
-                let mut job = egui::text::LayoutJob::simple(why.to_owned(), text(15.0 * k), kit::pal::amber(), 262.0 * k);
+                let mut job = egui::text::LayoutJob::simple(why.to_owned(), text(14.0 * k), kit::pal::amber(), 410.0 * k);
                 job.halign = egui::Align::LEFT;
                 let galley = ui.painter().layout_job(job);
-                let at = fit.pos(178.0, 350.0) - vec2(0.0, galley.size().y / 2.0);
+                let at = fit.pos(30.0, 397.0) - vec2(0.0, galley.size().y / 2.0);
                 let rect = Rect::from_min_size(at, galley.size());
                 ui.painter().galley(at, galley, kit::pal::amber());
                 ui.interact(rect, ui.scope_id().with("tell-why"), egui::Sense::hover()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, why));
             }
         });
-        if shut {
+        if shut || ask {
             self.shut();
-            return None;
+            return ask.then_some(Pressed::Help);
         }
         if !send {
             return None;
         }
         (open.sending, open.why) = (true, None);
-        Some(Note { text: open.text.clone(), picture: open.picture.clone().filter(|_| open.with_picture) })
+        Some(Pressed::Send(Note { text: open.text.clone(), picture: open.picture.clone().filter(|_| open.with_picture) }))
     }
 }

@@ -126,7 +126,16 @@ pub(super) fn data(store: &Store, now: u64) -> Value {
             json!({ "id": n.id, "from": n.from, "where": at, "text": n.text, "picture": n.picture, "unread": n.unread })
         })
         .collect();
-    json!({ "open": view.open, "link": link, "full": view.full, "people": people, "notes": notes, "help": [] })
+    let help: Vec<_> = store
+        .help_rows(now)
+        .into_iter()
+        .map(|r| {
+            let state = if r.connected { "connected" } else { "waiting" };
+            let waited = long(r.waited).to_lowercase();
+            json!({ "id": r.id, "name": r.name, "where": r.place.words(), "waited": waited, "mouse": r.mouse, "state": state })
+        })
+        .collect();
+    json!({ "open": view.open, "link": link, "full": view.full, "people": people, "notes": notes, "help": help })
 }
 
 /// `POST /change` for the playtest.

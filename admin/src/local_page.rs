@@ -34,7 +34,10 @@ use tiny_http::{Header, Method, Request, Response, Server};
 
 use crate::{accounts::SignInSettings, community::Community, discord, picks, playtest};
 
+mod connect;
 mod playtest_data;
+
+pub use connect::{guard, Launch};
 
 pub const DEFAULT_PORT: u16 = 8788;
 /// The most a change may weigh.
@@ -44,7 +47,7 @@ const MEMBERS_FOR: Duration = Duration::from_secs(60);
 const PAGE: &str = include_str!("local_page/page.html");
 /// The changes that belong to the playtest.
 const PLAYTEST: [&str; 5] = ["open", "close", "rename", "remove", "notes-read"];
-/// Those that wait for "Get help", which isn't built.
+/// Those of "Get help".
 const HELP: [&str; 3] = ["help-connect", "help-no", "help-stop"];
 
 pub struct LocalPage {
@@ -77,9 +80,14 @@ fn secret() -> io::Result<String> {
 /// Open the door for this workspace (the folder holding `site` and `usage`).
 /// Port 0 takes a free one.
 pub fn start(workspace: &Path, port: u16) -> io::Result<LocalPage> {
+    start_with(workspace, port, Box::new(connect::rustdesk))
+}
+
+/// `start`, with something else to do on Connect.
+pub fn start_with(workspace: &Path, port: u16, launch: Launch) -> io::Result<LocalPage> {
     let server = Arc::new(Server::http((Ipv4Addr::LOCALHOST, port)).map_err(|e| io::Error::other(e.to_string()))?);
     let addr = server.server_addr().to_ip().ok_or_else(|| io::Error::other("no address"))?;
-    let mut door = Door { workspace: workspace.to_owned(), key: secret()?, port: addr.port(), members: None };
+    let mut door = Door { workspace: workspace.to_owned(), key: secret()?, port: addr.port(), members: None, launch };
     let incoming = server.clone();
     let thread = thread::Builder::new().name("local-page".into()).spawn(move || {
         for request in incoming.incoming_requests() {
@@ -104,6 +112,7 @@ struct Door {
     /// The last answer about who is in the server, good or not, and when
     /// (seconds): a bot that doesn't answer isn't asked again at once.
     members: Option<(u64, Members)>,
+    launch: Launch,
 }
 
 #[derive(Deserialize)]
@@ -251,6 +260,25 @@ impl Door {
         (list, trouble)
     }
 
+    /// Connect, Not now and Stop. The page only names the guest: the number
+    /// and the password never come near it.
+    fn help(&self, what: &str, id: Option<&str>) -> Reply {
+        let store = self.playtest();
+        let now = now_secs();
+        let Some(id) = id else { return text(400, "refused") };
+        if what != "help-connect" {
+            return if store.help_end(id, now) { text(200, "saved") } else { text(409, "That's over already.") };
+        }
+        let Some(to) = store.help_to_connect(id, now) else { return text(409, "That's over already.") };
+        match (self.launch)(&self.workspace, &to) {
+            Ok(()) => {
+                store.help_connected(id, &to.session, now);
+                text(200, "saved")
+            }
+            Err(why) => text(409, &why),
+        }
+    }
+
     fn data(&mut self) -> String {
         let usage = self.workspace.join("usage");
         let (members, mut trouble) = self.members();
@@ -284,7 +312,7 @@ impl Door {
             return text(400, "refused");
         }
         if help {
-            return text(409, "Get help isn't built yet.");
+            return self.help(what, change.id.as_deref());
         }
         if playtest {
             return playtest_data::change(&self.playtest(), what, change.id.as_deref(), change.name.as_deref(), now_secs());

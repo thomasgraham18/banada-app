@@ -260,3 +260,56 @@ fn the_playtest_is_opened_closed_and_looked_after_from_the_page() {
     assert!(json()["playtest"]["trouble"].as_str().unwrap().contains("can't be read"));
     assert_eq!(site.change(r#"{"what":"open"}"#), 503);
 }
+
+#[test]
+fn a_call_for_help_is_shown_without_its_password_and_connect_takes_it_once() {
+    use std::sync::{Arc, Mutex};
+
+    let dir = scratch();
+    let started: Arc<Mutex<Vec<(String, String, bool)>>> = Arc::default();
+    let works: Arc<Mutex<bool>> = Arc::default();
+    let launch: Launch = {
+        let (started, works) = (started.clone(), works.clone());
+        Box::new(move |_, to| {
+            if !*works.lock().unwrap() {
+                return Err("Getting RustDesk.".into());
+            }
+            started.lock().unwrap().push((to.remote_id.clone(), to.password.clone(), to.mouse));
+            Ok(())
+        })
+    };
+    let page = start_with(dir.path(), 0, launch).unwrap();
+    let site = Site { dir, page };
+    let store = playtest::Store::new(site.dir.path().join("usage"));
+    store.open().unwrap();
+    let code = store.view(now_secs()).unwrap().code.unwrap().as_str().to_owned();
+    let pc = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let (token, _) = store.join(&code, "Nova", pc, now_secs()).unwrap();
+    let guest = store.guest(pc, &token).unwrap();
+    let ask = banada_core::playtest::HelpAsk::Ask {
+        session: banada_core::remote_help::new_session(),
+        remote_id: "987654321".into(),
+        password: "bbbbbbbbbbbbbbbbbbbb".into(),
+        mouse: true,
+        place: banada_core::playtest::Place::Plinko,
+    };
+    store.help(&guest, ask, now_secs()).unwrap();
+
+    let data = || site.send("GET /data", &[("Host", &site.host()), ("X-Banada-Key", &site.key())], "").1;
+    let seen = data();
+    assert!(seen.contains(r#""state":"waiting""#) && seen.contains(r#""where":"Plinko""#), "{seen}");
+    assert!(!seen.contains("bbbbbbbbbbbbbbbbbbbb") && !seen.contains("987654321"), "{seen}");
+    let id = store.help_rows(now_secs()).remove(0).id;
+    let change = |what: &str| site.change(&format!(r#"{{"what":"{what}","id":"{id}"}}"#));
+    // It couldn't start: still waiting, and nothing is lost.
+    assert_eq!(change("help-connect"), 409);
+    assert!(data().contains(r#""state":"waiting""#));
+    *works.lock().unwrap() = true;
+    assert_eq!(change("help-connect"), 200);
+    assert_eq!(*started.lock().unwrap(), [("987654321".to_owned(), "bbbbbbbbbbbbbbbbbbbb".to_owned(), true)]);
+    assert!(data().contains(r#""state":"connected""#));
+    assert_eq!(change("help-connect"), 409);
+    assert_eq!(change("help-stop"), 200);
+    assert!(data().contains(r#""help":[]"#));
+    assert_eq!(change("help-no"), 409);
+}

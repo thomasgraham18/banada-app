@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{buddy::NAME_CHARS, naming};
+use crate::{buddy::NAME_CHARS, identity, naming, remote_help};
 
 /// The link's code: ten letters and digits, without the look-alikes 0 O 1 I.
 /// Only ever a code, never a path, an address or a command.
@@ -85,6 +85,50 @@ pub fn note_text(text: &str) -> Option<String> {
         .collect();
     let clean = clean.trim();
     (!clean.is_empty() && clean.chars().count() <= NOTE_CHARS).then(|| clean.to_owned())
+}
+
+/// "Get help": requests a day for one guest, requests waiting in all, and how
+/// long one lasts at most.
+pub const HELPS_A_DAY: u32 = 5;
+pub const HELPS_WAITING: usize = 10;
+pub const HELP_LASTS_SECS: u64 = 60 * 60;
+pub const HELP_BYTES: usize = 256;
+
+/// The body of `POST /playtest/help`, a guest's "Get help". Nothing about the
+/// PC goes with it.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "lowercase", deny_unknown_fields)]
+pub enum HelpAsk {
+    /// How to reach this PC, for this session only, and their yes or no to
+    /// mouse and keyboard.
+    Ask { session: String, remote_id: String, password: String, mouse: bool, place: Place },
+    /// The session is still open.
+    Alive { session: String },
+    /// Stopped or over: forget it.
+    End { session: String },
+}
+
+impl HelpAsk {
+    /// These come off the internet and end up on the owner's command line.
+    pub fn is_valid(&self) -> bool {
+        let (HelpAsk::Ask { session, .. } | HelpAsk::Alive { session } | HelpAsk::End { session }) = self;
+        identity::is_valid_install_id(session)
+            && match self {
+                HelpAsk::Ask { remote_id, password, .. } => remote_help::is_remote_id(remote_id) && remote_help::is_password(password),
+                _ => true,
+            }
+    }
+}
+
+/// Never shows the password.
+impl std::fmt::Debug for HelpAsk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            HelpAsk::Ask { .. } => "Ask",
+            HelpAsk::Alive { .. } => "Alive",
+            HelpAsk::End { .. } => "End",
+        })
+    }
 }
 
 /// What a guest can play.

@@ -38,9 +38,12 @@ fn only_the_lists_pages_may_be_gone_to() {
 /// as named in it.
 #[test]
 fn nothing_else_of_banada_is_started() {
-    let source = [include_str!("app.rs"), include_str!("screens.rs"), include_str!("tell.rs")].concat();
+    // "Get help" uses the help session (`services::help::Help`) and the
+    // small window of `help_bar`; the friends' bar, button and history stay
+    // out.
+    let source = [include_str!("app.rs"), include_str!("screens.rs"), include_str!("tell.rs"), include_str!("get_help.rs")].concat();
     for not in [
-        "features::", "Feature", "Tray", "Taskbar", "DeskBuddy", "Discord", "presence", "Account", "Friends::", "friends::", "HelpBar", "help::", "Media", "media::", "Jam", "voice::", "pc_watch", "PcCheck", "SpacePage", "GameWatch",
+        "features::", "Feature", "Tray", "Taskbar", "DeskBuddy", "Discord", "presence", "Account", "Friends::", "friends::", "HelpBar", "help::history", "popup_from", "request(move", "Media", "media::", "Jam", "voice::", "pc_watch", "PcCheck", "SpacePage", "GameWatch",
         "Playtime", "Doorbell", "ContentChecks", "Wrapped", "wrapped", "TourUi", "tour::", "signpost", "village::", "poll_room", "poll_table", "poll_holdem", ".poll(settings", "year::", "beat", "notify::toast", "pop_up",
     ] {
         assert!(!source.contains(not), "playtest mode names {not:?}");
@@ -109,7 +112,7 @@ fn the_screens_fit_every_window() {
     let mut tell = tell::Tell::opened("Plinko is fun");
     sizes::fits("Tell Thomas", |ui| {
         let title = Rect::from_min_size(pos2(ui.max_rect().left() + 40.0, ui.max_rect().top() + 30.0), vec2(180.0, 50.0));
-        tell.show(ui.ctx(), title, banada_core::playtest::Place::Room);
+        tell.show(ui.ctx(), title, banada_core::playtest::Place::Room, true);
     });
 }
 

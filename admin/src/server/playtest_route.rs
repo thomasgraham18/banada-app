@@ -4,13 +4,13 @@
 //! for its helpers.
 
 use banada_core::{
-    playtest::{self as wire, CheckAnswer, JoinAnswer, JoinAsk, NoteAsk, Stats},
+    playtest::{self as wire, CheckAnswer, HelpAsk, JoinAnswer, JoinAsk, NoteAsk, Stats},
     update::installer_name,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 
 use super::*;
-use crate::playtest::{No, Store};
+use crate::playtest::{help::Said, No, Store};
 
 const JOINS_PER_HOUR: u32 = 60;
 const JOINS_PER_IP_PER_HOUR: u32 = 10;
@@ -44,7 +44,7 @@ pub(super) fn loggable(url: &str) -> Option<String> {
     }
     let path = path(url);
     Some(match path {
-        "/playtest/join" | "/playtest/check" | "/playtest/note" | "/playtest/stats" | SETUP => path.to_owned(),
+        "/playtest/join" | "/playtest/check" | "/playtest/note" | "/playtest/stats" | "/playtest/help" | SETUP => path.to_owned(),
         // Another route with a `code=` it doesn't take: the path alone.
         _ if !low.contains("playtest") && !path.contains('%') => clean(path, LOG_PATH_LIMIT),
         _ => "/playtest/…".to_owned(),
@@ -155,6 +155,7 @@ pub(super) fn post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u6
         "/playtest/check" => wire::CHECK_BYTES,
         "/playtest/note" => wire::NOTE_BYTES,
         "/playtest/stats" => wire::STATS_BYTES,
+        "/playtest/help" => wire::HELP_BYTES,
         _ => return reply(request, shared, REFUSED),
     };
     let Some(dir) = shared.inbox.clone() else { return reply(request, shared, REFUSED) };
@@ -203,6 +204,19 @@ pub(super) fn post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u6
             let Ok(stats) = serde_json::from_slice::<Stats>(&body) else { return reply(request, shared, words(No::Bad)) };
             match store.stats(&guest, stats, now) {
                 Ok(()) => reply(request, shared, (200, "ok\n")),
+                Err(no) => reply(request, shared, words(no)),
+            }
+        }
+        "/playtest/help" => {
+            let Ok(ask) = serde_json::from_slice::<HelpAsk>(&body) else { return reply(request, shared, words(No::Bad)) };
+            match store.help(&guest, ask, now) {
+                Ok(Said::Ok) => reply(request, shared, (200, "ok\n")),
+                Ok(Said::Asked(name)) => {
+                    crate::discord::alert_playtest_help(&dir, &name);
+                    reply(request, shared, (200, "ok\n"))
+                }
+                Ok(Said::Over) => reply(request, shared, (410, "over\n")),
+                Ok(Said::Unknown) => reply(request, shared, (409, "no such session\n")),
                 Err(no) => reply(request, shared, words(no)),
             }
         }

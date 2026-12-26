@@ -25,6 +25,8 @@ use sha2::{Digest, Sha256};
 
 use crate::{accounts, community::Community, site_settings::SiteSettings, usage};
 
+pub mod help;
+
 const FILE: &str = "playtest.json";
 const PICTURES: &str = "playtest";
 const DAY: u64 = 24 * 60 * 60;
@@ -96,6 +98,9 @@ struct Kept {
     /// (the day, notes sent in it)
     #[serde(default)]
     sent: (u64, u32),
+    /// (the day, "Get help" asked in it)
+    #[serde(default)]
+    asked: (u64, u32),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -319,10 +324,15 @@ impl Store {
 
     /// Closing keeps everything.
     pub fn close(&self) -> Result<(), No> {
-        let _lock = lock(&LOCK);
+        let held = lock(&LOCK);
         let Some(mut data) = self.read()? else { return Ok(()) };
         data.open = false;
-        self.write(&data)
+        self.write(&data)?;
+        // Closing ends every help session, also if it opens again at once.
+        // (Not under the lock: `help` takes it while holding its own.)
+        drop(held);
+        help::end_all(&self.usage);
+        Ok(())
     }
 
     fn right(data: &Data, code: &str) -> bool {
@@ -376,6 +386,7 @@ impl Store {
                 stats_at: 0,
                 checks: Vec::new(),
                 sent: (0, 0),
+                asked: (0, 0),
             });
             Ok((token, name))
         })

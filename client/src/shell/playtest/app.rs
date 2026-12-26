@@ -15,7 +15,7 @@ use eframe::egui::{self, Align2, Margin, RichText};
 
 use super::{
     gate::{self, Door},
-    guest, may, screens, set_guest, spot, tell, title, PAGES,
+    get_help, guest, may, screens, set_guest, spot, tell, title, PAGES,
 };
 use crate::{
     games::{economy, save::IglooSave},
@@ -70,6 +70,9 @@ pub struct PlaytestApp {
     pub(super) joined: bool,
     pub(super) form: screens::Form,
     tell: tell::Tell,
+    get_help: get_help::GetHelp,
+    /// The site's token, as this run holds it.
+    token: Option<String>,
     tracker: Tracker,
     sent: (Stats, Instant),
     /// When a hand was last seen being played.
@@ -98,6 +101,9 @@ impl PlaytestApp {
         let mut kept = Kept::read(&data).unwrap_or_default();
         Tracker::opened(&mut kept);
         let token = service::token(&data);
+        // What an interrupted help session left in RustDesk's settings.
+        crate::services::help::clean_up();
+        let held = token.clone();
         let wake = {
             let ctx = cc.egui_ctx.clone();
             move || ctx.request_repaint()
@@ -135,6 +141,8 @@ impl PlaytestApp {
             joined,
             form,
             tell: Default::default(),
+            get_help: Default::default(),
+            token: held,
             tracker: Default::default(),
             sent: (Stats::default(), Instant::now()),
             busy_at: None,
@@ -195,6 +203,7 @@ impl PlaytestApp {
         match answer {
             Joined::Yes { token, name } => {
                 service::keep_token(&self.data, Some(&token));
+                self.token = Some(token);
                 self.joined = true;
                 self.form.said = None;
                 gate::here(&mut self.kept, true);
@@ -449,6 +458,20 @@ impl PlaytestApp {
                 }
                 Ok(serde_json::Value::Null)
             }
+            // How "Get help" looks, without a session.
+            ["help", state] => {
+                use crate::services::help::{Over, State};
+                match *state {
+                    "ask" => self.get_help.ask(),
+                    "waiting" => self.get_help.help.pretend(State::Waiting),
+                    "connected" => self.get_help.help.pretend(State::Connected),
+                    "preparing" => self.get_help.help.pretend(State::Preparing(Some(0.4))),
+                    "failed" => self.get_help.help.pretend(State::Over(Over::Failed("Couldn't get through to the server, so nobody was told. Try again later.".into()))),
+                    "ended" => self.toast = Some((get_help::ENDED, Instant::now())),
+                    _ => self.get_help.help.pretend(State::Idle),
+                }
+                Ok(serde_json::Value::Null)
+            }
             ["sent"] => {
                 self.toast = Some((SENT, Instant::now()));
                 Ok(serde_json::Value::Null)
@@ -474,6 +497,10 @@ impl eframe::App for PlaytestApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         self.hear();
+        let allowed = !self.kept.closed && !self.kept.removed && self.door() != Door::Offline;
+        if let Some(words) = self.get_help.logic(ctx, allowed) {
+            self.toast = Some((words, Instant::now()));
+        }
         for (_, ended) in self.tasks.poll() {
             if let crate::services::tasks::Ended::Failed(why) = ended {
                 crate::services::log::error(format!("playtest: {why}"));
@@ -507,6 +534,8 @@ impl eframe::App for PlaytestApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        // Thomas is out before anything else.
+        self.get_help.help.shut_down();
         self.games.left(self.page);
         self.games.igloo.hand_over_shells();
         self.settings.flush();
@@ -569,7 +598,8 @@ impl eframe::App for PlaytestApp {
             }
             Door::Room => {
                 // Typing in the box is not playing.
-                let held = self.tell.hold_keys(&ctx);
+                let mut held = self.tell.hold_keys(&ctx);
+                held.extend(self.get_help.hold_keys(&ctx));
                 let page = self.page;
                 // Closed while a hand is played: its end is shown, and no
                 // new one is dealt.
@@ -590,10 +620,24 @@ impl eframe::App for PlaytestApp {
                 self.tell.give_back(&ctx, held);
                 let place = self.place();
                 if let Some(at) = title(&ctx).filter(|_| self.joined) {
-                    if let Some(note) = self.tell.show(&ctx, at, place) {
-                        self.site.say(Say::Note { text: note.text, place, picture: note.picture });
+                    let asked = self.get_help.boxed(&ctx, at);
+                    match self.tell.show(&ctx, at, place, self.get_help.help.ready()) {
+                        Some(tell::Pressed::Send(note)) => self.site.say(Say::Note { text: note.text, place, picture: note.picture }),
+                        Some(tell::Pressed::Help) => self.get_help.ask(),
+                        None => {}
+                    }
+                    // One box at a time.
+                    if self.tell.is_open() {
+                        self.get_help.shut_box();
+                    }
+                    if let Some(mouse) = asked {
+                        match self.token.as_deref().and_then(|t| get_help::post(t, mouse, place)) {
+                            Some(post) => self.get_help.request(post, mouse, &ctx),
+                            None => self.toast = Some(("Banada can\u{2019}t ask right now. Close it and open it again.", Instant::now())),
+                        }
                     }
                 }
+                self.get_help.bar(&ctx, place);
             }
         }
         self.toast(&ctx);

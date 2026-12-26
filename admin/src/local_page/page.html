@@ -267,6 +267,14 @@ async function draw() {
 }
 addEventListener('keydown', e => { if (e.key === 'Escape' && popup) show(null); });
 addEventListener('DOMContentLoaded', draw);
+// Somebody may ask for help while the page just stands there.
+setInterval(async () => {
+  if (tab !== 'play' || popup || document.hidden || !data) return;
+  try {
+    const now = await read();
+    if (JSON.stringify(now.playtest?.help) !== JSON.stringify(data.playtest?.help)) draw();
+  } catch {}
+}, 5000);
 </script>
 
 <!-- ================= PICTURES AND FONTS (long lines, leave them alone) ================= -->

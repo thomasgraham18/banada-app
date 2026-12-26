@@ -815,6 +815,28 @@ pub fn alert_playtest_note(usage: &Path, name: &str, place: banada_core::playtes
     });
 }
 
+/// A playtester asked for help: DM the owner, if he wants alerts. Counted
+/// with the notes. Nothing of how to reach their PC.
+pub fn alert_playtest_help(usage: &Path, name: &str) {
+    let link = load(usage.parent().unwrap_or(usage));
+    if !link.alerts || !link.is_set_up() {
+        return;
+    }
+    static SENT: std::sync::Mutex<(u64, u32)> = std::sync::Mutex::new((0, 0));
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    if !under_the_hour(&mut SENT.lock().unwrap_or_else(|e| e.into_inner()), now) {
+        return;
+    }
+    let alert = Alert {
+        title: format!("Playtest: {} wants help", unmarked(name)),
+        text: "Open your own page, then press Connect.".into(),
+        friend: String::new(),
+    };
+    std::thread::spawn(move || {
+        let _ = link.alert(&alert);
+    });
+}
+
 /// A friend linked a Minecraft name: DM the owner, if he wants alerts.
 pub fn alert_minecraft(usage: &Path, account: &str, name: &str) {
     let workspace = usage.parent().unwrap_or(usage);
