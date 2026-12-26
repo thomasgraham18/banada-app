@@ -64,6 +64,8 @@ impl Layout {
         // Among many friends it gives up its corner to the far plots.
         let crowd = self.crowded() && self.aspect > 1.5;
         let right = if crowd && self.aspect < 2.1 { 205.0 } else { 0.0 };
+        // The thirteenth has the last of them, right where it would hang.
+        let right = if self.plots.len() > 12 { right + 100.0 } else { right };
         let up = if crowd { 60.0 } else { 0.0 };
         self.in_map(Group::Yard, (self.kite.x + right).round(), (self.kite.y - up).round() - 60.0)
     }
