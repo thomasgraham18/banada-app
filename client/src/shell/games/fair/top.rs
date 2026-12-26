@@ -22,6 +22,8 @@ const HUNDRED: usize = 100;
 /// The hot run's figures, measured by `odds::hot_run` (its test holds them).
 const DOUBLE_IN: u32 = 12;
 const TEN_IN: u32 = 48;
+/// Said under them, so a hot run isn't taken for the usual one.
+const LONG_RUNS: &str = "Most long runs still end lower. The house keeps a little.";
 
 /// A hundred of one game, dealt on this PC: the bin of each block in turn.
 pub(super) struct Hundred {
@@ -86,6 +88,20 @@ pub(super) fn of_hundred(shares: &[f64]) -> Vec<usize> {
     for &i in by_rest.iter().take(left) {
         blocks[i] += 1;
     }
+    blocks
+}
+
+/// The usual hundred of a game. Plinko's board is even, so both sides are
+/// rounded alike and the middle takes what is left.
+fn usual(game: Game, bins: &[(String, Color32, f64)]) -> Vec<usize> {
+    let shares: Vec<f64> = bins.iter().map(|b| b.2).collect();
+    if game != Game::Plinko {
+        return of_hundred(&shares);
+    }
+    let middle = plinko::ROWS / 2;
+    let mut blocks: Vec<usize> = shares.iter().map(|s| (s * 100.0).round() as usize).collect();
+    blocks[middle] = 0;
+    blocks[middle] = 100 - blocks.iter().sum::<usize>();
     blocks
 }
 
@@ -200,17 +216,13 @@ impl Fair {
         let middle = area.center().x;
 
         // The one thing to take away.
-        let galley = painter.layout(headline(self.game), fit.font(text_strong, if small { 36.0 } else { 46.0 }), pal::warm_white(), fit.len(wide));
-        let tall = galley.size().y / fit.k;
-        painter.galley(fit.pos(middle, area.top()) - vec2(galley.size().x / 2.0, 0.0), galley, pal::warm_white());
-        let galley = painter.layout(under_headline(self.game), fit.font(text, 25.0), pal::muted(), fit.len(wide));
+        let size = if small { 36.0 } else { 46.0 };
+        let tall = centred(&painter, fit, headline(self.game), text_strong, size, pal::warm_white(), middle, area.top(), wide);
         let under = area.top() + tall + 10.0;
-        let under_tall = galley.size().y / fit.k;
-        painter.galley(fit.pos(middle, under) - vec2(galley.size().x / 2.0, 0.0), galley, pal::muted());
-        let head_foot = under + under_tall;
+        let head_foot = under + centred(&painter, fit, under_headline(self.game), text, 25.0, pal::muted(), middle, under, wide);
 
         // The bins, with Mr. Walrus and the facts beside them where there is room.
-        let side = if small { 0.0 } else { (wide * 0.2).clamp(320.0, 450.0) };
+        let side = if small { 0.0 } else { (wide * 0.235).clamp(380.0, 600.0) };
         // A short window scrolls a little rather than squeeze the bins.
         let buttons = (area.bottom() - 130.0).max(head_foot + if small { 450.0 } else { 640.0 });
         let bins = Bins { x: x + side + if small { 0.0 } else { 36.0 }, wide: wide - side * 2.0 - if small { 0.0 } else { 72.0 }, top: head_foot + if small { 40.0 } else { 60.0 }, floor: buttons - 144.0 };
@@ -223,15 +235,17 @@ impl Fair {
         let foot = bins.floor;
         // He stands, and holds still: his idle lifts an arm now and then,
         // which the owner reads as a salute.
-        let scale = fit.len(side.min(380.0)) / 24.0;
+        let scale = fit.len(side) / 22.0;
         let stands = fit.pos(x + side / 2.0, foot - 130.0);
         igloo_art::paint_walrus_move(&painter, stands, scale, 0.0, "idle", 0.0, false);
         let words = walrus_line(self.game);
-        let galley = painter.layout_job(kit::walrus::job(words, fit.size(27.0), fit.len(side - 60.0)));
+        let mut job = kit::walrus::job(words, fit.size(28.0), fit.len(side.min(440.0) - 60.0));
+        job.halign = Align::Center;
+        let galley = painter.layout_job(job);
         let size = galley.size() + fit.vec(36.0, 28.0);
         let bubble = Rect::from_min_size(fit.pos(x + side / 2.0, foot - 96.0) - vec2(size.x / 2.0, 0.0), size);
         painter.rect_stroke(bubble, fit.len(14.0), Stroke::new(fit.len(1.5).max(1.0), kit::look().line), StrokeKind::Inside);
-        painter.galley(bubble.min + fit.vec(18.0, 14.0), galley, kit::walrus::ink());
+        painter.galley(pos2(bubble.center().x, bubble.top() + fit.len(14.0)), galley, kit::walrus::ink());
         ui.interact(bubble, ui.scope_id().with("fair-walrus"), Sense::hover()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
         self.facts(ui, fit, x + wide - side, bins.top, side);
         buttons_end + 20.0
@@ -244,18 +258,20 @@ impl Fair {
         let bins = bins(game);
         let n = bins.len();
         let each = place.wide / n as f32;
-        let usual = of_hundred(&bins.iter().map(|b| b.2).collect::<Vec<_>>());
+        let usual = usual(game, &bins);
         // Plinko's rows of blocks stand over its bins.
         let open = if pegs { place.top + (place.floor - place.top) * 0.55 } else { place.top };
 
-        let across = match () {
-            _ if pegs => 3,
-            _ if n > 4 => 4,
-            _ => 5,
-        };
-        // As many rows as the fullest usual bin needs, with a few to spare.
-        let rows = usual.iter().copied().max().unwrap_or(0).div_ceil(across) + 3;
-        let step = ((each - 18.0) / across as f32).min((place.floor - open) / rows as f32).min(44.0);
+        // Blocks as large as the bins allow, so the fullest pile fills them.
+        // How many stand side by side is whatever lets them be largest.
+        let dealt_most = self.hundred.as_ref().map_or(0, |h| (0..n).map(|bin| h.blocks.iter().filter(|&&b| b == bin).count()).max().unwrap_or(0));
+        let fullest = usual.iter().copied().max().unwrap_or(0).max(1);
+        // A little air over the usual pile, more only if this hundred needs it.
+        let room_for = (fullest * 8 / 7).max(dealt_most);
+        let tall = place.floor - open - 8.0;
+        let step_for = |across: usize| ((each - 18.0) / across as f32).min(tall / room_for.div_ceil(across) as f32);
+        let across = (2..=if pegs { 3 } else { 8 }).max_by(|&a, &b| step_for(a).total_cmp(&step_for(b))).unwrap_or(3);
+        let step = step_for(across);
         let side = step * 0.86;
 
         let now = ui.input(|i| i.time);
@@ -287,7 +303,8 @@ impl Fair {
             let y = place.floor - side / 2.0 - 6.0 - (nth / across) as f32 * step;
             (x, y)
         };
-        let top_middle = (place.x + place.wide / 2.0, place.top - 30.0);
+        // Inside the bins' own height, so nothing falls across the words above.
+        let top_middle = (place.x + place.wide / 2.0, place.top + side / 2.0);
         match &dealt {
             None => {
                 for (bin, &many) in usual.iter().enumerate() {
@@ -321,7 +338,7 @@ impl Fair {
                         let along = (t / FALL) as f32;
                         let at = (
                             top_middle.0 + (x - top_middle.0) * along,
-                            top_middle.1 + (y - top_middle.1) * along * along - (along * std::f32::consts::PI).sin() * 30.0,
+                            top_middle.1 + (y - top_middle.1) * along * along,
                         );
                         block(&painter, fit.pos(at.0, at.1), fit.len(side), bins[bin].1);
                     } else if t < ROWS_TAKE {
@@ -379,9 +396,8 @@ impl Fair {
             (self.view, self.shown) = (View::Odds, None);
             ui.ctx().request_repaint();
         }
-        let parts = [Part::Words(go)];
-        if fit.button(ui, fit.rect(left + beside + gap, y, 340.0, 78.0), &Button::lit(go, &parts)).clicked() {
-            // Short of anything typed, a new number each press.
+        if go_key(ui, fit, fit.rect(left + beside + gap, y, 340.0, 72.0), go) {
+            // A new number each press.
             self.hundred = Some(hundred(self.game, fresh_seed()));
             ui.ctx().request_repaint();
         }
@@ -422,8 +438,47 @@ impl Fair {
             ui.interact(fit.rect(x, y, wide, foot - y), ui.scope_id().with(("fair-fact", i)), Sense::hover()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, told.clone()));
             y = foot + 14.0;
         }
+        if self.game == Game::Plinko {
+            let galley = painter.layout(LONG_RUNS.to_owned(), fit.font(text, 21.0), pal::muted(), fit.len(wide));
+            let tall = galley.size().y / fit.k;
+            painter.galley(fit.pos(x, y), galley, pal::muted());
+            y += tall;
+        }
         y
     }
+}
+
+/// The page's one main key: coral, raised on a darker edge, sinking when held.
+fn go_key(ui: &mut egui::Ui, fit: Fit, rect: Rect, words: &str) -> bool {
+    let response = ui.interact(rect, ui.scope_id().with(("fair-go", words)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words));
+    let painter = ui.painter();
+    let (edge, radius) = (fit.len(8.0), fit.len(16.0));
+    let cap = rect.translate(vec2(0.0, if response.is_pointer_button_down_on() { edge * 0.7 } else { 0.0 }));
+    painter.rect_filled(rect.translate(vec2(0.0, edge)), radius, pal::coral().lerp_to_gamma(kit::look().ground, 0.4));
+    painter.rect_filled(cap, radius, pal::coral());
+    if response.hovered() || response.has_focus() {
+        painter.rect_stroke(cap, radius, Stroke::new(fit.len(2.5).max(1.0), pal::warm_white()), StrokeKind::Inside);
+    }
+    let galley = kit::fit::line(painter, cap.width() - fit.len(30.0), kit::fit::LEAST_TEXT, fit.font(mono_bold, 30.0), 0.12, pal::on_fill(), &words.to_uppercase());
+    painter.galley(cap.center() - galley.size() / 2.0, galley, pal::on_fill());
+    response.clicked()
+}
+
+/// Words centred on `middle` from `top` down. More than one line: of like
+/// length, so no word is left alone. Returns their height (units).
+#[allow(clippy::too_many_arguments)]
+fn centred(painter: &Painter, fit: Fit, words: String, of: fn(f32) -> egui::FontId, size: f32, ink: Color32, middle: f32, top: f32, wide: f32) -> f32 {
+    let font = fit.font(of, size);
+    let whole = painter.layout_no_wrap(words.clone(), font.clone(), ink).size().x;
+    let room = fit.len(wide);
+    let wrap = if whole <= room { room } else { (whole / (whole / room).ceil() * 1.08).min(room) };
+    let mut job = egui::text::LayoutJob::simple(words, font, ink, wrap);
+    job.halign = Align::Center;
+    let galley = painter.layout_job(job);
+    let tall = galley.size().y / fit.k;
+    painter.galley(fit.pos(middle, top), galley, ink);
+    tall
 }
 
 /// How high the pegs of `row` stand, between the top and the bins' mouths.
@@ -443,6 +498,12 @@ mod tests {
         }
         assert_eq!(of_hundred(&bins(Game::Twentyone).iter().map(|b| b.2).collect::<Vec<_>>()), [43, 8, 45, 4]);
         assert_eq!(of_hundred(&[1.0, 1.0, 1.0, 0.0]), [34, 33, 33, 0]);
+    }
+
+    #[test]
+    fn plinkos_usual_hundred_is_even_on_both_sides() {
+        let blocks = usual(Game::Plinko, &bins(Game::Plinko));
+        assert_eq!(blocks, [0, 0, 2, 5, 12, 19, 24, 19, 12, 5, 2, 0, 0]);
     }
 
     #[test]

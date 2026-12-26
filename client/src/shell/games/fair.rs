@@ -403,8 +403,8 @@ impl Fair {
     fn head(&mut self, ui: &mut egui::Ui, fit: Fit, width: f32, small: bool) -> (Option<Nav>, bool) {
         let mut nav = None;
         let front = self.view == View::Top;
-        let name = if front { "All tables" } else { "Back" };
-        let back = [Part::Words(if front { "‹ All tables" } else { "‹ Back" })];
+        let name = if front { "All games" } else { "Back" };
+        let back = [Part::Words(if front { "‹ All games" } else { "‹ Back" })];
         if fit.button(ui, fit.rect(0.0, 116.0, 200.0, 48.0), &Button::outline(name, &back, kit::accent())).clicked() {
             if front {
                 ui.data_mut(|d| d.insert_temp(egui::Id::unique(ALL_GAMES), true));
@@ -480,8 +480,9 @@ fn tabs(ui: &mut egui::Ui, fit: Fit, rect: Rect, items: &[(&str, &str, Option<St
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, i == chosen, name));
         let alpha = if enabled { 1.0 } else { 0.4 };
         let ink = if i == chosen {
-            painter.rect_filled(side, fit.len(12.0), kit::accent().gamma_multiply(alpha));
-            pal::on_fill()
+            painter.rect_filled(side, fit.len(12.0), kit::accent().gamma_multiply(0.1 * alpha));
+            painter.rect_stroke(side, fit.len(12.0), Stroke::new(fit.len(3.0).max(1.0), kit::accent().gamma_multiply(alpha)), StrokeKind::Inside);
+            kit::accent().gamma_multiply(alpha)
         } else {
             if enabled && response.hovered() {
                 painter.rect_filled(side, fit.len(12.0), kit::accent().gamma_multiply(0.08));

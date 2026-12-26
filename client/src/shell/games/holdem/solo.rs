@@ -271,6 +271,11 @@ impl SoloTable {
         save.poker.explained && save.poker.solo.as_ref().is_some_and(|s| !s.over())
     }
 
+    /// A hand is between its deal and its end.
+    pub fn mid_hand(&self, save: &crate::games::save::IglooSave) -> bool {
+        self.drawn.as_ref().is_some_and(|(table, _)| table.end.is_none()) && save.poker.solo.as_ref().is_some_and(|s| !s.over())
+    }
+
     /// The lesson is on: it has not been read yet.
     pub fn learning(desk: &Desk) -> bool {
         !desk.igloo.get().poker.explained

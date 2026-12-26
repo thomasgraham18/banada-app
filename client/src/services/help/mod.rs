@@ -29,6 +29,58 @@ use banada_core::{
 
 use super::log;
 
+/// Who will be let in, and so what they may do on this PC.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Access {
+    /// A friend asked: the owner sees the PC and uses it.
+    Friend,
+    /// A playtester asked (`shell::playtest`): the owner only sees the
+    /// screen, unless they ticked that he may use mouse and keyboard.
+    Guest { mouse: bool },
+}
+
+/// What a guest's session never allows. RustDesk 1.5.5's names for them
+/// (`libs/base/src/config/keys.rs`); each is checked on the PC that is
+/// connected to, in `src/server/connection.rs`.
+const GUEST_NEVER: [&str; 13] = [
+    "enable-clipboard",
+    "enable-file-transfer",
+    "enable-audio",
+    "enable-terminal",
+    "enable-camera",
+    "enable-tunnel",
+    "enable-remote-restart",
+    "enable-record-session",
+    "enable-block-input",
+    "enable-privacy-mode",
+    "enable-remote-printer",
+    "allow-remote-config-modification",
+    "allow-auto-record-incoming",
+];
+
+/// The RustDesk options for one session; an empty value removes the option.
+fn options_for(access: Access) -> Vec<(&'static str, &'static str)> {
+    let mut all = vec![
+        ("verification-method", "use-permanent-password"),
+        ("approve-mode", "password"),
+        // "Y" would mean: let nobody connect.
+        ("stop-service", ""),
+        // Their own limits on who gets in and what they may do. "full" and
+        // "view" would overrule every `enable-` below.
+        ("access-mode", ""),
+        ("whitelist", ""),
+        ("id-whitelist", ""),
+        ("enable-keyboard", if access == (Access::Guest { mouse: false }) { "N" } else { "" }),
+    ];
+    match access {
+        // Nothing unseen, and Stop always in reach.
+        Access::Friend => all.extend(["enable-terminal", "enable-camera", "enable-tunnel", "enable-privacy-mode", "enable-block-input"].map(|k| (k, "N"))),
+        Access::Guest { .. } => all.extend(GUEST_NEVER.map(|k| (k, "N"))),
+    }
+    all.extend(remote_help::network_options());
+    all
+}
+
 /// What the friend is shown.
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {
@@ -121,6 +173,16 @@ impl Help {
 
     /// The friend pressed Request help. `repaint` is called on every change.
     pub fn request(&mut self, repaint: impl Fn() + Send + Sync + 'static) {
+        self.begin(Access::Friend, Arc::new(post_help), repaint);
+    }
+
+    /// A playtester pressed Request help. `post` talks to their own route
+    /// (`services::playtest::site::help_post`).
+    pub fn request_guest(&mut self, mouse: bool, post: Post, repaint: impl Fn() + Send + Sync + 'static) {
+        self.begin(Access::Guest { mouse }, post, repaint);
+    }
+
+    fn begin(&mut self, access: Access, post: Post, repaint: impl Fn() + Send + Sync + 'static) {
         if !self.ready() {
             return;
         }
@@ -135,18 +197,18 @@ impl Help {
                 repaint();
             };
             let mut session = None;
-            let over = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&shared, &set, &mut session)))
+            let over = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&shared, &set, &mut session, access, &post)))
                 .unwrap_or_else(|_| Over::Failed("Something went wrong inside Banada. Try again.".into()));
             log::info(format!("help session over: {over:?}"));
             // The owner sees why in their Inbox, without being told.
-            if let Over::Failed(why) = &over {
+            if let (Over::Failed(why), Access::Friend) = (&over, access) {
                 tell_owner(Some(why));
             }
             // RustDesk is closed by now (that cut the owner off); the goodbye
             // to the site comes last, since it may be slow.
             set(State::Over(over));
             if let Some(session) = session {
-                let _ = post_help(&HelpPost::End { session });
+                let _ = post(&HelpPost::End { session });
                 shared.told.store(true, Ordering::SeqCst);
                 repaint();
             }
@@ -212,8 +274,8 @@ const GAVE_UP: Duration = Duration::from_secs(60);
 const DOWNLOAD_STOPPED: &str = "The download of the remote help program kept stopping. Check your internet connection, then press \
                                 Request help again: it carries on from where it got to.";
 
-/// Sends one `/help` post; gives the site's HTTP status.
-type Post = Arc<dyn Fn(&HelpPost) -> Result<u16, Error> + Send + Sync>;
+/// Sends one help post; gives the site's HTTP status.
+pub type Post = Arc<dyn Fn(&HelpPost) -> Result<u16, Error> + Send + Sync>;
 
 /// The remote-control program, as the session watches it.
 trait Desk {
@@ -248,11 +310,19 @@ const CUT_OFF: &str = "The remote help program started, but then Banada couldn't
                        An antivirus on this PC may be blocking it.";
 
 /// What the site said to a `/help` post that didn't work out.
-fn refused(answer: &Result<u16, Error>, no_answer: &str) -> Over {
+fn refused(answer: &Result<u16, Error>, no_answer: &str, access: Access) -> Over {
     log::error(match answer {
         Ok(status) => format!("help: the site answered {status}"),
         Err(e) => format!("help: the site can't be reached: {e}"),
     });
+    if access != Access::Friend {
+        return Over::Failed(match answer {
+            Ok(403) => "The playtest is closed right now.".into(),
+            Ok(404) => "Thomas can't be asked from this Banada any more.".into(),
+            Ok(429) => "That's enough asking for now. Try again later.".into(),
+            _ => no_answer.into(),
+        });
+    }
     Over::Failed(match answer {
         Ok(401) => "Sign in with Discord first, on Banada's Settings page.".into(),
         Ok(403) => "This PC isn't approved for help yet. Send a message with the button on Banada's Settings page, and try \
@@ -274,7 +344,7 @@ fn post_help(post: &HelpPost) -> Result<u16, Error> {
 
 /// The whole session, from the click to the end. `asked` is set once the
 /// site may know about it.
-fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over {
+fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>, access: Access, post: &Post) -> Over {
     // Never RustDesk, or its settings, from a test run.
     if cfg!(feature = "ui-testing") {
         return Over::Failed("Not in a UI-testing build.".into());
@@ -291,18 +361,20 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
     let began = Instant::now();
     let step = |what: &str| log::info(format!("help: {what} ({})", banada_core::trace::secs(began.elapsed())));
     step("asked for, checking the site");
-    let post: Post = Arc::new(post_help);
-    match send_steady(&post, &HelpPost::Alive { session: remote_help::new_session() }, shared) {
+    match send_steady(post, &HelpPost::Alive { session: remote_help::new_session() }, shared) {
         None => return Over::Stopped,
         Some(Ok(409)) => {}
-        Some(answer) => return refused(&answer, SITE_OFF),
+        Some(answer) => return refused(&answer, SITE_OFF, access),
     }
     step("the site answers");
-    // Takes a few seconds, so it runs while RustDesk gets ready.
+    // Takes a few seconds, so it runs while RustDesk gets ready. Nothing
+    // about a playtester's PC is sent.
     let (tell, pc) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = tell.send(Box::new(super::pc::gather()));
-    });
+    if access == Access::Friend {
+        thread::spawn(move || {
+            let _ = tell.send(Box::new(super::pc::gather()));
+        });
+    }
     let data = match data_dir() {
         Ok(dir) => dir,
         Err(e) => return Over::Failed(e.user_message()),
@@ -321,7 +393,7 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
     let exe = match remote_help::ensure(&data, &shared.stop, &mut on_bytes) {
         Ok(exe) => exe,
         Err(_) if shared.stopping() => {
-            if started.elapsed() >= GAVE_UP {
+            if started.elapsed() >= GAVE_UP && access == Access::Friend {
                 tell_owner(Some(&format!("They cancelled after {} with {} of {} MB downloaded.", minutes(started.elapsed()), megabytes(done), megabytes(remote_help::SIZE))));
             }
             return Over::Stopped;
@@ -344,7 +416,7 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
         Ok(p) => p,
         Err(e) => return Over::Failed(e.user_message()),
     };
-    let mut host = match rustdesk::Host::start(&exe, &data, &password, &shared.stop) {
+    let mut host = match rustdesk::Host::start(&exe, &data, &password, access, &shared.stop) {
         Ok(host) => host,
         Err(_) if shared.stopping() => return Over::Stopped,
         Err(why) => return Over::Failed(why),
@@ -374,14 +446,19 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
     let session = remote_help::new_session();
     *asked = Some(session.clone());
     let ask = HelpPost::Ask { session: session.clone(), remote_id, password, pc: pc.recv().ok() };
-    match send_steady(&post, &ask, shared) {
+    match send_steady(post, &ask, shared) {
         None => Over::Stopped,
         Some(Ok(200)) => {
             step("help requested");
-            tell_owner(None);
-            watch(&mut host, &session, &post, shared, set, &Timing::REAL)
+            let timing = if access == Access::Friend {
+                tell_owner(None);
+                &Timing::REAL
+            } else {
+                &Timing::GUEST
+            };
+            watch(&mut host, &session, post, shared, set, timing)
         }
-        Some(answer) => refused(&answer, CUT_OFF),
+        Some(answer) => refused(&answer, CUT_OFF, access),
     }
 }
 
@@ -448,6 +525,12 @@ struct Timing {
     longest_wait: Duration,
     /// The owner may drop out and come back (a network blip) for this long.
     grace: Duration,
+    /// The session ends by then, whatever happens.
+    longest: Duration,
+    /// A playtester's session: it ends when the site refuses it in any way,
+    /// or hasn't taken a "still here" for this long (by then it has dropped
+    /// the request, so closing the playtest could no longer reach us).
+    strict: Option<Duration>,
 }
 
 impl Timing {
@@ -456,6 +539,14 @@ impl Timing {
         alive_every: Duration::from_secs(remote_help::ALIVE_EVERY_SECS),
         longest_wait: Duration::from_secs(30 * 60),
         grace: Duration::from_secs(30),
+        longest: Duration::MAX,
+        strict: None,
+    };
+
+    const GUEST: Timing = Timing {
+        longest: Duration::from_secs(banada_core::playtest::HELP_LASTS_SECS),
+        strict: Some(Duration::from_secs(remote_help::EXPIRES_AFTER_SECS)),
+        ..Timing::REAL
     };
 }
 
@@ -463,6 +554,8 @@ impl Timing {
 fn watch(desk: &mut dyn Desk, session: &str, post: &Post, shared: &Shared, set: &dyn Fn(State), timing: &Timing) -> Over {
     let asked = Instant::now();
     let mut last_alive = Instant::now();
+    // When the site last took one.
+    let mut heard = Instant::now();
     let mut answer: Option<mpsc::Receiver<Result<u16, Error>>> = None;
     // When the owner was last connected.
     let mut last_connected: Option<Instant> = None;
@@ -484,6 +577,10 @@ fn watch(desk: &mut dyn Desk, session: &str, post: &Post, shared: &Shared, set: 
             None if asked.elapsed() > timing.longest_wait => return Over::NoAnswer,
             _ => {}
         }
+        let ended = if last_connected.is_some() { Over::Finished } else { Over::NoAnswer };
+        if asked.elapsed() >= timing.longest || timing.strict.is_some_and(|d| heard.elapsed() >= d) {
+            return ended;
+        }
         let state = if connected { State::Connected } else { State::Waiting };
         if state != shown {
             log::info(if connected { "help: connected" } else { "help: disconnected" });
@@ -496,6 +593,9 @@ fn watch(desk: &mut dyn Desk, session: &str, post: &Post, shared: &Shared, set: 
             answer = Some(post_aside(post, HelpPost::Alive { session: session.to_owned() }));
         }
         match answer.as_ref().map(mpsc::Receiver::try_recv) {
+            Some(Ok(Ok(200))) => (heard, answer) = (Instant::now(), None),
+            // Closed, removed, or forgotten.
+            Some(Ok(Ok(401 | 403 | 404 | 409))) if timing.strict.is_some() => return ended,
             // The owner dismissed or ended it.
             Some(Ok(Ok(410))) => {
                 return if last_connected.is_some() { Over::Finished } else { Over::Declined };
@@ -548,6 +648,8 @@ mod tests {
         alive_every: Duration::from_millis(40),
         longest_wait: Duration::from_millis(1500),
         grace: Duration::from_millis(400),
+        longest: Duration::MAX,
+        strict: None,
     };
 
     /// Runs `watch` against a site that always answers `status`.
@@ -621,7 +723,7 @@ mod tests {
         assert!(matches!(send_steady(&post, &alive, &shared), Some(Ok(403))));
         assert_eq!(*tries.lock().unwrap(), 3);
         // A PC that isn't approved is told so, not that the server is off.
-        assert!(matches!(refused(&Ok(403), SITE_OFF), Over::Failed(why) if why.contains("approved")));
+        assert!(matches!(refused(&Ok(403), SITE_OFF, Access::Friend), Over::Failed(why) if why.contains("approved")));
     }
 
     #[test]
@@ -635,5 +737,55 @@ mod tests {
         let start = Instant::now();
         assert!(send(&post, HelpPost::Alive { session: "s".into() }, &shared).is_none());
         assert!(start.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn a_guest_gives_no_more_than_watching_unless_they_tick() {
+        for mouse in [false, true] {
+            let options = options_for(Access::Guest { mouse });
+            let of = |key: &str| options.iter().find(|o| o.0 == key).map(|o| o.1);
+            assert_eq!(of("enable-keyboard"), Some(if mouse { "" } else { "N" }));
+            // Files, clipboard, sound, terminal, camera, tunnel, restart,
+            // recording, blocked input, privacy mode, settings from afar.
+            for never in [
+                "enable-file-transfer", "enable-clipboard", "enable-audio", "enable-terminal", "enable-camera", "enable-tunnel",
+                "enable-remote-restart", "enable-record-session", "allow-auto-record-incoming", "enable-block-input",
+                "enable-privacy-mode", "allow-remote-config-modification", "enable-remote-printer",
+            ] {
+                assert_eq!(of(never), Some("N"), "{never}");
+            }
+            assert_eq!((of("access-mode"), of("approve-mode")), (Some(""), Some("password")));
+        }
+        // A friend's session is as it was.
+        let friend = options_for(Access::Friend);
+        assert!(friend.contains(&("enable-keyboard", "")) && !friend.iter().any(|o| o.0 == "enable-clipboard"));
+    }
+
+    /// A guest's session against a site that answers `status`.
+    fn guest_watch(connected: bool, status: u16, timing: &Timing) -> Over {
+        let shared = Arc::new(Shared::default());
+        let post: Post = Arc::new(move |_| Ok(status));
+        let mut desk = Fake::new(if connected { std::iter::once(0..20_000).collect() } else { vec![] });
+        watch(&mut desk, "s", &post, &shared, &|_| {}, timing)
+    }
+
+    #[test]
+    fn a_guests_session_ends_when_the_site_refuses_it_goes_silent_or_after_its_time() {
+        const GUEST: Timing = Timing { longest: Duration::from_secs(10), strict: Some(Duration::from_millis(600)), ..FAST };
+        // Closed, removed or forgotten ends it, even with Thomas connected.
+        for status in [403, 404, 409, 410] {
+            let start = Instant::now();
+            assert_eq!(guest_watch(true, status, &GUEST), Over::Finished, "{status}");
+            assert!(start.elapsed() < Duration::from_millis(500), "{status}");
+        }
+        // A site that stops taking "still here".
+        let start = Instant::now();
+        assert_eq!(guest_watch(true, 503, &GUEST), Over::Finished);
+        assert!(start.elapsed() >= Duration::from_millis(600) && start.elapsed() < Duration::from_secs(3));
+        let start = Instant::now();
+        assert_eq!(guest_watch(true, 200, &Timing { longest: Duration::from_millis(900), ..GUEST }), Over::Finished);
+        assert!(start.elapsed() >= Duration::from_millis(900) && start.elapsed() < Duration::from_secs(3));
+        assert_eq!(Timing::GUEST.longest, Duration::from_secs(3600));
+        assert!(Timing::GUEST.strict.is_some() && Timing::REAL.strict.is_none());
     }
 }
