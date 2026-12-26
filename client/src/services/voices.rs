@@ -1044,8 +1044,7 @@ mod tests {
             assert!((1..400).all(|n| cast.knocked(rest + f64::from(n) * 0.5).is_none()));
         }
         assert!(counts.len() > 5, "not a fixed count: {counts:?}");
-        let mut cast = Cast::default();
-        cast.tip = Some(TipWait { line: Line::NoTip, due: Some(1e6), seen: 100.0 });
+        let mut cast = Cast { tip: Some(TipWait { line: Line::NoTip, due: Some(1e6), seen: 100.0 }), ..Cast::default() };
         assert!((0..100).all(|n| cast.knocked(100.0 + f64::from(n) * 0.001).is_none()));
     }
 
