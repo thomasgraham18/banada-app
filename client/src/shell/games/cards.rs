@@ -556,6 +556,10 @@ impl Cards {
         if self.rules && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.rules = false;
         }
+        if (self.solo.review.is_open() || self.table.review.is_open()) && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.solo.review.close();
+            self.table.review.close();
+        }
         self.book_keys(ui);
         // While the rules, the book or the emote wheel is open, keys play nothing.
         let reviewing = self.solo.review.is_open() || self.table.review.is_open();
