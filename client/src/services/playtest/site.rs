@@ -69,8 +69,6 @@ pub enum Heard {
 
 pub enum Say {
     Join { code: String, name: String },
-    /// The token in use from now on.
-    Token(Option<String>),
     Note { text: String, place: Place, picture: Option<Picture> },
     Stats(Box<Stats>),
     /// Ask now, whether it is open.
@@ -236,11 +234,6 @@ fn run(mut line: Line, said: Receiver<Say>, tell: Sender<Heard>, wake: impl Fn()
                 joining = (joined == Joined::Unreachable).then_some((code, name));
                 next = Instant::now() + if joining.is_some() { JOIN_AGAIN } else { Duration::ZERO };
                 hear(Heard::Joined(joined));
-            }
-            Ok(Say::Token(token)) => {
-                line.token = token;
-                joining = None;
-                next = Instant::now();
             }
             Ok(Say::Note { text, place, picture }) => hear(Heard::Noted(line.note(&text, place, picture.as_ref()))),
             Ok(Say::Stats(stats)) => line.stats(&stats),

@@ -25,7 +25,7 @@ use std::{
 };
 
 use banada_core::{
-    appdirs::{AppDirs, Mode},
+    appdirs::AppDirs,
     playtest::{Code, Stats},
 };
 use serde::{Deserialize, Serialize};
@@ -44,6 +44,7 @@ static ASIDE: AtomicBool = AtomicBool::new(false);
 
 /// Is this run in a folder of its own beside the normal one? It is then not
 /// the same Banada as the normal one (`background::claim_instance`).
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows knows of a second start
 pub fn aside() -> bool {
     ASIDE.load(Ordering::Relaxed)
 }
@@ -61,6 +62,8 @@ pub struct Kept {
     /// What the site last said.
     pub closed: bool,
     pub removed: bool,
+    /// Since when the site hasn't answered (seconds since 1970; 0: it does).
+    pub unreachable_since: u64,
     pub stats: Stats,
     /// How often each bet was made, for the usual one.
     pub bets: BTreeMap<u64, u64>,

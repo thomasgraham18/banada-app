@@ -1,3 +1,5 @@
+use banada_core::appdirs::Mode;
+
 use super::*;
 
 const CODE: &str = "ABCDEFGHJK";

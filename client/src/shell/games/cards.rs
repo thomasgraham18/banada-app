@@ -678,7 +678,8 @@ impl Cards {
     /// Solo's line of the story: a hint instead of the greeting until the
     /// first move, or his name, three lines one after another.
     fn aside(&mut self, ui: &egui::Ui, desk: &mut Desk, busy: bool, time: f64) -> Option<String> {
-        if !buddy::has_buddy(desk.settings.get()) {
+        // A playtest's guest is told no story: it hints at what they can't see.
+        if !buddy::has_buddy(desk.settings.get()) || crate::shell::playtest::guest(ui.ctx()) {
             return None;
         }
         let story = self.story.get_or_insert_with(|| {

@@ -100,7 +100,8 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
         ice::board_in(ui, places, stands, 1.0);
     }
     let down = solo.bets.mains() > 0 || solo.dealing() || solo.practice;
-    solo.cleaned = ft::cleaned::look(ui.ctx(), betting, save.total(), MIN_BET, down);
+    // (A playtest's guest is given their shells again instead.)
+    solo.cleaned = ft::cleaned::look(ui.ctx(), betting, save.total(), MIN_BET, down).filter(|_| !crate::shell::playtest::guest(ui.ctx()));
     let says = solo.scene.poked().map_or_else(|| walrus_says(&frame, solo, aside), str::to_owned);
     // The penguin walks where he speaks.
     if !says.is_empty() && solo.scene.box_look.swap.is_none() {

@@ -24,6 +24,7 @@ mod arrivals;
 pub(crate) mod board;
 mod lines;
 mod lobby;
+pub(in crate::shell) use lobby::backdrop;
 #[cfg(test)]
 mod made_up;
 mod pot;
@@ -224,6 +225,15 @@ impl GameRoom {
                 let _ = std::fs::rename(&tmp, dir.join(SOLO_FILE));
             }
         }
+    }
+
+    /// A playtest's room: Igloo 21, Hold'em and Plinko against Mr. Walrus and
+    /// buddies, and no table anybody else could be at.
+    pub(in crate::shell) fn for_guest(&mut self) {
+        self.closed.held = kinds().map(|k| k.game).collect();
+        self.closed.early.clear();
+        self.closed.plinko = true;
+        self.lobby.chosen.get_or_insert(lobby::games::Choice::Page(Page::Igloo21));
     }
 
     /// The player went to another page.
