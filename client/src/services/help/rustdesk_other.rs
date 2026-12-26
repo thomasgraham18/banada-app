@@ -7,12 +7,15 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
-use super::Desk;
+use super::{options_for, Access, Desk};
 
 pub struct Host(Infallible);
 
+/// Nothing reads them here, but the tests.
+const _: fn(Access) -> Vec<(&'static str, &'static str)> = options_for;
+
 impl Host {
-    pub fn start(_portable: &Path, _data_dir: &Path, _password: &str, _stop: &AtomicBool) -> Result<Host, String> {
+    pub fn start(_portable: &Path, _data_dir: &Path, _password: &str, _access: Access, _stop: &AtomicBool) -> Result<Host, String> {
         Err("Remote help works only on Windows.".into())
     }
 

@@ -44,6 +44,8 @@ pub struct PlinkoSave {
     /// Drops in all, and the most one chip has won.
     pub dropped: u64,
     pub best: Shells,
+    /// Drops that paid more than their chip (the free chips aside).
+    pub paid_more: u64,
     /// As last picked: the chip, how many at once, and where a line and Auto
     /// stop. `None`: about half the purse, until the player says.
     pub chip: u8,
@@ -132,6 +134,7 @@ pub fn drop(save: &mut IglooSave, which: usize, held: Shells) -> Option<Drop> {
     (p.dropped, p.fill) = (p.dropped + 1, p.fill + 1);
     p.pool += chip;
     let fall = p.fall(chip);
+    p.paid_more += u64::from(fall.wins > chip);
     let mut pour = Vec::new();
     if p.fill >= FULL {
         let all = std::mem::take(&mut p.pool).div_rem(ASIDE).0;
@@ -195,7 +198,9 @@ mod tests {
         for n in 1..=3 * FULL {
             let before = s.shells;
             let pool = s.plinko.pool;
+            let paid = s.plinko.paid_more;
             let d = drop(&mut s, n as usize % 5, Shells::ZERO).unwrap();
+            assert_eq!(s.plinko.paid_more - paid, u64::from(d.fall.wins > d.fall.chip));
             let won = d.pour.iter().fold(d.fall.wins, |sum, f| sum + f.wins);
             assert_eq!(s.shells + d.fall.chip, before + won);
             assert_eq!(d.fall.wins.times(10), d.fall.chip.times(PAYS[d.fall.slot()]));

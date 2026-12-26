@@ -250,7 +250,10 @@ impl Plinko {
         let set = save.chip_set;
 
         let hot: f32 = self.board.keys.iter().map(|k| k.heat).sum();
-        let room = Room { pouring: self.board.raining(), banner: self.board.banner.is_some(), full: (self.level / rules::BLOCKS as f32).min(1.0), hot };
+        let room = Room { pouring: self.board.raining(), banner: self.board.banner.is_some(), full: (self.level / rules::BLOCKS as f32).min(1.0), hot, teasing: self.board.teasing().is_some() };
+        if let Some(k) = self.board.teasing() {
+            self.lights.wait_at(lay.slot_x(k), lay.slots, self.board.time);
+        }
         self.lights.step(&lay, room, self.board.time, real, moves);
         let wild = self.lights.wild;
         let roll = (self.board.rand.roll(), self.board.rand.roll());

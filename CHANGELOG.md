@@ -7,8 +7,19 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- Plinko's lamps swing to a 100x and wait while your chip can still get there.
+
 ### Fixed
 - In Plinko, a number typed into At once, Floor or Ceiling now counts even if you click a key straight away.
+
+## [0.141.0] - 2026-12-26
+
+### Added
+- **Playtest link:** somebody without Discord can be invited to try Igloo 21, Hold'em and Plinko on their own.
+
+### Behind the scenes
+- **Banada Admin:** a small page on the owner's own PC opens and closes the playtest and picks the three buddies a friend chooses from.
 
 ## [0.140.1] - 2026-12-26
 
