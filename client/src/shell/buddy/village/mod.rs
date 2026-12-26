@@ -164,6 +164,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
         time,
         moves,
     };
+    scene::set_scenery(village.scenery);
     let built = Built {
         growth: match village.built.len() {
             0 => Growth::Start,
@@ -191,7 +192,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     let painter = ui.painter().clone();
     let mut stage = Stage::new(layout);
     stage.time = time;
-    stage.alive = frame;
+    stage.live(frame);
     stage.clear = picture.map_or_else(Vec::new, <[Rect]>::to_vec);
     let raising = sites::add(&mut stage, village, seen.friends.site(), swing, goal);
     let mut in_village = Vec::new();
@@ -351,7 +352,7 @@ fn moon(ui: &egui::Ui, layout: &Layout, igloo: &IglooSave, by: egui::Vec2, time:
     if !igloo.village.uses(Decor::Moon) {
         return;
     }
-    let middle = layout.scene.min + by + scene::MOON.to_vec2() * layout.scale;
+    let middle = layout.scene.min + by + scene::moon(layout).to_vec2() * layout.scale;
     let coat = crate::games::finishes::shown(&igloo.finishes, crate::games::finishes::Thing::Decor(Decor::Moon));
     kit::finish::paint(ui.painter(), coat, time, |painter| wares::paint_around(painter, Sticker::Moon, middle, 104.0 * layout.scale, 1.0));
 }

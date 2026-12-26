@@ -28,11 +28,12 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use banada_core::village::Scenery;
 use serde::Deserialize;
 use serde_json::json;
 use tiny_http::{Header, Method, Request, Response, Server};
 
-use crate::{accounts::SignInSettings, community::Community, discord, picks, playtest};
+use crate::{accounts::SignInSettings, community::Community, discord, picks, playtest, scenery};
 
 mod connect;
 mod playtest_data;
@@ -291,8 +292,9 @@ impl Door {
             .map(|(id, name)| json!({ "id": id, "name": name, "picks": picks.get(id).cloned().unwrap_or_default() }))
             .collect();
         let role = SignInSettings::load(&self.workspace).friends_role.map(|r| r.name);
+        let scenery = scenery::load(&usage).unwrap_or_default().word();
         let playtest = playtest_data::data(&self.playtest(), now_secs());
-        json!({ "playtest": playtest, "friends": friends, "role": role, "trouble": trouble }).to_string()
+        json!({ "playtest": playtest, "friends": friends, "role": role, "trouble": trouble, "scenery": scenery }).to_string()
     }
 
     fn change(&mut self, request: &mut Request) -> Reply {
@@ -308,7 +310,7 @@ impl Door {
         let what = change.what.as_str();
         let playtest = PLAYTEST.contains(&what);
         let help = HELP.contains(&what);
-        if !(playtest || help || what == "picks") || (change.name.is_some() && what != "rename") || (change.picks.is_some() && what != "picks") {
+        if !(playtest || help || what == "picks" || what == "scenery") || (change.name.is_some() && what != "rename") || (change.picks.is_some() && what != "picks") {
             return text(400, "refused");
         }
         if help {
@@ -316,6 +318,13 @@ impl Door {
         }
         if playtest {
             return playtest_data::change(&self.playtest(), what, change.id.as_deref(), change.name.as_deref(), now_secs());
+        }
+        if what == "scenery" {
+            let Some(scenery) = change.id.as_deref().and_then(Scenery::of_word) else { return text(400, "refused") };
+            return match scenery::set(&self.workspace.join("usage"), scenery) {
+                Ok(()) => text(200, "saved"),
+                Err(_) => text(500, "That couldn't be saved."),
+            };
         }
         let (Some(id), Some(words)) = (change.id, change.picks) else { return text(400, "refused") };
         if !picks::is_choice(&words) {

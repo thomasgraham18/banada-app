@@ -1,15 +1,28 @@
-//! The village's still ground as SVG: sky, mountains, sea, land and what is
-//! trodden into it. Nothing here moves; `backdrop` turns it into a picture
-//! once for a size and keeps it.
+//! The village's still ground as a picture: sky, far country, land and what is
+//! dug into it, all of blocks. There are three of them (`views`), which the
+//! owner changes for everybody. Nothing here moves; `backdrop` makes it a
+//! picture once for a size, an hour and a village, and keeps it.
+//!
+//! Where the land, the hills and the paths are is one plan for all three
+//! (`plan`), drawn flat in a colour for each kind and read tile by tile.
 
+pub(super) mod aurora;
+mod blocks;
+mod dice;
 mod land;
-mod sky;
+mod tone;
+mod views;
 mod walkways;
 
-use eframe::egui::{pos2, vec2, Color32, Rect, Vec2};
+use banada_core::village::Scenery;
+use eframe::egui::{pos2, Rect, Vec2};
 
-use super::{layout::Layout, palette::Palette};
-use crate::sprite::hex;
+use super::{
+    alive::Daytime,
+    layout::{Group, Layout},
+};
+use crate::{sprite, tokens::Theme};
+use tone::Tone;
 
 /// How far the village has come: its paths widen with it, and its square.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
@@ -46,7 +59,7 @@ pub struct Built {
     pub growth: Growth,
     /// The frozen pond under the rink and the fishing hole.
     pub pond: bool,
-    /// The crescent moon is bought.
+    /// The crescent moon is bought: the sky is lit around it.
     pub moon: bool,
     /// The harbour is begun, so a path leads down to it.
     pub harbour_path: bool,
@@ -58,42 +71,86 @@ pub(super) fn view(layout: &Layout) -> Rect {
     Rect::from_min_size(pos2(-layout.beside_units(), 0.0), layout.ground().size() / layout.scale)
 }
 
-/// As an SVG's `viewBox`.
-pub(super) fn view_box(view: Rect) -> [f32; 4] {
-    [view.left(), view.top(), view.width(), view.height()]
+/// What of the layout the scenery goes by, in map units.
+struct Place {
+    left: f64,
+    wide: f64,
+    high: f64,
+    /// The scene's own width, without what goes on beside it, and its middle.
+    across: f64,
+    middle: f64,
+    /// How much sky was added.
+    lift: f64,
+    /// The land's far edge.
+    rim: f64,
+    village: f64,
+    shore: [f64; 2],
 }
 
-/// The sky's height in map units, without what is added to it.
-pub(super) const SKY: f32 = 560.0;
+impl Place {
+    fn new(layout: &Layout) -> Place {
+        let view = view(layout);
+        let shore = layout.offset(Group::Shore);
+        let across = f64::from(layout.map.x);
+        Place {
+            left: view.left().into(),
+            wide: view.width().into(),
+            high: view.height().into(),
+            across,
+            middle: across / 2.0,
+            lift: layout.lift.into(),
+            rim: 505.0 + f64::from(shore.y),
+            village: layout.offset(Group::Village).x.into(),
+            shore: [shore.x.into(), shore.y.into()],
+        }
+    }
+}
 
-/// The ground, as the body of an SVG over `view`.
-pub(super) fn body(layout: &Layout, built: Built, palette: &Palette) -> String {
-    let mut out = String::new();
-    sky::sky(&mut out, layout, built, palette);
-    land::country(&mut out, layout, palette);
-    walkways::walkways(&mut out, layout, built, palette);
+/// The ground, `size` pixels: RGBA, row by row.
+pub(super) fn picture(layout: &Layout, built: Built, scenery: Scenery, theme: Theme, hour: Daytime, size: [u32; 2]) -> Option<Vec<u8>> {
+    let place = Place::new(layout);
+    let view = view(layout);
+    let rgba = sprite::render([view.left(), view.top(), view.width(), view.height()], &plan(layout, built), size)?;
+    let size = size.map(|v| v as usize);
+    let plan = land::Plan { rgba, size, left: place.left, unit: size[0] as f64 / place.wide };
+    let scene = views::scene(scenery, &place, &plan, Tone::new(theme, hour));
+    Some(blocks::draw(&scene, place.left, place.wide, size))
+}
+
+/// Where the land, the friends' hills, your own bank, the paths and the pond
+/// are: an SVG over `view`, black where there is only water (or sky).
+fn plan(layout: &Layout, built: Built) -> String {
+    const LAND: &str = "#f00";
+    const BANK: &str = "#0f0";
+    const PATH: &str = "#00f";
+    const POND: &str = "#fff";
+    let (village, shore) = (layout.offset(Group::Village), layout.offset(Group::Shore));
+    let low = layout.map.y.max(view(layout).height()) + 200.0;
+    let left = -layout.beside_units() - 10.0;
+    let mut out = format!(r#"<rect x="{left}" width="{}" height="{low}"/>"#, layout.map.x + 20.0 - left);
+    let main = format!("M-4000 505L-20 505C300 470 700 520 1000 500C1300 480 1600 470 1900 478C2100 482 2300 480 2400 488C2560 500 2700 560 2720 640C2740 720 2660 760 2670 830C2680 900 2800 930 2810 1010C2820 1080 2900 1110 2920 1190C2940 1290 3120 1320 3460 1330L4700 1345V{low}H-4000Z");
+    // The lighthouse's.
+    let rock = "M2925 632C2960 596 3060 580 3150 584C3260 588 3330 612 3335 640C3330 668 3220 684 3110 680C3010 678 2935 662 2925 632Z";
+    group(&mut out, shore, &format!(r#"<path d="{main}{rock}" fill="{LAND}" stroke="{LAND}" stroke-width="4"/>"#));
+    let mut bank = |offset: Vec2, d: &str| group(&mut out, offset, &format!(r#"<path d="{d}" fill="{BANK}"/>"#));
+    // The friends' hills rise as they move in: the first plot is on the right
+    // one, the second on the left, the fifth on the low one.
+    let friends = layout.plots.len();
+    if friends > 1 {
+        bank(village, "M1010 700C1040 600 1120 560 1290 556C1420 552 1440 520 1560 512C1690 506 1720 560 1700 600C1680 650 1520 650 1440 670C1370 690 1360 735 1250 745C1120 752 1020 740 1010 700Z");
+    }
+    if friends > 0 {
+        bank(village, "M1890 610C1890 540 1990 510 2110 512C2260 516 2300 560 2400 590C2540 620 2650 660 2645 720C2640 790 2520 800 2420 790C2320 780 2300 720 2220 690C2100 660 1890 680 1890 610Z");
+    }
+    bank(
+        layout.offset(Group::Yard),
+        "M-1300 900L-90 880C120 800 300 790 480 800C700 812 960 850 1080 930C1190 1000 1290 1080 1290 1170C1290 1250 1330 1330 1180 1460V2200H-1300Z",
+    );
+    if friends > 4 {
+        bank(village, "M2290 1130C2300 1040 2420 1010 2560 1012C2720 1016 2800 1060 2800 1120C2800 1190 2680 1220 2540 1220C2400 1218 2280 1200 2290 1130Z");
+    }
+    walkways::walkways(&mut out, layout, built, PATH, POND);
     out
-}
-
-/// The aurora alone, as the body of an SVG over `aurora_view`: it is soft, so
-/// it is made small and can be dimmed.
-pub(super) fn aurora(palette: &Palette) -> String {
-    sky::aurora(palette)
-}
-
-pub(super) fn aurora_view(layout: &Layout) -> Vec2 {
-    vec2(layout.map.x, SKY)
-}
-
-/// A colour and how opaque, as two SVG attributes' values.
-fn stop(offset: f32, color: Color32, opacity: f32) -> String {
-    format!(r#"<stop offset="{offset}" stop-color="{}" stop-opacity="{opacity}"/>"#, hex(color))
-}
-
-/// A top-to-bottom gradient from `y0` to `y1` in the shape's own units.
-fn fall(id: &str, y0: f32, y1: f32, stops: &[(f32, Color32)]) -> String {
-    let stops: String = stops.iter().map(|&(at, c)| stop(at, c, 1.0)).collect();
-    format!(r#"<linearGradient id="{id}" gradientUnits="userSpaceOnUse" x1="0" y1="{y0}" x2="0" y2="{y1}">{stops}</linearGradient>"#)
 }
 
 /// What `inner` draws, moved by `offset`.
@@ -103,19 +160,31 @@ fn group(out: &mut String, offset: Vec2, inner: &str) {
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::vec2;
+
     use super::*;
-    use crate::{sprite, tokens::Theme};
+
+    const ALL: Built = Built { growth: Growth::Full, pond: true, moon: true, harbour_path: true };
+    const HOURS: [Daytime; 4] = [Daytime::Night, Daytime::Dawn, Daytime::Day, Daytime::Dusk];
+
+    fn mean(rgba: &[u8]) -> f32 {
+        let sum: u64 = rgba.chunks_exact(4).map(|p| p[..3].iter().map(|v| u64::from(*v)).sum::<u64>()).sum();
+        sum as f32 / (rgba.len() / 4 * 3) as f32
+    }
 
     #[test]
-    fn the_ground_draws_in_every_theme() {
-        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(1660.0, 1044.0));
-        let built = Built { growth: Growth::Full, pond: true, moon: true, harbour_path: true };
-        for theme in Theme::ALL {
-            let layout = Layout::new(area, 16).going_on(240.0);
-            let palette = Palette::of(theme);
-            assert!(sprite::render(view_box(view(&layout)), &body(&layout, built, &palette), [166, 104]).is_some(), "{theme:?}");
-            let [w, h] = aurora_view(&layout).into();
-            assert!(sprite::render([0.0, 0.0, w, h], &aurora(&palette), [166, 28]).is_some(), "{theme:?}");
+    fn every_scenery_draws_at_every_hour_and_in_every_theme() {
+        let layout = Layout::new(Rect::from_min_size(pos2(0.0, 0.0), vec2(1660.0, 1044.0)), 16).going_on(240.0);
+        for scenery in Scenery::ALL {
+            for theme in Theme::ALL {
+                for hour in HOURS {
+                    let rgba = picture(&layout, ALL, scenery, theme, hour, [166, 104]).unwrap();
+                    let light = mean(&rgba);
+                    let case = format!("{scenery:?} {theme:?} {hour:?}: {light}");
+                    assert_eq!(rgba.len(), 166 * 104 * 4, "{case}");
+                    assert!(if theme.look().light { light > 150.0 } else if hour == Daytime::Night { light < 90.0 } else { light < 200.0 }, "{case}");
+                }
+            }
         }
     }
 
@@ -125,14 +194,10 @@ mod tests {
     #[ignore]
     fn ground_speed() {
         let layout = Layout::new(Rect::from_min_size(pos2(0.0, 0.0), vec2(3440.0, 1440.0)), 16);
-        let built = Built { growth: Growth::Full, pond: true, moon: true, harbour_path: true };
-        let palette = Palette::of(Theme::Igloo);
-        let began = std::time::Instant::now();
-        assert!(sprite::render(view_box(view(&layout)), &body(&layout, built, &palette), [3440, 1440]).is_some());
-        let ground = began.elapsed();
-        let [w, h] = aurora_view(&layout).into();
-        let small = [(w * 0.2) as u32, (h * 0.2) as u32];
-        assert!(sprite::render([0.0, 0.0, w, h], &aurora(&palette), small).is_some());
-        println!("ground {ground:?}, aurora {:?}", began.elapsed() - ground);
+        for scenery in Scenery::ALL {
+            let began = std::time::Instant::now();
+            assert!(picture(&layout, ALL, scenery, Theme::Igloo, Daytime::Night, [3440, 1440]).is_some());
+            println!("{scenery:?} {:?}", began.elapsed());
+        }
     }
 }

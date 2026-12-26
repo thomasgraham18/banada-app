@@ -171,7 +171,7 @@ fn mounted(thing: Decor, igloo: Rect, lit: bool) -> Option<(Sticker, Rect)> {
     let (what, x, y, wide) = match thing {
         Decor::Chimney => (Sticker::Stovepipe, 0.34, 0.27, 0.16),
         Decor::Vane => (Sticker::Vane, 0.62, 0.20, 0.27),
-        Decor::Window => (if lit { Sticker::IceWindow } else { Sticker::IceWindowDark }, 0.80, 0.80, 0.20),
+        Decor::Window => (if lit { Sticker::IceWindow } else { Sticker::IceWindowDark }, 0.32, 0.55, 0.14),
         _ => return None,
     };
     Some((what, standing(what, igloo.lerp_inside(vec2(x, y)), wide * igloo.width())))

@@ -111,6 +111,7 @@ pub mod release;
 pub mod rooms;
 pub mod scan;
 mod secret;
+pub mod scenery;
 pub mod server;
 pub mod site_settings;
 pub mod stall;

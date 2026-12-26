@@ -10,7 +10,12 @@ Semantic Versioning.
 ### Added
 - **Playtest link:** somebody without Discord can be invited to try Igloo 21, Hold'em and Plinko on their own.
 
+### Changed
+- **Home:** the land, the sea and the sky are made of blocks now, by night, at dawn, by day and at dusk. There are three backgrounds, a polar sunset, block mountains and a frozen waterfall, and everyone has the same one at a time.
+- **Home:** the things by your igloo and in the village stand further apart, so less of them hides behind something else.
+
 ### Behind the scenes
+- **Banada Admin:** the small page on the owner's own PC picks Home's background for everyone.
 - **Banada Admin:** a small page on the owner's own PC opens and closes the playtest and picks the three buddies a friend chooses from.
 
 ## [0.140.1] - 2026-12-26

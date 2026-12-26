@@ -163,6 +163,9 @@ fn only_what_the_page_does_is_accepted() {
         r#"{"what":"picks","id":"1000001","picks":["yeti","yeti","kraken"]}"#,
         r#"{"what":"picks","id":"1000001","picks":["yeti","fox","kraken"]}"#,
         r#"{"what":"picks","id":"42","picks":["yeti","dragon","kraken"]}"#,
+        r#"{"what":"scenery"}"#,
+        r#"{"what":"scenery","id":"volcano"}"#,
+        r#"{"what":"scenery","id":"sunset","picks":[]}"#,
         "not json",
     ] {
         assert_eq!(site.change(bad), 400, "{bad}");
@@ -199,6 +202,22 @@ fn a_pick_is_saved_shown_and_hatched() {
     // Cleared: chance again.
     assert_eq!(site.change(r#"{"what":"picks","id":"1000001","picks":[]}"#), 200);
     assert!(picks::of(&usage, "1000001").is_empty());
+}
+
+#[test]
+fn the_scenery_is_picked_for_everybody() {
+    let site = site();
+    let shown = || site.send("GET /data", &[("Host", &site.host()), ("X-Banada-Key", &site.key())], "").1;
+    let usage = site.dir.path().join("usage");
+    let village = crate::village::Village::open(&usage);
+    let heard = || village.news("anybody", &Default::default(), &Default::default(), 1000).scenery;
+    assert!(shown().contains(r#""scenery":"sunset""#), "the first, until one is picked");
+    assert_eq!(heard(), None);
+    for s in Scenery::ALL {
+        assert_eq!(site.change(&format!(r#"{{"what":"scenery","id":"{}"}}"#, s.word())), 200);
+        assert!(shown().contains(&format!(r#""scenery":"{}""#, s.word())));
+        assert_eq!(heard(), Some(s));
+    }
 }
 
 #[test]

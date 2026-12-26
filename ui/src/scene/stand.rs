@@ -26,7 +26,6 @@ use crate::{
     smooth,
     sprite::Pose,
     sticker::{self, Sticker},
-    tokens::theme,
 };
 
 type Draw<'a> = Box<dyn FnOnce(&Painter) + 'a>;
@@ -48,7 +47,7 @@ pub struct Stage<'a> {
     pub time: Option<f64>,
     pub lights: Lights,
     /// Depth, weather and the rest of what `alive` does.
-    pub alive: alive::Frame,
+    alive: alive::Frame,
     /// What lies flat on the ground, under everything that stands.
     under: Vec<Draw<'a>>,
     /// Each with how far down the picture it stands.
@@ -195,10 +194,16 @@ fn shadow() -> u8 {
 }
 
 impl<'a> Stage<'a> {
+    /// How it is alive just now, and its hour.
+    pub fn live(&mut self, frame: alive::Frame) {
+        self.palette = Palette::now().at(frame.air.day);
+        self.alive = frame;
+    }
+
     pub fn new(layout: &'a Layout) -> Stage<'a> {
         Stage {
             layout,
-            palette: Palette::of(theme()),
+            palette: Palette::now(),
             time: None,
             lights: Lights::default(),
             alive: alive::Frame::default(),
