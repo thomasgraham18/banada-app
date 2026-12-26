@@ -158,18 +158,20 @@ function picture(id) {
 function playtest() {
   const t = data.playtest;
   if (!t) return h('div', { class: 'empty' }, h('h2', {}, "Playtest isn't running yet"), h('p', {}, 'The link, the players and their notes show up here once the playtest is built.'));
+  if (t.trouble) return h('div', { class: 'empty' }, h('h2', {}, 'Something is wrong'), h('p', { class: 'warn' }, t.trouble));
   const card = h('section', { class: 'card', style: `--c:var(--${t.open ? 'mint' : 'muted'})` },
     h('h2', {}, t.open ? 'Playtest is open' : 'Playtest is closed'),
-    h('div', { class: 'link' }, t.link),
-    h('p', {}, t.open ? 'Send it to whoever you want.' : 'Nobody can play now. Everything they have is kept.'),
+    t.link && h('div', { class: 'link' }, t.link),
+    h('p', {}, t.open ? 'Send it to whoever you want.' : t.link ? 'Nobody can play now. Everything they have is kept.' : 'Open it to get your link.'),
+    t.full && h('p', { class: 'warn' }, 'It is full: nobody new gets in until you remove somebody.'),
     h('div', { class: 'acts' },
-      key('Copy link', copyLink),
+      t.link && key('Copy link', copyLink),
       t.open ? key('Close', () => show({ kind: 'close' }), 'coral') : key('Open', () => act('open', {}, 'Open again'), 'mint')));
 
   const people = h('section', {}, h('h3', {}, `Playtesters (${t.people.length})`),
     t.people.map(p => h('div', { class: 'row' },
       h('i', { class: 'dot' + (p.online && t.open ? ' on' : '') }),
-      h('div', { class: 'grow' }, h('div', { class: 'name' }, p.name), h('small', {}, t.open ? p.now : 'Out')),
+      h('div', { class: 'grow' }, h('div', { class: 'name' }, p.name), h('small', {}, t.open ? p.now : 'Out'), p.looksLike && h('small', { class: 'warn' }, "Looks like a friend's name")),
       quiet('See', () => show({ kind: 'see', id: p.id })))),
     t.people.length === 0 && h('p', {}, 'Nobody yet.'));
 
@@ -265,6 +267,14 @@ async function draw() {
 }
 addEventListener('keydown', e => { if (e.key === 'Escape' && popup) show(null); });
 addEventListener('DOMContentLoaded', draw);
+// Somebody may ask for help while the page just stands there.
+setInterval(async () => {
+  if (tab !== 'play' || popup || document.hidden || !data) return;
+  try {
+    const now = await read();
+    if (JSON.stringify(now.playtest?.help) !== JSON.stringify(data.playtest?.help)) draw();
+  } catch {}
+}, 5000);
 </script>
 
 <!-- ================= PICTURES AND FONTS (long lines, leave them alone) ================= -->
