@@ -434,6 +434,9 @@ voices/mr-walrus/21-tip-ask.ogg
 voices/mr-walrus/22-no-tip.ogg
 voices/mr-walrus/23-tip-thanks.ogg
 voices/mr-walrus/24-tip-thanks-kindly.ogg
+voices/mr-walrus/25-knock-door.ogg
+voices/mr-walrus/26-knock-you.ogg
+voices/mr-walrus/27-knock-penguins.ogg
 voices/mr-walrus/3-walrus-one-cushion.ogg
 voices/mr-walrus/a01-hello-hello-friend.ogg
 voices/mr-walrus/a02-hello-hello-come-here.ogg

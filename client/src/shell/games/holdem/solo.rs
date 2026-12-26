@@ -342,6 +342,11 @@ impl SoloTable {
 
     /// What a big win's number reads, until it is gone.
     #[cfg(test)]
+    pub fn moment(&self) -> (f32, f32, Option<f32>) {
+        self.table.moment()
+    }
+
+    #[cfg(test)]
     pub fn number(&self) -> Option<u64> {
         self.table.number()
     }
@@ -358,7 +363,12 @@ impl SoloTable {
         // asking themselves something.
         let drawn = self.drawn.clone().filter(|_| !lobby);
         let (view, own) = (drawn.as_ref().map(|d| &d.0), drawn.as_ref().map(|d| &d.1));
+        self.table.has_heard(desk.igloo.get().poker.heard);
         self.busy = self.table.advance(view, own, moves, time);
+        let heard = self.table.heard();
+        if heard != desk.igloo.get().poker.heard {
+            desk.igloo.update(|s| s.poker.heard = heard);
+        }
         if drawn.is_some() {
             if let Some(solo) = &solo {
                 self.table.began_with(&solo.stacks);

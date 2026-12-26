@@ -190,6 +190,8 @@ pub(in crate::shell::games) struct Auras {
     // What the screen painted this frame, in points.
     /// The burning number's digits.
     number: Arc<[Rect]>,
+    /// Since when it burns.
+    number_lit: Option<f64>,
     /// The money level the song was last told.
     staked: usize,
     /// Where your bet lay a frame ago, and where one has just left, for how
@@ -237,6 +239,8 @@ pub(in crate::shell::games) struct Auras {
     sparks: Vec<Spark>,
     bolts: Vec<Bolt>,
     rings: Vec<Ring>,
+    /// No ring goes out now: a win has its own light (`neon`).
+    no_rings: bool,
     /// Where the rings are painted, for a table that wants them on its felt
     /// and under all that lies on it.
     under: Option<egui::layers::ShapeIdx>,
@@ -309,7 +313,13 @@ impl Auras {
     /// The number on fire feeds the flames with its own shape this frame, and
     /// lights the chips as a run would.
     pub(super) fn number(&mut self, cells: Arc<[Rect]>) {
+        self.number_lit = if cells.is_empty() { None } else { self.number_lit.or(Some(self.now)) };
         self.number = cells;
+    }
+
+    /// How far the number has caught fire.
+    fn catching(&self) -> f32 {
+        self.number_lit.map_or(1.0, |since| ((self.now - since) / 0.5).clamp(0.0, 1.0) as f32)
     }
 
     /// A hit from outside, `k` strong: a big win's landing.
@@ -330,9 +340,9 @@ impl Auras {
         }
     }
 
-    /// The rings that have just gone out are not wanted.
-    pub(super) fn drop_rings(&mut self) {
-        self.rings.clear();
+    #[cfg(test)]
+    pub(super) fn newest_ring(&self) -> Option<f32> {
+        self.rings.iter().map(|r| r.life).reduce(f32::min)
     }
 
     /// The rings run over the felt here, under what is painted after it.
@@ -466,6 +476,9 @@ impl Auras {
     }
 
     fn ring(&mut self, at: Pos2, r: f32, color: u32, ends: f32, wide: f32) {
+        if self.no_rings {
+            return;
+        }
         self.rings.push(Ring { at, r, color: draw::rgb(color), wide, life: 0.0, ends });
     }
 
@@ -573,7 +586,7 @@ impl Auras {
         let cell = places.pick(2.4_f32, 1.7);
         let size = [places.vw, places.vh].map(|v| (v / cell).round().max(1.0) as usize);
         let mut hash = DefaultHasher::new();
-        (size, hot, black, self.left.is_some(), self.number.len()).hash(&mut hash);
+        (size, hot, black, self.left.is_some(), self.number.len(), (self.catching() * 16.0) as u8).hash(&mut hash);
         let whole = |v: f32| (v * 2.0) as i32;
         for b in self.own.iter().chain(air).chain(self.bets.iter().map(|b| &b.1)) {
             [b.at.x, b.at.y, b.d, b.thick].map(whole).hash(&mut hash);
@@ -593,6 +606,7 @@ impl Auras {
         }
         self.painted = hash;
         let number = self.mask.number + 1;
+        let caught = self.catching();
         let mask = Arc::make_mut(&mut self.mask);
         mask.cells.clear();
         mask.cells.resize(size[0] * size[1], [0; 4]);
@@ -672,12 +686,18 @@ impl Auras {
                 }
             }
         }
-        // The burning number's own shape.
+        // The burning number's own shape. At poker your cards and keys stand close
+        // over it: it burns lower.
+        // It catches in tongues, some of them first: all at once it was a block.
+        let burns = if places.poker.is_some() { 150.0 } else { 255.0 };
+        let wide = self.number.iter().map(|c| c.height()).fold(1.0, f32::max) * 4.0;
         for cell in self.number.iter() {
+            let first = 0.5 + 0.5 * (cell.min.x / wide).sin();
+            let burns = (burns * (caught * 2.0 - 1.0 + first).clamp(0.0, 1.0)) as u8;
             let (a, b) = ((cell.min - places.rect.min) * k, (cell.max - places.rect.min) * k);
             for y in (a.y.max(0.0) as usize)..(b.y.ceil().max(0.0) as usize).min(size[1]) {
                 for x in (a.x.max(0.0) as usize)..(b.x.ceil().max(0.0) as usize).min(size[0]) {
-                    mask.cells[y * size[0] + x][1] = 255;
+                    mask.cells[y * size[0] + x][1] = burns;
                 }
             }
         }
@@ -879,7 +899,7 @@ impl Auras {
             let u = s.life / s.ends;
             s.go = vec2(s.go.x * (1.0 - dt * 1.2), s.go.y * (1.0 - dt * 0.5));
             s.at += vec2(s.go.x + (s.life * s.sway + s.sway * 9.0).sin() * s.size * 9.0, s.go.y) * dt;
-            if clear.iter().any(|(at, half)| ((s.at - *at) / *half).length() < 1.1) {
+            if clear.iter().any(|(at, half)| ((s.at - *at) / *half).length() < 1.1) || self.shy.iter().any(|r| r.expand(places.len(places.pick(9.0, 6.0))).contains(s.at)) {
                 continue;
             }
             let color = light(s.color, on_felt(places, s.at) * if u < 0.7 { 1.0 } else { (1.0 - u) / 0.3 });
@@ -965,6 +985,13 @@ impl Scene {
     /// painted and before the cards are, so that no flame covers one.
     pub fn burn(&mut self, ui: &egui::Ui, places: &Places, read: &Read) {
         self.auras.number(self.number_cells());
+        // No circles on a blackjack, nor on a win at Hold'em, the fire's own
+        // included: it catches, and rings, well after the number has struck.
+        let poker = places.poker.is_some();
+        self.auras.no_rings = self.lit_up() || poker && (read.phase == Phase::Result || self.count.is_some());
+        if self.auras.no_rings {
+            self.auras.rings.clear();
+        }
         // The song's layers join with what rides, fire or no fire.
         let staked = self.auras.level(read).money;
         if staked != self.auras.staked {
@@ -977,6 +1004,10 @@ impl Scene {
         }
         let dt = ui.input(|i| i.unstable_dt).clamp(0.0, 0.05);
         let calm = !self.moves || !kit::smooth::lively() || self.auras.spare;
+        // The stack stands right under Restack: it burns low there.
+        if let Some(key) = super::toys::restack_area(places, self.heap.walls()) {
+            self.auras.shy_of(key);
+        }
         self.auras.survey();
         self.auras.calm = calm;
         if !self.auras.step(read, places, dt, calm) {
@@ -994,13 +1025,9 @@ impl Scene {
         if fire::works() {
             ui.painter().add(fire::shape(places.rect, frame));
         }
-        // Thomas wants no circles on a blackjack, the fire's own included: it
-        // catches, and rings, well after the number has struck.
-        if self.blackjack() {
-            self.auras.drop_rings();
-        }
         self.auras.paint_lines(ui.painter(), places, dt);
-        if self.auras.hot() {
+        // Without chips the button isn't there either.
+        if self.auras.hot() && !self.auras.own.is_empty() {
             super::toys::restack_over(ui.painter(), places, self.heap.walls());
         }
         // A fire that makes the table stutter is worth less than the table.

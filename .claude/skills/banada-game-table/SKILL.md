@@ -5,8 +5,6 @@ description: Use when building, changing or checking any Banada game screen (Igl
 
 # A game table Thomas is happy with
 
-> **State, December 25, 2026.** Written from Thomas's notes, not yet used on a real job. It counts once it has been used and corrected; then remove this line.
-
 Thomas taught us all of this on Igloo 21, one note at a time. A new game starts from here, so they never have to say it twice.
 
 This is the record of their decisions about game screens. When they decide something new, change this file the same day. The newest word wins.
@@ -58,6 +56,17 @@ The drawing kit's guide, `reference/page-kit/GUIDE.md`, has how a key and a tip 
 - **Don't babysit.** Say a limit only when someone runs into it. Amounts can be typed and stepped. If they ask for more than fits, queue it.
 - What lies on the table is always exactly what is bet. Chips laid are never swapped, recounted or gone without a move that shows where they went.
 
+- **One number, one meaning.** Hold'em showed 980 as "your chips" where people read "my bet", and nobody could follow it. What you're in for stands under your ring, everything you own stands at the top right under the shells, and what you are laying down has its own number on its own pile.
+- **A chip put down stays that chip.** Never top it up to the smallest allowed bet: a 10 that turned into 40 read as chips vanishing. Say what is missing instead ("20 more to call", "That's a raise"), light the key once it is enough, and keep it off until then.
+- What a move doesn't take goes home the moment the key is pressed, also when a friends' table has yet to answer.
+
+## Learning by playing
+
+"I'm like learning poker by playing this, which should be totally possible."
+
+- The dealer explains each new thing once, in a few words, the first time it happens to you, and never again. What was explained is kept in the save. With friends nobody waits for it.
+- A note that explains is there only while it helps. It is gone once the chips are bet.
+
 ## Your chips on the table
 
 - A massive pile at the left, up to 130 chips, that grows and shrinks with your shells. Mixed colours, spread out, no amounts.
@@ -100,6 +109,8 @@ Balatro is the gold standard for how it feels. Never open or copy its files.
 - Light round your chips grows with the bet, measured against one top bet: a neon outline, then violet flames and lightning, then black fire with red edges.
 - Winning streaks warm the table at 3, 5 and 8. They never pay more.
 - More is fine when it's earned: "I love when everything is maxed out". A plain round stays calm, and light must not wash the table out. Yellow rays over everything were "way overdone".
+- A win's number is one electric purple at every table, on fire too. No yellow. A big win at cards fans the winning cards in purple neon. No growing circles: Thomas isn't a fan of them.
+- **Fire never ends in a straight line** and never starts as a block. It burns shorter near words and keys (`auras.shy_of`) and still ends in points; it is never cut off. Sparks stay off the keys. Chips that fly to your pile go under the result's words.
 - A loss is quiet. No sad sound, no blame, nothing that nudges to bet more.
 
 ## With friends
@@ -120,7 +131,7 @@ Balatro is the gold standard for how it feels. Never open or copy its files.
 | Game | Its own rules | State, December 25, 2026 |
 |---|---|---|
 | Igloo 21 | The table all others follow | Out. Big wins with friends on `claude/project-thread-2ulaev` |
-| Hold'em | Your ring says what you have in the pot. The pot counts up only as chips arrive. Half, Pot and Max only size a raise, Raise does it. Hand names sit below the cards | On `claude/project-thread-tw026x` |
+| Hold'em | Your ring says what you have in the pot. The pot counts up only as chips arrive. Half, Pot and Max only size a raise, Raise does it. Hand names sit below the cards. Solo and friends are one table (`holdem/table/`) | Out since 0.140.0. The new betting and big win are on `claude/project-thread-tw026x` |
 | Plinko | Your own chips fall on igloo blocks. Auto becomes Stop. The slots stay calm. As it fills, the room goes black and two spotlights blaze. Soft gold for 10x, northern lights for 100x | A playable page, not in the app |
 
 Look in project memory for what changed since.
@@ -135,6 +146,8 @@ Don't copy it into a new game. Move what is shared up and use it from both.
 | `ui/src/felt.rs` | The surface, for any outline |
 | `ui/src/feel.rs`, `ui/src/smooth.rs` | Weight and shake, and whether anything may move |
 | `client/src/shell/games/cards/solo/`, `friends_table/` | How Igloo 21 uses it alone and with friends |
+
+At Hold'em: `do "poker new|turn|jackpot|lesson 1"` and `do "holdem turn"` for friends.
 
 See it without playing: `scripts/ui_test.py` with `do "solo places"`, `"solo hand"`, `"solo win-huge"`, `"solo win-flip"`, `"aura 3 2 beat"`. The words are in `cards/solo/preview.rs`.
 

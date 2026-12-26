@@ -4,10 +4,10 @@
 
 use banada_core::holdem::{words_so_far, Legal, BLINDS, HANDS_A_LEVEL, SEATS, START};
 use banada_ui::{self as kit, tip::Tip};
-use eframe::egui::{self, pos2, vec2, Align2, Color32, Id, Key, Rect, Sense, Shape, Stroke, StrokeKind};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Id, Key, Pos2, Rect, Sense, Shape, Stroke, StrokeKind};
 
 use super::{
-    super::{says, show::Stage, Raise},
+    super::{raise::Comes, says, show::Stage, Raise},
     flow::MINE,
     seats::card_name,
     your_turn, Chair, Input, Lobby, Phase, Table,
@@ -133,42 +133,45 @@ impl Table {
         tt::named(ui, a.union(b), &format!("{label}: {words}"));
     }
 
-    /// Your bet ring, what lies in it, and your chips under it.
+    /// Your bet ring: what you have in on this street, and beside it what you
+    /// are laying down now.
     pub(super) fn ring(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input, legal: Option<Legal>) {
         let Some(me) = self.seat_of_mine(input).filter(|_| !input.bare()) else { return };
         let lobby = matches!(input.phase, Phase::Lobby(_));
         if legal.is_some() && self.raise.held().is_some() && rack::typed(ui, Key::Escape) {
             self.raise.put_down();
         }
-        let laid = legal.map_or(0, |l| self.laid(input, &l, me));
-        let extra = if self.show.sent() > 0 { self.show.sent() } else { laid };
-        let building = self.building();
-        let in_air = self.scene.flights.in_air(MINE.0, self.scene.now());
-        let sum = if lobby { 0 } else { u64::from(self.show.bet(me)) + u64::from(extra) };
-        let total = (sum + in_air).saturating_sub(building);
+        let laid = if self.show.sent() > 0 { self.show.sent() } else { self.laid(legal) };
+        let bet = if lobby { 0 } else { self.show.bet(me) };
+        // What was laid is bet: the very chips.
+        if self.had.1 > 0 && laid == 0 && bet == self.had.0 + self.had.1 {
+            self.scene.laid_is_bet();
+        }
+        self.had = (bet, laid);
+        let total = u64::from(bet) + self.scene.flights.in_air(MINE.0, self.scene.now());
         let playing = !lobby && self.show.stage() == Stage::Play && !self.show.folded(me);
-        let gone = if playing { self.show.put_in(me).saturating_sub(self.show.bet(me)) } else { 0 };
-        let (amount, _) = says::ring(gone);
-        let inside = match () {
-            _ if matches!(input.phase, Phase::Over { .. }) => spot::Inside::Nothing,
-            _ if total > 0 || sum > 0 => spot::Inside::Nothing,
-            _ if gone > 0 => spot::Inside::InPot(&amount),
-            _ if matches!(input.phase, Phase::Lobby(_)) => spot::Inside::Nothing,
-            _ => spot::Inside::YourBet,
-        };
+        let gone = playing && self.show.put_in(me) > 0;
+        let sum = u64::from(bet) + u64::from(laid);
         let name = format!("Your bet: {}", if sum > 0 { number(sum) } else { "nothing yet".to_owned() });
         let clock = input.clock.filter(|c| c.chair == me).map(|c| spot::Clock { left: c.left, low: c.secs <= 5 });
-        let look = spot::YourRing { name: &name, inside, turn: legal.is_some(), building: extra > 0, enabled: legal.is_some(), clock };
+        let makes = legal.is_some_and(|l| self.raise.comes(&l) == Comes::Raise).then_some(ink::AMBER);
+        let empty = !lobby && !matches!(input.phase, Phase::Over { .. }) && total == 0 && laid == 0 && !gone;
+        let look = spot::YourRing { name: &name, empty, turn: legal.is_some(), makes, enabled: legal.is_some(), clock };
         let pressed = spot::your_ring(ui, places, &mut self.scene, &look);
+        let (_, lies) = self.piles(places, me, laid);
+        self.scene.unbet = Some(lies);
         if let Some(legal) = legal {
             if pressed {
                 let from = self.raise.held().map(|i| Spot::Rack(i as u8));
                 self.size(places, input, &legal, from, |r, l| r.ring(l));
             }
-            self.drag(ui, places, input, &legal, laid);
+            self.drag(ui, places, input, &legal);
         }
-        let say = |n: u64| number(n);
-        self.scene.pile(ui.painter(), places, MINE.0, total, MINE.1, Width::BET, &say, false);
+        let laid = if self.show.sent() > 0 { laid } else { self.laid(legal) };
+        let (own, lies) = self.piles(places, me, laid);
+        // Beside what you lay down only that has its number.
+        self.scene.pile(ui.painter(), places, MINE.0, total, own.0, own.1, &self::number, laid > 0);
+        self.scene.pile(ui.painter(), places, Pile::Laid, laid.into(), lies.0, lies.1, &self::number, false);
         if let Some(c) = input.clock.filter(|c| c.chair == me && c.secs <= 10) {
             let area = places.area(places.my_seconds());
             let color = if c.secs <= 5 { ink::CORAL } else { ink::WARM };
@@ -179,19 +182,19 @@ impl Table {
     }
 
     /// The chips you lay on top of your bet, or just sent.
-    fn adding(&self, input: &Input, me: usize) -> u32 {
+    fn adding(&self, input: &Input) -> u32 {
         match self.show.sent() {
-            0 => your_turn(input, &self.show).map_or(0, |l| self.laid(input, &l, me)),
+            0 => self.laid(your_turn(input, &self.show)),
             sent => sent,
         }
     }
 
     /// A chip of the rack dragged into the ring, and your raise dragged off it.
-    fn drag(&mut self, ui: &egui::Ui, places: &Places, input: &Input, legal: &Legal, laid: u32) {
+    fn drag(&mut self, ui: &egui::Ui, places: &Places, input: &Input, legal: &Legal) {
         let worth = self.raise.worth();
         let labels: Vec<String> = worth.iter().map(|&v| thousands(v)).collect();
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let bets = [(Place::Middle, At::Ring, u64::from(laid))];
+        let bets = [(Place::Middle, At::Ring, u64::from(self.raise.laid()))];
         let look = Draggable { open: legal.raise.is_some(), labels: &labels, bets: &bets, takes: &|_| RING.to_vec(), spots: &RING, tips: false };
         match self.scene.drag(ui, places, &look) {
             Some(Dropped::Put { chip, from, .. }) => self.size(places, input, legal, Some(from), |r, l| r.add(l, worth[chip.min(4)])),
@@ -213,10 +216,9 @@ impl Table {
         // A chair kept for you before a game has no chips until you sit.
         let sits = |me: &usize| !input.bare() || input.chairs[*me].who().is_some();
         let Some(me) = self.seat_of_mine(input).filter(sits) else { return };
-        let laid = legal.map_or(0, |l| self.laid(input, &l, me));
         let chips = match input.phase {
             Phase::Lobby(Lobby { stacks, .. }) => stacks,
-            _ => self.owns(me).saturating_sub(if self.show.sent() > 0 { self.show.sent() } else { laid }),
+            _ => self.owns(me).saturating_sub(self.adding(input)),
         };
         let open = legal.is_some_and(|l| l.raise.is_some());
         if let Some((worth, from)) = ft::poker_stack(ui, places, &mut self.scene, chips.into(), open) {
@@ -226,50 +228,71 @@ impl Table {
         }
     }
 
-    /// "1,000 chips" under your ring, and "Not bet yet" while you build. The
-    /// fire over your stack can rise over it: it is written on top of it.
-    pub(super) fn mine_chips(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input) {
+    /// Under your ring: what you are in for this hand, and what the chips you
+    /// lay down come to. The fire over your stack can rise over it: it is
+    /// written on top of it.
+    pub(super) fn in_for(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input, legal: Option<Legal>) {
+        let Some(me) = self.seat_of_mine(input).filter(|_| !input.bare() && matches!(input.phase, Phase::Hand)) else { return };
+        let there = !self.show.folded(me) && self.show.stage() < Stage::Pay && !self.show.winning();
+        // Seen from halfway through a hand, what went in before isn't known.
+        let into = if there && self.show.start(me).is_some() { self.show.put_in(me) } else { 0 };
+        let comes = legal.map_or(Comes::Nothing, |l| self.raise.comes(&l));
+        let hot = self.scene.auras.hot();
+        // On the small table the cards stand close by: it ends with the ring.
+        let ring = places.your_ring_box();
+        let (x, align) = if places.small { (ring.right() + 5.0, Align2::RIGHT_CENTER) } else { (ring.center().x, Align2::CENTER_CENTER) };
+        let mut at = places.at(pos2(x, places.my_chips().y + places.pick(11.0, 8.0)));
+        let write = |painter: &egui::Painter, at: Pos2, align: Align2, words: &str, style: &tt::Type, color: Color32| {
+            if hot {
+                for k in 0..8 {
+                    let off = egui::Vec2::angled(k as f32 * std::f32::consts::TAU / 8.0) * 1.6;
+                    tt::words(painter, at + off, align, f32::INFINITY, words, style, ink::GROUND);
+                }
+            }
+            tt::words(painter, at, align, f32::INFINITY, words, style, color)
+        };
+        if into > 0 {
+            let (words, amount) = (if places.small { "In for" } else { "You\u{2019}re in for" }, thousands(into));
+            let big = labels::mono(places, places.pick(21.0, 16.0), 0.0, false);
+            let small = labels::mono(places, places.pick(13.0, 12.0), 0.02, false);
+            let gap = places.len(places.pick(7.0, 5.0));
+            let w = |words: &str, style: &tt::Type| ui.painter().layout_no_wrap(words.to_owned(), style.font.clone(), ink::WARM).size().x;
+            let wide = w(words, &small) + gap + w(&amount, &big);
+            let right = if places.small { at.x } else { at.x + wide / 2.0 };
+            let one = write(ui.painter(), pos2(right, at.y), Align2::RIGHT_CENTER, &amount, &big, ink::WARM);
+            let quiet = if hot { ink::WARM } else { ink::MUTED };
+            let two = write(ui.painter(), pos2(one.left() - gap, at.y + places.len(1.5)), Align2::RIGHT_CENTER, words, &small, quiet);
+            let all = one.union(two);
+            tt::named(ui, all, &format!("You\u{2019}re in for {amount}"));
+            ui.interact(all, Id::unique("poker-in-for"), Sense::hover()).tip(says::TIP_IN);
+            at.y += places.len(places.pick(21.0, 16.0));
+        }
+        if let Some(words) = says::comes(comes, input.view.map_or(0, |v| v.bet)) {
+            let color = if comes == Comes::Call { ink::MINT } else { ink::AMBER };
+            let r = write(ui.painter(), at, align, &words, &labels::mono(places, places.pick(13.0, 11.5), 0.02, false), color);
+            tt::named(ui, r, &words);
+        }
+    }
+
+    /// All the chips you have left, under your shells.
+    pub(super) fn my_chips(&mut self, ui: &mut egui::Ui, places: &Places, input: &Input) {
         let Some(me) = self.seat_of_mine(input).filter(|_| !input.bare()) else { return };
-        let extra = self.adding(input, me);
+        let Some(purse) = tt::purse_place(ui) else { return };
         let chips = match input.phase {
             Phase::Lobby(Lobby { stacks, .. }) => stacks,
-            _ => self.owns(me).saturating_sub(extra),
+            _ => self.owns(me).saturating_sub(self.adding(input)),
         };
-        let top = places.my_chips();
         let words = thousands(chips);
-        let painter = ui.painter();
-        let big = labels::mono(places, places.pick(21.0, 15.0), 0.0, false);
-        let small = labels::mono(places, places.pick(13.0, 12.5), 0.04, false);
-        let gap = places.len(places.pick(7.0, 5.0));
-        let w = |words: &str, style: &tt::Type| painter.layout_no_wrap(words.to_owned(), style.font.clone(), ink::WARM).size().x;
-        let (a, b) = (w(&words, &big), w("chips", &small));
-        let left = places.at(top).x - (a + gap + b) / 2.0;
-        let y = places.at(top).y + places.len(places.pick(11.0, 8.0));
-        if self.scene.auras.hot() {
-            for k in 0..8 {
-                let off = egui::Vec2::angled(k as f32 * std::f32::consts::TAU / 8.0) * 1.6;
-                tt::words(painter, pos2(left, y) + off, Align2::LEFT_CENTER, a + 4.0, &words, &big, ink::GROUND);
-                tt::words(painter, pos2(left + a + gap, y + places.len(1.5)) + off, Align2::LEFT_CENTER, b + 4.0, "chips", &small, ink::GROUND);
-            }
-        }
-        let quiet = if self.scene.auras.hot() { ink::WARM } else { ink::MUTED };
-        let one = tt::words(painter, pos2(left, y), Align2::LEFT_CENTER, a + 4.0, &words, &big, ink::WARM);
-        let two = tt::words(painter, pos2(left + a + gap, y + places.len(1.5)), Align2::LEFT_CENTER, b + 4.0, "chips", &small, quiet);
+        // The purse is written smaller in a tall window.
+        let tall = places.poker.is_some_and(|p| p.tall);
+        let big = labels::mono(places, if tall { 12.0 } else { places.pick(21.0, 16.0) }, 0.0, false);
+        let small = labels::mono(places, if tall { 9.0 } else { places.pick(13.0, 11.5) }, 0.04, false);
+        let y = purse.bottom() + places.len(if tall { 8.0 } else { places.pick(16.0, 11.0) });
+        let two = tt::words(ui.painter(), pos2(purse.right(), y + places.len(1.5)), Align2::RIGHT_CENTER, f32::INFINITY, "chips", &small, ink::MUTED);
+        let one = tt::words(ui.painter(), pos2(two.left() - places.len(places.pick(7.0, 5.0)), y), Align2::RIGHT_CENTER, f32::INFINITY, &words, &big, ink::WARM);
         let all = one.union(two);
         tt::named(ui, all, &format!("Your chips: {words}"));
         ui.interact(all, Id::unique("poker-my-chips"), Sense::hover()).tip(says::TIP_CHIPS);
-        if extra > 0 {
-            let at = pos2(places.at(top).x, all.bottom() + places.len(places.pick(12.0, 8.0)));
-            let style = labels::mono(places, places.pick(13.0, 11.5), 0.02, false);
-            if self.scene.auras.hot() {
-                for k in 0..8 {
-                    let off = egui::Vec2::angled(k as f32 * std::f32::consts::TAU / 8.0) * 1.6;
-                    tt::words(ui.painter(), at + off, Align2::CENTER_CENTER, places.len(160.0), says::NOT_BET, &style, ink::GROUND);
-                }
-            }
-            let r = tt::words(ui.painter(), at, Align2::CENTER_CENTER, places.len(160.0), says::NOT_BET, &style, ink::AMBER);
-            tt::named(ui, r, says::NOT_BET);
-        }
     }
 
     /// Your two cards.
@@ -290,7 +313,7 @@ impl Table {
             let down = if folded { places.pick(18.0, 12.0) } else if best { -places.pick(8.0, 5.0) } else { 0.0 };
             let id = (self.game, self.show.hand(), "mine", k);
             let rest = rest.translate(vec2(0.0, down));
-            self.deal(ui.painter(), places, id, rest, card, folded || !lit.is_empty() && !best);
+            self.deal_mine(ui.painter(), places, k, id, rest, card, folded || !lit.is_empty() && !best);
             tt::named(ui, places.area(rest), &format!("Your card: {}", card_name(card)));
             #[cfg(test)]
             self.faces.push((me, card));
@@ -311,7 +334,7 @@ impl Table {
             all.push(places.your_ring_box());
         }
         if laid > 0 {
-            // "Not bet yet", under your chips' number.
+            // What they come to, under what you are in for.
             let (top, half) = (places.my_chips(), places.pick(60.0, 42.0));
             all.push(Rect::from_min_max(top + vec2(-half, places.pick(20.0, 14.0)), top + vec2(half, places.pick(44.0, 31.0))));
         }
@@ -339,7 +362,7 @@ impl Table {
         };
         let net = self.show.net().filter(|_| self.show.stage() == Stage::Said).unwrap_or(0);
         let round = self.game * 1000 + u64::from(input.view.map_or(0, |v| v.hand));
-        let laid = self.adding(input, me);
+        let laid = self.adding(input);
         for area in self.over_the_fire(places, laid, me) {
             self.scene.auras.shy_of(places.area(area));
         }

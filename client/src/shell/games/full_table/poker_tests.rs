@@ -5,7 +5,7 @@ use super::*;
 use crate::shell::games::full_table::{
     places::{Place, Spot},
     rack::{self, letter, PokerKey, SmallKey},
-    spot::{self, Clock, Inside, YourRing},
+    spot::{self, Clock, YourRing},
     Scene,
 };
 
@@ -230,7 +230,7 @@ impl Table {
             rack::keys_off(ui.ctx(), off);
             scene.begin(time, true, &values(20));
             let clock = Some(Clock { left: 0.2, low: true });
-            let look = YourRing { name: "Your bet", inside: Inside::InPot("40"), turn: true, building: true, enabled: true, clock };
+            let look = YourRing { name: "Your bet", empty: false, turn: true, makes: Some(crate::shell::games::full_table::ink::AMBER), enabled: true, clock };
             ring = spot::your_ring(ui, &places, scene, &look);
             spot::seat_ring(ui.painter(), &places, 1, false, clock);
             let rect = places.move_keys()[2];
@@ -405,7 +405,10 @@ fn his_long_lines_end_above_the_card_box_and_clear_of_the_purse() {
             let bubble = painted.into_iter().fold(Rect::NOTHING, Rect::union);
             assert!(places.rect.contains_rect(bubble.shrink(1.0)), "{w}x{h}: {line} off the page");
             assert!(bubble.bottom() <= places.at(pos2(0.0, shoe::top(&places))).y + 1.0, "{w}x{h}: {line} on the box");
-            assert!(bubble.top() >= places.at(places.purse).y + places.len(places.pick(14.0, 12.0)) - 1.0, "{w}x{h}: {line} in the purse");
+            // Under the purse, or on the small table beside it.
+            let under = bubble.top() >= places.at(places.purse).y + places.len(places.pick(14.0, 12.0)) - 1.0;
+            let beside = places.small && bubble.right() <= places.rect.right() - places.len(110.0) && bubble.top() >= places.at(pos2(0.0, 44.0)).y - 1.0;
+            assert!(under || beside, "{w}x{h}: {line} in the purse");
         }
     }
 }

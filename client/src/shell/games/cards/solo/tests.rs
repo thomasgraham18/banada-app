@@ -254,6 +254,7 @@ impl Played {
         let solo = &mut self.cards.solo;
         solo.scene.begin(self.time, self.moves, &super::CHIPS.map(u64::from));
         let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: self.moves, village: &mut self.village };
+        solo.knocked_on(&self.ctx);
         solo.advance(&self.ctx, &mut desk, self.time);
         solo.scene.tick_count(&self.places);
     }
@@ -268,6 +269,36 @@ impl Played {
         let hands = self.show().hands.iter().map(|h| (Pile::Hand(h.key), h.bet));
         let sides = self.show().sides.iter().map(|s| (super::side_pile(s.spot, s.kind), s.pile));
         hands.chain(sides).map(|(pile, total)| (solo.scene.flights.lying(pile, total.into(), now), total.into())).collect()
+    }
+}
+
+#[test]
+fn knocking_brings_the_same_round_sooner() {
+    let play = |seed: u64, knocking: bool| {
+        let mut table = Played::new(true);
+        table.act(|s| rules::deal_at_home_places(s, &[(5, [0; 3])], &[1], SideKind::Bounty, || seed).expect("dealt"));
+        for frame in 0.. {
+            assert!(frame < 6000, "seed {seed}: stuck at {:?}", table.show());
+            if knocking && frame % 30 == 0 {
+                let time = table.time;
+                table.cards.solo.scene.knock_at(pos2(0.0, 0.0), time);
+            }
+            table.frame();
+            let save = table.igloo.get();
+            if table.show().stage == At::Cleared {
+                break;
+            }
+            if save.table.playing() && !table.cards.solo.busy(&save.table) && table.show().started {
+                let turn: fn(&mut IglooSave) = if save.table.asking() { rules::decline } else { rules::stand };
+                table.act(turn);
+            }
+        }
+        (table.cards.solo.history.clone(), table.igloo.get().shells, table.time)
+    };
+    for seed in 1..=6 {
+        let (calm, hurried) = (play(seed, false), play(seed, true));
+        assert_eq!((&calm.0, &calm.1), (&hurried.0, &hurried.1), "seed {seed}");
+        assert!(hurried.2 < calm.2 - 0.5, "seed {seed}: {} against {}", hurried.2, calm.2);
     }
 }
 

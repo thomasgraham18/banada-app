@@ -260,6 +260,8 @@ fn nothing_about_shells_while_the_ledger_cant_be_read() {
     assert_eq!(fun.rooms.len(), 2, "rooms for fun go on");
     fs::remove_dir(dir.0.join("pot.json")).unwrap();
     fs::rename(dir.0.join("kept"), dir.0.join("pot.json")).unwrap();
+    // c is still about, so c's table still waits.
+    look(&mut s, "c", T + 7_200_000);
     let back = look(&mut s, "a", T + 7_200_000);
     assert_eq!((tickets(&back), back.rooms.len()), (vec![1], 2));
 }

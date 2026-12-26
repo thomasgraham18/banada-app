@@ -112,6 +112,7 @@ fn glow(place: &lineup::Place) -> Color32 {
 }
 
 /// Stand a friend on `plot`. `away`: what to say of them while they are away.
+/// `waits`: the village's lantern is at their plot.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn add<'a>(ui: &egui::Ui, stage: &mut Stage<'a>, painter: &Painter, who: usize, place: &'a lineup::Place<'a>, plot: Plot, away: &str, waits: bool, moves: bool) -> Person {
     let layout = stage.layout;
@@ -131,9 +132,12 @@ pub(super) fn add<'a>(ui: &egui::Ui, stage: &mut Stage<'a>, painter: &Painter, w
     let house = stage.neighbour_house(plot, place.card.buddy.glow, !place.here);
     mounted(stage, plot, house, place);
     let mut body = house;
-    // Back after a while, theirs is under the lantern all that day.
+    // Theirs waits under the lantern while they are away, and stays there the
+    // whole day they are back.
     if place.here || waits {
-        let at = plot.buddy;
+        // Waiting, they stand right under its lamp.
+        let lamp = (plot.buddy.x - plot.igloo.x).signum() * 0.42 * plot.buddy.width * scene::depth(plot.buddy.y);
+        let at = if waits { plot.buddy.moved(lamp, 0.0) } else { plot.buddy };
         let high = at.width * layout.per_unit(at.y);
         let size = high / 0.92;
         let drawn = size * dressed.relative_size();

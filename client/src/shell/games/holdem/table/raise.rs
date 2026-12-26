@@ -1,8 +1,8 @@
-//! A raise being built: the chips laid in your ring, sized as the drawing does
-//! (`setAdd`, `raiseTo`, `addChip`, `press`). Nothing here bets: only the
-//! Raise key does, with what `to` says.
+//! The chips laid in your ring on top of your own bet, exactly those you put
+//! down, and what they come to (`setAdd`, `raiseTo`, `addChip`, `comesTo`).
+//! Nothing here bets: only the Call and Raise keys do.
 
-use banada_core::holdem::{Legal, TableView};
+use banada_core::holdem::{Legal, Move, TableView};
 
 use crate::shell::games::full_table::{poker::times, CHIPS};
 
@@ -20,13 +20,21 @@ pub enum Refusal {
     PickUp,
     CallOrFold,
     AllIn,
-    /// The chip was too small: what the smallest raise needs went in with it.
-    Smallest { least: u32, bet: bool },
+}
+
+/// What the chips you laid come to: what is still missing, or what they make.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Comes {
+    Nothing,
+    MoreToCall(u32),
+    Call,
+    MoreToRaise(u32),
+    Raise,
 }
 
 #[derive(Default)]
 pub struct Raise {
-    /// How far above the present bet it is built; 0: nothing laid.
+    /// Laid on top of your own bet; 0: nothing.
     add: u32,
     before: Vec<u32>,
     size: Option<Size>,
@@ -35,17 +43,19 @@ pub struct Raise {
     /// The decision it was built for: (hand, step), and what that table had.
     seen: (u32, u32),
     bet: u32,
+    own: u32,
     pot: u32,
     big: u32,
 }
 
 impl Raise {
     /// Take the table's numbers, and forget everything at another decision.
-    pub fn sync(&mut self, view: &TableView) {
+    /// `own`: your bet already made.
+    pub fn sync(&mut self, view: &TableView, own: u32) {
         if self.seen != (view.hand, view.step) {
             *self = Raise { seen: (view.hand, view.step), ..Raise::default() };
         }
-        (self.bet, self.pot, self.big) = (view.bet, view.pots.iter().sum(), view.blinds.1);
+        (self.bet, self.own, self.pot, self.big) = (view.bet, own, view.pots.iter().sum(), view.blinds.1);
     }
 
     /// What the five rack chips are worth.
@@ -53,18 +63,36 @@ impl Raise {
         CHIPS.map(|c| c * times(self.big))
     }
 
-    /// The raise it comes to: the smallest while nothing is laid. `None`: no
-    /// raise can be made.
+    /// The raise it comes to: the smallest while what is laid isn't one yet.
+    /// `None`: no raise can be made.
     pub fn to(&self, legal: &Legal) -> Option<u32> {
         let (low, high) = legal.raise?;
-        Some(if self.add == 0 { low } else { (self.bet + self.add).min(high).max(low) })
+        Some((self.own + self.add).min(high).max(low))
     }
 
-    /// Your chips that lie in the ring, not bet. `own`: your bet already made.
-    pub fn laid(&self, legal: &Legal, own: u32) -> u32 {
-        match self.to(legal) {
-            Some(to) if self.add > 0 => to.saturating_sub(own),
+    /// Your chips that lie in the ring, not bet.
+    pub fn laid(&self) -> u32 {
+        self.add
+    }
+
+    /// How many of your chips `play` puts in.
+    pub fn takes(&self, play: Move, legal: &Legal) -> u32 {
+        match play {
+            Move::Call => legal.call.unwrap_or(0),
+            Move::Raise { to } => to.saturating_sub(self.own),
             _ => 0,
+        }
+    }
+
+    pub fn comes(&self, legal: &Legal) -> Comes {
+        let (n, owe) = (self.add, legal.call.unwrap_or(0));
+        let least = legal.raise.map_or(u32::MAX, |r| r.0.saturating_sub(self.own));
+        match () {
+            _ if n == 0 => Comes::Nothing,
+            _ if n < owe => Comes::MoreToCall(owe - n),
+            _ if n == owe => Comes::Call,
+            _ if n < least => Comes::MoreToRaise(least - n),
+            _ => Comes::Raise,
         }
     }
 
@@ -104,15 +132,13 @@ impl Raise {
 
     /// Lay a chip worth `chip` in the ring.
     pub fn add(&mut self, legal: &Legal, chip: u32) -> Option<Refusal> {
-        let Some((low, high)) = legal.raise else { return Some(Refusal::CallOrFold) };
-        let now = if self.add > 0 { self.to(legal).unwrap_or(low) } else { self.bet };
-        if now >= high {
+        let Some((_, high)) = legal.raise else { return Some(Refusal::CallOrFold) };
+        let all = high.saturating_sub(self.own);
+        if self.add >= all {
             return Some(Refusal::AllIn);
         }
-        let to = (now + chip).max(low).min(high);
-        let note = (now + chip < low && low < high).then_some(Refusal::Smallest { least: low, bet: self.bet == 0 });
-        self.set(to.saturating_sub(self.bet));
-        note
+        self.set(self.add.saturating_add(chip).min(all));
+        None
     }
 
     fn set(&mut self, add: u32) {
@@ -148,16 +174,17 @@ impl Raise {
         let Some((low, high)) = legal.raise else { return };
         let fives = ((to / 5.0).round() * 5.0).max(0.0) as u32;
         let to = fives.min(high).max(low);
-        if self.add > 0 && self.to(legal) == Some(to) {
-            return;
+        let add = to.saturating_sub(self.own);
+        if self.add != add {
+            self.set(add);
         }
-        self.set(to.saturating_sub(self.bet));
     }
 
-    /// Twice the raise there is now.
+    /// Twice what lies there now, or the smallest raise twice.
     pub fn double(&mut self, legal: &Legal) {
-        if let Some(to) = self.to(legal) {
-            self.raise_to(legal, f64::from(to) * 2.0);
+        if let Some((low, _)) = legal.raise {
+            let now = if self.add > 0 { self.own + self.add } else { low };
+            self.raise_to(legal, f64::from(now) * 2.0);
         }
     }
 
@@ -174,8 +201,9 @@ impl Raise {
     pub fn max(&mut self, legal: &Legal) {
         if let Some((_, high)) = legal.raise {
             // All of it, also where that is no five.
-            if !(self.add > 0 && self.to(legal) == Some(high)) {
-                self.set(high.saturating_sub(self.bet));
+            let all = high.saturating_sub(self.own);
+            if self.add != all {
+                self.set(all);
             }
             self.size = Some(Size::Max);
         }

@@ -109,7 +109,7 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     let down = solo.bets.mains() > 0 || solo.dealing() || solo.practice;
     // (A playtest's guest is given their shells again instead.)
     solo.cleaned = ft::cleaned::look(ui.ctx(), betting, save.total(), MIN_BET, down).filter(|_| !crate::shell::playtest::guest(ui.ctx()));
-    let says = solo.scene.poked().map_or_else(|| walrus_says(&frame, solo, aside), str::to_owned);
+    let says = solo.scene.poked().map_or_else(|| ft::insure::said(ui.ctx(), walrus_says(&frame, solo, aside)), str::to_owned);
     // The penguin walks where he speaks.
     if !says.is_empty() && solo.scene.box_look.swap.is_none() {
         labels::bubble(ui, places, &mut solo.scene, &says);
@@ -314,6 +314,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     let total = bets.total();
     sign::total(ui, places, frame.desk.moves, &written(money, total), riding(total.into()));
     solo.log(ui, places);
+    solo.review.button(ui, places);
     if save.table.untouched() {
         hint(ui, places, FIRST_HAND);
     } else if gift.is_some() && bets.mains() == 0 {
@@ -346,10 +347,20 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     }
     // The arrows move the glow from hand to hand.
     let arrow = [(egui::Key::ArrowLeft, false), (egui::Key::ArrowRight, true)].into_iter().find(|a| open && rack::typed(ui, a.0));
-    // The tour: a chip first, then Deal.
+    // The tour: a chip, then the ring it goes in, then Deal. Never the picked
+    // chip: the next click is the ring.
     if bets.mains() == 0 && !empty {
-        let chip = Rect::from_center_size(places.at(places.rack_chip(bets.picked)), Vec2::splat(places.len(places.rack_d)));
-        kit::guide::outline(ui, crate::shell::tour::CARDS, chip);
+        if bets.up {
+            let c = places.at(places.ring(ft::Place::ALL[bets.cursor.min(2)]));
+            let r = places.len(places.r);
+            // No frame: it would cross the side bets' names beside the ring.
+            let ring = Rect::from_center_size(c, vec2(r * 2.0, r * 1.74));
+            let fan = Rect::from_center_size(c, vec2(r * 4.8, r * 1.74));
+            kit::guide::arrow_past(ui, crate::shell::tour::CARDS, ring, fan, kit::guide::Side::Left);
+        } else {
+            let chip = rack::chip_with_number(ui, places, bets.picked);
+            kit::guide::mark(ui, crate::shell::tour::CARDS, chip, kit::guide::Side::Above);
+        }
     }
     let max_name = format!("The most: {}", short(bets.most(purse)));
     let free = purse.saturating_sub(bets.total());
@@ -510,7 +521,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
             }
             solo.bets.again = false;
             if open && rested && cant.is_none() && solo.scene.box_look.swap.is_none() {
-                kit::guide::mark(ui, crate::shell::tour::CARDS, places.area(places.coral()), kit::guide::Side::Right);
+                kit::guide::mark(ui, crate::shell::tour::CARDS, rack::with_letters(ui, places, places.coral(), true), kit::guide::Side::Right);
             }
             if let Some((t, _)) = solo.scene.box_look.swap {
                 // The chips can go down meanwhile; only the cards wait.
@@ -833,6 +844,10 @@ fn question(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Opt
     let [no, offer] = places.answers();
     kit::guide::mark(ui, crate::shell::tour::CARDS, rack::with_letters(ui, places, no, false), kit::guide::Side::Above);
     rack::resting_keys(ui, places);
+    // Turned off: it answers itself, once the cards are down.
+    if ft::insure::get(ui.ctx()).skip && !frame.practice {
+        return ready.then_some(Reply::Decline);
+    }
     let mut pressed = None;
     let spaced = rack::space_declines(ui, ready && ui.is_enabled());
     if rack::answer_button(ui, places, no, "No thanks", "", ready, false) || spaced {
@@ -840,6 +855,15 @@ fn question(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Opt
     }
     if rack::answer_button(ui, places, offer, q.shows, &q.yes, ready && (even || can_insure), true) {
         pressed = Some(if even { Reply::EvenMoney } else { Reply::Insure });
+    }
+    if !frame.practice {
+        if let Some(reply) = pressed {
+            ft::insure::answered(ui.ctx(), reply != Reply::Decline);
+        }
+        if ft::insure::offers(ui.ctx()) && rack::stop_button(ui, places, ready) {
+            ft::insure::switch(ui.ctx(), true);
+            pressed = Some(Reply::Decline);
+        }
     }
     pressed
 }

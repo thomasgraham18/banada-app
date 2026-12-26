@@ -20,6 +20,8 @@ use crate::{
 const FLICKER: f64 = 0.8;
 /// The light's way round, once.
 const LAP: f64 = 3.0;
+/// From one way round to the next: the key only glows in between.
+const EVERY: f64 = 10.0;
 /// How much of the outline the light covers.
 const RUNNER: f32 = 0.22;
 /// The glow's two halves: how wide (units) and how strong.
@@ -28,6 +30,19 @@ const GLOW: [(f32, f32); 2] = [(10.0, 0.75), (24.0, 0.45)];
 const BRIGHT: f32 = 0.75;
 /// How often it moves.
 const STEP: std::time::Duration = std::time::Duration::from_millis(33);
+
+/// Where the light going round is on a key lit for `since` seconds, and how
+/// bright (0 to 1): one way round as it lights, then one every `EVERY`. `Err`
+/// says how long it only glows.
+fn light(since: f64) -> Result<(f32, f32), f64> {
+    let lap = (since - FLICKER).rem_euclid(EVERY);
+    if lap < LAP {
+        // It comes up and goes down softly.
+        Ok(((lap / LAP) as f32, (lap.min(LAP - lap) / 0.4).min(1.0) as f32))
+    } else {
+        Err(EVERY - lap)
+    }
+}
 
 /// How much of a tube that is being lit shows, `t` of the way through.
 fn flicker(t: f32) -> f32 {
@@ -92,7 +107,11 @@ impl Key {
             ui.data_mut(|d| d.insert_temp(id, Seen { born, frame }));
             shows = flicker(((now - born) / FLICKER) as f32);
             since = Some(now - born);
-            ui.ctx().request_repaint_after(STEP);
+            let lit = now - born;
+            match light(lit) {
+                Err(rest) if self.lit == Lit::Comes && lit > FLICKER => ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(rest)),
+                _ => ui.ctx().request_repaint_after(STEP),
+            }
         }
         let alpha = match () {
             _ if self.enabled => shows,
@@ -112,9 +131,8 @@ impl Key {
         let fill = self.fill[usize::from(self.enabled && response.hovered())];
         painter.rect_filled(cap, self.round, fill);
         painter.rect_stroke(cap, self.round, Stroke::new(self.edge, color.gamma_multiply(alpha * 0.9)), StrokeKind::Inside);
-        if let Some(since) = since.filter(|s| *s > FLICKER && self.lit == Lit::Comes) {
-            let fade = (((since - FLICKER) / 0.5) as f32).min(1.0) * BRIGHT;
-            let from = (((since - FLICKER) / LAP).fract()) as f32;
+        if let Some((from, up)) = since.filter(|s| *s > FLICKER && self.lit == Lit::Comes).and_then(|s| light(s).ok()) {
+            let fade = up * BRIGHT;
             let way = runner(cap.shrink(self.edge / 2.0), self.round, from, RUNNER);
             let pale = self.color.lerp_to_gamma(Color32::WHITE, 0.45);
             painter.add(Shape::line(way.clone(), Stroke::new(self.edge * 2.6, self.color.gamma_multiply(fade * 0.45))));
@@ -254,5 +272,21 @@ mod tests {
     fn a_tube_ends_lit() {
         assert_eq!(flicker(1.0), 1.0);
         assert!((0..=100).all(|i| (0.0..=1.0).contains(&flicker(i as f32 / 100.0))));
+    }
+}
+
+#[cfg(test)]
+mod light_tests {
+    use super::*;
+
+    #[test]
+    fn the_light_goes_round_once_and_then_only_now_and_then() {
+        let at = |t: f64| light(FLICKER + t);
+        assert!(at(1.5).is_ok_and(|(from, up)| (from - 0.5).abs() < 1e-3 && up == 1.0));
+        for t in [3.1, 6.0, 9.9] {
+            assert!(at(t).is_err(), "still going round at {t}");
+        }
+        assert!(at(11.5).is_ok(), "no second way round");
+        assert!(at(5.0).is_err_and(|rest| (rest - 5.0).abs() < 1e-9));
     }
 }

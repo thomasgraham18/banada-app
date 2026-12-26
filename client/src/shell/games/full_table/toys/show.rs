@@ -213,10 +213,14 @@ fn restack_room(places: &Places, corner: Pos2) -> Rect {
     restack_key(places, corner).expand(4.0)
 }
 
+/// Where the Restack button lies, in points.
+pub(in crate::shell::games::full_table) fn restack_area(places: &Places, walls: &Walls) -> Option<Rect> {
+    walls.parts.first().map(|r| places.area(restack_key(places, r.min)))
+}
+
 /// The stack's fire rises over Restack: its word is written again on top.
 pub(in crate::shell::games::full_table) fn restack_over(painter: &eframe::egui::Painter, places: &Places, walls: &Walls) {
-    let Some(corner) = walls.parts.first().map(|r| r.min) else { return };
-    let at = places.area(restack_key(places, corner)).center();
+    let Some(at) = restack_area(places, walls).map(|r| r.center()) else { return };
     let font = kit::mono_bold(places.label(places.pick(12.0, 9.0)));
     let write = |off: eframe::egui::Vec2, color| {
         painter.text(at + off, Align2::CENTER_CENTER, "RESTACK", font.clone(), color);
@@ -384,7 +388,9 @@ fn play(
         for &p in &presses {
             // Not through anything that lies over the table.
             let clear = ui.ctx().layer_id_at(p).is_none_or(|l| l == ui.layer_id());
-            if !struck && clear && heap.grab(to_units(p), now) {
+            // Restack is on top of what lies on it.
+            let key = heap.walls().parts.first().is_some_and(|r| places.area(restack_key(places, r.min)).contains(p));
+            if !struck && clear && !key && heap.grab(to_units(p), now) {
                 handled(Handling::Pick, heap.held.as_ref().map_or(1, |h| h.chips.len()), 0.3);
             }
         }
@@ -554,6 +560,8 @@ fn play(
     } else {
         draw::ink::MUTED
     };
+    // Its own ground: it reads on top of chips that lie there.
+    painter.rect_filled(button, places.len(8.0), draw::ink::GROUND.gamma_multiply(0.9));
     painter.rect_stroke(
         button,
         places.len(8.0),

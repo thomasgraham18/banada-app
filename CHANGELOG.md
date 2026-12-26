@@ -9,9 +9,36 @@ Semantic Versioning.
 
 ### Added
 - **Build a house on the Minecraft island:** planks, glass, a door and a roof, picked from a row of nine blocks under the island. It saves by itself, and "Start over" makes the island whole again.
+- **Brick by Brick has its own music:** three songs that take turns and are made as they play, so they never loop. The notes your bricks sing are in tune with it. The **Music** key at the top pauses it.
+- Keep knocking on Mr. Walrus's table and in the end he has something to say about it.
+- Igloo 21 on your own: knocking on the felt hurries the dealing and the animations along, a little more with each knock, and it eases back when you stop. The cards and results are the same.
+- Mr. Walrus deals in a new way.
+- Igloo 21: after three "No thanks" to insurance in a row, Mr. Walrus offers to stop asking. Turn it back on in Rules.
+- Igloo 21: "Review" between rounds lists each choice of the last one against the book, green or red.
+- Igloo 21 and poker: Restack stays readable and pressable when chips lie on it.
 
 ### Changed
 - Breaking a block on the Minecraft island has a new sound, one for each kind of block.
+- Game Night and the friends' tables hear of a new or closed table within a few seconds, and a table still waiting to start goes a few minutes after its host does.
+- The light that runs round a key goes once when the key lights up, then only every 10 seconds.
+- Voices are louder, the buddies' and Mr. Walrus's alike, and Home's wind, fire and footsteps step back while somebody speaks.
+- Fair games is new: deal or drop a hundred and watch them land, with the odds in plain words and what a hot Plinko run can do. The full table of numbers is behind "All the numbers".
+
+### Fixed
+- Home: light moves inside the skating ice and round the fishing hole again.
+- The tour: your first real bet at Igloo 21 has the hopping arrow too, and the arrows keep hopping until you press.
+- Plinko's lamps swing to a 100x and wait while your chip can still get there.
+- In Plinko, a number typed into At once, Floor or Ceiling now counts even if you click a key straight away.
+- Buddies give a little squash when they come down from a jump or are put down.
+- At a friends' table, the buddies turn to the card being dealt and to whoever just won.
+- One emote no longer twitches on the youngest kraken.
+- Stroking a buddy shows: it leans into your hand and wags its tail.
+- Igloo 21 and Hold'em: a big win counts up in the same electric purple as the total bet, not gold.
+- Igloo Hold'em: a chip you put down stays that chip, beside what you have bet already, with its own amount. A note under your ring says what it comes to ("20 more to call", "That's a raise"), and Call or Raise lights up once it is enough.
+- Igloo Hold'em: "You're in for" shows everything you have put in this hand, and all your chips are counted at the top right.
+- Igloo Hold'em: Mr. Walrus explains each new thing once, the first time it happens.
+- Igloo Hold'em: a big win fans your two cards in purple neon, and the number burns.
+- Igloo 21 and Hold'em: the fire under a big win's number no longer ends in a straight line.
 
 ## [0.141.0] - 2026-12-26
 

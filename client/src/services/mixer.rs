@@ -40,23 +40,23 @@ const MOST: usize = 96;
 /// A gain on its way to a target, as WebAudio's `setTargetAtTime` takes it
 /// there: the rest of the way shrinks by 1/e every `tau` seconds.
 #[derive(Clone, Copy)]
-struct Ease {
+pub(super) struct Ease {
     now: f32,
     to: f32,
     step: f32,
 }
 
 impl Ease {
-    fn at(now: f32) -> Ease {
+    pub(super) fn at(now: f32) -> Ease {
         Ease { now, to: now, step: 1.0 }
     }
 
-    fn to(&mut self, to: f32, tau: f32) {
+    pub(super) fn to(&mut self, to: f32, tau: f32) {
         self.to = to;
         self.step = if tau > 0.0 { -(-1.0 / (tau * RATE as f32)).exp_m1() } else { 1.0 };
     }
 
-    fn next(&mut self) -> f32 {
+    pub(super) fn next(&mut self) -> f32 {
         let gain = self.now;
         self.now += (self.to - self.now) * self.step;
         gain
@@ -151,7 +151,7 @@ impl Band {
 }
 
 /// What is left of the song and the room while somebody speaks: 5 dB less.
-const ASIDE: f32 = 0.55;
+pub(super) const ASIDE: f32 = 0.55;
 
 /// How far behind the limiter hears what goes in, so that it is down in time.
 const LIMITER: u64 = frames(0.006);
@@ -248,6 +248,25 @@ impl Ceiling {
         self.may[self.at] = may;
         self.at = (self.at + 1) % self.late.len();
         out.map(|s| (s * self.gain).clamp(-1.0, 1.0))
+    }
+}
+
+/// A whole mono sound times `gain`, its peaks kept under `highest`.
+pub(super) fn raised(sound: &mut [i16], gain: f32, highest: f32) {
+    let most = sound.iter().map(|s| s.unsigned_abs()).max().map_or(0.0, |s| f32::from(s) / 32768.0);
+    if most * gain <= highest {
+        sound.iter_mut().for_each(|s| *s = (f32::from(*s) * gain) as i16);
+        return;
+    }
+    // The ceiling hears ahead: what comes out is `late` frames old.
+    let mut ceiling = Ceiling::new();
+    let late = ceiling.late.len();
+    for i in 0..sound.len() + late {
+        let coming = sound.get(i).map_or(0.0, |&s| f32::from(s) / 32768.0 * gain);
+        let [out, _] = ceiling.next([coming; 2], highest);
+        if let Some(at) = i.checked_sub(late) {
+            sound[at] = (out * 32767.0) as i16;
+        }
     }
 }
 

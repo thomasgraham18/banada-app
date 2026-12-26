@@ -6,7 +6,10 @@ use eframe::egui::{self, pos2, vec2, CursorIcon, Rect, Sense};
 
 use super::bend::Grip;
 use super::knock::part_at;
-use crate::services::card_sounds::{self, Cue};
+use crate::services::{
+    card_sounds::{self, Cue},
+    voices,
+};
 use crate::shell::games::full_table::{Clip, Places, Scene};
 
 /// The cards are left alone this long after a chip was in the air: a press that
@@ -35,6 +38,10 @@ pub(in crate::shell::games) fn felt(ui: &mut egui::Ui, places: &Places, scene: &
         let soft = scene.knocks.knock(at, now);
         let (step, near) = part_at(places, at);
         card_sounds::knock(step, near, soft);
+        if let Some(words) = voices::knocked(now).filter(|_| !scene.hushed) {
+            scene.pokes.say_aloud(words, now);
+            scene.play(Clip::Nod);
+        }
     }
 
     // A card's corner: the cards of the last frame, the later lying over.

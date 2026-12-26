@@ -188,6 +188,25 @@ fn the_keys_wait_for_a_wins_number_and_its_fire() {
     assert!(read >= 1000 && back, "{read} {back}");
 }
 
+/// A big win threw circles and chips; now your cards fan open and light up.
+#[test]
+fn a_big_win_lights_your_cards_and_throws_no_circles() {
+    let mut rig = Rig::new("jackpot");
+    let (mut before, mut open, mut lit, mut counts) = (0, 0.0f32, 0.0f32, false);
+    for _ in 0..600 {
+        rig.frame();
+        let (lean, light, ring) = rig.page.solo.moment();
+        (open, lit) = (open.min(lean), lit.max(light));
+        counts |= rig.page.solo.number().is_some();
+        match counts {
+            false => before += usize::from(ring.is_some()),
+            // One of the all-in's may still be going out.
+            true => assert!(ring.is_none_or(|age| age > 0.0), "a new ring at {}", rig.time),
+        }
+    }
+    assert!(counts && before > 0 && open < -0.12 && lit > 0.99, "{counts} {before} {open} {lit}");
+}
+
 /// "Two pair, you" stood in the list before a shared card lay there.
 #[test]
 fn the_list_of_hands_marks_only_what_the_cards_shown_make() {
@@ -435,7 +454,7 @@ fn a_chip_in_the_ring_never_bets_by_itself() {
     rig.frames(30);
     let moves = |rig: &Rig| rig.igloo.get().poker.solo.as_ref().map_or(0, |s| s.moves.len());
     let before = moves(&rig);
-    let laid = |rig: &mut Rig| rig.frames(20).contains("Not bet yet");
+    let laid = |rig: &mut Rig| ["That\u{2019}s a ", " more to "].iter().any(|w| rig.frames(20).contains(w));
     // The quick picks and their keys.
     for key in [egui::Key::Q, egui::Key::A, egui::Key::X, egui::Key::F] {
         rig.press(key);
@@ -458,6 +477,11 @@ fn a_chip_in_the_ring_never_bets_by_itself() {
     }
     rig.time += 60.0;
     assert!(laid(&mut rig) && moves(&rig) == before, "only Raise bets");
+    // A 10 is too small a raise: the key is off until there is enough.
+    rig.press(egui::Key::D);
+    rig.frames(5);
+    assert_eq!(moves(&rig), before);
+    rig.press(egui::Key::Q);
     rig.press(egui::Key::D);
     assert!(moves(&rig) > before);
 }
@@ -643,16 +667,30 @@ fn a_chip_in_a_friends_ring_never_bets_by_itself() {
     let (mut rig, count) = counted();
     let sent = || count.load(std::sync::atomic::Ordering::SeqCst);
     rig.press(egui::Key::Q);
-    assert!(rig.frames(20).contains("Not bet yet"));
+    assert!(rig.frames(20).contains("That\u{2019}s a "));
     for key in [egui::Key::Space, egui::Key::Enter] {
         rig.press(key);
     }
     hear(&mut rig, 30);
-    assert!(rig.frame().contains("Not bet yet"));
+    assert!(rig.frame().contains("That\u{2019}s a "));
     assert_eq!(sent(), 0, "only Raise bets");
     rig.press(egui::Key::D);
     hear(&mut rig, 30);
     assert_eq!(sent(), 1);
+}
+
+/// The ring kept a whole raise after Call until the site had answered.
+#[test]
+fn a_call_at_a_friends_table_gives_the_rest_back_at_once() {
+    let mut rig = counted().0;
+    rig.press(egui::Key::Q);
+    assert!(!rig.frames(20).contains("920"));
+    rig.press(egui::Key::W);
+    let now = rig.frames(2);
+    assert!(now.contains("920"), "60 of 980 are called: {now}");
+    hear(&mut rig, 60);
+    let then = rig.frames(20);
+    assert!(then.contains("920"), "{then}");
 }
 
 /// Whose card a click on `words` opens (empty: your own), put away again.

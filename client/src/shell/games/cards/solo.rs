@@ -101,6 +101,8 @@ pub(super) struct Solo {
     /// The last results, the latest last: above, under or at nothing, and how
     /// each is written.
     history: Vec<(i8, String)>,
+    /// The last round's choices against the book.
+    pub(super) review: super::review::Review,
     /// Is this the cleaned-out moment (`full_table::cleaned`)?
     pub(super) cleaned: Option<crate::shell::games::full_table::cleaned::Cleaned>,
     /// When the player last answered about insurance.
@@ -153,6 +155,7 @@ impl Default for Solo {
             thanks: None,
             peek_since: None,
             history: Vec::new(),
+            review: Default::default(),
             helped: false,
             problem: None,
             played: false,
@@ -230,6 +233,7 @@ impl Solo {
             owes: self.owes,
             hand: self.hand,
             history: std::mem::take(&mut self.history),
+            review: std::mem::take(&mut self.review),
             swap: self.swap,
             reveal: self.reveal.clone(),
             sides_shown: self.sides_shown,
@@ -488,6 +492,28 @@ impl Solo {
             }
         }
         ctx.request_repaint_after(Duration::from_secs_f64((self.ready_at - time).max(0.0)));
+    }
+
+    /// Knocking on the felt: the steps still to come and everything on its
+    /// way are brought forward a little each frame, so nothing is cut and no
+    /// card changes. His slow hidden card and a win being counted keep their
+    /// own pace.
+    fn knocked_on(&mut self, ctx: &egui::Context) {
+        let by = self.scene.ahead();
+        if by <= 0.0 {
+            return;
+        }
+        ctx.request_repaint();
+        if self.rushing() {
+            return;
+        }
+        self.ready_at -= by;
+        self.side_stays -= by;
+        if let Some((from, _)) = &mut self.peek_since {
+            *from -= by;
+        }
+        self.scene.hasten(by);
+        crate::services::card_sounds::hasten(by);
     }
 
     /// Take one step, and send what it moves. Returns how long to look at it.
@@ -852,6 +878,7 @@ impl Cards {
         self.solo.scene.begin(time, desk.moves, &CHIPS.map(u64::from));
         self.solo.scene.look = desk.card_look();
         self.solo.places = Some(self.solo.sized(places));
+        self.solo.knocked_on(ui.ctx());
         self.solo.advance(ui.ctx(), desk, time);
         let places = self.solo.sized(places);
         self.solo.places = Some(places);
@@ -1064,6 +1091,7 @@ impl Cards {
         });
         if let Some(judged) = judged.filter(|_| desk.igloo.get().table != before) {
             self.tonight.choice(judged);
+            self.solo.review.note(None, judged);
         }
     }
 
@@ -1098,6 +1126,9 @@ impl Cards {
         }
         let third = self.solo.third;
         self.act(desk, |s| problem = rules::deal_at_home_places(s, &bets, &spots, third, seed).err());
+        if problem.is_none() {
+            self.solo.review.clear();
+        }
         self.solo.problem = problem;
     }
 }
