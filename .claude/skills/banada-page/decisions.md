@@ -178,9 +178,10 @@ The full rules are in the skill `banada-game-sounds`.
 | The player picks one of about eight voices, half female, half male, and it grows up with the buddy: baby, young, grown, elder, clearly far apart but still the same character. Cute cartoon voices, never a real child's. Mostly American, a few Canadian, one of those a warm, funny Atlantic Canadian; British is Mr. Walrus's alone. No swearing for now. **Never breathy, whispery or sultry.** Every age is acted, never made by changing the pitch (#370, later) | 25 | |
 | The click on the felt is a knock with the weight of our keyboard thock, dull, more felt than wood, not a drum. Firm and easy to hear, and fast knocking doesn't get louder. Which take waits for Thomas's pick (#375, #387, later) | 25 | A click that grew too loud when repeated |
 | One volume for the whole app, with a slider and a mute, in Settings and from the table (#388, later) | 25 | Only on or off for the room |
-| Settings has its own Sound page, easy to find. The volume for all of Banada is on top, and below it each kind of sound (voices, music, cards, chips and the rest) has its own slider and its own mute. Left alone, everything sounds as it does today (#409, later) | 25 | A few sliders among other settings |
+| Settings has its own Sound page, easy to find. The volume for all of Banada is on top, and below it each kind of sound (voices, music, cards, chips and the rest) has its own slider and its own mute. Left alone, the kinds keep today's balance (#409, later) | 25 | A few sliders among other settings |
 | Plinko's music is 2 decibels louder than it was; the fire and wind stay (#395, later) | 25 | |
 | At the table that button is called "Sound". A small neon panel with rounded corners drops out of it on a small neck and never covers the whole table. Inside is one thick bar that fills as you drag it, as on a phone, a mute, and a switch for the room (#389, later) | 25 | "Room sound" |
+| Banada starts quieter: its own volume stands at 55% until somebody moves it, about half as loud as the full mix. The balance between the sounds stays (later) | 25 | Started at full |
 | Two voices never talk at the same time | 24 | |
 | Every new sound is heard by Thomas from the app itself before a build | 25 | |
 
