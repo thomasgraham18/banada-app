@@ -994,6 +994,11 @@ impl Scene {
         if fire::works() {
             ui.painter().add(fire::shape(places.rect, frame));
         }
+        // Thomas wants no circles on a blackjack, the fire's own included: it
+        // catches, and rings, well after the number has struck.
+        if self.blackjack() {
+            self.auras.drop_rings();
+        }
         self.auras.paint_lines(ui.painter(), places, dt);
         if self.auras.hot() {
             super::toys::restack_over(ui.painter(), places, self.heap.walls());
