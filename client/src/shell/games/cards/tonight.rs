@@ -4,6 +4,8 @@
 //! friends' table count; the pot game and the hands of the day don't, since
 //! friends compete there. Kept in memory only, for one sitting.
 
+use crate::games::save::IglooSave;
+use banada_core::shells::Shells;
 use banada_core::{
     blackjack::{total, Card, Hand, Outcome},
     odds::{by_the_book, Move},
@@ -145,9 +147,37 @@ pub(in crate::shell::games) struct Tonight {
     /// The friends' table's last pick, which may still be changed: its round
     /// and beat, and the choice.
     picking: Option<((u64, u32), Judged)>,
+    /// Shells put down and brought back this sitting, main and side bets,
+    /// for the running total.
+    put: Shells,
+    back: Shells,
+    /// That total as it was last shown.
+    seen: Option<(Shells, Shells)>,
+}
+
+/// What the save has counted so far at both tables: put down, brought back.
+pub(in crate::shell::games) fn money_of(save: &IglooSave) -> (Shells, Shells) {
+    let t = &save.stats.twentyone;
+    (t.solo.put + t.friends.put, t.solo.back + t.friends.back)
 }
 
 impl Tonight {
+    /// Rounds were counted: `before` and `after` from [`money_of`].
+    pub fn money(&mut self, before: (Shells, Shells), after: (Shells, Shells)) {
+        self.put += after.0.saturating_sub(before.0);
+        self.back += after.1.saturating_sub(before.1);
+    }
+
+    /// The running total to show: put down, brought back. None before the
+    /// first hand. `settled`: the purse shows all there is, so this may too;
+    /// while chips are still on their way the old total stands.
+    pub fn running(&mut self, settled: bool) -> Option<(Shells, Shells)> {
+        if settled && self.put > Shells::ZERO {
+            self.seen = Some((self.put, self.back));
+        }
+        self.seen
+    }
+
     pub fn choice(&mut self, judged: Judged) {
         self.moves += 1;
         if judged.right() {
@@ -379,6 +409,21 @@ mod tests {
         night.pick((1, 2), stand_on_twelve());
         let slip = night.get_up().expect("long enough");
         assert_eq!((slip.right, slip.moves), (1, 2));
+    }
+
+    #[test]
+    fn the_running_total_waits_for_the_first_hand_and_for_the_chips() {
+        let at = |put: u32, back: u32| (Shells::from(put), Shells::from(back));
+        let mut night = Tonight::default();
+        assert!(night.running(true).is_none(), "nothing before the first hand");
+        night.money(at(500, 400), at(525, 450));
+        assert!(night.running(false).is_none(), "the chips are still on their way");
+        assert_eq!(night.running(true), Some(at(25, 50)), "this sitting's alone");
+        night.money(at(525, 450), at(625, 450));
+        assert_eq!(night.running(false), Some(at(25, 50)), "the old one stands");
+        assert_eq!(night.running(true), Some(at(125, 50)));
+        night.get_up();
+        assert!(night.running(true).is_none(), "a new sitting starts again");
     }
 
     #[test]

@@ -273,6 +273,7 @@ impl Cards {
             match seen {
                 friends_table::Seen::Pick(key, judged) => self.tonight.pick(key, judged),
                 friends_table::Seen::Hands(hands) => self.tonight.hands(&hands),
+                friends_table::Seen::Money(before, after) => self.tonight.money(before, after),
             }
         }
     }
@@ -581,6 +582,14 @@ impl Cards {
             Mode::Today if self.daily.on_ice(desk.settings.get()) => tabletop::top_row_beside(ui, stage, &row, desk.moves, door),
             _ => tabletop::top_row(ui, stage, &row, desk.moves),
         };
+        // This sitting's running total, level with what Mr. Walrus says.
+        if mode != Mode::Today && !self.solo.practice {
+            let settled = shown.shells == desk.igloo.get().shells;
+            if let Some((put, back)) = self.tonight.running(settled) {
+                let places = crate::shell::games::full_table::Places::long(ui.max_rect());
+                crate::shell::games::full_table::labels::running(ui, &places, put, back);
+            }
+        }
         match pressed {
             Some(Top::AllGames) => return Some(Nav::Go(Page::GameNight)),
             Some(Top::Mode(i)) => {

@@ -19,7 +19,7 @@ use banada_core::{
     table::{Answer, Ask, Chair, Emote, Phase, ASK_SECS, BET_SECS, BONUS_A_DAY, BONUS_SHELLS, MAX_BET, MIN_BET, PICK_SECS, REACT_EVERY_MS, REACT_SHOW_MS, SEATS},
 };
 
-use super::{cards::{rare, tonight::{Did, Judged}}, full_table::Clip, *};
+use super::{cards::{rare, tonight::{self, Did, Judged}}, full_table::Clip, *};
 mod bets;
 mod big;
 mod cloth;
@@ -83,6 +83,8 @@ pub(super) enum Seen {
     Pick((u64, u32), Judged),
     /// Your hands at the end of a round.
     Hands(Vec<Hand>),
+    /// A round's shells were counted: the save's money before and after.
+    Money((Shells, Shells), (Shells, Shells)),
 }
 
 /// Something put down that waits for the save.
@@ -282,6 +284,7 @@ impl FriendsTable {
                 let (promise, verdict) = (&mut self.promise, &mut self.verdict);
                 let round = igloo.get().counted.table;
                 let mut found = Vec::new();
+                let money = tonight::money_of(igloo.get());
                 self.tell.extend(igloo.update(|i| {
                     let held = i.held;
                     let got = economy::table_heard(i, answer, sure);
@@ -302,6 +305,10 @@ impl FriendsTable {
                 }));
                 if self.open && !found.is_empty() {
                     self.big.unsaid = found;
+                }
+                let now = tonight::money_of(igloo.get());
+                if self.open && now != money {
+                    self.seen.push(Seen::Money(money, now));
                 }
                 // A round just counted, with you at the table: its hands.
                 if self.open && igloo.get().counted.table != round {
