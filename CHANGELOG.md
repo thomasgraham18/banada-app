@@ -7,6 +7,18 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Banada has its own little tune:** four notes you hear when you come Home, when your buddy hatches, when something is finished in Brick by Brick and on a rare hand at Igloo 21.
+
+### Changed
+- Igloo 21's song has soft piano answers and brushes, and its ice and pulse parts rise and fall over the whole song.
+- Home and the igloo sound more like winter: new wind, fire, room and footsteps.
+- Chips vary a little in pitch and loudness, so no two takes sound quite the same.
+- Plinko's pegs leave each other more room when many chips fall, with the thock in the middle and the notes spread out.
+- Brick by Brick's songs gain instruments that follow the chords being played.
+- Polar Pulse's Nights play at a more even loudness.
+- The top of the volume slider is a touch quieter, so that everything playing at once doesn't distort. Up to the starting level it is unchanged.
+
 ## [0.142.0] - 2026-12-26
 
 ### Added
