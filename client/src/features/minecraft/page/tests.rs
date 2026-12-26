@@ -2,6 +2,8 @@ use std::sync::Arc;
 
 use banada_core::detect::prism::Prism;
 
+use banada_ui::island;
+
 use super::*;
 use crate::{
     features::{minecraft::made_up, Feature},
@@ -141,4 +143,121 @@ fn the_questions_fit_every_window() {
     rig.mc.confirm_repair = None;
     rig.mc.confirm_remove = Some("banada".into());
     rig.asks("remove");
+}
+
+impl Rig {
+    /// One frame of the page in a 1600 by 900 window, `events` happening in
+    /// it. Returns where the things that are named stand.
+    fn frame(&mut self, events: Vec<egui::Event>) -> Vec<(String, egui::Pos2)> {
+        self.ctx.enable_accesskit();
+        let time = self.ctx.input(|i| i.time) + 0.05;
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
+        let input = egui::RawInput { screen_rect: Some(screen), time: Some(time), focused: true, events, ..Default::default() };
+        let ctx = self.ctx.clone();
+        let mut out = ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+                let mut cx = Cx { tasks: &mut self.tasks, notes: &mut self.notes, settings: &mut self.settings, egui: &ctx, friends: &[] };
+                self.mc.ui(ui, &mut cx);
+            });
+        });
+        out.textures_delta.clear();
+        let nodes = out.platform_output.accesskit_update.map(|u| u.nodes).unwrap_or_default();
+        nodes
+            .iter()
+            .filter_map(|(_, n)| {
+                let b = n.bounds()?;
+                Some((n.label()?.to_owned(), egui::pos2((b.x0 + b.x1) as f32 / 2.0, (b.y0 + b.y1) as f32 / 2.0)))
+            })
+            .collect()
+    }
+
+    fn at(&mut self, name: &str) -> Option<egui::Pos2> {
+        self.frame(Vec::new());
+        self.frame(Vec::new()).into_iter().find(|n| n.0 == name).map(|n| n.1)
+    }
+
+    fn click(&mut self, pos: egui::Pos2, button: egui::PointerButton) {
+        let press = |pressed| egui::Event::PointerButton { pos, button, pressed, modifiers: Default::default() };
+        self.frame(vec![egui::Event::PointerMoved(pos)]);
+        self.frame(vec![press(true)]);
+        self.frame(vec![press(false)]);
+    }
+
+    fn key(&mut self, key: egui::Key) {
+        let event = |pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+        self.frame(vec![event(true), event(false)]);
+    }
+
+    fn wheel(&mut self, at: egui::Pos2, notches: f32) {
+        let wheel = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, notches), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Default::default() };
+        self.frame(vec![egui::Event::PointerMoved(at), wheel]);
+        self.frame(Vec::new());
+    }
+}
+
+#[test]
+fn keys_and_the_wheel_choose_a_block() {
+    let mut rig = Rig::new("ready");
+    let lamp = rig.at("Lamp").expect("the row");
+    let island = rig.at("The island. Left click breaks, right click places.").expect("the island");
+    let chosen = |rig: &Rig| rig.mc.show.isle.hand();
+    assert_eq!(chosen(&rig), island::Kind::Snow);
+    rig.key(egui::Key::Num4);
+    assert_eq!(chosen(&rig), island::Kind::Planks);
+    // Down is the next one, over the island and over the row.
+    rig.wheel(island, -1.0);
+    assert_eq!(chosen(&rig), island::Kind::Ice);
+    rig.wheel(lamp, 1.0);
+    assert_eq!(chosen(&rig), island::Kind::Planks);
+    // Elsewhere the wheel is the page's.
+    rig.wheel(egui::pos2(5.0, 5.0), -1.0);
+    assert_eq!(chosen(&rig), island::Kind::Planks);
+    rig.click(lamp, egui::PointerButton::Primary);
+    assert_eq!(chosen(&rig), island::Kind::Lamp);
+    // Not while a question lies over the page.
+    rig.mc.confirm_repair = Some("banada".into());
+    rig.frame(Vec::new());
+    rig.frame(Vec::new());
+    rig.key(egui::Key::Num1);
+    assert_eq!(chosen(&rig), island::Kind::Lamp);
+}
+
+#[test]
+fn start_over_asks_first() {
+    let mut rig = Rig::new("ready");
+    assert!(rig.at("Start over").is_none(), "nothing to clear");
+    let island = rig.at("The island. Left click breaks, right click places.").expect("the island");
+    rig.click(island + egui::vec2(0.0, 40.0), egui::PointerButton::Secondary);
+    assert!(rig.mc.show.isle.has_built());
+    let link = rig.at("Start over").expect("the link");
+    rig.click(link, egui::PointerButton::Primary);
+    let keep = rig.at("Keep it").expect("the question");
+    rig.click(keep, egui::PointerButton::Primary);
+    assert!(rig.mc.show.isle.has_built() && !rig.mc.show.asking);
+    rig.click(link, egui::PointerButton::Primary);
+    rig.key(egui::Key::Escape);
+    assert!(rig.mc.show.isle.has_built() && !rig.mc.show.asking);
+    rig.click(link, egui::PointerButton::Primary);
+    rig.frame(Vec::new());
+    // The link behind the question has the same words: the answer is the other one.
+    let yes = rig.frame(Vec::new()).into_iter().filter(|n| n.0 == "Start over").map(|n| n.1).find(|p| p.distance(link) > 20.0).expect("the answer");
+    rig.click(yes, egui::PointerButton::Primary);
+    assert!(!rig.mc.show.isle.has_built() && !rig.mc.show.asking);
+}
+
+#[test]
+fn the_start_over_question_fits_every_window() {
+    crate::shell::sizes::fits("start over", |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| ask::start_over(ui));
+    });
+}
+
+#[test]
+fn the_house_stays_for_the_next_states() {
+    let mut rig = Rig::new("house");
+    let mut cx = Cx { tasks: &mut rig.tasks, notes: &mut rig.notes, settings: &mut rig.settings, egui: &rig.ctx, friends: &[] };
+    assert!(rig.mc.pretend("busy", &mut cx));
+    assert!(rig.mc.show.isle.is_example() && rig.mc.show.isle.has_built());
+    rig.fits("house, downloading", &playing(5));
 }

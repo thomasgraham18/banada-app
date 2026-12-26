@@ -7,6 +7,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Build a house on the Minecraft island:** planks, glass, a door and a roof, picked from a row of nine blocks under the island. It saves by itself, and "Start over" makes the island whole again.
+
+### Changed
+- Breaking a block on the Minecraft island has a new sound, one for each kind of block.
+
 ## [0.141.0] - 2026-12-26
 
 ### Added

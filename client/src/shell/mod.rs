@@ -1458,6 +1458,9 @@ impl eframe::App for App {
         self.settings.flush();
         self.games.igloo.quit();
         self.year.flush();
+        for feature in &mut self.features {
+            feature.flush();
+        }
         crate::services::quit::saved();
     }
 

@@ -1,5 +1,6 @@
 //! The page's questions, one card over the page (`fit::ask`): Prism is open,
-//! repair, remove, and the settings to keep, which has its own rows.
+//! repair, remove, starting the island over, and the settings to keep, which
+//! has its own rows.
 
 use banada_ui::{
     self as kit,
@@ -39,6 +40,17 @@ pub fn ask(mc: &Minecraft, ui: &mut egui::Ui, action: &mut Option<Action>) {
         let answers = [("Yes, remove", Action::ConfirmRemove(i)), ("Keep it", Action::CancelRemove)];
         let title = format!("Remove {}?", pack.entry.name);
         simple(ui, &title, &["Your worlds and anything you added stay on this PC."], answers.into(), Action::CancelRemove, action);
+    }
+}
+
+/// "Start over?" the island. `Some(true)`: yes; `Some(false)`: it stays.
+pub fn start_over(ui: &mut egui::Ui) -> Option<bool> {
+    let fit = Fit::page(ui).fit;
+    let answers = [Answer { words: "Start over", lit: true }, Answer { words: "Keep it", lit: false }];
+    match card(ui.ctx(), fit, "Start over?", &["Everything you built here goes, and the island is whole again."], &answers, true) {
+        Asked::Pressed(i) => Some(i == 0),
+        Asked::Left => Some(false),
+        Asked::Nothing => None,
     }
 }
 
