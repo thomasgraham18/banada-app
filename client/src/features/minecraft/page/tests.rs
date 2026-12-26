@@ -249,7 +249,7 @@ fn start_over_asks_first() {
 #[test]
 fn the_start_over_question_fits_every_window() {
     crate::shell::sizes::fits("start over", |ui| {
-        egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| ask::start_over(ui));
+        egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, ask::start_over);
     });
 }
 
