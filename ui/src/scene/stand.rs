@@ -46,6 +46,9 @@ pub struct Stage<'a> {
     /// Seconds, for what moves; `None` holds it still.
     pub time: Option<f64>,
     pub lights: Lights,
+    /// How far aside the next buddy to stand has walked, in points: its plain
+    /// shadow goes with it.
+    pub walked: f32,
     /// Depth, weather and the rest of what `alive` does.
     alive: alive::Frame,
     /// What lies flat on the ground, under everything that stands.
@@ -206,6 +209,7 @@ impl<'a> Stage<'a> {
             palette: Palette::now(),
             time: None,
             lights: Lights::default(),
+            walked: 0.0,
             alive: alive::Frame::default(),
             under: Vec::new(),
             standing: Vec::new(),
@@ -420,16 +424,22 @@ impl<'a> Stage<'a> {
         // place kept here and is filled when it is drawn, so it moves with it.
         let slot = Rc::new(Cell::new(None));
         let kept = slot.clone();
+        let feet = ground + vec2(std::mem::take(&mut self.walked), 0.0);
         let flat = move |painter: &Painter| -> Option<Shape> {
             let (texture, share, foot) = silhouette(painter.ctx(), &d)?;
             let side = square / share;
-            let rect = Rect::from_min_size(ground - vec2(side / 2.0, side * foot), Vec2::splat(side));
+            let rect = Rect::from_min_size(feet - vec2(side / 2.0, side * foot), Vec2::splat(side));
             // Its feet are what the shadow turns about.
             let warp = shadow_of(Rect::from_min_max(rect.min, pos2(rect.right(), ground.y)), at.x, 0.0);
             let mut shape = Mesh::with_texture(texture.id());
             // The picture as `picture` gives it looks right: mirrored, as they stand.
-            shape.add_rect_with_uv(rect, Rect::from_min_max(pos2(1.0, 0.0), pos2(0.0, 1.0)), Color32::from_white_alpha(shadow() * 2));
-            shape.vertices.iter_mut().for_each(|v| v.pos = warp(v.pos));
+            shape.add_rect_with_uv(rect, Rect::from_min_max(pos2(1.0, 0.0), pos2(0.0, 1.0)), Color32::WHITE);
+            // Short, dark at the feet and gone by the head: long and even, what
+            // falls past a step in the ground lies there loose, like a patch.
+            for v in &mut shape.vertices {
+                v.color = Color32::from_white_alpha(if v.pos.y > rect.center().y { shadow() * 4 } else { 0 });
+                v.pos = warp(pos2(v.pos.x, ground.y + (v.pos.y - ground.y) * 0.55));
+            }
             Some(Shape::mesh(shape))
         };
         let real = smooth::effects() && gpu::works() && look::of(&d).is_none();

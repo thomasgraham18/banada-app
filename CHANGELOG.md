@@ -7,6 +7,10 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+
+### Fixed
+- **Home:** on a slower PC, a buddy's shadow stays at its feet and walks along with it.
+
 ## [0.142.0] - 2026-12-26
 
 ### Added

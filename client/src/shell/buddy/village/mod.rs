@@ -239,6 +239,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
             // What flies off does so where it stood.
             dust.lying = 0.0;
         }
+        stage.walked = moment.now().0.x - pal.x;
         stage.stand_buddy(moment.dressed, scene::PAL, moment.now().1, dust, !moment.lies(), |painter, _| moment.paint(painter));
     }
     if let Some(me) = places.first().filter(|_| first == 1) {
