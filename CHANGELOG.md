@@ -21,6 +21,7 @@ Semantic Versioning.
 - The light that runs round a key goes once when the key lights up, then only every 10 seconds.
 
 ### Fixed
+- Home: light moves inside the skating ice and round the fishing hole again.
 - The tour: your first real bet at Igloo 21 has the hopping arrow too, and the arrows keep hopping until you press.
 - Plinko's lamps swing to a 100x and wait while your chip can still get there.
 
