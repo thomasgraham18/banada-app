@@ -411,7 +411,7 @@ impl PlaytestApp {
         let screen = ctx.content_rect();
         // Where the page says it is clear; else in the middle, a little low.
         let (pivot, at) = match spot(ctx) {
-            Some(at) => (Align2::CENTER_BOTTOM, at),
+            Some(at) => (Align2::CENTER_BOTTOM, at - egui::vec2(0.0, 5.0)),
             None => (Align2::CENTER_CENTER, screen.center() + egui::vec2(0.0, screen.height() * 0.12)),
         };
         egui::Area::new(egui::Id::unique("playtest-toast"))
