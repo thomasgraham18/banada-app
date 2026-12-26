@@ -109,7 +109,10 @@ fn every_page_keeps_its_order() {
                 assert!((-27.0..=most).contains(&loud), "{name}: what you do is {loud:.1}");
                 if let Some(music) = page.get("music") {
                     let under = overall(toys) - overall(music);
-                    assert!(under >= 4.0, "{name}: the music is only {under:.1} under what you do");
+                    // Brick by Brick's own songs: Thomas had them turned up
+                    // slightly on 2026-12-26.
+                    let least = if name == "Brick by Brick" { 3.5 } else { 4.0 };
+                    assert!(under >= least, "{name}: the music is only {under:.1} under what you do");
                 }
             }
         }

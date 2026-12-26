@@ -8,7 +8,7 @@ use banada_ui::{self as kit, sprite::Play as Move_};
 use super::*;
 use crate::shell::buddy::lineup;
 use crate::shell::games::{
-    full_table::{ice, labels, rack, spot, Cover, Move, Pile, Places, Spot, Width},
+    full_table::{ice, insure as ft_insure, labels, rack, spot, Cover, Move, Pile, Places, Spot, Width},
     tabletop::{self as top, Type, LEAST_LABEL, LEAST_WORDS},
 };
 
@@ -546,12 +546,24 @@ impl Felt<'_> {
             let (name, under, what) = if even { ("Even money", &words.even, Play::EvenMoney) } else { ("Insurance", &words.cost, Play::Insure) };
             // Over Hit and Stand, which stay where they are.
             rack::resting_keys(ui, p);
+            // Turned off: "No thanks" answers itself, once the cards are down.
+            // The caller sends it only once.
+            if ft_insure::get(ui.ctx()).skip && can(Play::Decline) {
+                return open.then_some(Play::Decline);
+            }
             let [no, offer] = p.answers();
             if can(Play::Decline) && rack::answer_button(ui, p, no, "No thanks", "", open, false) {
                 play = Some(Play::Decline);
             }
             if rack::answer_button(ui, p, offer, name, under, open && can(what), true) {
                 play = Some(what);
+            }
+            if let Some(play) = play {
+                ft_insure::answered(ui.ctx(), play != Play::Decline);
+            }
+            if ft_insure::offers(ui.ctx()) && can(Play::Decline) && rack::stop_button(ui, p, open) {
+                ft_insure::switch(ui.ctx(), true);
+                play = Some(Play::Decline);
             }
         } else {
             let offered = [(Move::Double, "Double", Play::Double), (Move::Hit, "Hit", Play::Hit), (Move::Stand, "Stand", Play::Stand), (Move::Split, "Split", Play::Split), (Move::Surrender, "Surrender", Play::Surrender)];

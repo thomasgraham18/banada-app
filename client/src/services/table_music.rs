@@ -36,6 +36,9 @@ pub const HAVE: bool = !MUSIC.is_empty();
 const SOFT: f32 = 0.44;
 /// At Plinko it is this much louder (2 dB), over the igloo's wind and fire.
 pub const AT_PLINKO: f32 = 1.26;
+/// Brick by Brick's own songs: 1.5 dB over the samples' level, so slightly
+/// louder, as Thomas asked on hearing them in the app (2026-12-26).
+const AT_BRICKS: f32 = 1.19;
 /// What is left of it while somebody speaks.
 const ASIDE: f32 = 0.6;
 /// This long with nothing else playing before it starts, so that a player that
@@ -338,7 +341,7 @@ pub fn tick(ctx: &egui::Context, notch: Option<u8>, lift: f32, paused: bool, tal
 /// The same for Brick by Brick's own music, which is heard in its place.
 pub fn tick_bricks(ctx: &egui::Context, notch: Option<u8>, paused: bool, talking: bool) {
     let source = Source::Bricks(SEED.with(|s| *s));
-    BRICK_BAND.with_borrow_mut(|b| b.tick(ctx, source, notch, 1.0, paused, talking));
+    BRICK_BAND.with_borrow_mut(|b| b.tick(ctx, source, notch, AT_BRICKS, paused, talking));
 }
 
 /// Track `n` from `from` seconds in, as it is heard at `notch` once it has come
@@ -351,7 +354,7 @@ pub fn heard(n: usize, from: f64, talking: &[bool], notch: u8, lift: f32) -> Opt
 /// Brick by Brick's first song, the same way.
 #[cfg(test)]
 pub fn heard_bricks(from: f64, talking: &[bool], notch: u8) -> Option<Vec<i16>> {
-    Some(hear(Source::Bricks(3).get(0)?, from, talking, notch, 1.0))
+    Some(hear(Source::Bricks(3).get(0)?, from, talking, notch, AT_BRICKS))
 }
 
 #[cfg(test)]

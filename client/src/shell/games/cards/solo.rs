@@ -101,6 +101,8 @@ pub(super) struct Solo {
     /// The last results, the latest last: above, under or at nothing, and how
     /// each is written.
     history: Vec<(i8, String)>,
+    /// The last round's choices against the book.
+    pub(super) review: super::review::Review,
     /// Is this the cleaned-out moment (`full_table::cleaned`)?
     pub(super) cleaned: Option<crate::shell::games::full_table::cleaned::Cleaned>,
     /// When the player last answered about insurance.
@@ -153,6 +155,7 @@ impl Default for Solo {
             thanks: None,
             peek_since: None,
             history: Vec::new(),
+            review: Default::default(),
             helped: false,
             problem: None,
             played: false,
@@ -230,6 +233,7 @@ impl Solo {
             owes: self.owes,
             hand: self.hand,
             history: std::mem::take(&mut self.history),
+            review: std::mem::take(&mut self.review),
             swap: self.swap,
             reveal: self.reveal.clone(),
             sides_shown: self.sides_shown,
@@ -1087,6 +1091,7 @@ impl Cards {
         });
         if let Some(judged) = judged.filter(|_| desk.igloo.get().table != before) {
             self.tonight.choice(judged);
+            self.solo.review.note(None, judged);
         }
     }
 
@@ -1121,6 +1126,9 @@ impl Cards {
         }
         let third = self.solo.third;
         self.act(desk, |s| problem = rules::deal_at_home_places(s, &bets, &spots, third, seed).err());
+        if problem.is_none() {
+            self.solo.review.clear();
+        }
         self.solo.problem = problem;
     }
 }

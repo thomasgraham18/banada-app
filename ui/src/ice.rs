@@ -25,8 +25,20 @@ fn grid(wide: f32) -> u32 {
 /// Glints showing at once, at most.
 const GLINTS: usize = 3;
 
+/// The village's two flat pieces of ice, lit their own way: soft patches that
+/// drift under the surface, no glints.
+#[derive(Clone, Copy)]
+pub(crate) enum Pond {
+    Rink,
+    Hole,
+}
+
+/// Seconds for a patch to go once round.
+const ROUND: f32 = 8.0;
+
 #[derive(Clone)]
 pub struct Ice {
+    pond: Option<Pond>,
     mask: TextureHandle,
     /// Places on the ice where a glint may sit, as shares of the picture.
     spots: Vec<Vec2>,
@@ -50,7 +62,11 @@ impl Ice {
                 }
             }
         }
-        Some(Ice { mask: ctx.load_texture(format!("ice-{name}"), image, TextureOptions::LINEAR), spots })
+        Some(Ice { mask: ctx.load_texture(format!("ice-{name}"), image, TextureOptions::LINEAR), spots, pond: None })
+    }
+
+    pub(crate) fn pond(self, pond: Pond) -> Ice {
+        Ice { pond: Some(pond), spots: Vec::new(), ..self }
     }
 
     /// Over the picture drawn at `rect`, `time` seconds in. `warm`: the colour
@@ -67,13 +83,15 @@ impl Ice {
         if !rect.is_positive() || !painter.clip_rect().intersects(rect.expand(rect.width())) {
             return;
         }
-        let t = (time % 3600.0) as f32 + chance(own) * 40.0;
+        // Both ponds keep one clock, started at nothing.
+        let t = (time % 3600.0) as f32 + if self.pond.is_some() { 0.0 } else { chance(own) * 40.0 };
         let mut mesh = Mesh::with_texture(self.mask.id());
-        let squares = grid(rect.width());
+        // The sheen on a pond is narrow: fewer squares would break it up.
+        let squares = if self.pond.is_some() { GRID } else { grid(rect.width()) };
         for row in 0..=squares {
             for col in 0..=squares {
                 let at = vec2(col as f32, row as f32) / squares as f32;
-                mesh.vertices.push(Vertex { pos: warp(rect.min + at * rect.size()), uv: pos2(at.x, at.y), color: light_at(at, t, warm) * tint });
+                mesh.vertices.push(Vertex { pos: warp(rect.min + at * rect.size()), uv: pos2(at.x, at.y), color: self.pond.map_or_else(|| light_at(at, t, warm), |p| pond_at(p, at, t)) * tint });
             }
         }
         for row in 0..squares {
@@ -135,6 +153,36 @@ fn light_at(at: Vec2, t: f32, warm: Option<Color32>) -> Color32 {
     let crossing = (t / 5.0).fract() * 3.2 - 0.6;
     let off = (at.x * 0.8 + at.y * 0.6 - crossing) / 0.11;
     over([245.0, 252.0, 255.0], 0.75 * (-off * off).exp());
+    let [r, g, b] = sum.map(|v| v.clamp(0.0, 255.0) as u8);
+    Color32::from_rgba_premultiplied(r, g, b, (cover * 255.0) as u8)
+}
+
+/// `at` is a share of the picture: the patches' places are the picture's own.
+fn pond_at(pond: Pond, at: Vec2, t: f32) -> Color32 {
+    let (mut sum, mut cover) = ([0.0f32; 3], 0.0f32);
+    let mut over = |c: [f32; 3], much: f32| {
+        let much = much.clamp(0.0, 1.0);
+        sum = [0, 1, 2].map(|i| c[i] * much + sum[i] * (1.0 - much));
+        cover = much + cover * (1.0 - much);
+    };
+    let patch = |x: f32, y: f32, wide: f32, high: f32| (-((at.x - x) / wide).powi(2) - ((at.y - y) / high).powi(2)).exp();
+    let turn = t / ROUND * std::f32::consts::TAU;
+    let mint = [120.0, 255.0, 214.0];
+    match pond {
+        Pond::Rink => {
+            let a = patch(0.48 + 0.27 * turn.cos(), 0.44 + 0.10 * turn.sin(), 0.18, 0.14);
+            over(mint, a * (0.75 + 0.12 * (2.0 * turn).sin()));
+            let b = turn + 1.2;
+            over([180.0, 156.0, 255.0], 0.62 * patch(0.53 - 0.24 * b.cos(), 0.43 - 0.09 * b.sin(), 0.14, 0.12));
+            // A narrow sheen crosses once a round.
+            let off = (at.x * 0.564 + at.y * 0.363 + 0.04 - (t / ROUND).fract()) / 0.028;
+            over([255.0, 255.0, 255.0], 0.42 * (-off * off).exp());
+        }
+        Pond::Hole => {
+            let b = turn + 2.5;
+            over(mint, 0.6 * patch(0.50 + 0.32 * b.cos(), 0.68 + 0.09 * b.sin(), 0.20, 0.09));
+        }
+    }
     let [r, g, b] = sum.map(|v| v.clamp(0.0, 255.0) as u8);
     Color32::from_rgba_premultiplied(r, g, b, (cover * 255.0) as u8)
 }
