@@ -7,6 +7,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Your buddy talks:** pick one of eight voices under Settings > Sound. It grows up with your buddy, your buddy's temper changes how some lines sound, and the box shows the words you hear.
+
+### Changed
+- On Home, whoever speaks gets the box over their own head, with their name, and does a little hop. Someone who isn't there stays quiet.
+
 ## [0.142.0] - 2026-12-26
 
 ### Added
