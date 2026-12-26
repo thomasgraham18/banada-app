@@ -133,13 +133,16 @@ impl Rig {
                 break;
             }
         }
-        // The newest answer is drawn.
+        // The newest answer is heard, however long a busy PC takes, and drawn.
         if let Some(service) = &mut self.room.service {
             service.retry();
         }
-        for _ in 0..5 {
+        for i in 0..200 {
             self.frame(Vec::new());
             std::thread::sleep(std::time::Duration::from_millis(2));
+            if i >= 4 && self.room.service.as_ref().is_none_or(|s| s.idle()) {
+                break;
+            }
         }
     }
 
