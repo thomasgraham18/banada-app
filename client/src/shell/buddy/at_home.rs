@@ -410,7 +410,7 @@ impl BuddyUi {
         let bounds = bounds.intersect(ui.clip_rect());
         let mood = moment.mood;
         let (time, species) = (ui.input(|i| i.time), dressed.buddy.species);
-        let voice = voices::of(species);
+        let voice = voices::mine(&dressed.buddy, dressed.stage, save.voice);
         let guest_penguin = moment.guest.as_ref().is_some_and(|g| Dressed::from_card(&g.card).buddy.species == Species::Penguin);
         voices::home(species == Species::Penguin || guest_penguin, crate::services::local_hour(), time);
         let small_talk = moment.small_talk.clone();
@@ -430,9 +430,25 @@ impl BuddyUi {
                 (false, Mood::ServerAsleep) => Line::Asleep,
                 _ => Line::Chatter,
             };
-            voices::tag(voice, words, line, time);
-            let (area, tip) = placed_tag(ui, bounds, &off, own, words, None);
-            speech_tag(ui, area, tip, words, None, false);
+            // A picked voice says its own recorded words, and the box shows
+            // just those; what it has no recording of, it only writes.
+            let mut said = None;
+            match (voice.starts_with("buddy-"), self.voice.chat()) {
+                (false, _) => voices::tag(voice, words, line, time),
+                (true, Some(hello)) => {
+                    let kind = match mood {
+                        _ if hello => Line::Hello,
+                        Mood::ServerAsleep => Line::Asleep,
+                        _ => Line::Chatter,
+                    };
+                    said = voices::spoken(voice, words, kind, time);
+                }
+                (true, None) => {}
+            }
+            let under = said.and(Some(save.name.as_str())).filter(|n| !n.is_empty());
+            let words = said.unwrap_or(words.as_str());
+            let (area, tip) = placed_noted_tag(ui, bounds, &off, own, words, under, None);
+            noted_tag(ui, area, tip, words, under, None, false);
         } else if moment.reveal.is_some() {
             tagged = true;
         } else if self.up == Some(Up::Missing) && !matches!(mood, Mood::Installing(_) | Mood::Broke) {
@@ -462,12 +478,21 @@ impl BuddyUi {
                 Mood::ServerAsleep => Some(Line::Asleep),
                 Mood::UpToDate => None,
             };
-            if let Some(line) = line {
-                // Its words change as it works: the kind of news is what is new.
+            // Its words change as it works: the kind of news is what is new.
+            let said = line.and_then(|line| voices::spoken(voice, &format!("{line:?}"), line, time));
+            if let (Some(line), None) = (line, said) {
                 voices::tag(voice, &format!("{line:?}"), line, time);
             }
-            let (area, tip) = placed_tag(ui, bounds, &off, own, &words, link.as_deref());
-            if speech_tag(ui, area, tip, &words, link.as_deref(), matches!(mood, Mood::Update(_))) {
+            // With its own words in the box, what they leave out goes under
+            // them: its name, the news, and the button.
+            let under = said.map(|_| noted(&save.name, mood, visitor.0));
+            let words = said.map_or(words, str::to_owned);
+            let link = link.or_else(|| match mood {
+                Mood::Update(n) if said.is_some() => Some(if n == 1 { "Bring it in" } else { "Bring them in" }.to_owned()),
+                _ => None,
+            });
+            let (area, tip) = placed_noted_tag(ui, bounds, &off, own, &words, under.as_deref(), link.as_deref());
+            if noted_tag(ui, area, tip, &words, under.as_deref(), link.as_deref(), matches!(mood, Mood::Update(_))) {
                 nav = match mood {
                     Mood::Broke => Some(Nav::Go(Page::CheckPc)),
                     Mood::Update(_) => Some(Nav::BringUpdates),
@@ -493,7 +518,11 @@ fn drawing(dressed: &Dressed, foot: Pos2, drawn: f32) -> Rect {
 /// The room a speech tag takes, and where its pointer ends: beside `speaker`,
 /// inside `bounds` and clear of everything in `off`.
 fn placed_tag(ui: &egui::Ui, bounds: Rect, off: &[Rect], speaker: Rect, words: &str, link: Option<&str>) -> (Rect, Pos2) {
-    let size = vec2(TAG_WIDE, tag_height(ui.painter(), TAG_WIDE, words, link));
+    placed_noted_tag(ui, bounds, off, speaker, words, None, link)
+}
+
+fn placed_noted_tag(ui: &egui::Ui, bounds: Rect, off: &[Rect], speaker: Rect, words: &str, under: Option<&str>, link: Option<&str>) -> (Rect, Pos2) {
+    let size = vec2(TAG_WIDE, tag_height(ui.painter(), TAG_WIDE, words, under, link));
     // Where it last stood beside its speaker: it stays unless that is taken.
     let id = egui::Id::unique("home speech tag");
     let last = ui.data(|d| d.get_temp::<Vec2>(id));
@@ -502,6 +531,20 @@ fn placed_tag(ui: &egui::Ui, bounds: Rect, off: &[Rect], speaker: Rect, words: &
     #[cfg(test)]
     ui.data_mut(|d| d.insert_temp(egui::Id::unique("speech tag shown"), Some((area, off.to_vec()))));
     (area, tag_tip(area, speaker))
+}
+
+/// The small line under its own words: who it is and what the news is.
+fn noted(name: &str, mood: Mood, visitor: &str) -> String {
+    let news = match mood {
+        Mood::Update(1) => "1 pack came in".to_owned(),
+        Mood::Update(n) => format!("{n} packs came in"),
+        Mood::Installing(_) => "installing".to_owned(),
+        Mood::FriendIn => format!("{visitor} came in"),
+        Mood::Broke => "something broke".to_owned(),
+        Mood::ServerAsleep => "your packs still work".to_owned(),
+        Mood::UpToDate => String::new(),
+    };
+    [name, &news].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
 }
 
 /// Where the pointer of a tag at `area` meets `speaker`: the top of its head,

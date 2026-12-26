@@ -382,7 +382,9 @@ impl Pantry {
             voices::hunter(Line::Gabagool, 6, time);
             voices::ellie(Line::Churu, 6, time);
         }
-        voices::say(voices::of(buddy::of(desk.settings.get()).buddy.species), Line::Fed, time);
+        let dressed = buddy::of(desk.settings.get());
+        let voice = voices::mine(&dressed.buddy, dressed.stage, desk.settings.get().buddy.voice);
+        voices::say(voice, Line::Fed, time);
         self.doing = Some((Doing::Eating(treat, from), time));
         ui.ctx().request_repaint();
     }

@@ -80,7 +80,7 @@ impl BuddyUi {
             // Woken up: it has something to say.
             let silent = !settings.get().buddy_may_chat() || self.voice.speaking();
             if talk::calm(self.mood) && !silent {
-                self.talk(settings, owner, |scene, m, dice| talk::speak(false, scene, m, dice));
+                self.chat(settings, owner, false);
             }
         }
     }

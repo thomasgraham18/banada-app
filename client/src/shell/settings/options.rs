@@ -1,6 +1,7 @@
 //! Every option in Settings, in one list: the sections show their part of it
 //! and the search looks through all of it. How each is drawn is `draw`'s.
 
+use banada_core::buddy::Voice;
 use crate::services::{
     cuts::{cut, Cut},
     optins::{self, OptIn, Seen},
@@ -37,6 +38,7 @@ pub(super) enum Id {
     TableMusic,
     Music,
     RudeSurprise,
+    BuddyVoice,
     Visits,
     Desk,
     Account,
@@ -185,6 +187,9 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
     }
     if place_sounds::HAVE_ROOM {
         add(RoomSound, Tab::Sound, "More", "Room sound in the igloo", "", "The wind and the fire in the game room and at every game played there.", "sound audio mute ambience fire wind igloo 21 plinko room");
+    }
+    if Voice::ALL.iter().any(|&v| voices::has(v)) {
+        add(BuddyVoice, Tab::Sound, "More", "Your buddy's voice", "", "Who speaks for your buddy. Its age and temper change how.", "sound voice accent speak talk buddy");
     }
     if voices::HAVE {
         add(RudeSurprise, Tab::Sound, "More", "Hunter's rude surprise", "", "Very rarely, in real and crude English. Off too while rude lines are off.", "sound easter egg swear crude voice");
