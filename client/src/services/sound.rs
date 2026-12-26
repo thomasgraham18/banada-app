@@ -23,7 +23,7 @@ use std::{
 use windows_sys::Win32::Media::{
     Audio::{
         waveOutClose, waveOutGetPosition, waveOutOpen, waveOutPrepareHeader, waveOutReset, waveOutUnprepareHeader, waveOutWrite, PlaySoundW,
-        CALLBACK_EVENT, CALLBACK_NULL, HWAVEOUT, WHDR_BEGINLOOP, WHDR_ENDLOOP, WHDR_INQUEUE, SND_ASYNC, SND_MEMORY, SND_NODEFAULT, WAVEFORMATEX, WAVEHDR,
+        CALLBACK_EVENT, CALLBACK_NULL, HWAVEOUT, WHDR_INQUEUE, SND_ASYNC, SND_MEMORY, SND_NODEFAULT, WAVEFORMATEX, WAVEHDR,
         WAVE_FORMAT_PCM, WAVE_MAPPER,
     },
     MMTIME, TIME_BYTES, TIME_SAMPLES,
@@ -147,52 +147,28 @@ fn at_volume(song: &Arc<Song>) -> Arc<Song> {
     Arc::new(Song { pcm: song.pcm.iter().map(|&s| scaled(s, by)).collect(), rate: song.rate, channels: song.channels })
 }
 
-/// `song` from `secs` on, rising out of nothing for 5 ms: no tick where it
-/// goes on.
-fn rest(song: &Song, secs: f64) -> Song {
-    let channels = usize::from(song.channels).max(1);
-    let from = ((secs.max(0.0) * f64::from(song.rate)) as usize * channels).min(song.pcm.len());
-    let mut pcm = song.pcm[from..].to_vec();
-    let over = (song.rate as usize / 200).max(1);
-    for (i, sample) in pcm.iter_mut().take(over * channels).enumerate() {
-        *sample = scaled(*sample, (i / channels) as f32 / over as f32);
-    }
-    Song { pcm, rate: song.rate, channels: song.channels }
-}
-
 struct Playing {
     out: PlayerOut,
-    /// As it was given, at full volume: what is played first, and what goes
-    /// round after it.
-    song: Option<(Arc<Song>, Option<Arc<Song>>)>,
-    /// How far into it `out` was started. Only for what goes round.
-    from: f64,
+    /// As it was given, at full volume.
+    song: Option<Arc<Song>>,
 }
 
 impl Playing {
     /// The same from where it is, at the volume as it is now.
     fn again(&mut self) {
-        let (Some((first, around)), Some(at)) = (self.song.clone(), self.out.position()) else { return };
-        let Some(around) = around else {
-            if at < first.seconds() {
-                self.out.play(&at_volume(&first), at);
-            }
-            return;
-        };
-        let at = self.from + at;
-        let left = if at < first.seconds() { rest(&first, at) } else { rest(&around, (at - first.seconds()) % around.seconds()) };
-        if self.out.play_looped(&at_volume(&Arc::new(left)), &at_volume(&around)) {
-            self.from = at;
+        let (Some(song), Some(at)) = (self.song.clone(), self.out.position()) else { return };
+        if at < song.seconds() {
+            self.out.play(&at_volume(&song), at);
         }
     }
 }
 
-/// Plays one sound or song at a time, or one that goes round.
+/// Plays one sound or song at a time. (What goes round has a `Stream`.)
 pub struct Player(Rc<RefCell<Playing>>);
 
 impl Player {
     pub fn open() -> Option<Player> {
-        let playing = Rc::new(RefCell::new(Playing { out: PlayerOut::open()?, song: None, from: 0.0 }));
+        let playing = Rc::new(RefCell::new(Playing { out: PlayerOut::open()?, song: None }));
         PLAYERS.with_borrow_mut(|all| {
             all.retain(|p| p.strong_count() > 0);
             all.push(Rc::downgrade(&playing));
@@ -203,16 +179,8 @@ impl Player {
     /// Play from this many seconds in, instead of whatever was playing.
     pub fn play(&mut self, song: &Arc<Song>, from: f64) -> bool {
         let mut p = self.0.borrow_mut();
-        (p.song, p.from) = (Some((song.clone(), None)), 0.0);
+        p.song = Some(song.clone());
         p.out.play(&at_volume(song), from)
-    }
-
-    /// Play `first` once, then `around` over and over until `stop`. Both have
-    /// the same rate and channels.
-    pub fn play_looped(&mut self, first: &Arc<Song>, around: &Arc<Song>) -> bool {
-        let mut p = self.0.borrow_mut();
-        (p.song, p.from) = (Some((first.clone(), Some(around.clone()))), 0.0);
-        p.out.play_looped(&at_volume(first), &at_volume(around))
     }
 
     pub fn stop(&mut self) {
@@ -223,8 +191,7 @@ impl Player {
 
     /// How many seconds into the song is heard now. `None` while nothing plays.
     pub fn position(&self) -> Option<f64> {
-        let p = self.0.borrow();
-        p.out.position().map(|at| p.from + at)
+        self.0.borrow().out.position()
     }
 }
 
@@ -316,8 +283,6 @@ struct WavePlayer {
     /// What Windows is playing now: its header and the samples it points
     /// into. Both must stay put until `stop`.
     playing: Option<(Box<WAVEHDR>, Arc<Song>)>,
-    /// A loop queued behind it.
-    looping: Option<(Box<WAVEHDR>, Arc<Song>)>,
     /// The frame it started from.
     from: usize,
 }
@@ -326,7 +291,7 @@ struct WavePlayer {
 impl WavePlayer {
     pub fn open() -> Option<WavePlayer> {
         let format = (RATE, 1);
-        open_output(format).map(|out| WavePlayer { out, format, playing: None, looping: None, from: 0 })
+        open_output(format).map(|out| WavePlayer { out, format, playing: None, from: 0 })
     }
 
     /// Play from this many seconds in, instead of whatever was playing.
@@ -366,51 +331,13 @@ impl WavePlayer {
         started
     }
 
-    /// Play `first` once, then `around` over and over until `stop`. Both have
-    /// the same rate and channels.
-    #[cfg_attr(test, allow(dead_code, reason = "the tests hear loops through `tape`"))]
-    fn play_looped(&mut self, first: &Arc<Song>, around: &Arc<Song>) -> bool {
-        if (first.rate, first.channels) != (around.rate, around.channels) || around.pcm.is_empty() || !self.play(first, 0.0) {
-            return false;
-        }
-        let mut header = Box::new(WAVEHDR {
-            // Windows only reads it.
-            lpData: around.pcm.as_ptr().cast_mut().cast(),
-            dwBufferLength: size_of_val(around.pcm.as_slice()) as u32,
-            dwLoops: u32::MAX,
-            ..Default::default()
-        });
-        // SAFETY: as in `play`; `looping` keeps both alive until `stop`.
-        let queued = unsafe {
-            waveOutPrepareHeader(self.out, &mut *header, HEADER) == 0 && {
-                header.dwFlags |= WHDR_BEGINLOOP | WHDR_ENDLOOP;
-                let ok = waveOutWrite(self.out, &mut *header, HEADER) == 0;
-                if !ok {
-                    waveOutUnprepareHeader(self.out, &mut *header, HEADER);
-                }
-                ok
-            }
-        };
-        if queued {
-            self.looping = Some((header, around.clone()));
-        } else {
-            self.stop();
-        }
-        queued
-    }
-
     pub fn stop(&mut self) {
-        let (first, around) = (self.playing.take(), self.looping.take());
-        if first.is_none() && around.is_none() {
-            return;
-        }
+        let Some((mut header, _song)) = self.playing.take() else { return };
         // SAFETY: `out` is open. After the reset Windows is done with the
-        // headers, and their samples are still held here.
+        // header, and its samples are still held here.
         unsafe {
             waveOutReset(self.out);
-            for (mut header, _song) in first.into_iter().chain(around) {
-                waveOutUnprepareHeader(self.out, &mut *header, HEADER);
-            }
+            waveOutUnprepareHeader(self.out, &mut *header, HEADER);
         }
     }
 
@@ -657,8 +584,8 @@ mod tests {
     fn what_plays_already_follows_the_volume_too() {
         heard::start();
         heard::at(0.0, "x");
-        let mut round = Player::open().unwrap();
-        assert!(round.play_looped(&flat(1000, 1), &flat(1000, 2)));
+        let mut song = Player::open().unwrap();
+        assert!(song.play(&flat(1000, 9), 0.0));
         heard::at(1.0, "x");
         set_volume(0.5);
         heard::at(2.0, "x");
@@ -668,7 +595,7 @@ mod tests {
         set_volume(1.0);
         heard::at(4.0, "x");
         // A stopped one stays stopped, and a new one starts at the volume.
-        round.stop();
+        song.stop();
         set_volume(0.25);
         heard::at(5.0, "x");
         let mut once = Player::open().unwrap();

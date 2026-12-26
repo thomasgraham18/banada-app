@@ -7,6 +7,9 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- Voices are louder, the buddies' and Mr. Walrus's alike, and Home's wind, fire and footsteps step back while somebody speaks.
+
 ## [0.140.1] - 2026-12-26
 
 ### Fixed

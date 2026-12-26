@@ -69,8 +69,8 @@ fn bytes(pcm: &[i16]) -> Vec<u8> {
 pub struct Player {
     tape: &'static Tape,
     output: usize,
-    /// Since when, from where, and until where it plays (seconds; no end: a loop).
-    playing: Option<(Instant, f64, Option<f64>)>,
+    /// Since when, from where, and until where it plays (seconds).
+    playing: Option<(Instant, f64, f64)>,
 }
 
 #[cfg(not(test))]
@@ -84,17 +84,7 @@ impl Player {
         let frame = (from.max(0.0) * f64::from(song.rate)) as usize;
         let Some(kept) = self.tape.keep(song, frame * usize::from(song.channels)) else { return false };
         self.tape.note(self.output, &format!("play {kept}"));
-        self.playing = Some((Instant::now(), from, Some(song.seconds())));
-        true
-    }
-
-    pub fn play_looped(&mut self, first: &Arc<Song>, around: &Arc<Song>) -> bool {
-        if (first.rate, first.channels) != (around.rate, around.channels) || around.pcm.is_empty() || !self.play(first, 0.0) {
-            return false;
-        }
-        let Some(kept) = self.tape.keep(around, 0) else { return false };
-        self.tape.note(self.output, &format!("loop {kept}"));
-        self.playing = Some((Instant::now(), 0.0, None));
+        self.playing = Some((Instant::now(), from, song.seconds()));
         true
     }
 
@@ -106,8 +96,7 @@ impl Player {
 
     pub fn position(&self) -> Option<f64> {
         let (since, from, end) = self.playing?;
-        let at = from + since.elapsed().as_secs_f64();
-        Some(end.map_or(at, |end| at.min(end)))
+        Some((from + since.elapsed().as_secs_f64()).min(end))
     }
 }
 

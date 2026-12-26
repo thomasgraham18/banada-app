@@ -182,6 +182,7 @@ The full rules are in the skill `banada-game-sounds`.
 | Plinko's music is 2 decibels louder than it was; the fire and wind stay (#395, later) | 25 | |
 | At the table that button is called "Sound". A small neon panel with rounded corners drops out of it on a small neck and never covers the whole table. Inside is one thick bar that fills as you drag it, as on a phone, a mute, and a switch for the room (#389, later) | 25 | "Room sound" |
 | Banada starts quieter: its own volume stands at 55% until somebody moves it, about half as loud as the full mix. The balance between the sounds stays (later) | 25 | Started at full |
+| Voices are 4 dB louder in the mix, buddies and Mr. Walrus alike, and Home's wind, fire and footsteps step back 5 dB while somebody speaks, as the music does. The music itself stays (#448) | 26 | Voices barely over the wind, fire and steps |
 | Two voices never talk at the same time | 24 | |
 | Every new sound is heard by Thomas from the app itself before a build | 25 | |
 
