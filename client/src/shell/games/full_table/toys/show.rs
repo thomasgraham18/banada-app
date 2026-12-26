@@ -519,8 +519,10 @@ fn play(
         chip(colour, face, lowest, 0.0);
     }
     for c in &heap.homing {
+        // A chip that isn't there is not drawn: never a reason to close the game.
+        let Some(&colour) = heap.piles.get(c.pile).and_then(|p| p.chips.get(c.level)) else { continue };
         seen.set(if c.fresh { c.t.clamp(0.0, 1.0) } else { 1.0 });
-        chip(heap.piles[c.pile].chips[c.level], heap.drawn(c.pile, c.level), (c.t <= 0.0 || c.fresh) && c.level == 0, 0.0);
+        chip(colour, heap.drawn(c.pile, c.level), (c.t <= 0.0 || c.fresh) && c.level == 0, 0.0);
     }
     seen.set(1.0);
     // Poker draws these at the end of the frame, over the cards.
