@@ -411,8 +411,10 @@ impl Counting {
         let blackjack = self.name == "Blackjack";
         let color = match () {
             _ if blackjack => ink::NEON,
-            _ if burns => rgb(0xfff3d0),
-            _ if shown as f64 >= top_bet => rgb(0xffd27a),
+            // No yellow at the tables: past a top bet it is the one electric
+            // purple, and on fire it is that purple's white core.
+            _ if burns => ink::NEON_CORE,
+            _ if shown as f64 >= top_bet => ink::NEON,
             _ => ink::MINT,
         };
         // The name, then the digits: the two together stand in the middle.
@@ -491,9 +493,9 @@ impl Counting {
             let (mut back, mut front) = (Vec::new(), Vec::new());
             if burns {
                 for (far, turns, a) in [(0.30, 14, 0.035), (0.20, 12, 0.05), (0.11, 12, 0.08)] {
-                    around(&mut back, at, galley, far * size, turns, rgb(0xff7a2a).gamma_multiply(a));
+                    around(&mut back, at, galley, far * size, turns, ink::NEON.gamma_multiply(a * 3.0));
                 }
-                around(&mut back, at, galley, 0.055 * size, 16, rgb(0x5a0f06));
+                around(&mut back, at, galley, 0.055 * size, 16, rgb(0x2b0a52));
             } else {
                 for (far, turns, a) in [(0.20, 12, 0.025), (0.11, 12, 0.045), (0.05, 10, 0.07)] {
                     around(&mut back, at, galley, far * size, turns, color.gamma_multiply(a));

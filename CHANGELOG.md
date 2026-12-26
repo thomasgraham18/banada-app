@@ -17,6 +17,7 @@ Semantic Versioning.
 
 ### Changed
 - Game Night and the friends' tables hear of a new or closed table within a few seconds, and a table still waiting to start goes a few minutes after its host does.
+- Igloo 21 and Hold'em: a big win counts up in the same electric purple as the total bet, not gold.
 - The light that runs round a key goes once when the key lights up, then only every 10 seconds.
 
 ### Behind the scenes
