@@ -190,6 +190,8 @@ pub(in crate::shell::games) struct Auras {
     // What the screen painted this frame, in points.
     /// The burning number's digits.
     number: Arc<[Rect]>,
+    /// Since when it burns.
+    number_lit: Option<f64>,
     /// The money level the song was last told.
     staked: usize,
     /// Where your bet lay a frame ago, and where one has just left, for how
@@ -311,7 +313,13 @@ impl Auras {
     /// The number on fire feeds the flames with its own shape this frame, and
     /// lights the chips as a run would.
     pub(super) fn number(&mut self, cells: Arc<[Rect]>) {
+        self.number_lit = if cells.is_empty() { None } else { self.number_lit.or(Some(self.now)) };
         self.number = cells;
+    }
+
+    /// How far the number has caught fire.
+    fn catching(&self) -> f32 {
+        self.number_lit.map_or(1.0, |since| ((self.now - since) / 0.5).clamp(0.0, 1.0) as f32)
     }
 
     /// A hit from outside, `k` strong: a big win's landing.
@@ -578,7 +586,7 @@ impl Auras {
         let cell = places.pick(2.4_f32, 1.7);
         let size = [places.vw, places.vh].map(|v| (v / cell).round().max(1.0) as usize);
         let mut hash = DefaultHasher::new();
-        (size, hot, black, self.left.is_some(), self.number.len()).hash(&mut hash);
+        (size, hot, black, self.left.is_some(), self.number.len(), (self.catching() * 16.0) as u8).hash(&mut hash);
         let whole = |v: f32| (v * 2.0) as i32;
         for b in self.own.iter().chain(air).chain(self.bets.iter().map(|b| &b.1)) {
             [b.at.x, b.at.y, b.d, b.thick].map(whole).hash(&mut hash);
@@ -598,6 +606,7 @@ impl Auras {
         }
         self.painted = hash;
         let number = self.mask.number + 1;
+        let caught = self.catching();
         let mask = Arc::make_mut(&mut self.mask);
         mask.cells.clear();
         mask.cells.resize(size[0] * size[1], [0; 4]);
@@ -679,8 +688,12 @@ impl Auras {
         }
         // The burning number's own shape. At poker your cards and keys stand close
         // over it: it burns lower.
-        let burns = if places.poker.is_some() { 150 } else { 255 };
+        // It catches in tongues, some of them first: all at once it was a block.
+        let burns = if places.poker.is_some() { 150.0 } else { 255.0 };
+        let wide = self.number.iter().map(|c| c.height()).fold(1.0, f32::max) * 4.0;
         for cell in self.number.iter() {
+            let first = 0.5 + 0.5 * (cell.min.x / wide).sin();
+            let burns = (burns * (caught * 2.0 - 1.0 + first).clamp(0.0, 1.0)) as u8;
             let (a, b) = ((cell.min - places.rect.min) * k, (cell.max - places.rect.min) * k);
             for y in (a.y.max(0.0) as usize)..(b.y.ceil().max(0.0) as usize).min(size[1]) {
                 for x in (a.x.max(0.0) as usize)..(b.x.ceil().max(0.0) as usize).min(size[0]) {
