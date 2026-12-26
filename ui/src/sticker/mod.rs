@@ -20,7 +20,7 @@ pub use files::Sticker;
 
 use crate::{
     finish,
-    ice::Ice,
+    ice::{Ice, Pond},
     smooth,
     sprite::Pose,
 };
@@ -200,12 +200,14 @@ fn ice_mask(what: Sticker) -> Option<&'static [u8]> {
     }
     Some(match what {
         Sticker::BrickStack => mask!("brick-stack"),
+        Sticker::FishingHole => mask!("fishing-hole"),
         Sticker::HalfWall => mask!("half-wall"),
         Sticker::Hut => mask!("hut"),
         Sticker::IceBlock0 => mask!("ice-block-0"),
         Sticker::IceBlock1 => mask!("ice-block-1"),
         Sticker::IceBlock2 => mask!("ice-block-2"),
         Sticker::IceChips => mask!("ice-chips"),
+        Sticker::IceRink => mask!("ice-rink"),
         Sticker::Plinth => mask!("plinth"),
         Sticker::PolarPulse => mask!("polar-pulse"),
         Sticker::SnowGlobe => mask!("snow-globe"),
@@ -223,7 +225,12 @@ fn ice_light(painter: &Painter, rect: Rect, what: Sticker, tint: Color32, warp: 
     let ctx = painter.ctx();
     let id = Id::unique(("sticker-ice", what));
     let ice = ctx.data(|d| d.get_temp::<Ice>(id)).or_else(|| {
-        let ice = Ice::new(ctx, &format!("{what:?}"), png)?;
+        let mut ice = Ice::new(ctx, &format!("{what:?}"), png)?;
+        match what {
+            Sticker::IceRink => ice = ice.pond(Pond::Rink),
+            Sticker::FishingHole => ice = ice.pond(Pond::Hole),
+            _ => {}
+        }
         ctx.data_mut(|d| d.insert_temp(id, ice.clone()));
         Some(ice)
     });

@@ -93,6 +93,7 @@ struct Treats {
     near: f32,
     apart: f32,
     tall: f32,
+    hidden: bool,
 }
 
 impl Treats {
@@ -102,7 +103,9 @@ impl Treats {
             let color = if n > 0 { kit::pal::text() } else { kit::pal::muted() };
             (ui.painter().layout_no_wrap(n.to_string(), sizes.count.clone(), color), n)
         });
-        Treats { counts, near: sizes.treat * 0.24, apart: sizes.treat * 0.47, tall: sizes.treat }
+        // A playtest's guest is shown nothing they can't come by.
+        let hidden = crate::shell::playtest::guest(ui.ctx());
+        Treats { counts, near: sizes.treat * 0.24, apart: sizes.treat * 0.47, tall: sizes.treat, hidden }
     }
 
     fn picture(&self, i: usize) -> egui::Vec2 {
@@ -111,12 +114,18 @@ impl Treats {
     }
 
     fn wide(&self) -> f32 {
+        if self.hidden {
+            return 0.0;
+        }
         let each: f32 = (0..3).map(|i| self.picture(i).x + self.near + self.counts[i].0.size().x).sum();
         each + 2.0 * self.apart
     }
 
     /// From `left` on, their middles at `middle`.
     fn paint(self, ui: &mut egui::Ui, left: f32, middle: f32) {
+        if self.hidden {
+            return;
+        }
         let mut x = left;
         for (i, (&(_, what, _, name), (count, n))) in TREATS.iter().zip(&self.counts).enumerate() {
             let size = self.picture(i);

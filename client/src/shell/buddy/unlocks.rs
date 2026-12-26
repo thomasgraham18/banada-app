@@ -1,6 +1,5 @@
-//! What of the buddy's things is open yet. A new buddy starts with Snow Run,
-//! the Pantry, Igloo 21, Igloo Hold'em and Brick by Brick; Polar Pulse and the levels thaw a
-//! few days later, and the Snow Market once it has grown up a stage. A buddy that was
+//! What of the buddy's things is open yet. A new buddy starts with everything
+//! but the Snow Market, which opens once it has grown up a stage. A buddy that was
 //! here before this keeps everything (`BuddySave::gradual`), and so does one
 //! that hatched after a reset (`BuddySave::residents`, or `had_one_before`).
 
@@ -19,8 +18,6 @@ use crate::{
     shell::Page,
 };
 
-/// The day together on which the later games open.
-pub const GAMES_DAY: u32 = 4;
 /// The stage the Snow Market opens at.
 const MARKET_STAGE: Stage = Stage::Fledgling;
 
@@ -59,36 +56,30 @@ pub fn hats_shown(won: &[Hat]) -> impl Iterator<Item = Hat> + '_ {
 /// Which of the later things are open.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Opened {
-    /// Polar Pulse and the levels.
-    games: bool,
     market: bool,
 }
 
 /// Something that has just opened.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum News {
-    Games,
     Market,
 }
 
 impl News {
     fn bit(self) -> u8 {
         match self {
-            News::Games => 1,
             News::Market => 2,
         }
     }
 
     pub fn title(self, buddy: &str) -> String {
         match self {
-            News::Games => format!("{buddy} dug up the levels"),
             News::Market => format!("{buddy} is big enough for the Snow Market"),
         }
     }
 
     pub fn words(self) -> &'static str {
         match self {
-            News::Games => "Levels have thawed.",
             News::Market => "It is open now: things to spend your shells on.",
         }
     }
@@ -96,7 +87,6 @@ impl News {
     /// What the buddy says about it.
     pub fn said(self) -> &'static str {
         match self {
-            News::Games => "Look what I dug up. Levels!",
             News::Market => "I'm big enough to go shopping now. Snow Market?",
         }
     }
@@ -130,28 +120,24 @@ pub fn had_one_before(settings: &mut Settings, data: &Path) {
 impl Opened {
     pub fn of(save: &BuddySave) -> Opened {
         if !gradual(save) {
-            return Opened { games: true, market: true };
+            return Opened { market: true };
         }
         let grown = growth::stage(save) >= MARKET_STAGE;
-        Opened { games: grown || save.days >= GAMES_DAY, market: grown }
+        Opened { market: grown }
     }
 
     /// Can this page be gone to?
     pub fn has(self, page: Page) -> bool {
         match page {
             page if shelved_page(page) => false,
-            Page::PolarPulse | Page::Levels => self.games,
             Page::SnowMarket => self.market,
             _ => true,
         }
     }
 
-    /// Said of a page that isn't open yet.
-    pub fn when(page: Page, buddy: &str) -> String {
-        match page {
-            Page::SnowMarket => format!("When {buddy} grows up"),
-            _ => "In a few days".to_owned(),
-        }
+    /// Said of a page that isn't open yet: the Snow Market is the only one.
+    pub fn when(_page: Page, buddy: &str) -> String {
+        format!("When {buddy} grows up")
     }
 
     /// What has opened and not been announced, with what `told_open` then
@@ -161,7 +147,7 @@ impl Opened {
             return None;
         }
         let open = Opened::of(save);
-        let news: Vec<News> = [(News::Games, open.games), (News::Market, open.market)]
+        let news: Vec<News> = [(News::Market, open.market)]
             .into_iter()
             .filter(|(news, open)| *open && save.told_open & news.bit() == 0)
             .map(|(news, _)| news)
@@ -189,10 +175,7 @@ mod tests {
     fn a_new_buddy_opens_as_it_grows() {
         // Snow Run and Polar Pulse are put away: never there, however it grew.
         assert_eq!(open_pages(&new_buddy(1)), [Page::Pantry, Page::Igloo21, Page::Holdem, Page::Bricks]);
-        assert_eq!(open_pages(&new_buddy(GAMES_DAY - 1)).len(), 4);
-        assert!(!Opened::of(&new_buddy(GAMES_DAY - 1)).has(Page::Levels));
-        assert!(Opened::of(&new_buddy(GAMES_DAY)).has(Page::Levels));
-        assert_eq!(open_pages(&new_buddy(GAMES_DAY)).len(), 4);
+        assert!(Opened::of(&new_buddy(1)).has(Page::Levels), "from the very start");
         assert_eq!(open_pages(&new_buddy(Stage::Fledgling.from_day())).len(), 5);
     }
 
@@ -249,13 +232,11 @@ mod tests {
     #[test]
     fn each_opening_is_announced_once() {
         assert_eq!(Opened::news(&new_buddy(1)), None);
-        let mut save = new_buddy(GAMES_DAY);
+        let mut save = new_buddy(Stage::Fledgling.from_day());
         let (told, news) = Opened::news(&save).unwrap();
-        assert_eq!(news, [News::Games]);
+        assert_eq!(news, [News::Market]);
         save.told_open = told;
         assert_eq!(Opened::news(&save), None);
-        save.days = Stage::Fledgling.from_day();
-        assert_eq!(Opened::news(&save).unwrap().1, [News::Market]);
     }
 
     #[test]

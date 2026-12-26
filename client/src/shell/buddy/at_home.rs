@@ -423,9 +423,13 @@ impl BuddyUi {
         if let Some(said) = keeper {
             // She keeps the place: while she speaks, the buddy waits.
             tagged = true;
-            voices::tag(voices::ELLIE, said.line, Line::Chatter, time);
+            // Words she is heard saying come before the written ones.
+            let aloud = voices::ellie_says(time);
+            if aloud.is_none() {
+                voices::tag(voices::ELLIE, said.line, Line::Chatter, time);
+            }
             let her = self.keeper.seen().unwrap_or(Rect::from_center_size(said.head, Vec2::splat(16.0)));
-            keeper_says(ui, bounds, &off, her, said.line);
+            keeper_says(ui, bounds, &off, her, aloud.unwrap_or(said.line));
         } else if let Some((words, her)) = voices::ellie_says(time).zip(self.keeper.seen()) {
             tagged = true;
             keeper_says(ui, bounds, &off, her, words);

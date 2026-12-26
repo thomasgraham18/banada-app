@@ -213,6 +213,15 @@ pub(in crate::shell::games) fn with_letters(ui: &egui::Ui, places: &Places, rect
     Rect::from_min_max(area.min - vec2(side, one.y), area.max + vec2(side, foot))
 }
 
+/// Chip `i` of the rack with its number's badge under it: what a mark round
+/// the chip has to go round, with the same room above and below.
+pub(in crate::shell::games) fn chip_with_number(ui: &egui::Ui, places: &Places, i: usize) -> Rect {
+    let d = places.len(places.rack_d);
+    let centre = places.at(places.rack_chip(i));
+    let badge = centre.y + d / 2.0 + places.len(places.pick(5.5, 3.0)) + kbd_size(ui.painter(), places, "1").y / 2.0;
+    Rect::from_min_max(pos2(centre.x - d / 2.0, centre.y - d / 2.0), pos2(centre.x + d / 2.0, badge))
+}
+
 /// A key's letter in its little box, its middle at `c`.
 pub(super) fn kbd(painter: &egui::Painter, places: &Places, c: Pos2, words: &str, color: Color32, fill: Color32) {
     let size = places.label(places.pick(10.0, 8.5));
@@ -730,6 +739,14 @@ pub(in crate::shell::games) fn answer_button(ui: &mut egui::Ui, places: &Places,
     framed(ui, places, rect, ink::WARM, false, lit, name, under, letter, enabled) || typed
 }
 
+/// His offer to stop asking about insurance, small, over the two answers.
+pub(in crate::shell::games) fn stop_button(ui: &mut egui::Ui, places: &Places, enabled: bool) -> bool {
+    let [no, offer] = places.answers();
+    let size = vec2(no.width() * 0.8, no.height() * 0.66);
+    let rect = Rect::from_center_size(pos2((no.center().x + offer.center().x) / 2.0, no.top() - size.y * 0.5 - places.len(12.0)), size);
+    framed(ui, places, rect, ink::WARM, false, keys::Lit::None, "Stop asking me", "", "", enabled)
+}
+
 /// Hit and Stand while a question waits: in their places, not to be pressed.
 pub(in crate::shell::games) fn resting_keys(ui: &mut egui::Ui, places: &Places) {
     let [hit, stand] = [Move::Hit, Move::Stand].map(|m| (m, places.moves(&[m])[0]));
@@ -802,11 +819,29 @@ pub(in crate::shell::games) fn ask_button(ui: &mut egui::Ui, places: &Places, ke
     response.clicked() || typed
 }
 
+/// A small key on the night itself: "Review".
+pub(in crate::shell::games) fn pill_button(ui: &mut egui::Ui, places: &Places, area: Rect, name: &str) -> bool {
+    let response = press(ui, id(name), area, name, true);
+    let painter = ui.painter();
+    let edge = if response.hovered() { ink::AMBER } else { ink::LINE };
+    painter.rect(area, places.len(11.0), rgba(0x070b_1fe6), Stroke::new(places.len(1.0).max(1.0), edge), StrokeKind::Inside);
+    let style = mono(places, places.pick(12.0, 10.5), 0.07, true);
+    top::words(painter, area.center(), Align2::CENTER_CENTER, area.width() - places.len(8.0), &name.to_uppercase(), &style, ink::WARM);
+    if response.has_focus() {
+        painter.rect_stroke(area.expand(3.0), places.len(11.0), Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
+    }
+    response.clicked()
+}
+
 /// The tip button: "Tip" over what it would give. A drop of a chip on the
 /// Walrus does the same.
 pub(in crate::shell::games) fn tip_button(ui: &mut egui::Ui, places: &Places, amount: &str) -> Response {
     let area = places.area(places.tip());
-    let response = press(ui, id("tip"), area, &format!("Tip Mr. Walrus {amount}"), true);
+    let covered = crate::shell::playtest::covered(ui.ctx());
+    let response = press(ui, id("tip"), area, &format!("Tip Mr. Walrus {amount}"), !covered);
+    if covered {
+        return response;
+    }
     let painter = ui.painter();
     let edge = if response.hovered() { ink::AMBER } else { ink::LINE };
     painter.rect(area, places.len(places.pick(11.0, 9.0)), rgba(0x070b_1fe6), Stroke::new(places.len(1.0).max(1.0), edge), StrokeKind::Inside);

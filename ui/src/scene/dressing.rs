@@ -167,10 +167,10 @@ impl<'a> Stage<'a> {
         self.glow(at.moved(-width * 0.23, 4.0), width * 0.6, ink::WARM, 0.7, FLAT);
         if let Some((coat, lit)) = bought.window {
             let pane = if lit { Sticker::IceWindow } else { Sticker::IceWindowDark };
-            self.hung(pane, Place::new(at.group, at.x - width * 0.27, at.y - high * 0.5, width * 0.2), 0.0, at.y + 1.0, coat);
+            self.hung(pane, Place::new(at.group, at.x - width * 0.2, at.y - high * 0.64, width * 0.14), 0.0, at.y + 1.0, coat);
         }
         if let Some(coat) = bought.chimney {
-            let pipe = Place::new(at.group, 262.0, at.y - high * 1.24, width * 0.2);
+            let pipe = Place::new(at.group, 270.0, at.y - high * 1.1, width * 0.2);
             self.hung(Sticker::Stovepipe, pipe, 0.0, at.y, coat);
             self.smoke(pipe, 0.7);
         }

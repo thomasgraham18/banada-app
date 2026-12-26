@@ -11,6 +11,7 @@ mod bets;
 mod book;
 pub(super) mod practice;
 pub(in crate::shell::games) mod rare;
+pub(in crate::shell::games) mod review;
 pub(super) mod solo;
 pub(super) mod tonight;
 
@@ -555,9 +556,14 @@ impl Cards {
         if self.rules && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.rules = false;
         }
+        if (self.solo.review.is_open() || self.table.review.is_open()) && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.solo.review.close();
+            self.table.review.close();
+        }
         self.book_keys(ui);
         // While the rules, the book or the emote wheel is open, keys play nothing.
-        crate::shell::games::full_table::rack::keys_off(ui.ctx(), self.rules || self.book || self.solo.emotes.is_open());
+        let reviewing = self.solo.review.is_open() || self.table.review.is_open();
+        crate::shell::games::full_table::rack::keys_off(ui.ctx(), self.rules || reviewing || self.book || self.solo.emotes.is_open());
         let mut nav = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             let page = ui.max_rect();
@@ -586,6 +592,11 @@ impl Cards {
                         }
                     }
                 }
+            }
+            match mode {
+                Mode::Solo => self.solo.review.sheet(ui, page),
+                Mode::Friends => self.table.review.sheet(ui, page),
+                Mode::Today => {}
             }
             if self.rules && self.rules_panel(ui, page, mode, desk) {
                 nav = Some(Nav::Go(Page::Fair));
@@ -678,7 +689,8 @@ impl Cards {
     /// Solo's line of the story: a hint instead of the greeting until the
     /// first move, or his name, three lines one after another.
     fn aside(&mut self, ui: &egui::Ui, desk: &mut Desk, busy: bool, time: f64) -> Option<String> {
-        if !buddy::has_buddy(desk.settings.get()) {
+        // A playtest's guest is told no story: it hints at what they can't see.
+        if !buddy::has_buddy(desk.settings.get()) || crate::shell::playtest::guest(ui.ctx()) {
             return None;
         }
         let story = self.story.get_or_insert_with(|| {
@@ -739,9 +751,17 @@ impl Cards {
         if mode != Mode::Today {
             lines.extend(key_lines(mode, third_now().name()));
         }
+        // (A playtest's guest has no Brick by Brick to be sent to.)
+        if crate::shell::playtest::guest(ui.ctx()) {
+            for line in &mut lines {
+                line.1 = line.1.replace(TO_BRICKS, "");
+            }
+        }
         super::rules_sheet::show(ui, page, "Igloo 21", &lines, desk.settings.get(), &mut self.rules)
     }
 }
+
+const TO_BRICKS: &str = " B goes to Brick by Brick when you are out of shells.";
 
 /// The Rules panel's list of the keys at the solo and friends' tables.
 /// `third`: the week's third side bet.
@@ -749,7 +769,7 @@ fn key_lines(mode: Mode, third: &str) -> [(String, String); 3] {
     let hands = if mode == Mode::Solo { " Left and right arrows move between your hands." } else { "" };
     [
         ("Keys".into(), format!("1 to 5 pick up a chip, and the same number again bets it. With Shift, Ctrl or Alt it goes on Pairs, 21+3 or {third}.{hands}")),
-        (String::new(), "Betting: Z undo, C clear, X ×2, F max, R repeat, Space or Enter to go. B goes to Brick by Brick when you are out of shells.".into()),
+        (String::new(), format!("Betting: Z undo, C clear, X ×2, F max, R repeat, Space or Enter to go.{TO_BRICKS}")),
         (String::new(), "Playing: W hit, S or Space stand, D double, A split, X surrender, E insurance or Ask Mr. Walrus, S no thanks.".into()),
     ]
 }

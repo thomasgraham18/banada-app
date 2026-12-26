@@ -20,7 +20,8 @@ This skill is the record of what Thomas decided about it. When they decide somet
 | Icons: places, games, apps, trophies, treats | Buddies, Mr. Walrus, the cats |
 | Igloos, trees, fire, lamps, everything in the village | What a buddy wears |
 | What the Snow Market sells for the village | The shell. Thomas wants it round, among square treats |
-| The block world on the first start screen | Home's floor, snow, sky and background |
+| The block world on the first start screen | The little snow drift at a thing's foot, falling snow |
+| Home's land, sea, mountains, sky and sun, in three sceneries (Thomas, Dec 26: "I actually love them all") | |
 
 Hats, glasses and scarves follow the buddy, not the blocks.
 

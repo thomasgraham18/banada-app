@@ -11,6 +11,7 @@ mod check_page;
 mod credits;
 mod home;
 mod optins_page;
+pub(crate) mod playtest;
 pub(crate) mod presence;
 pub(crate) mod pc_tools;
 mod player;
@@ -775,6 +776,7 @@ impl App {
                 // For the friends' board on Polar Pulse's page.
                 card.pulse = self.games.igloo.update(|i| i.claim_rides(&settings.buddy_of));
                 card.deck = self.games.igloo.get().deck.map(|d| d.word().to_owned());
+                card.camo = crate::games::camos::cards(self.games.igloo.get()).map(|c| c.word().to_owned());
                 // For the owner's Buddies page only (`games::gift`).
                 post.purse = Some(gift::purse(self.games.igloo.get()));
                 post.standing = Some(crate::games::levels::standing(self.games.igloo.get()));
@@ -916,7 +918,7 @@ impl App {
         // While sharing a Jam, also to see when the music has stopped.
         let hosting = self.jam.link().is_some();
         // Also for the music on Banada's pages, which steps aside for anything.
-        let listens = !crate::services::pretend::on() && (shares || hosting || (!self.hidden && (dances || settings.show_player || playing_cards || table_music::HAVE)));
+        let listens = !crate::services::pretend::on() && (shares || hosting || (!self.hidden && (dances || settings.show_player || playing_cards || table_music::HAVE || self.page == Page::Bricks)));
         self.media.listen(listens, self.hidden, || {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())
@@ -1290,6 +1292,8 @@ enum Music {
     Table,
     /// The page has its own (Igloo 21's song, Polar Pulse): the tracks go.
     Own,
+    /// Brick by Brick's own songs, with the pause key.
+    Bricks,
 }
 
 fn music_here(page: Page, igloo_has_song: bool) -> Music {
@@ -1297,6 +1301,7 @@ fn music_here(page: Page, igloo_has_song: bool) -> Music {
         Page::Igloo21 if igloo_has_song => Music::Own,
         Page::Igloo21 | Page::Holdem | Page::Plinko => Music::Table,
         Page::PolarPulse => Music::Own,
+        Page::Bricks => Music::Bricks,
         _ => Music::Around,
     }
 }
@@ -1396,7 +1401,8 @@ impl eframe::App for App {
         island_sounds::tick(ctx, games);
         let looking = ctx.input(|i| i.focused && i.viewport().minimized != Some(true));
         let fire = s.heard(Kind::Fire).filter(|_| looking);
-        place_sounds::tick(ctx, fire.filter(|_| !s.skip_place_sounds));
+        let talking = voices::talking(ctx.input(|i| i.time));
+        place_sounds::tick(ctx, fire.filter(|_| !s.skip_place_sounds), talking);
         // What Settings plays for a moment, to hear a slider that was moved.
         let trying = settings::trying(ctx);
         // The music steps back for whatever else plays on this PC. Igloo 21
@@ -1408,11 +1414,12 @@ impl eframe::App for App {
         let (notch, paused) = match here {
             Music::Around => (volume.filter(|_| !self.hidden), s.pause_music && trying != Some(Kind::Music)),
             Music::Table => (music.filter(|_| !self.hidden), false),
-            Music::Own => (None, false),
+            Music::Own | Music::Bricks => (None, false),
         };
-        let talking = voices::talking(ctx.input(|i| i.time));
         let lift = if self.page == Page::Plinko { table_music::AT_PLINKO } else { 1.0 };
         table_music::tick(ctx, notch, lift, paused, talking);
+        let bricks = volume.filter(|_| !self.hidden && here == Music::Bricks);
+        table_music::tick_bricks(ctx, bricks, s.pause_music && trying != Some(Kind::Music), talking);
         igloo_sound::talk(talking);
         let trying = trying == Some(Kind::Fire);
         let room = fire.filter(|_| trying || !s.skip_room_sound);
@@ -1457,6 +1464,9 @@ impl eframe::App for App {
         self.settings.flush();
         self.games.igloo.quit();
         self.year.flush();
+        for feature in &mut self.features {
+            feature.flush();
+        }
         crate::services::quit::saved();
     }
 
@@ -1542,7 +1552,11 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(kit::look().ground))
             .show(ui, |ui| {
                 // The music's pause key, where the background music is what plays.
-                let around = table_music::HAVE && music_here(self.page, igloo_sound::has_song()) == Music::Around;
+                let around = match music_here(self.page, igloo_sound::has_song()) {
+                    Music::Around => table_music::HAVE,
+                    Music::Bricks => true,
+                    Music::Table | Music::Own => false,
+                };
                 let s = self.settings.get();
                 let paused = s.pause_music || s.muted(Kind::Music);
                 let mut pressed = false;
@@ -2371,7 +2385,7 @@ mod tests {
     #[test]
     fn a_page_never_has_two_musics() {
         assert_eq!(music_here(Page::Home, true), Music::Around);
-        assert_eq!(music_here(Page::Bricks, true), Music::Around);
+        assert_eq!(music_here(Page::Bricks, true), Music::Bricks);
         assert_eq!(music_here(Page::Igloo21, true), Music::Own);
         assert_eq!(music_here(Page::Igloo21, false), Music::Table);
         assert_eq!(music_here(Page::Holdem, true), Music::Table);

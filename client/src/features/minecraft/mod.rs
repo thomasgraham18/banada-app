@@ -21,6 +21,7 @@
 //! is still missing (Prism, the pack, the update) and starts the game, with
 //! the page's own functions. What it decides and says is in `sign`.
 
+mod house;
 #[cfg(any(test, feature = "ui-testing"))]
 mod made_up;
 mod page;
@@ -244,6 +245,9 @@ pub struct Minecraft {
 impl Minecraft {
     pub fn new(cx: &mut Cx) -> Self {
         let mut me = Minecraft::unread();
+        if let Ok(dir) = crate::services::dirs::data_dir() {
+            me.show.open(dir.join(house::FILE));
+        }
         me.load(cx, false);
         me
     }
@@ -1593,6 +1597,9 @@ impl Feature for Minecraft {
     }
 
     fn poll(&mut self, cx: &mut Cx) {
+        if let Some(wait) = self.show.save_due() {
+            cx.egui.request_repaint_after(wait);
+        }
         // A pretend friend asks no real Minecraft server how it is, and
         // doesn't look at what is being played on this PC.
         if !crate::services::pretend::on() && !self.pretending {
@@ -1731,6 +1738,10 @@ impl Feature for Minecraft {
             cx.egui.request_repaint_after(ASK_AGAIN);
         }
         self.advance(cx);
+    }
+
+    fn flush(&mut self) {
+        self.show.flush();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {

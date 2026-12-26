@@ -180,7 +180,8 @@ impl Places {
             side: [q(568.0, 372.0, 392.0) + row(0.3, 0.3, 0.2), 535.0 + row(0.0, 0.0, 0.32)],
             // Clear of the top row, which is a big one in all but the smallest
             // windows.
-            line: p(84.0, if s > 1.1 && !tall { 55.0 } else { 48.0 }) + e,
+            // In a tall window your chips stand over them, under the purse.
+            line: q(84.0, if s > 1.1 { 55.0 } else { 48.0 }, 56.0) + e,
             felt,
             felt_d,
         };
@@ -684,7 +685,7 @@ impl Scene {
         let rect = places.area(from);
         let shift = (to - from.center()) * (t * t) * places.s;
         let xf = Xf { shift, angle: turn * t, scale: Vec2::splat(1.0 - 0.3 * t), alpha: (2.5 * (1.0 - t)).min(1.0), ..Xf::about(rect.center()) };
-        draw::paint(painter, cards::shapes(painter, rect, places.s, None, Cover::No), xf);
+        draw::paint(painter, cards::shapes(painter, rect, places.s, None, Cover::No, self.look.camo), xf);
     }
 }
 
@@ -696,7 +697,7 @@ pub(in crate::shell::games) fn small_card(painter: &Painter, places: &Places, re
         painter.multiply_opacity(0.34);
     }
     let s = rect.width() / 80.0;
-    draw::paint(&painter, cards::shapes(&painter, rect, s.max(places.s * 0.3), Some(card), Cover::No), Xf::about(rect.center()));
+    draw::paint(&painter, cards::shapes(&painter, rect, s.max(places.s * 0.3), Some(card), Cover::No, None), Xf::about(rect.center()));
 }
 
 /// The very chips that were put on a pile: more go on top, and what is taken
@@ -708,6 +709,17 @@ pub(super) struct Laid(HashMap<Pile, (u64, u64, Vec<usize>)>);
 impl Laid {
     pub fn forget(&mut self, pile: Pile) {
         self.0.remove(&pile);
+    }
+
+    /// The chips of one pile go on top of another.
+    pub fn join(&mut self, from: Pile, to: Pile) {
+        let Some((of, n, list)) = self.0.remove(&from) else { return };
+        let on = self.0.entry(to).or_default();
+        if on.0 != of {
+            *on = (of, 0, Vec::new());
+        }
+        on.1 += n;
+        on.2.extend(list);
     }
 
     /// The chips of `pile`, which holds `amount`, from the bottom up.

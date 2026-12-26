@@ -31,7 +31,7 @@ use banada_core::{
     shells::Shells,
 };
 use banada_ui::Item;
-use banada_ui::{chip_sets::ChipSet, decks::Deck};
+use banada_ui::{camos::Camo, chip_sets::ChipSet, decks::Deck};
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
 use super::{
@@ -235,6 +235,11 @@ pub struct IglooSave {
     pub chip_sets: Vec<ChipSet>,
     #[serde(with = "super::decks::set_word")]
     pub chip_set: Option<ChipSet>,
+    /// The prestige camos on the cards and on the chips (`games::camos`).
+    #[serde(with = "super::camos::word", skip_serializing_if = "Option::is_none")]
+    pub card_camo: Option<Camo>,
+    #[serde(with = "super::camos::word", skip_serializing_if = "Option::is_none")]
+    pub chip_camo: Option<Camo>,
     /// The floe's colour, once those are bought.
     #[serde(deserialize_with = "banada_core::buddy::or_default")]
     pub floe: Option<Glow>,

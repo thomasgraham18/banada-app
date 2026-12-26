@@ -281,6 +281,17 @@ fn say(answer: &mut Answer, ask: Ask, friends: &[String], my_key: &str) {
             let Some(i) = table.turn.filter(|&i| Some(i) == mine) else { return };
             table.seats[i].last = Some(play);
             table.seats[i].folded |= play == Move::Fold;
+            let to = match play {
+                Move::Call => table.bet,
+                Move::Raise { to } => to,
+                _ => table.seats[i].bet,
+            };
+            let more = to.saturating_sub(table.seats[i].bet).min(table.seats[i].stack);
+            (table.seats[i].bet, table.seats[i].stack) = (table.seats[i].bet + more, table.seats[i].stack - more);
+            table.bet = table.bet.max(table.seats[i].bet);
+            if let Some(pot) = table.pots.last_mut() {
+                *pot += more;
+            }
             table.step += 1;
             table.turn = Some((i + 1) % SEATS);
             if let Some(mine) = &mut answer.mine {

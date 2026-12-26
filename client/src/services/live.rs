@@ -45,6 +45,8 @@ const LATER: Duration = Duration::from_secs(2);
 const KEEP: Duration = Duration::from_secs(60);
 /// While nothing is held and only dues may still come.
 const SELDOM: Duration = Duration::from_secs(3600);
+/// Off screen but the window in front of you, ask every few seconds.
+const NEAR: Duration = Duration::from_secs(5);
 const BACK_OFF: [u64; 3] = [2, 5, 15];
 
 struct Out<A> {
@@ -71,6 +73,7 @@ pub struct Service<A: Table> {
     watching: bool,
     /// Off screen, ask hourly rather than by the minute.
     seldom: bool,
+    near: bool,
 }
 
 impl<A: Table> Default for Service<A> {
@@ -81,7 +84,7 @@ impl<A: Table> Default for Service<A> {
 
 impl<A: Table> Service<A> {
     pub(super) fn with(site: Site<A>) -> Self {
-        Service { site, getting: None, posting: None, queue: VecDeque::new(), answer: None, asked: 0, doubt: 0, fresh: None, problem: None, failures: 0, next: Instant::now(), watching: false, seldom: false }
+        Service { site, getting: None, posting: None, queue: VecDeque::new(), answer: None, asked: 0, doubt: 0, fresh: None, problem: None, failures: 0, next: Instant::now(), watching: false, seldom: false, near: false }
     }
 
     /// Asking a made-up site instead.
@@ -130,6 +133,12 @@ impl<A: Table> Service<A> {
     /// the minute.
     pub fn seldom(&mut self, yes: bool) {
         self.seldom = yes;
+    }
+
+    /// Off screen, still ask every few seconds: what is opened and closed
+    /// shows at once.
+    pub fn near(&mut self, yes: bool) {
+        self.near = yes;
     }
 
     /// The answer just heard, once: `true` if a bet it doesn't show is surely
@@ -237,6 +246,7 @@ impl<A: Table> Service<A> {
             self.next = now + match () {
                 _ if watch => PACE,
                 _ if self.seldom => SELDOM,
+                _ if self.near => NEAR,
                 _ => KEEP,
             };
             let out = self.ask(Ok(had), &repaint);

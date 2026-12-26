@@ -17,7 +17,7 @@ fn loudest(pcm: &[i16]) -> u16 {
 #[test]
 fn every_sound_is_short_heard_and_ends_quietly() {
     for cue in ALL {
-        let pcm = heard(cue, Way { quick: false, sings: true });
+        let pcm = heard(cue, Way { quick: false, sings: true, chord: 0 });
         let seconds = pcm.len() as f32 / RATE as f32;
         assert!(seconds > 0.02 && seconds < 2.6, "{cue:?}: {seconds}");
         let top = loudest(&pcm);
@@ -32,8 +32,8 @@ fn a_tap_climbs_stays_low_and_is_softer_when_fast() {
     assert!((0..24).all(|n| synth::pitch(n - 7) < synth::pitch(n - 6)));
     // Thomas finds notes above about 1.8 kHz harsh.
     assert!(synth::pitch(19 - 7) < 1_800.0);
-    let slow = heard(Cue::Tap(5), Way { quick: false, sings: true });
-    let fast = heard(Cue::Tap(5), Way { quick: true, sings: true });
+    let slow = heard(Cue::Tap(5), Way { quick: false, sings: true, chord: 0 });
+    let fast = heard(Cue::Tap(5), Way { quick: true, sings: true, chord: 0 });
     assert!(loudest(&fast) < loudest(&slow));
 }
 
@@ -56,7 +56,7 @@ fn takes_differ_and_fast_taps_are_told_apart() {
 fn write_them_down() {
     let folder = std::path::PathBuf::from(std::env::var("BANADA_BRICK_SOUNDS").unwrap());
     for (i, cue) in ALL.into_iter().enumerate() {
-        let pcm = heard(cue, Way { quick: false, sings: true });
+        let pcm = heard(cue, Way { quick: false, sings: true, chord: 0 });
         std::fs::write(folder.join(format!("{i:02}.wav")), crate::services::sound::wav(&pcm)).unwrap();
     }
     let mut plan: Vec<(f64, Cue)> = Vec::new();

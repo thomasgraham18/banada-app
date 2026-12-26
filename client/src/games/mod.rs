@@ -11,6 +11,7 @@
 pub mod blackjack;
 pub mod bricks;
 pub mod by_book;
+pub mod camos;
 pub mod decks;
 pub mod economy;
 pub mod finishes;

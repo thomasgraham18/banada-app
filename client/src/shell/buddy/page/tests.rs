@@ -86,7 +86,7 @@ fn no_age_is_named_before_it_comes() {
             let (days, points) = (stage.from_day().max(stage.least_days()).max(1), stage.from_points());
             let mut said = vec![walk::walk_words(stage).to_owned(), walk::way(stage, "Biscuit", points)];
             said.extend(d.stage.next().into_iter().flat_map(|next| walk::to_come(next, days, points)));
-            let card = banada_core::buddy::Card { name: "Biscuit".into(), buddy: d.buddy, days, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
+            let card = banada_core::buddy::Card { name: "Biscuit".into(), buddy: d.buddy, days, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
             said.extend(lineup::facts(&card, &d));
             for later in Stage::ALL.into_iter().filter(|s| *s > stage) {
                 for secret in [d.stage_name(later), later.label(), later.brings()] {

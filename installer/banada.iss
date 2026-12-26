@@ -58,7 +58,11 @@ UninstallDisplayName=Banada
 SetupLogging=yes
 
 [Files]
-Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "banada.exe"; Flags: ignoreversion
+; The playtest code is written before [Run] starts Banada.
+Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "banada.exe"; Flags: ignoreversion; AfterInstall: KeepPlaytestCode
+
+[UninstallDelete]
+Type: files; Name: "{app}\playtest-code.txt"
 
 [Icons]
 ; The AppUserModelID lets Banada's Windows pop-ups show under its own name
@@ -78,6 +82,54 @@ Filename: "{app}\banada.exe"; Flags: nowait
 ; An update ends a leftover banada.exe that never exited (shortcuts.iss).
 #define AppExe "banada.exe"
 #include "shortcuts.iss"
+
+// The playtest link's code in the installer's own name,
+// "Banada-setup-<ten of the alphabet>.exe", also with " (1)" or the like before
+// ".exe", in any case. Any other name: ''. The result is only ever ten
+// characters of the alphabet (core/src/playtest.rs), so nothing else can get
+// into the file. client/src/services/playtest/tests.rs has a copy of this rule
+// and its cases: change both.
+function PlaytestCode(Name: String): String;
+var
+  Code, More: String;
+  I: Integer;
+begin
+  Result := '';
+  Name := Uppercase(Name);
+  if (Copy(Name, 1, 13) <> 'BANADA-SETUP-') or (Copy(Name, Length(Name) - 3, 4) <> '.EXE') then
+    exit;
+  Name := Copy(Name, 14, Length(Name) - 17);
+  Code := Copy(Name, 1, 10);
+  More := Copy(Name, 11, Length(Name));
+  if Length(Code) <> 10 then
+    exit;
+  for I := 1 to 10 do
+    if Pos(Copy(Code, I, 1), '23456789ABCDEFGHJKLMNPQRSTUVWXYZ') = 0 then
+      exit;
+  // What a browser adds to a second download: " (1)".
+  if More <> '' then
+  begin
+    if Copy(More, 1, 1) = ' ' then
+      More := Copy(More, 2, Length(More));
+    if (Length(More) < 3) or (Copy(More, 1, 1) <> '(') or (Copy(More, Length(More), 1) <> ')') then
+      exit;
+    for I := 2 to Length(More) - 1 do
+      if Pos(Copy(More, I, 1), '0123456789') = 0 then
+        exit;
+  end;
+  Result := Code;
+end;
+
+// Under any other name nothing is written, and a file from before is left
+// alone: updates from inside Banada change nothing.
+procedure KeepPlaytestCode;
+var
+  Code: String;
+begin
+  Code := PlaytestCode(ExtractFileName(ExpandConstant('{srcexe}')));
+  if (Code <> '') and not SaveStringToFile(ExpandConstant('{app}\playtest-code.txt'), Code + #13#10, False) then
+    Log('The playtest code could not be written.');
+end;
 
 var
   Pressed: Integer; // the last page pressed past, so none is pressed twice

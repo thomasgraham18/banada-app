@@ -164,6 +164,7 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
         time,
         moves,
     };
+    scene::set_scenery(village.scenery);
     let built = Built {
         growth: match village.built.len() {
             0 => Growth::Start,
@@ -185,13 +186,16 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     };
     let shift = |at: egui::Pos2| at + frame.depth.at(at.y);
     view.backdrop.paint_alive(ui.painter(), layout, built, if awake { 1.0 } else { 0.35 }, &frame);
-    moon(ui, layout, igloo, frame.depth.at(layout.scene.top()), time);
+    // By day the sky is the sun's.
+    if frame.air.day != scene::Daytime::Day {
+        moon(ui, layout, igloo, frame.depth.at(layout.scene.top()), time);
+    }
 
     let (swing, swinging) = sites::bell(seen.friends.came_at());
     let painter = ui.painter().clone();
     let mut stage = Stage::new(layout);
     stage.time = time;
-    stage.alive = frame;
+    stage.live(frame);
     stage.clear = picture.map_or_else(Vec::new, <[Rect]>::to_vec);
     let raising = sites::add(&mut stage, village, seen.friends.site(), swing, goal);
     let mut in_village = Vec::new();
@@ -208,16 +212,12 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
         Some((_, plot)) => stage.lantern(plot.buddy, (plot.buddy.x - plot.igloo.x).signum()),
         None => stage.lantern(scene::LANTERN, 1.0),
     };
-    let back = holder.filter(|&i| {
-        let kept = settings.get().village_plots.iter().find(|p| p.key == others[i].key);
-        kept.is_some_and(|p| p.back == today)
-    });
     for &(plot, friend) in &plots.drawn {
         let Some(plot) = layout.plots.get(plot).copied() else { continue };
         let kept = settings.get().village_plots.iter().find(|p| p.key == others[friend].key);
         let away = order::away_words(kept.map_or("", |p| &p.here), &today);
         let who = first + friend;
-        in_village.push(friends::add(ui, &mut stage, &painter, who, &places[who], plot, &away, back == Some(friend), moves));
+        in_village.push(friends::add(ui, &mut stage, &painter, who, &places[who], plot, &away, holder == Some(friend), moves));
         igloos.push(layout.rect(plot.igloo, vec2(84.0, 44.0)));
     }
     let rest: Vec<usize> = plots.rest.iter().map(|f| first + f).collect();
@@ -351,7 +351,7 @@ fn moon(ui: &egui::Ui, layout: &Layout, igloo: &IglooSave, by: egui::Vec2, time:
     if !igloo.village.uses(Decor::Moon) {
         return;
     }
-    let middle = layout.scene.min + by + scene::MOON.to_vec2() * layout.scale;
+    let middle = layout.scene.min + by + scene::moon(layout).to_vec2() * layout.scale;
     let coat = crate::games::finishes::shown(&igloo.finishes, crate::games::finishes::Thing::Decor(Decor::Moon));
     kit::finish::paint(ui.painter(), coat, time, |painter| wares::paint_around(painter, Sticker::Moon, middle, 104.0 * layout.scale, 1.0));
 }

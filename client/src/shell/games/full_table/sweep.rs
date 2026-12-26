@@ -62,6 +62,11 @@ impl Sweep {
         self.flying(now) > 0
     }
 
+    /// It is `by` seconds further on.
+    pub fn hasten(&mut self, by: f64) {
+        self.start -= by;
+    }
+
     /// What is left of it takes `within` seconds at most, from where it is.
     pub fn compress(&mut self, now: f64, within: f64) {
         if self.long > 0.0 && self.start + self.long > now + within {
@@ -107,7 +112,7 @@ impl Sweep {
             let xf = Xf { shift: (at - home) * places.s, angle, scale: vec2(size * narrow, size), ..Xf::about(rect.center()) };
             let cover = if t < TURNED { card.cover } else { Cover::No };
             if !cards::themed(painter, rect, xf, look, face, cover) {
-                draw::paint(painter, cards::shapes(painter, rect, places.s, face, cover), xf);
+                draw::paint(painter, cards::shapes(painter, rect, places.s, face, cover, look.camo), xf);
             }
         }
     }
@@ -139,7 +144,7 @@ pub(super) fn pile(painter: &Painter, places: &Places, look: &Look, count: usize
         let lean = (((i * 37) % 7) as f32 - 3.0).to_radians() * 0.9;
         let xf = Xf { angle: lean, ..Xf::about(Pos2::new(rect.center().x, rect.center().y)) };
         if !cards::themed(painter, rect, xf, look, None, Cover::No) {
-            draw::paint(painter, cards::shapes(painter, rect, places.s, None, Cover::No), xf);
+            draw::paint(painter, cards::shapes(painter, rect, places.s, None, Cover::No, look.camo), xf);
         }
     }
 }

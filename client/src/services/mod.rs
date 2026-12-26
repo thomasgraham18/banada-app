@@ -35,6 +35,7 @@ pub mod optins;
 pub mod processes;
 pub mod pc;
 pub mod pc_watch;
+pub mod playtest;
 pub mod playtime;
 pub mod quit;
 pub mod pretend;

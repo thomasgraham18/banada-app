@@ -213,21 +213,29 @@ impl Window {
             now = self.frame(Vec::new(), page);
         }
         let middle = pos2((self.sidebar + self.size.x) / 2.0, self.size.y / 2.0);
+        // A page may keep the wheel for something in its middle (the island's
+        // row of blocks), so its edge is tried too.
+        let edge = pos2(self.size.x - 4.0, self.size.y / 2.0);
         for _ in 0..30 {
             self.look(&now, &mut wrong);
             let before = places(&now);
-            let wheel = Event::MouseWheel {
-                unit: MouseWheelUnit::Point,
-                delta: vec2(0.0, -self.size.y * 0.75),
-                phase: TouchPhase::Move,
-                source: MouseWheelSource::Unknown,
-                modifiers: Default::default(),
-            };
-            self.frame(vec![Event::PointerMoved(middle), wheel], page);
-            for _ in 0..3 {
-                self.frame(Vec::new(), page);
+            for at in [middle, edge] {
+                let wheel = Event::MouseWheel {
+                    unit: MouseWheelUnit::Point,
+                    delta: vec2(0.0, -self.size.y * 0.75),
+                    phase: TouchPhase::Move,
+                    source: MouseWheelSource::Unknown,
+                    modifiers: Default::default(),
+                };
+                self.frame(vec![Event::PointerMoved(at), wheel], page);
+                for _ in 0..3 {
+                    self.frame(Vec::new(), page);
+                }
+                now = self.frame(vec![Event::PointerGone], page);
+                if places(&now) != before {
+                    break;
+                }
             }
-            now = self.frame(vec![Event::PointerGone], page);
             if places(&now) == before {
                 break;
             }

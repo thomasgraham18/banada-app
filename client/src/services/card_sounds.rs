@@ -216,6 +216,12 @@ pub fn play(cue: Cue, at: f64) {
     QUEUE.with_borrow_mut(|q| q.add(cue, at));
 }
 
+/// What waits to be heard comes `by` seconds sooner, with the table it
+/// belongs to.
+pub fn hasten(by: f64) {
+    QUEUE.with_borrow_mut(|q| q.due.iter_mut().for_each(|(at, _)| *at -= by));
+}
+
 /// Every frame: play what is due, the cards at the notch `cards` and the chips
 /// at `chips` (`None`: muted), `igloo` saying that Igloo 21 is on screen.
 pub fn tick(ctx: &egui::Context, cards: Option<u8>, chips: Option<u8>, igloo: bool) {

@@ -537,7 +537,7 @@ fn words(ui: &mut egui::Ui, settings: &SettingsStore, dressed: Dressed, friends:
             } else {
                 (
                     "Later",
-                    "Snow Run goes on until you hit something, and friends' best slides are on the board. Polar Pulse, with levels set to music, thaws in a few days.",
+                    "Snow Run goes on until you hit something, and friends' best slides are on the board. Polar Pulse, with levels set to music, thaws tomorrow.",
                 )
             },
         ]) {

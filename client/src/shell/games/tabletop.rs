@@ -568,6 +568,7 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
     let title_end = at.x + galley.size().x;
     kit::paint::glow_galley(&painter, at, &galley, kit::pal::coral_glow());
     named(ui, Rect::from_min_size(at, galley.size()), row.title);
+    crate::shell::playtest::titled(ui.ctx(), Rect::from_min_size(at, galley.size()));
     painter.galley(at, galley, kit::pal::warm_white());
 
     // The purse as it would be written with all the room there is.
@@ -710,6 +711,9 @@ pub(in crate::shell) fn card(painter: &Painter, rect: Rect, face: Option<(&str, 
         clipped.multiply_opacity(0.4);
     }
     igloo_art::paint_suit(&clipped, large, suit);
+    if let Some(camo) = look.camo {
+        banada_ui::camos::paint_band(painter, rect, camo, pose);
+    }
 }
 
 /// A card's back as thin as its front: it doesn't glow.

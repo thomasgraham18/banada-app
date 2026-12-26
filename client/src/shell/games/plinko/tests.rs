@@ -81,7 +81,7 @@ fn the_chips_at_the_side_hop_and_never_shake() {
             table(&mut save, &mut board, &mut run, Shells::ZERO, |t| t.tick(DT));
             board.advance(&lay, DT, true, &mut Vec::new());
             let hot = board.keys.iter().map(|k| k.heat).sum();
-            let room = Room { pouring: board.raining(), banner: false, full: (board.fill / rules::FULL as f32).min(1.0), hot };
+            let room = Room { pouring: board.raining(), banner: false, full: (board.fill / rules::FULL as f32).min(1.0), hot, teasing: board.teasing().is_some() };
             lights.step(&lay, room, board.time, DT, true);
             // One chip that can only just be paid comes and goes.
             let off = [false, false, false, false, !rich && frame / 20 % 2 == 0];
@@ -679,7 +679,7 @@ fn how_long_420_chips_take() {
 fn how_long_the_chip_pictures_take() {
     for side in [48, 72, 144] {
         let start = Instant::now();
-        let picture = atlas::picture(None, side);
+        let picture = atlas::picture(None, None, side);
         println!("{:?} in {:.0} ms", picture.size, start.elapsed().as_secs_f64() * 1000.0);
     }
 }
@@ -755,4 +755,78 @@ fn the_pour_is_told_right() {
 fn the_auto_key_says_stop_while_it_runs() {
     let said = [(false, false, false), (false, true, false), (false, true, true), (true, false, false)].map(|(line, auto, resting)| super::auto_words(line, auto, resting));
     assert_eq!(said, ["Auto", "Stop", "Waiting", "Stop"]);
+}
+
+/// Typing a number and going straight to the Drop key drops that many, not
+/// the number that was there before.
+#[test]
+fn a_typed_number_counts_for_the_click_that_leaves_the_field() {
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let (mut igloo, mut settings, mut notes) = (Igloo::open(None, "test"), settings(), Notifications::default());
+    igloo.update(|s| *s = purse(2_000_000));
+    let mut page = Plinko::default();
+    let mut time = 0.0;
+    let mut frame = |page: &mut Plinko, igloo: &mut Igloo, events: Vec<egui::Event>| {
+        time += 1.0 / 60.0;
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 810.0))), time: Some(time), focused: true, events, ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            let mut desk = Desk { igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut Default::default() };
+            page.show(ui, &mut desk);
+        });
+        out.textures_delta.clear();
+    };
+    for _ in 0..3 {
+        frame(&mut page, &mut igloo, Vec::new());
+    }
+    let lay = page.lay.expect("drawn");
+    let keys = lay.keys(124.0);
+    let click = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    let (field, line) = (lay.rect(keys.many.value).center(), lay.rect(keys.line).center());
+    for events in [
+        vec![egui::Event::PointerMoved(field), click(field, true)],
+        vec![click(field, false)],
+        Vec::new(),
+        vec![egui::Event::Text("37".into())],
+        vec![egui::Event::PointerMoved(line), click(line, true)],
+        vec![click(line, false)],
+    ] {
+        frame(&mut page, &mut igloo, events);
+    }
+    for _ in 0..600 {
+        frame(&mut page, &mut igloo, Vec::new());
+    }
+    assert_eq!((igloo.get().plinko.many, igloo.get().plinko.dropped), (37, 37));
+}
+
+/// With three rows to go a chip that can still reach a 100x has the lamps
+/// wait there; they let go when it peels away. Not for a free chip, nor in a
+/// long run.
+#[test]
+fn the_lamps_wait_only_while_a_hundred_times_is_possible() {
+    let lay = lay();
+    let run = |path: u16, rain: bool, others: usize| {
+        let mut board = Board::default();
+        let chip = |path: u16| crate::games::plinko::Fall { path, chip: Shells::from(5u64), wins: Shells::ZERO };
+        for _ in 0..others {
+            board.release(&lay, chip(0b0101_0101_0101), 0, false);
+        }
+        board.release(&lay, chip(path), 0, rain);
+        let (mut events, mut seen) = (Vec::new(), Vec::new());
+        while board.air() > 0 {
+            board.advance(&lay, 1.0 / 60.0, true, &mut events);
+            if seen.last() != Some(&board.teasing()) {
+                seen.push(board.teasing());
+            }
+        }
+        assert_eq!(board.teasing(), None);
+        seen
+    };
+    assert_eq!(run(0, false, 0), [None, Some(0), None]);
+    assert_eq!(run(0x0fff, false, 0), [None, Some(rules::ROWS), None]);
+    // Out on the right in the last two rows.
+    assert_eq!(run(0b1100_0000_0000, false, 0), [None, Some(0), None]);
+    assert_eq!(run(0b0000_0001_0000, false, 0), [None], "it left the edge before");
+    assert_eq!(run(0, true, 0), [None], "a free chip");
+    assert_eq!(run(0, false, 30), [None], "a long run");
 }

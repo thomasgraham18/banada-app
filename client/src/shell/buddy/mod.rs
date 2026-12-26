@@ -333,6 +333,27 @@ pub fn needs_aura(settings: &Settings) -> bool {
     has_buddy(settings) && of(settings).buddy.aura.is_none()
 }
 
+/// A playtest's guest is given a buddy: one of the first twelve, at random,
+/// grown enough to sit at a table. One they have already stays.
+pub(in crate::shell) fn give_guest(settings: &mut SettingsStore) {
+    if !settings.get().buddy.name.is_empty() {
+        return;
+    }
+    let id = settings.get().install_id.clone();
+    let mut pick = [0; 8];
+    let _ = getrandom::fill(&mut pick);
+    let species = Species::BASIC[(u64::from_le_bytes(pick) % Species::BASIC.len() as u64) as usize];
+    let buddy = Buddy { species, aura: Some(Aura::of(&id)), ..of(settings.get()).buddy };
+    let edit = banada_core::buddy::Edit { name: Some("Biscuit".to_owned()), buddy: Some(buddy), set_stage: true, stage: Some(Stage::Grown), hats: None, wearing: None, purse: None, night: None, worn: None };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    settings.update(|s| {
+        s.buddy.edit(&edit, now);
+        s.buddy.met.get_or_insert_with(|| met(&id, quiz::Done::Skipped, true, &[]));
+        // Everything at the tables is open to them.
+        s.buddy.gradual = Some(false);
+    });
+}
+
 /// The questions are done, for good. `hatched`: they came after the buddy,
 /// which stays who it is and only gets its aura.
 /// `taken`: the animals other friends hold (one per person); a buddy that
@@ -404,6 +425,7 @@ pub fn card(settings: &Settings) -> Option<Card> {
         pulse: Vec::new(),
         // The deck too.
         deck: None,
+        camo: None,
     })
 }
 

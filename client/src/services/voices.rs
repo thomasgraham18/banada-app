@@ -17,7 +17,7 @@ use eframe::egui;
 
 use super::{
     card_sounds::{decode, level},
-    said,
+    mixer, said,
     sound::{Player, Song},
 };
 
@@ -164,6 +164,8 @@ pub enum Line {
     /// Levels are bought.
     LevelUp,
     Lore,
+    /// Somebody won't stop knocking on his table: one of three.
+    Knocked(u8),
     /// Mr. Walrus's noises over a round of Igloo 21: a laugh after three
     /// losses, at a bad one, a hum at a risky card, at a bust, while the player
     /// thinks, at a blackjack, and a grumble at a big win.
@@ -233,6 +235,9 @@ impl Line {
             Line::NewBuddy => &["20"],
             Line::LevelUp => &["19"],
             Line::Lore => &["1-walrus", "3-walrus"],
+            Line::Knocked(0) => &["25"],
+            Line::Knocked(1) => &["26"],
+            Line::Knocked(_) => &["27"],
             Line::Chuckle => &["react-chuckle"],
             Line::Laugh => &["react-laugh"],
             Line::Hmm => &["react-hmm"],
@@ -271,6 +276,20 @@ const PATIENCE: f64 = 20.0;
 /// How long he waits for a tip once he has asked, in seconds, drawn anew each
 /// time between these.
 const TIP_WAIT: (f64, f64) = (5.0, 10.0);
+/// Knocks closer together than this, in seconds, are one run of knocking. Only
+/// past `KNOCKS_BORNE` of them may he speak, one knock in `REMARKS_ONE_IN` by
+/// chance, so it is never the same count; then not again for a time drawn
+/// between these.
+const KNOCK_RUN: f64 = 3.0;
+const KNOCKS_BORNE: u32 = 6;
+const REMARKS_ONE_IN: u64 = 5;
+const KNOCK_REST: (f64, f64) = (240.0, 600.0);
+/// What he says, as it is recorded and as it is lettered.
+const KNOCK_WORDS: [&str; 3] = [
+    "Knock all you like. I\u{2019}m a walrus, not a door.",
+    "Somebody at the door? Oh. It\u{2019}s only you.",
+    "Wake the penguins and you\u{2019}re explaining it.",
+];
 /// His thanks are "thank you kindly" one time in this many, by chance.
 const KINDLY_ONE_IN: u64 = 4;
 /// A wait with no tip ends in his grumble one time in this many (otherwise in
@@ -349,6 +368,11 @@ struct Cast {
     answer_at: Option<f64>,
     tip: Option<TipWait>,
     grumbled_at: Option<f64>,
+    /// The run of knocks: how many, and the last one's time. Then when he may
+    /// remark on knocking again, and which of the three is next.
+    knocks: (u32, f64),
+    knock_rested: f64,
+    knock_said: u8,
     /// The last word about a win was the ask.
     asked_last: bool,
 }
@@ -375,6 +399,26 @@ impl Cast {
             self.queued = Some((voice, line));
             self.said.insert((voice, line), now);
         }
+    }
+
+    /// A knock on his table. What he says to it, if he does.
+    fn knocked(&mut self, now: f64) -> Option<&'static str> {
+        let (run, last) = self.knocks;
+        let run = if run > 0 && now - last <= KNOCK_RUN { run + 1 } else { 1 };
+        self.knocks = (run, now);
+        // Not while a tip is waited for.
+        let waiting = self.tip.is_some_and(|t| t.due.is_some() && now - t.seen <= GONE);
+        if run <= KNOCKS_BORNE || waiting || now < self.knock_rested || now < self.busy_until || !self.one_in(REMARKS_ONE_IN) {
+            return None;
+        }
+        let line = Line::Knocked(self.knock_said % 3);
+        self.say(WALRUS, line, now);
+        if self.queued != Some((WALRUS, line)) {
+            return None;
+        }
+        self.knock_said = self.knock_said.wrapping_add(1);
+        self.knock_rested = now + KNOCK_REST.0 + (self.roll() % 1001) as f64 / 1000.0 * (KNOCK_REST.1 - KNOCK_REST.0);
+        Some(KNOCK_WORDS[usize::from((self.knock_said.wrapping_sub(1)) % 3)])
     }
 
     /// One of his noises.
@@ -750,6 +794,11 @@ pub fn tipped(now: f64) -> Option<&'static str> {
     Some(if line == Line::TipThanksKindly { "Oh, thank you kindly." } else { "Oh, thank you." })
 }
 
+/// Somebody knocked on his table. The words he says aloud to it, if he does.
+pub fn knocked(now: f64) -> Option<&'static str> {
+    HAVE.then(|| CAST.with_borrow_mut(|c| c.knocked(now))).flatten()
+}
+
 /// Mr. Walrus says it one time in `n`.
 pub fn walrus(line: Line, n: u64, now: f64) {
     cast(|c| {
@@ -836,11 +885,12 @@ pub fn ellie_says(now: f64) -> Option<&'static str> {
     ellie_words(speaker).filter(|_| HAVE)
 }
 
-/// Word for word as `ellie/1-` and `ellie/4-` were recorded.
+/// Word for word as `ellie/1-`, `3-` and `4-` were recorded.
 fn ellie_words(speaker: (&str, Line)) -> Option<&'static str> {
     match speaker {
         (ELLIE, Line::CaughtSinging) => Some("La, the snow is mine, all mine. Oh, hello. I didn't see you there."),
         (ELLIE, Line::Spring) => Some("A springle! Get it! Get it! Ahem, ahem. How undignified."),
+        (ELLIE, Line::BellyRubs) => Some("You may rub the belly. That is enough. No more."),
         _ => None,
     }
 }
@@ -865,6 +915,18 @@ fn trim(name: &str) -> f32 {
         _ => 1.0,
     }
 }
+
+/// Every voice is this much over its recording (4 dB): Thomas wanted them
+/// louder in the mix (December 26).
+const LOUDER: f32 = 1.585;
+/// His noises over a big win stay as they were: that moment is loud already, and
+/// more on top of it would clip.
+fn louder(line: Line) -> f32 {
+    if matches!(line, Line::Grumble | Line::Ha) { 1.0 } else { LOUDER }
+}
+/// Where their peaks are held. Only the loudest volumes come up to it, so that
+/// a voice, the music and the table still add up without clipping.
+const HIGHEST: f32 = 0.72;
 
 /// A packed recording at the loudness it is played with.
 fn levelled(take: &[u8]) -> Option<Song> {
@@ -906,8 +968,7 @@ pub fn tick(ctx: &egui::Context, notch: Option<u8>, rude: bool) {
         return;
     };
     let (Some(mut song), Some(notch)) = (joined(&takes), notch) else { return };
-    let gain = level(notch);
-    song.pcm.iter_mut().for_each(|s| *s = (f32::from(*s) * gain) as i16);
+    mixer::raised(&mut song.pcm, level(notch) * louder(line), HIGHEST);
     let song: Arc<Song> = Arc::new(song);
     CAST.with_borrow_mut(|c| c.began(voice, line, now + song.seconds()));
     if CAST.with_borrow(|c| c.answer_at).is_some() {
@@ -942,12 +1003,34 @@ mod tests {
         }
     }
 
+    /// At the volume everybody starts on, a line is 4 dB up and otherwise as it
+    /// was recorded; at the loudest its peaks stop at the ceiling.
+    #[test]
+    fn a_voice_is_louder_and_never_too_loud() {
+        let line: Vec<i16> = (0..44_100).map(|i| ((i as f32 * 0.03).sin() * 29_000.0 * (i as f32 / 44_100.0)) as i16).collect();
+        let at = |notch| {
+            let mut out = line.clone();
+            mixer::raised(&mut out, level(notch) * LOUDER, HIGHEST);
+            out
+        };
+        let usual = at(crate::services::card_sounds::USUAL_NOTCH);
+        assert!(line.iter().zip(&usual).all(|(a, b)| (f32::from(*a) * 0.45 * LOUDER - f32::from(*b)).abs() <= 1.0));
+        let (loud, louder) = (at(3), at(4));
+        let most = |s: &[i16]| s.iter().map(|s| s.unsigned_abs()).max().unwrap();
+        // The ceiling may be missed by a hair.
+        let highest = (HIGHEST * 32768.0 * 1.01) as u16;
+        assert!(most(&loud) <= highest && most(&louder) <= highest, "{} {} {highest}", most(&loud), most(&louder));
+        let sum = |s: &[i16]| s.iter().map(|&s| f64::from(s).powi(2)).sum::<f64>();
+        assert!(sum(&louder) > sum(&loud) * 1.1, "the last notch is still the loudest");
+        assert_eq!(louder.len(), line.len());
+    }
+
     /// Nothing is asked for that the recordings don't have. (A line is dropped
     /// by deleting its file: then drop it here too.)
     #[test]
     fn every_line_has_its_recording() {
         use Line::*;
-        let walrus = [Deal, YouWin, TipAsk, NoTip, TipThanks, TipThanksKindly, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore];
+        let walrus = [Deal, YouWin, TipAsk, NoTip, TipThanks, TipThanksKindly, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore, Knocked(0), Knocked(1), Knocked(2)];
         // 07 and 14 are words only until a take keeps his accent.
         let tour = ["01", "02", "03", "04", "05", "06", "08", "09", "10", "11", "12", "13", "15", "16", "17", "18", "19"];
         let mut wanted: Vec<(&str, &str)> = walrus.iter().flat_map(|l| l.names().iter().map(|n| (WALRUS, *n))).collect();
@@ -967,7 +1050,7 @@ mod tests {
     fn asked() -> Vec<(&'static str, Line)> {
         use Line::*;
         let buddy = [Hello, Packs, Installing, Chatter, Asleep, Broke, FriendIn, Fed];
-        let walrus = [Deal, YouWin, TipAsk, NoTip, TipThanks, TipThanksKindly, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, NewBuddy, LevelUp, Lore];
+        let walrus = [Deal, YouWin, TipAsk, NoTip, TipThanks, TipThanksKindly, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, NewBuddy, LevelUp, Lore, Knocked(0), Knocked(1), Knocked(2)];
         let noises = [Chuckle, Laugh, Hmm, Ohh, Hum, Ha, Grumble];
         let mut all: Vec<(&str, Line)> = Species::ALL.iter().flat_map(|&s| buddy.map(|l| (of(s), l))).collect();
         all.extend(walrus.into_iter().chain(noises).map(|l| (WALRUS, l)));
@@ -1196,6 +1279,25 @@ mod tests {
         let mut cast = Cast { mine: Some(mine), ..Cast::default() };
         let heard: Vec<&[u8]> = (0..3).filter_map(|_| cast.pick(clips, "buddy-au", Line::Hello)).collect();
         assert_eq!(heard, [&b"sleepy"[..], b"here", b"sleepy"]);
+    }
+
+    #[test]
+    fn he_remarks_only_on_knocking_that_goes_on_and_then_leaves_it_alone() {
+        let mut counts = std::collections::BTreeSet::new();
+        for seed in 1..60 {
+            let mut cast = Cast { dice: seed * 7919, ..Cast::default() };
+            // Now and then is never remarked on.
+            assert!((0..50).all(|n| cast.knocked(f64::from(n) * 5.0).is_none()));
+            let spoke = (0..200).find(|&n| cast.knocked(1000.0 + f64::from(n) * 0.5).is_some()).expect("in the end");
+            assert!(spoke >= KNOCKS_BORNE, "{spoke}");
+            counts.insert(spoke);
+            cast.queued = None;
+            let rest = 1000.0 + f64::from(spoke) * 0.5;
+            assert!((1..400).all(|n| cast.knocked(rest + f64::from(n) * 0.5).is_none()));
+        }
+        assert!(counts.len() > 5, "not a fixed count: {counts:?}");
+        let mut cast = Cast { tip: Some(TipWait { line: Line::NoTip, due: Some(1e6), seen: 100.0 }), ..Cast::default() };
+        assert!((0..100).all(|n| cast.knocked(100.0 + f64::from(n) * 0.001).is_none()));
     }
 
     #[test]

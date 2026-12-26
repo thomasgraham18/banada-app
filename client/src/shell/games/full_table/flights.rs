@@ -37,6 +37,8 @@ const PUT_DOWN: f32 = 130.0;
 pub(in crate::shell::games) enum Pile {
     /// The bet in a place's ring.
     Bet(Place),
+    /// At poker: chips in your ring that are not bet yet.
+    Laid,
     /// A side bet: 0 Pairs, 1 21+3, 2 Bounty.
     Side(Place, u8),
     /// The bet of a hand, left to right.
@@ -192,6 +194,12 @@ impl Flights {
             let long = within / (1.0 - p);
             (f.start, f.long) = (now - p * long, (long * 1000.0) as f32);
         }
+    }
+
+    /// Everything under way, or still to leave, is `by` seconds further on.
+    pub fn hasten(&mut self, by: f64) {
+        self.flying.iter_mut().for_each(|f| f.start -= by);
+        self.knocks.iter_mut().for_each(|k| k.time -= by);
     }
 
     /// Is a bet still on its way to its ring or arc, or only just there?

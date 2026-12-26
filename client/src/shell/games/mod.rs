@@ -35,6 +35,7 @@ use banada_ui::tip::Tip as _;
 use banada_core::shells::Shells;
 use std::time::Duration;
 
+use banada_ui::camos::Camo;
 use banada_ui::decks::{Deck, Look};
 use banada_ui::format::thousands;
 use banada_core::buddy::{Card, Friend, NightBest, Stage};
@@ -51,6 +52,7 @@ use super::{buddy, buddy::{shelved_page, Opened}, page_frame, Nav, Page};
 use crate::{
     games::{
         bricks::Landmark,
+        camos,
         economy::{self, Treat},
         finishes::{self, Thing},
         save::{Igloo, IglooSave, Loaded},
@@ -91,10 +93,11 @@ pub struct Games {
 /// still says whether the bought backs are on them).
 fn their_look(card: &Card, mine: Look) -> Look {
     let deck = card.deck.as_deref().and_then(Deck::from_word);
+    let camo = card.camo.as_deref().and_then(Camo::from_word);
     let court = (deck == Some(Deck::BuddyCourt)).then(|| Dressed::from_card(card));
     match deck {
-        Some(_) => Look { deck, aurora: false, court, chips: mine.chips },
-        None => Look { deck: None, ..mine },
+        Some(_) => Look { deck, camo, aurora: false, court, chips: mine.chips },
+        None => Look { deck: None, camo, ..mine },
     }
 }
 
@@ -121,7 +124,7 @@ impl Desk<'_> {
     fn card_look(&self) -> Look {
         let save = self.igloo.get();
         let court = (save.deck == Some(Deck::BuddyCourt)).then(|| self.dressed());
-        Look { deck: save.deck, aurora: save.uses(Item::CardBacks), court, chips: save.chip_set }
+        Look { deck: save.deck, camo: camos::cards(save), aurora: save.uses(Item::CardBacks), court, chips: save.chip_set }
     }
 }
 
@@ -182,6 +185,11 @@ impl Games {
         self.crown = crown;
         self.cards.table.poll(ctx, &mut self.igloo, notes);
         self.cards.table.stranger(friends)
+    }
+
+    /// A hand is being played at Igloo 21 or Hold'em.
+    pub fn hand_running(&self) -> bool {
+        self.igloo.get().table.playing() || self.holdem.mid_hand(self.igloo.get())
     }
 
     /// Hold'em's friends' table is on screen.
@@ -349,9 +357,13 @@ impl Games {
         let stall = self.stall.shelf();
         let plinko = self.room.plinko_open();
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(PLINKO_OPEN), plinko));
+        banada_ui::camos::set_chips(ui.ctx(), camos::chips(self.igloo.get()));
         self.fair.plinko = plinko;
         let mut desk = Desk { igloo: &mut self.igloo, settings, notes, moves, village: &mut self.village };
-        match page {
+        // Whether he asks about insurance, for whichever table is on the page.
+        let kept = desk.settings.get();
+        full_table::insure::set(ui.ctx(), full_table::insure::Insure { skip: kept.skip_insurance, noes: kept.insurance_noes });
+        let nav = match page {
             Page::Pantry => {
                 let (nav, fed) = self.pantry.show(ui, &mut desk);
                 self.happy |= fed;
@@ -372,13 +384,20 @@ impl Games {
             Page::GameNight => {
                 // Igloo 21's row says the same of the hands of the day as Home does.
                 let today = self.cards.hands_line(ui.ctx(), desk.settings.get(), friends).map(|line| line.0);
+                let today = today.filter(|_| !crate::shell::playtest::guest(ui.ctx()));
                 self.room.today(today);
                 self.room.show(ui, &mut desk, friends)
             }
             // The counters and the proofs to read, and nothing else of the igloo.
             Page::Fair => self.fair.show(ui, desk.settings.get(), desk.igloo.get(), desk.moves),
             _ => self.pulse.show(ui, &mut desk, friends, rides),
+        };
+        let now = full_table::insure::get(ui.ctx());
+        let kept = desk.settings.get();
+        if (now.skip, now.noes) != (kept.skip_insurance, kept.insurance_noes) {
+            desk.settings.update(|s| (s.skip_insurance, s.insurance_noes) = (now.skip, now.noes));
         }
+        nav
     }
 
     /// The game on `page` has the whole window: no signpost beside it.
@@ -424,7 +443,7 @@ impl Games {
                 "guest" => self.igloo.update(|s| {
                     use banada_core::{buddy::Buddy, visit::{Left, Visit}};
                     (s.guests, s.guestbook, s.visits) = Default::default();
-                    let card = Card { name: "Pixel".into(), buddy: Buddy::of("pixel"), days: 104, hat: Some("toque".into()), best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
+                    let card = Card { name: "Pixel".into(), buddy: Buddy::of("pixel"), days: 104, hat: Some("toque".into()), best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
                     for (i, shells) in [0, 5].into_iter().enumerate() {
                         let visit = Visit { id: format!("v{i}"), from: format!("sam{i}"), left: Left { shells, sardines: 0 }, made: now - 90_000 * (1 - i as u64), ..Visit::default() };
@@ -848,6 +867,10 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
     let mut places: Vec<(Page, &str)> = PLACES.iter().map(|(page, name, _)| (*page, *name)).filter(|(page, _)| *page != Page::Levels && !IN_THE_ROOM.contains(page)).collect();
     let after_bricks = places.iter().position(|(page, _)| *page == Page::Bricks).map_or(0, |i| i + 1);
     places.insert(after_bricks, (Page::GameNight, "Games"));
+    // A playtest's guest has the purse, and no places to go to from it.
+    if crate::shell::playtest::guest(ui.ctx()) {
+        places.clear();
+    }
     let lit = |page: Page| page == here || (page == Page::GameNight && IN_THE_ROOM.contains(&here));
     let small = width < NARROW_BAR;
     let height = bar_height(width);
@@ -879,7 +902,9 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
     let gap = at.len(room.gap);
     let border = at.len(1.5);
     let bar = Rect::from_min_size(fit.origin, vec2(bar_wide, fit.len(height)));
-    ui.painter().rect_stroke(bar, fit.len(18.0), Stroke::new(border.max(1.0), kit::look().line), egui::StrokeKind::Inside);
+    if !spots.is_empty() {
+        ui.painter().rect_stroke(bar, fit.len(18.0), Stroke::new(border.max(1.0), kit::look().line), egui::StrokeKind::Inside);
+    }
 
     let mut nav = None;
     let mut x = bar.left() + border;
@@ -1039,16 +1064,16 @@ fn at_the_table(ui: &egui::Ui, moves: bool) -> sprite::Pose {
 /// The way to the Fair games page, in the rules of the card games. True when
 /// pressed; nothing while that page isn't open yet.
 fn odds_link(ui: &mut egui::Ui, settings: &Settings) -> bool {
-    Opened::of(&settings.buddy).has(Page::Fair) && kit::link(ui, "Fair games: see the odds", kit::accent(), true)
+    !crate::shell::playtest::guest(ui.ctx()) && Opened::of(&settings.buddy).has(Page::Fair) && kit::link(ui, "Fair games: see the odds", kit::accent(), true)
 }
 
 #[cfg(test)]
 pub(in crate::shell) mod tests {
     #[test]
     fn a_friends_cards_are_their_deck_or_plain() {
-        let mine = Look { deck: Some(Deck::Kraken), aurora: true, court: None, chips: None };
-        let mut card = Card { name: "Pixel".into(), buddy: banada_core::buddy::Buddy::of("pixel"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
-        assert_eq!(their_look(&card, mine), Look { deck: None, aurora: true, court: None, chips: None });
+        let mine = Look { deck: Some(Deck::Kraken), camo: None, aurora: true, court: None, chips: None };
+        let mut card = Card { name: "Pixel".into(), buddy: banada_core::buddy::Buddy::of("pixel"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
+        assert_eq!(their_look(&card, mine), Look { deck: None, camo: None, aurora: true, court: None, chips: None });
         card.deck = Some("buddy_court".into());
         let theirs = their_look(&card, mine);
         assert_eq!((theirs.deck, theirs.court.map(|d| d.buddy)), (Some(Deck::BuddyCourt), Some(card.buddy)));

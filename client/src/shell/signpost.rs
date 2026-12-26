@@ -269,7 +269,7 @@ fn lay(area: Rect, window: Vec2, apart: &[bool], buddy: bool, folded: bool) -> P
 impl Post {
     /// Everything that isn't a sign or an icon, and not the buddy.
     fn paint(&self, painter: &Painter) {
-        let edge = Palette::of(kit::theme()).path_edge;
+        let edge = Palette::now().path_edge;
         painter.rect_filled(self.wood.expand(3.0), 8.0, edge);
         paint::gradient_rect(painter, self.wood, 6.0, false, |t| WOOD[0].lerp_to_gamma(WOOD[1], t));
         if let Some(snow) = self.snow {
@@ -351,7 +351,7 @@ fn paint_sign(painter: &Painter, post: &Post, rect: Rect, sign: &Sign, light: Li
     let look = kit::look();
     let s = &post.sizes;
     // The night's own blue in every theme; by day a white board.
-    let plain = if look.light { look.surface } else { Palette::of(kit::theme()).mountain.lerp_to_gamma(look.ground, 0.15) };
+    let plain = if look.light { look.surface } else { Palette::now().mountain.lerp_to_gamma(look.ground, 0.15) };
     let fill = plain.lerp_to_gamma(sign.color, 0.07 * light.chosen);
     let edge = look.line.lerp_to_gamma(look.text_body, light.hover * 0.6);
     let around = board(rect);

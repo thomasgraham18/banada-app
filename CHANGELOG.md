@@ -7,6 +7,56 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Brick by Brick has its own music:** three songs that take turns and are made as they play, so they never loop. The notes your bricks sing are in tune with it. The **Music** key at the top pauses it.
+- Keep knocking on Mr. Walrus's table and in the end he has something to say about it.
+- Igloo 21 on your own: knocking on the felt hurries the dealing and the animations along, a little more with each knock, and it eases back when you stop. The cards and results are the same.
+- Mr. Walrus deals in a new way.
+- Igloo 21: after three "No thanks" to insurance in a row, Mr. Walrus offers to stop asking. Turn it back on in Rules.
+- Igloo 21: "Review" between rounds lists each choice of the last one against the book, green or red.
+- Igloo 21 and poker: Restack stays readable and pressable when chips lie on it.
+- **Build a house on the Minecraft island:** planks, glass, a door and a roof, picked from a row of nine blocks under the island. It saves by itself, and "Start over" makes the island whole again.
+- **Prestige camos** for cards and chips: ten moving looks, one for each prestige. They are earned only, never sold. Pick them in the Snow Market's new Camos tab; friends see the one on your cards.
+
+### Changed
+- Game Night and the friends' tables hear of a new or closed table within a few seconds, and a table still waiting to start goes a few minutes after its host does.
+- The light that runs round a key goes once when the key lights up, then only every 10 seconds.
+- Voices are louder, the buddies' and Mr. Walrus's alike, and Home's wind, fire and footsteps step back while somebody speaks.
+- Fair games is new: deal or drop a hundred and watch them land, with the odds in plain words and what a hot Plinko run can do. The full table of numbers is behind "All the numbers".
+- Breaking a block on the Minecraft island has a new sound, one for each kind of block.
+- The Pick a game page is new: every game lies on Mr. Walrus's own table. Point at one and its cloth, light and buttons are there. Fair games has a key of its own.
+- **Home:** the land, the sea and the sky are made of blocks now, by night, at dawn, by day and at dusk. There are three backgrounds, a polar sunset, block mountains and a frozen waterfall, and everyone has the same one at a time.
+- **Home:** the things by your igloo and in the village stand further apart, so less of them hides behind something else.
+- **Levels:** the first prestige now comes in the first couple of days, and each one after takes longer. No level costs more than before, and nobody loses any progress.
+- **Levels:** they are open from the very start instead of on your fourth day.
+
+### Fixed
+- Home: light moves inside the skating ice and round the fishing hole again.
+- The tour: your first real bet at Igloo 21 has the hopping arrow too, and the arrows keep hopping until you press.
+- Plinko's lamps swing to a 100x and wait while your chip can still get there.
+- In Plinko, a number typed into At once, Floor or Ceiling now counts even if you click a key straight away.
+- Buddies give a little squash when they come down from a jump or are put down.
+- At a friends' table, the buddies turn to the card being dealt and to whoever just won.
+- One emote no longer twitches on the youngest kraken.
+- Stroking a buddy shows: it leans into your hand and wags its tail.
+- Igloo 21 and Hold'em: a big win counts up in the same electric purple as the total bet, not gold.
+- Igloo Hold'em: a chip you put down stays that chip, beside what you have bet already, with its own amount. A note under your ring says what it comes to ("20 more to call", "That's a raise"), and Call or Raise lights up once it is enough.
+- Igloo Hold'em: "You're in for" shows everything you have put in this hand, and all your chips are counted at the top right.
+- Igloo Hold'em: Mr. Walrus explains each new thing once, the first time it happens.
+- Igloo Hold'em: a big win fans your two cards in purple neon, and the number burns.
+- Igloo 21 and Hold'em: the fire under a big win's number no longer ends in a straight line.
+
+### Behind the scenes
+- **Banada Admin:** the small page on the owner's own PC picks Home's background for everyone.
+
+## [0.141.0] - 2026-12-26
+
+### Added
+- **Playtest link:** somebody without Discord can be invited to try Igloo 21, Hold'em and Plinko on their own.
+
+### Behind the scenes
+- **Banada Admin:** a small page on the owner's own PC opens and closes the playtest and picks the three buddies a friend chooses from.
+
 ## [0.140.1] - 2026-12-26
 
 ### Fixed

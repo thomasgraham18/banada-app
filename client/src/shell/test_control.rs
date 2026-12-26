@@ -104,6 +104,17 @@ impl Control {
     }
 }
 
+impl Control {
+    /// The command waiting, if one is: a playtest's window has its own.
+    pub(super) fn next(&self) -> Option<(String, String)> {
+        self.commands.try_recv().ok().map(|c| (c.id, c.command))
+    }
+
+    pub(super) fn answer(&self, id: &str, result: Result<Value, String>) {
+        reply(&self.folder, id, result);
+    }
+}
+
 fn reply(folder: &Path, id: &str, result: Result<Value, String>) {
     let body = match result {
         Ok(value) => json!({ "id": id, "ok": true, "result": value }),
@@ -564,6 +575,22 @@ impl App {
                 self.games.igloo.update(|s| s.deck = deck);
                 self.test_state()
             }
+            // A prestige camo on the `cards`, the `chips`, or both; a word
+            // that is none takes it off. One `level` hasn't opened stays off.
+            "camo" => {
+                self.need_buddy()?;
+                let camo = first.and_then(banada_ui::camos::Camo::from_word);
+                let on = words.next();
+                self.games.igloo.update(|s| {
+                    if on != Some("chips") {
+                        crate::games::camos::wear_cards(s, camo);
+                    }
+                    if on != Some("cards") {
+                        crate::games::camos::wear_chips(s, camo);
+                    }
+                });
+                self.test_state()
+            }
             // What rides (0 to 3 top bets), the run (0 to 3), and `beat`; no
             // numbers: as the table says.
             "aura" => {
@@ -598,7 +625,7 @@ impl App {
             // `level <n> [prestige]`: how far you are.
             "level" => {
                 let level = number(first, 50u32)?;
-                let prestige = words.next().map(|w| number(Some(w), 9u32)).transpose()?.unwrap_or(0);
+                let prestige = words.next().map(|w| number(Some(w), crate::games::levels::PRESTIGES)).transpose()?.unwrap_or(0);
                 self.need_buddy()?;
                 self.games.igloo.update(|i| (i.rank.level, i.rank.prestige) = (level.max(1), prestige));
                 self.test_state()
@@ -662,6 +689,11 @@ impl App {
             "decor" | "village" => {
                 self.need_buddy()?;
                 self.test_village(what, first, &mut words)?;
+                self.test_state()
+            }
+            "scenery" => {
+                let scenery = first.and_then(banada_core::village::Scenery::of_word).ok_or("Want: scenery sunset|mountains|waterfall.")?;
+                self.games.igloo.update(|s| s.village.scenery = scenery);
                 self.test_state()
             }
             // Snow Market things, owned and set out: `all`, `none`, or by name.

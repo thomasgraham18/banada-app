@@ -76,6 +76,11 @@ impl Holdem {
         self.friends.stranger(friends)
     }
 
+    /// A hand alone against the buddies is between its deal and its end.
+    pub fn mid_hand(&self, save: &crate::games::save::IglooSave) -> bool {
+        self.solo.mid_hand(save)
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) -> Option<Nav> {
         // Until signing in is set up, only solo shows.
         let offered = crate::shell::sign_in::offered(desk.settings.get());
