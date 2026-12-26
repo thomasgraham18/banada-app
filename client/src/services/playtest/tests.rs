@@ -101,3 +101,48 @@ fn a_fresh_first_launch_counts_as_never_used() {
     fs::write(data.join("receipts/a.json"), "{}").unwrap();
     assert!(used(&data));
 }
+
+/// `PlaytestCode` of `installer/banada.iss`, the same rule: what the setup's
+/// own name carries.
+fn installer_code(name: &str) -> Option<String> {
+    let name = name.to_ascii_uppercase();
+    let rest = name.strip_prefix("BANADA-SETUP-")?.strip_suffix(".EXE")?;
+    let (code, more) = rest.split_at_checked(10)?;
+    Code::parse(code)?;
+    if !more.is_empty() {
+        let digits = more.strip_prefix(' ').unwrap_or(more).strip_prefix('(')?.strip_suffix(')')?;
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+    }
+    Some(code.to_owned())
+}
+
+#[test]
+fn the_installer_takes_the_code_from_its_own_name_and_nothing_else() {
+    for name in ["Banada-setup-ABCDEFGHJK.exe", "banada-setup-abcdefghjk.EXE", "Banada-setup-ABCDEFGHJK (1).exe", "Banada-setup-ABCDEFGHJK(23).exe"] {
+        assert_eq!(installer_code(name).as_deref(), Some(CODE), "{name}");
+    }
+    for name in [
+        "banada-0.141.0-setup.exe",
+        "Banada-setup.exe",
+        "Banada-setup-ABCDEFGHJ.exe",
+        "Banada-setup-ABCDEFGHJKL.exe",
+        "Banada-setup-ABCDEFGHJ0.exe",
+        "Banada-setup-ABCDEFGHJI.exe",
+        "Banada-setup-ABCDE FGHJ.exe",
+        "Banada-setup-ABCDEFGHJK ().exe",
+        "Banada-setup-ABCDEFGHJK (a).exe",
+        "Banada-setup-ABCDEFGHJK  (1).exe",
+        "Banada-setup-ABCDEFGHJK (1) x.exe",
+        "Banada-setup-ABCDEFGHJK.exe.txt",
+        "xBanada-setup-ABCDEFGHJK.exe",
+        "Banada-setup-ABCDEFGHJ\u{e9}.exe",
+        "",
+    ] {
+        assert_eq!(installer_code(name), None, "{name}");
+    }
+    let script = include_str!("../../../../installer/banada.iss");
+    assert!(script.contains("'23456789ABCDEFGHJKLMNPQRSTUVWXYZ'") && script.contains("AfterInstall: KeepPlaytestCode"));
+    assert!(script.contains(CODE_FILE));
+}
