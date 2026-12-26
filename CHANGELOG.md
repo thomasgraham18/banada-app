@@ -22,6 +22,10 @@ Semantic Versioning.
 
 ### Fixed
 - The tour: your first real bet at Igloo 21 has the hopping arrow too, and the arrows keep hopping until you press.
+- Plinko's lamps swing to a 100x and wait while your chip can still get there.
+
+### Fixed
+- In Plinko, a number typed into At once, Floor or Ceiling now counts even if you click a key straight away.
 
 ## [0.141.0] - 2026-12-26
 
