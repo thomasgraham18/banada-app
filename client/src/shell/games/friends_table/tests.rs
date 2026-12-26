@@ -329,7 +329,7 @@ fn a_bet_is_held_before_it_goes_and_comes_back_paid() {
     assert!(rig.igloo.update(|i| economy::table_bet(i, desk_round, 30, false)));
     rig.table.pending = Some(Pending { ask: Ask::Bet { round: desk_round, amount: 30, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None, halves: false }, more: 30, halves: 0 });
     let said = rig.settle();
-    assert!(said.contains("BET 30\n") && said.contains("you're in") && said.contains("WAITING FOR THE OTHERS"), "{said}");
+    assert!(said.contains("\nBET\n") && said.contains("TOTAL BET\n") && said.contains("you're in") && said.contains("WAITING FOR THE OTHERS"), "{said}");
     // The bet stays lying in your ring.
     assert!(said.lines().any(|line| line == "30"), "{said}");
     assert_eq!((rig.igloo.get().shells, rig.igloo.get().held.map(|h| h.shells)), (70u32.into(), Some(30)));
@@ -893,4 +893,15 @@ fn your_buddy_answers_the_result_at_the_friends_table_as_at_solos() {
         answered += usize::from(seen.is_some());
     }
     assert!(wins > 0 && losses > 0 && answered >= wins, "{wins} wins, {losses} losses, {answered} answered");
+}
+
+/// A side bet's words stay 1.5 to 2 seconds longer than the 1.7 they had, and
+/// after a counted number has gone they still have that long.
+#[test]
+fn a_side_bets_words_stay_longer_at_the_friends_table() {
+    let mut anim = super::show::Show::default();
+    anim.called = Some((f64::INFINITY, "Pairs wins".into(), String::new()));
+    anim.words_stay(20.0);
+    let until = anim.called.as_ref().map_or(0.0, |c| c.0);
+    assert!((21.5..=22.0).contains(&until), "{until}");
 }

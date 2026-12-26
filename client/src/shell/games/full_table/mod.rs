@@ -17,6 +17,7 @@ pub(super) mod chips;
 pub(super) mod cleaned;
 pub(super) mod count;
 mod draw;
+pub(super) mod endcard;
 pub(super) mod emotes;
 pub(super) mod drag;
 pub(super) mod flights;
@@ -27,6 +28,7 @@ mod lock;
 mod motion;
 pub(in crate::shell::games) mod neon;
 pub(super) mod poker;
+pub(super) mod sign;
 mod toys;
 pub(super) mod places;
 pub(super) mod rack;
@@ -517,6 +519,7 @@ impl Scene {
     pub fn back(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, tilt: f32, after: f64) {
         if self.motion.appears(motion::key("back-in", id)) {
             card_sounds::play(Cue::Deal, self.now + after);
+            voices::dealt();
             if !self.hushed {
                 voices::walrus(voices::Line::Deal, 4, self.now);
             }

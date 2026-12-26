@@ -38,17 +38,26 @@ pub(super) fn pays_said(side: &Side, over: bool) -> u32 {
     }
 }
 
-/// The headline for the best side bet that came in, and its sentence.
+/// "Pairs +200": the side bet that came in, or all of them together, and what
+/// they won. The plate by the spot says which it was.
 pub(super) fn side_head(sides: &[Side], over: bool, chips: &dyn Fn(u32) -> String) -> Option<(String, String)> {
-    let best = sides.iter().max_by_key(|s| u64::from(s.chips) * u64::from(pays_said(s, over)))?;
-    let pays = pays_said(best, over);
-    let what = match best.kind {
-        SideKind::Pairs => "Pairs".to_owned(),
-        SideKind::Poker => best.kind.called(pays).to_owned(),
-        SideKind::Bounty => "A 20".to_owned(),
-        SideKind::Bust | SideKind::Lucky | SideKind::Match | SideKind::Suited => best.kind.called(pays).to_owned(),
+    let won: Vec<_> = sides.iter().filter(|s| pays_said(s, over) > 0).collect();
+    let name = match &won[..] {
+        [] => return None,
+        [one, rest @ ..] if rest.iter().all(|s| s.kind == one.kind) => one.kind.name(),
+        _ => "Side bets",
     };
-    (pays > 0).then(|| (format!("{} wins", best.kind.name()), format!("{what}, {pays} to 1: +{}", chips(best.chips * pays))))
+    let all = won.iter().map(|s| s.chips * pays_said(s, over)).sum();
+    Some((format!("{name} +{}", chips(all)), String::new()))
+}
+
+/// The plate by a side bet's spot: the first spot that won, and a line for
+/// each win there, "Any other pair" and "+200".
+pub(super) fn side_plate(sides: &[Side], over: bool, chips: &dyn Fn(u32) -> String) -> Option<(usize, Vec<(String, String)>)> {
+    let mut won: Vec<_> = sides.iter().filter(|s| pays_said(s, over) > 0).collect();
+    won.sort_by_key(|s| s.kind.slot());
+    let slot = won.first()?.kind.slot();
+    Some((slot, won.iter().map(|s| (s.kind.called(pays_said(s, over)).to_owned(), format!("+{}", chips(s.chips * pays_said(s, over))))).collect()))
 }
 
 pub(super) fn listed(names: &[String]) -> String {

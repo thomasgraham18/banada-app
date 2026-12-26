@@ -131,6 +131,20 @@ fn a_packed_row_has_one_card_size_and_shows_every_number() {
                 assert!(fan.step >= fan.w * 0.55, "{spots:?}: {} of {}", fan.step, fan.w);
             }
         }
+        // Shorter hands are given bigger cards, still whole and still apart.
+        for spots in [&[2, 1, 1, 0][..], &[2, 2, 1, 1, 0, 0]] {
+            let size = |longest: u8| {
+                let p = Places { longest, ..p };
+                let fans: Vec<_> = (0..spots.len()).map(|h| p.hand_fan(HandAt::of(spots, h), usize::from(longest))).collect();
+                for pair in fans.windows(2) {
+                    assert!(pair[0].rect(usize::from(longest) - 1).right() < pair[1].rect(0).left(), "{spots:?}, {longest} cards");
+                }
+                assert!(fans.iter().all(|fan| fan.step >= fan.w * 0.55), "{spots:?}, {longest} cards");
+                fans[0].w
+            };
+            assert!(size(3) > size(4) && size(4) > size(5), "{spots:?}");
+            assert!((Places { longest: 2, ..p }.hand_fan(HandAt::of(spots, 0), 2).w - size(3)).abs() < 0.01);
+        }
     }
 }
 

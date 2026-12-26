@@ -529,7 +529,7 @@ impl App {
             // The crown of the hands of the day on the player and a friend.
             "solo" => {
                 self.need_buddy()?;
-                let words = ["hand", "lost", "pushed", "bust", "blackjack", "split", "both", "four", "six", "crowd", "insurance", "even", "surrendered", "sides", "beside", "pair", "places", "places-over", "bets", "reshuffle", "win-good", "win-big", "win-huge", "win-flip", "win-blackjack", "win-side", "win-rare"];
+                let words = ["hand", "lost", "pushed", "bust", "blackjack", "split", "both", "four", "six", "crowd", "insurance", "even", "surrendered", "sides", "beside", "pair", "places", "places-over", "bets", "reshuffle", "win-good", "win-big", "win-huge", "win-flip", "win-blackjack", "win-side", "win-rare", "win-cold"];
                 let word = one_of(first, &words, str::to_owned, "state")?;
                 self.games.test_solo(word, &mut self.settings, &mut self.friends);
                 self.go(Page::Igloo21);

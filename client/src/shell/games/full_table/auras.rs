@@ -970,9 +970,13 @@ impl Scene {
     /// painted and before the cards are, so that no flame covers one.
     pub fn burn(&mut self, ui: &egui::Ui, places: &Places, read: &Read) {
         self.auras.number(self.number_cells());
-        // No circles on a blackjack, nor on a win at Hold'em.
+        // No circles on a blackjack, nor on a win at Hold'em, the fire's own
+        // included: it catches, and rings, well after the number has struck.
         let poker = places.poker.is_some();
-        self.auras.no_rings = poker && read.phase == Phase::Result || self.count.as_ref().is_some_and(|c| poker || c.lit_up());
+        self.auras.no_rings = self.lit_up() || poker && (read.phase == Phase::Result || self.count.is_some());
+        if self.auras.no_rings {
+            self.auras.rings.clear();
+        }
         // The song's layers join with what rides, fire or no fire.
         let staked = self.auras.level(read).money;
         if staked != self.auras.staked {

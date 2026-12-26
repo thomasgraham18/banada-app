@@ -63,15 +63,23 @@ fn take(which: usize, gain: f32) -> Song {
 }
 
 thread_local! {
+    static SAMPLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static PLAYING: RefCell<Taps> = RefCell::default();
+}
+
+/// Let one be heard, at a newly picked volume.
+pub fn sample() {
+    SAMPLE.set(true);
 }
 
 /// After a frame is drawn: tap if a button was clicked in it (`None`: switched
 /// off). Cards and chips keep their own sound.
 pub fn heard(ctx: &egui::Context, notch: Option<u8>) {
+    let sample = SAMPLE.take();
     let Some(notch) = notch else { return };
     let clicked = ctx.output(|o| o.events.iter().any(taps));
-    if clicked && !brick_sounds::cube_heard() && !card_sounds::due_by(ctx.input(|i| i.time) + THEIRS) {
+    let theirs = || brick_sounds::cube_heard() || card_sounds::due_by(ctx.input(|i| i.time) + THEIRS);
+    if sample || clicked && !theirs() {
         PLAYING.with_borrow_mut(|t| t.play(notch));
     }
 }

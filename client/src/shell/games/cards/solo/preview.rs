@@ -55,7 +55,8 @@ impl Cards {
 
     /// The page's scene buttons: `win-good`, `win-big`, `win-huge` and
     /// `win-flip` (his card turned slowly) lie there as his turn begins,
-    /// `win-rare` (three sevens) too, `win-blackjack` and `win-side` (a pair on the side) from the deal.
+    /// `win-rare` (three sevens) and `win-cold` (a rare blackjack among three
+    /// hands, small enough for the card) too, `win-blackjack` and `win-side` (a pair on the side) from the deal.
     pub(in crate::shell::games) fn preview_win(&mut self, word: &str, igloo: &mut Igloo) {
         // (Cards are a rank from 0, the ace, and 13 more a suit.)
         type Scene<'a> = (&'a [(u8, u32)], &'a [u8], &'a [&'a [u8]]);
@@ -66,6 +67,7 @@ impl Cards {
             "win-flip" => (&[(2, 200), (1, 200), (0, 200)], &[31, 22], &[&[38, 21], &[36, 22], &[7, 48]]),
             "win-blackjack" => (&[(1, 200)], &[34, 7], &[&[13, 51]]),
             "win-side" => (&[(1, 50)], &[34, 5], &[&[7, 20]]),
+            "win-cold" => (&[(2, 20), (1, 10), (0, 15)], &[31, 22], &[&[0, 12], &[36, 22], &[7, 48]]),
             "win-rare" => (&[(1, 200)], &[9, 8], &[&[6, 19, 45]]),
             _ => return,
         };

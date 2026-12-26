@@ -3,11 +3,20 @@
 //! sounds on top. The music says its own rate and channels; the short sounds
 //! are one channel, `synth::RATE` samples a second. A PC without a sound card
 //! just stays silent.
+//!
+//! Everything Banada plays leaves through this file, and here alone: `Player`,
+//! `Stream` and `play_once` carry the volume of the whole app (`set_volume`)
+//! over the outputs under them, which nothing else can reach.
 
+use std::{
+    cell::RefCell,
+    rc::{Rc, Weak},
+    sync::Arc,
+};
 #[cfg(windows)]
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Mutex, OnceLock},
 };
 
 #[cfg(windows)]
@@ -34,14 +43,14 @@ use crate::games::pulse::synth::Sound;
 #[cfg(not(windows))]
 mod tape;
 #[cfg(not(windows))]
-pub use tape::Stream;
+use tape::Stream as StreamOut;
 #[cfg(all(not(windows), not(test)))]
-pub use tape::Player;
+use tape::Player as PlayerOut;
 /// The tests hear every page through this one (`balance`).
 #[cfg(test)]
-pub use super::tape::Player;
+use super::tape::Player as PlayerOut;
 #[cfg(all(windows, not(test)))]
-pub use WavePlayer as Player;
+use WavePlayer as PlayerOut;
 
 /// A stretch of music: its samples, the channels taking turns.
 #[derive(Default)]
@@ -62,6 +71,214 @@ impl Song {
         }
     }
 }
+
+// ------------------------------------------------ The whole app's volume ---
+
+/// Until a setting says otherwise everything is as loud as it was mixed.
+#[cfg(not(test))]
+static VOLUME: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1.0f32.to_bits());
+
+#[cfg(not(test))]
+fn volume() -> f32 {
+    f32::from_bits(VOLUME.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+// Each test has its own: they run side by side.
+#[cfg(test)]
+thread_local! {
+    static VOLUME: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
+
+#[cfg(test)]
+fn volume() -> f32 {
+    VOLUME.get()
+}
+
+thread_local! {
+    /// Every `Player` of this thread, to turn what plays now up and down too.
+    static PLAYERS: RefCell<Vec<Weak<RefCell<Playing>>>> = RefCell::default();
+}
+
+/// How loud the whole of Banada is: 0 is silent, 1 (or more) as it was mixed.
+/// It goes for what plays already, too. For the UI thread, which owns the
+/// players; the threads of the streams ask for it with every block.
+pub fn set_volume(to: f32) {
+    let to = to.clamp(0.0, 1.0);
+    if to == volume() {
+        return;
+    }
+    #[cfg(not(test))]
+    VOLUME.store(to.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    VOLUME.set(to);
+    let players = PLAYERS.with_borrow_mut(|all| {
+        all.retain(|p| p.strong_count() > 0);
+        all.iter().filter_map(Weak::upgrade).collect::<Vec<_>>()
+    });
+    for player in players {
+        player.borrow_mut().again();
+    }
+}
+
+/// Do Windows' own pop-ups come without their sound? They know loud and silent
+/// only.
+#[cfg_attr(not(windows), allow(dead_code, reason = "only Windows has them"))]
+pub fn popups_muted() -> bool {
+    volume() == 0.0 || !POPUPS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static POPUPS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// May Windows' pop-ups be heard while Banada is?
+pub fn set_popups(heard: bool) {
+    POPUPS.store(heard, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn scaled(sample: i16, by: f32) -> i16 {
+    (f32::from(sample) * by) as i16
+}
+
+/// `song` at the app's volume: itself while that is full.
+fn at_volume(song: &Arc<Song>) -> Arc<Song> {
+    let by = volume();
+    if by == 1.0 {
+        return song.clone();
+    }
+    Arc::new(Song { pcm: song.pcm.iter().map(|&s| scaled(s, by)).collect(), rate: song.rate, channels: song.channels })
+}
+
+/// `song` from `secs` on, rising out of nothing for 5 ms: no tick where it
+/// goes on.
+fn rest(song: &Song, secs: f64) -> Song {
+    let channels = usize::from(song.channels).max(1);
+    let from = ((secs.max(0.0) * f64::from(song.rate)) as usize * channels).min(song.pcm.len());
+    let mut pcm = song.pcm[from..].to_vec();
+    let over = (song.rate as usize / 200).max(1);
+    for (i, sample) in pcm.iter_mut().take(over * channels).enumerate() {
+        *sample = scaled(*sample, (i / channels) as f32 / over as f32);
+    }
+    Song { pcm, rate: song.rate, channels: song.channels }
+}
+
+struct Playing {
+    out: PlayerOut,
+    /// As it was given, at full volume: what is played first, and what goes
+    /// round after it.
+    song: Option<(Arc<Song>, Option<Arc<Song>>)>,
+    /// How far into it `out` was started. Only for what goes round.
+    from: f64,
+}
+
+impl Playing {
+    /// The same from where it is, at the volume as it is now.
+    fn again(&mut self) {
+        let (Some((first, around)), Some(at)) = (self.song.clone(), self.out.position()) else { return };
+        let Some(around) = around else {
+            if at < first.seconds() {
+                self.out.play(&at_volume(&first), at);
+            }
+            return;
+        };
+        let at = self.from + at;
+        let left = if at < first.seconds() { rest(&first, at) } else { rest(&around, (at - first.seconds()) % around.seconds()) };
+        if self.out.play_looped(&at_volume(&Arc::new(left)), &at_volume(&around)) {
+            self.from = at;
+        }
+    }
+}
+
+/// Plays one sound or song at a time, or one that goes round.
+pub struct Player(Rc<RefCell<Playing>>);
+
+impl Player {
+    pub fn open() -> Option<Player> {
+        let playing = Rc::new(RefCell::new(Playing { out: PlayerOut::open()?, song: None, from: 0.0 }));
+        PLAYERS.with_borrow_mut(|all| {
+            all.retain(|p| p.strong_count() > 0);
+            all.push(Rc::downgrade(&playing));
+        });
+        Some(Player(playing))
+    }
+
+    /// Play from this many seconds in, instead of whatever was playing.
+    pub fn play(&mut self, song: &Arc<Song>, from: f64) -> bool {
+        let mut p = self.0.borrow_mut();
+        (p.song, p.from) = (Some((song.clone(), None)), 0.0);
+        p.out.play(&at_volume(song), from)
+    }
+
+    /// Play `first` once, then `around` over and over until `stop`. Both have
+    /// the same rate and channels.
+    pub fn play_looped(&mut self, first: &Arc<Song>, around: &Arc<Song>) -> bool {
+        let mut p = self.0.borrow_mut();
+        (p.song, p.from) = (Some((first.clone(), Some(around.clone()))), 0.0);
+        p.out.play_looped(&at_volume(first), &at_volume(around))
+    }
+
+    pub fn stop(&mut self) {
+        let mut p = self.0.borrow_mut();
+        p.song = None;
+        p.out.stop();
+    }
+
+    /// How many seconds into the song is heard now. `None` while nothing plays.
+    pub fn position(&self) -> Option<f64> {
+        let p = self.0.borrow();
+        p.out.position().map(|at| p.from + at)
+    }
+}
+
+/// An output that never ends, fed block by block by a thread of its own.
+pub struct Stream {
+    out: StreamOut,
+    /// How loud the last block ended.
+    volume: f32,
+}
+
+impl Stream {
+    pub fn open() -> Option<Stream> {
+        StreamOut::open().map(|out| Stream { out, volume: volume() })
+    }
+
+    /// Is there room for the next block?
+    pub fn free(&self) -> bool {
+        self.out.free()
+    }
+
+    /// Queue the next block. `false`: the device is gone.
+    pub fn write(&mut self, block: &[i16; 2 * BLOCK]) -> bool {
+        match turned(block, &mut self.volume, volume()) {
+            Some(block) => self.out.write(&block),
+            None => self.out.write(block),
+        }
+    }
+
+    /// Until a block is done, or 20 ms.
+    pub fn wait(&self) {
+        self.out.wait();
+    }
+
+    /// Frames heard since it was opened.
+    pub fn played(&mut self) -> u64 {
+        self.out.played()
+    }
+}
+
+/// The block on its way from volume `was` to volume `to`, evenly, so that a
+/// slider makes no ticks. `None`: full, as it is.
+fn turned(block: &[i16; 2 * BLOCK], was: &mut f32, to: f32) -> Option<Box<[i16; 2 * BLOCK]>> {
+    let from = std::mem::replace(was, to);
+    if from == 1.0 && to == 1.0 {
+        return None;
+    }
+    let mut out = Box::new(*block);
+    for (i, sample) in out.iter_mut().enumerate() {
+        *sample = scaled(*sample, from + (to - from) * ((i / 2 + 1) as f32 / BLOCK as f32));
+    }
+    Some(out)
+}
+
+// ------------------------------------------------------ Windows' outputs ---
 
 #[cfg(windows)]
 fn open_output((rate, channels): (u32, u16)) -> Option<HWAVEOUT> {
@@ -92,7 +309,7 @@ const HEADER: u32 = size_of::<WAVEHDR>() as u32;
 
 /// The music: one sound output, kept open while the game is.
 #[cfg(windows)]
-pub struct WavePlayer {
+struct WavePlayer {
     out: HWAVEOUT,
     /// The rate and channels `out` was opened for.
     format: (u32, u16),
@@ -152,7 +369,7 @@ impl WavePlayer {
     /// Play `first` once, then `around` over and over until `stop`. Both have
     /// the same rate and channels.
     #[cfg_attr(test, allow(dead_code, reason = "the tests hear loops through `tape`"))]
-    pub fn play_looped(&mut self, first: &Arc<Song>, around: &Arc<Song>) -> bool {
+    fn play_looped(&mut self, first: &Arc<Song>, around: &Arc<Song>) -> bool {
         if (first.rate, first.channels) != (around.rate, around.channels) || around.pcm.is_empty() || !self.play(first, 0.0) {
             return false;
         }
@@ -236,7 +453,7 @@ const BLOCKS: usize = 4;
 /// second, filled as fast as they are played. For the thread that feeds it,
 /// which it puts ahead of the others.
 #[cfg(windows)]
-pub struct Stream {
+struct StreamOut {
     out: HWAVEOUT,
     /// Set by Windows each time it is done with a block.
     done: HANDLE,
@@ -250,8 +467,8 @@ pub struct Stream {
 }
 
 #[cfg(windows)]
-impl Stream {
-    pub fn open() -> Option<Stream> {
+impl StreamOut {
+    pub fn open() -> Option<StreamOut> {
         // SAFETY: no name and no security attributes; an event that resets itself.
         let done = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
         if done.is_null() {
@@ -263,7 +480,7 @@ impl Stream {
             return None;
         };
         // Dropping it from here on closes both.
-        let mut stream = Stream { out, done, blocks: Vec::new(), next: 0, played: 0, position: 0 };
+        let mut stream = StreamOut { out, done, blocks: Vec::new(), next: 0, played: 0, position: 0 };
         for _ in 0..BLOCKS {
             let mut pcm = Box::new([0i16; 2 * BLOCK]);
             let mut header = Box::new(WAVEHDR { lpData: pcm.as_mut_ptr().cast(), dwBufferLength: (4 * BLOCK) as u32, ..Default::default() });
@@ -332,7 +549,7 @@ impl Stream {
 }
 
 #[cfg(windows)]
-impl Drop for Stream {
+impl Drop for StreamOut {
     fn drop(&mut self) {
         // SAFETY: `out` is open. After the reset Windows is done with the
         // headers, whose samples are still held here; then the event is
@@ -375,10 +592,17 @@ pub fn play_once(_sound: Sound) {}
 /// Play a short sound over the music (a new one ends the last).
 #[cfg(windows)]
 pub fn play_once(sound: Sound) {
-    static MADE: OnceLock<Mutex<HashMap<u8, &'static [u8]>>> = OnceLock::new();
+    type Made = HashMap<(u8, u32), &'static [u8]>;
+    static MADE: OnceLock<Mutex<Made>> = OnceLock::new();
     let Ok(mut made) = MADE.get_or_init(Mutex::default).lock() else { return };
-    // Windows reads it while it plays, so the three of them are never freed.
-    let wav = *made.entry(sound as u8).or_insert_with(|| wav(&synth::sound(sound)).leak());
+    let by = volume();
+    if by == 0.0 {
+        return;
+    }
+    // Windows reads it while it plays, so none is ever freed: the three of
+    // them, at each of the slider's few volumes that was used.
+    let made_at = || -> &'static [u8] { wav(&synth::sound(sound).iter().map(|&s| scaled(s, by)).collect::<Vec<_>>()).leak() };
+    let wav = *made.entry((sound as u8, by.to_bits())).or_insert_with(made_at);
     // SAFETY: with SND_MEMORY the "name" is a whole WAV file in memory, and
     // it lives as long as the program.
     unsafe { PlaySoundW(wav.as_ptr().cast(), std::ptr::null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT) };
@@ -387,6 +611,87 @@ pub fn play_once(sound: Sound) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::tape as heard;
+
+    /// Every way out of the program: a sound that went round this file would
+    /// not follow the volume of the app, or its mute.
+    #[test]
+    fn nothing_makes_a_sound_but_this_file() {
+        const OUTPUTS: [&str; 11] = ["waveOutOpen", "PlaySound", "MessageBeep", "IAudioRenderClient", "XAudio2", "mciSend", "MediaPlayer::", "rodio", "cpal", "WavePlayer", "StreamOut"];
+        fn look(folder: &std::path::Path, seen: &mut usize) {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    look(&path, seen);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    *seen += 1;
+                    let code = std::fs::read_to_string(&path).unwrap();
+                    if !path.ends_with("services/sound.rs") {
+                        for way in OUTPUTS {
+                            assert!(!code.contains(way), "{} uses {way}: play it through services::sound", path.display());
+                        }
+                    }
+                    if code.contains("Toast::new(") {
+                        assert!(code.contains("sound(None)"), "{}: a pop-up that mute doesn't reach", path.display());
+                    }
+                }
+            }
+        }
+        let mut seen = 0;
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        look(&root.join("src"), &mut seen);
+        look(&root.join("../ui/src"), &mut seen);
+        assert!(seen > 300, "{seen} files looked at");
+    }
+
+    fn flat(value: i16, secs: usize) -> Arc<Song> {
+        Arc::new(Song { pcm: vec![value; 44_100 * secs], rate: 44_100, channels: 1 })
+    }
+
+    /// What is heard `secs` in.
+    fn level(tape: &heard::Tape, secs: f64) -> f32 {
+        tape.buses["x"][(secs * 44_100.0) as usize][0] * 32768.0
+    }
+
+    #[test]
+    fn what_plays_already_follows_the_volume_too() {
+        heard::start();
+        heard::at(0.0, "x");
+        let mut round = Player::open().unwrap();
+        assert!(round.play_looped(&flat(1000, 1), &flat(1000, 2)));
+        heard::at(1.0, "x");
+        set_volume(0.5);
+        heard::at(2.0, "x");
+        set_volume(0.0);
+        assert!(popups_muted());
+        heard::at(3.0, "x");
+        set_volume(1.0);
+        heard::at(4.0, "x");
+        // A stopped one stays stopped, and a new one starts at the volume.
+        round.stop();
+        set_volume(0.25);
+        heard::at(5.0, "x");
+        let mut once = Player::open().unwrap();
+        assert!(once.play(&flat(1000, 9), 0.0));
+        heard::at(6.0, "x");
+        let tape = heard::take();
+        let heard: Vec<f32> = (0..6).map(|s| level(&tape, f64::from(s) + 0.5).round()).collect();
+        assert_eq!(heard, [1000.0, 500.0, 0.0, 1000.0, 0.0, 250.0]);
+        set_volume(1.0);
+    }
+
+    #[test]
+    fn a_stream_slides_to_a_new_volume() {
+        let block = [1000i16; 2 * BLOCK];
+        let mut at = 1.0;
+        // Full: the very same samples.
+        assert!(turned(&block, &mut at, 1.0).is_none());
+        let down = turned(&block, &mut at, 0.0).unwrap();
+        assert!(down[0] > 990 && down[2 * BLOCK - 1] == 0 && down.windows(3).all(|w| w[0] >= w[2]));
+        assert!(turned(&block, &mut at, 0.0).unwrap().iter().all(|s| *s == 0));
+        let up = turned(&block, &mut at, 0.5).unwrap();
+        assert!(up[0] < 10 && up[2 * BLOCK - 1] == 500);
+    }
 
     #[test]
     fn a_wav_file_says_what_is_in_it() {

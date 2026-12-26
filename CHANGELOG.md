@@ -7,11 +7,32 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.140.1] - 2026-12-26
+
+### Fixed
+- Igloo 21 and poker: bursting a stack of chips while another chip was still coming to rest could close Banada.
+
+## [0.140.0] - 2026-12-25
+
 <!-- release: big -->
 
 ### Added
+- Igloo 21 shows your total bet in lit cursive under "Place your bet", purple, then pink as it grows, and the button just says Deal.
+- Banada starts about half as loud as before. The new volume turns it back up.
+- **Settings > Sound:** a page of its own with the volume of all of Banada, and a slider and a mute each for music, voices, cards, chips, fire and wind, Plinko and bricks, buttons and Windows pop-ups. What you had chosen stays.
+- Hold right click and your mouse is a solid thing among your chips: shove them and knock stacks over.
+- Your chip corner is one L with no wall inside it, and your mouse stays on the chips you hold.
+- Chips stay where you let go, a flick throws them, and they bounce and roll. A mess stays until you pick it up or restack.
+- A burst pile stays burst: no chip pulls itself back into a stack.
+- An empty place at Igloo 21 is a neon plus instead of "+ hand".
+- With several split hands at Igloo 21, the cards stay much bigger.
+- **Settings > Sound:** a page of its own with the volume of all of Banada, and a slider and a mute each for music, voices, cards, chips, fire and wind, Plinko and bricks, buttons and Windows pop-ups. What you had chosen stays.
+- **Sound at the tables:** the Sound key at the top of every table drops a small panel with one volume for all of Banada, a mute and the room sound. The same volume is in Settings.
 - **Brick by Brick:** when the ice is full, a loose brick you can't see melts first, not one you just knocked out by the pointer.
+- At Igloo 21 a side bet's win stays up almost two seconds longer, while the hand goes on.
+- At Igloo 21 a round now ends on a card in the middle of the table that breaks the total down: your main bet, each hand and each side bet. A side bet's win waits on a purple plate by its spot and slides into the card.
 - **Buddy names**: more unkind words are turned down.
+- **A new shell:** your shells are a pink and violet scallop now, everywhere they show.
 - **This PC**: a chosen app shows a real tick.
 - A blackjack on an odd bet of 1-shell chips pays the half shell, rounded your way (25 pays 38).
 - In very tall, narrow windows your chip stack stands up the left, not along the bottom.
@@ -24,7 +45,9 @@ Semantic Versioning.
 - **While you were out:** come home and what your crew cut counts up, each job says what it brought, and Collect (or Space) sends the shells flying into your purse.
 - **Cleaned out at Igloo 21:** when you can't cover the smallest chip, Mr. Walrus says so kindly, each chip shows how long until your village brings it, and B opens Brick by Brick.
 - At Igloo 21: Repeat shows its R, Space answers No thanks, Ask Mr. Walrus answers during insurance, and a push reads "last 0".
+- At Igloo 21, after Mr. Walrus asks for a tip he waits a few seconds before anything more, grumbles only now and then, and answers a tip.
 - At Igloo 21 a blackjack fans your two cards out in electric purple neon and counts the win in purple, instead of throwing a ring of chips.
+- At Igloo 21, "No thanks" to insurance or even money is lit like the offer instead of looking grayed out.
 - At Igloo 21, holding a chip lights the Tip box instead of laying a box over Mr. Walrus.
 - At Igloo 21 your spare chips stand up the whole left side while nothing lies on the left place.
 - At Igloo 21, Double and Surrender stand joined in the middle and slide aside to let Split in.
@@ -32,13 +55,14 @@ Semantic Versioning.
 - At Igloo 21's friends' table you get your full time to bet, even when a friend bets the moment a round ends.
 - **A mitten for a mouse:** it points, opens over anything you can pick up and closes when you hold it. Settings > Look turns it off.
 - At Igloo 21's friends' table, Place your bet waits until the last round's cards are swept away.
-- Playing Igloo 21 by the book now says what it paid, quietly under your shells.
+- Playing Igloo 21 by the book now says what it paid, quietly under your shells: “Smart play +69”, with a shell. A hand you asked Mr. Walrus about doesn’t get it.
+- Igloo 21 keeps a running total under your shells: how far up or down your bets are since you sat down.
 - Your chip stack no longer turns all one colour at some purse sizes.
 - At Igloo 21 the Tip button keeps clear of Mr. Walrus's doorway, and your chips keep off the used cards' spot.
 - At Igloo 21's friends' table the React key keeps clear of the other keys, friends' names sit under their buddies' paws, and a split of yours no longer hides a friend's total.
 - Igloo 21 in a tall window keeps a big stack on your left: smaller chips and many more piles, among friends too.
 - **Twelve new name tag frames** in the Snow Market, such as Tactical, Night Ops and Night Drive. Point at one and your buddy's sign wears it.
-- Igloo 21 has things to play with while you think: bend a card's corner, poke Mr. Walrus or your buddy, knock on the felt (each part of the table has its own note), and a flipped chip from your stack now tumbles.
+- Igloo 21 has things to play with while you think: bend a card's corner, poke Mr. Walrus or your buddy, knock on the felt (a heavy, soft thock, deeper on the near side), and a flipped chip from your stack now tumbles.
 - **Chips you can't afford yet** at Igloo 21 are empty spots with a ring that fills as you get closer, and the chip drops in once it's yours. The Tactical set keeps them classified, with a black bar over the number.
 - **Your Discord profile tells on you:** it says which Banada game you're at, with a picture for each and a line from
   Mr. Walrus about your streaks, your blackjacks and who's at the table. A Get Banada button sits under it. The
@@ -48,6 +72,7 @@ Semantic Versioning.
 - **Background music:** the quiet Kevin MacLeod tracks now play around the whole of Banada, with a neon **Music** key at the top to pause them (remembered) and a switch under Settings > Sound. Igloo 21's own song and Polar Pulse take over on their pages, and it stops while anything else plays or the window isn't in front.
 - **The igloo's fire crackles** softly under Hold'em and Brick by Brick too, and in the game room, and goes on as you walk from one to the next. The **Room sound** key is on their pages as well.
 - **A blackjack's cards glow** gold at Igloo 21 while the chips burst.
+- **A ceiling for Plinko's Auto**, next to the floor: once your purse goes over it, Auto turns off.
 - **Plinko** in Mr. Walrus's game room: drop a chip down the ice and it pays by the slot it lands in, up to 100 times the chip. Every drop helps fill his arch, which pours free chips. Fair games shows the odds of every slot.
 - Downloads shows a picture or the first lines of a text file before you fetch it, and marks what was put up in the last week. Banada Admin makes these when it publishes.
 
@@ -59,6 +84,7 @@ Semantic Versioning.
 - What your buddy grows into next is a surprise until it gets there: its walk counts the days and says no more.
 - The names of ages and animals have their capitals.
 - **Story, Collection and About** each have a color of their own beside Today, so you notice they are there. The small switches on the game pages and on Minecraft's page look the same.
+- **Request help** looks new: the pop-up says plainly that the other person will see your screen and use your PC, and the bars, the Stop button, the friends list, the guestbook and WinUtil's lists have the same rounded boxes.
 - **Mr. Walrus is a real 3D figure now**, everywhere he shows up: soft skin, a woven vest, ivory tusks, gold buttons, and eyes with lids that blink, wink and look around. No dark outline and no sticker edge. He moves just as he did.
 - **Igloo Hold'em has a new table**, solo and with friends: Mr. Walrus deals, the chips fly, you size a raise
   by laying chips in your ring, and the friends' table has the Rules and the room's sound too.
@@ -97,6 +123,7 @@ Semantic Versioning.
 - Downloads: the "Downloaded before" list and the "Use Downloads folder" button. What you have now says "Downloaded" where it stands.
 
 ### Fixed
+- In Plinko, Mr. Walrus no longer says "That is your floor" over and over while Auto is on.
 - **Send files**: a folder dropped on the page is sent, packed into one ZIP, and no longer refused.
 - King's Bounty at Igloo 21 says what wins: two cards worth 10 each.
 - At the friends' Igloo 21 table, the reactions stand on a panel of their own, and Escape or a click beside it puts them away. In a tall window they no longer cover a friend.
@@ -154,7 +181,7 @@ Semantic Versioning.
 - Igloo 21: the key letters on Hit, Stand, Double, Split, Surrender and insurance sit on the button's corner.
 - Igloo 21: with a pair dealt, Double, Split and Surrender no longer cover the key letters on Hit and Stand.
 - Igloo 21: your chip stack and its fire no longer cover the side bet names.
-- Igloo 21: each new round the number keys start on the middle hand again, and the Deal key says the whole amount (277.5M, not 277M).
+- Igloo 21: each new round the number keys start on the middle hand again.
 - Igloo 21: "at the top" stays on its key in small windows, and Restack is written over the fire.
 - Igloo 21: you can bet the left or right hand first, or alone.
 - Igloo 21 friends' table: your buddy, its words and the React button keep clear of the rim and of the friend beside you.
