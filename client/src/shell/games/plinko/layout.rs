@@ -42,6 +42,7 @@ pub struct Keys {
     pub auto: Rect,
     pub many: Step,
     pub floor: Step,
+    pub ceiling: Step,
     /// How much larger than drawn (an upright window).
     pub grown: f32,
 }
@@ -160,15 +161,30 @@ impl Layout {
             value: place(x + 42.0 + (wide - value) / 2.0, y + 22.0, value, 28.0),
             more: place(x + 50.0 + wide, y + 8.0, 34.0, 34.0),
         };
-        let (many_wide, floor_wide) = (many.max(88.0), 124.0);
-        let (many_all, floor_all) = (many_wide + 84.0, floor_wide + 84.0);
-        let (left, right, y) = if self.upright { (-344.0, 344.0 - floor_all, 100.0) } else { (-370.0 - many_all, 370.0, 12.0) };
+        let many_wide = many.max(88.0);
+        let many_all = many_wide + 84.0;
+        // Floor and Ceiling side by side, a little narrower if need be. A
+        // window without the room has Ceiling under Floor, and an upright one
+        // has Floor in the middle of its second row.
+        let room = (self.w / 2.0 - 24.0 - 360.0 - 8.0) / 2.0 - 84.0;
+        let beside = !self.upright && room >= 90.0;
+        let floor_wide = if beside { room.min(124.0) } else { 124.0 };
+        let floor_all = floor_wide + 84.0;
+        let (left, right, y) = if self.upright { (-344.0, -floor_all / 2.0, 100.0) } else { (-370.0 - many_all, if beside { 360.0 } else { 370.0 }, 12.0) };
+        let (floor_y, over, over_y) = if self.upright {
+            (y, 344.0 - floor_all, y)
+        } else if beside {
+            (y, right + floor_all + 8.0, y)
+        } else {
+            (-10.0, right, 46.0)
+        };
         Keys {
             line: place(-344.0, 6.5, 150.0, 56.0),
             drop: place(-160.0, 0.0, 320.0, 68.0),
             auto: place(194.0, 6.5, 150.0, 56.0),
             many: step(left, y, many, many_wide),
-            floor: step(right, y, floor_wide, floor_wide),
+            floor: step(right, floor_y, floor_wide, floor_wide),
+            ceiling: step(over, over_y, floor_wide, floor_wide),
             grown,
         }
     }

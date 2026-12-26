@@ -39,9 +39,10 @@ pub struct Rack {
     /// How far each is off its place (units) and tilted (radians).
     pub lift: [(f32, f32); 5],
     pub arcs: Vec<(f64, [Pos2; 8])>,
-    /// What is being typed: at once, and the floor.
+    /// What is being typed: at once, the floor and the ceiling.
     many: Option<String>,
     floor: Option<String>,
+    ceiling: Option<String>,
     wheeled: f64,
     /// The pointer is holding Drop.
     pointed: bool,
@@ -58,10 +59,13 @@ pub enum Act {
     Auto,
     Many(u64),
     Floor(Shells),
+    /// Zero: no ceiling.
+    Ceiling(Shells),
     /// The wheel over something: up or down.
     NudgeMany(bool),
     NudgeChip(bool),
     NudgeFloor(bool),
+    NudgeCeiling(bool),
 }
 
 /// Something to press at `rect` with its accessible name.
@@ -273,22 +277,23 @@ impl Rack {
         self.letter(brush, cap.min + vec2(1.0, 1.0) * u, "SPACE", hex(CORAL), u);
     }
 
-    /// The two numbers, each typed or stepped.
+    /// The three numbers, each typed or stepped: at once, the floor and the
+    /// ceiling (zero: none).
     #[allow(clippy::too_many_arguments)]
-    pub fn steps(&mut self, ui: &mut egui::Ui, brush: &Brush, keys: &super::layout::Keys, many: u64, floor: Shells, can: [bool; 4], acts: &mut Vec<Act>) {
-        let many_words = logic::field_words(Shells::from(many));
-        let floor_words = logic::floor_words(floor);
-        let exact = if floor.is_zero() { String::new() } else { floor.to_string() };
+    pub fn steps(&mut self, ui: &mut egui::Ui, brush: &Brush, keys: &super::layout::Keys, amounts: [Shells; 3], can: [bool; 6], acts: &mut Vec<Act>) {
+        let fields = [logic::field_words(amounts[0]), logic::floor_words(amounts[1]), logic::floor_words(amounts[2])];
         let tip = "Scroll, or use the up and down arrows.";
-        let rows: [Row; 2] = [
+        let rows: [Row; 3] = [
             (keys.many, "At once", "Chips at once", "Fewer", "More", [can[0], can[1]]),
             (keys.floor, "Floor", "Floor", "Lower", "Higher", [can[2], can[3]]),
+            (keys.ceiling, "Ceiling", "Ceiling", "Lower ceiling", "Higher ceiling", [can[4], can[5]]),
         ];
         for (i, (step, label, name, less, more, can)) in rows.into_iter().enumerate() {
             let lay = brush.lay;
-            let nudge: fn(bool) -> Act = if i == 0 { Act::NudgeMany } else { Act::NudgeFloor };
+            let nudge: fn(bool) -> Act = [Act::NudgeMany, Act::NudgeFloor, Act::NudgeCeiling][i];
             // What the field can't show in full, the tooltip does.
-            let (about, amount, shown) = if i == 0 { (tip, Shells::from(many), &many_words) } else { ("Auto never takes you below this.", floor, &floor_words) };
+            let about = [tip, "Auto never takes you below this.", "Auto turns off once you are over this."][i];
+            let (amount, shown) = (amounts[i], &fields[i]);
             let whole = logic::commas(amount);
             let about = if amount.is_zero() || *shown == whole { about.to_owned() } else { format!("{whole}. {about}") };
             let all = press(ui, name, lay.rect(step.all()), "", false);
@@ -314,12 +319,11 @@ impl Rack {
             let rect = lay.rect(step.value);
             let id = Id::unique(("plinko-field", i));
             let editing = ui.memory(|m| m.has_focus(id));
-            let held = if i == 0 { &mut self.many } else { &mut self.floor };
+            let held = [&mut self.many, &mut self.floor, &mut self.ceiling].into_iter().nth(i).expect("three rows");
             let mut text = match held {
                 // Also in the frame that takes the focus away: it's read below.
                 Some(text) => text.clone(),
-                _ if i == 0 => many_words.clone(),
-                _ => floor_words.clone(),
+                _ => fields[i].clone(),
             };
             let size = super::brush::font_size(&lay, 18.0 * keys.grown);
             // A long floor is written smaller, never cut.
@@ -347,7 +351,7 @@ impl Rack {
             }
             if response.gained_focus() {
                 // As the page: the plain digits, ready to be typed over.
-                text = if i == 0 { many.to_string() } else { exact.clone() };
+                text = if amount.is_zero() { String::new() } else { amount.to_string() };
                 if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), id) {
                     let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()));
                     state.cursor.set_char_range(Some(all));
@@ -359,10 +363,11 @@ impl Rack {
                 // short words of a large number aren't all of it.
                 if held.is_some() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                     let typed = logic::typed(&text);
-                    match (i, typed) {
-                        (0, Some(n)) => acts.push(Act::Many(u64::try_from(n).unwrap_or(u64::MAX))),
-                        (_, Some(n)) if i == 1 => acts.push(Act::Floor(n)),
-                        _ if i == 1 && (text.trim().is_empty() || text.trim().eq_ignore_ascii_case("none")) => acts.push(Act::Floor(Shells::ZERO)),
+                    let none = text.trim().is_empty() || text.trim().eq_ignore_ascii_case("none");
+                    match (i, typed.or(none.then_some(Shells::ZERO))) {
+                        (0, Some(n)) if !none => acts.push(Act::Many(u64::try_from(n).unwrap_or(u64::MAX))),
+                        (1, Some(n)) => acts.push(Act::Floor(n)),
+                        (2, Some(n)) => acts.push(Act::Ceiling(n)),
                         _ => {}
                     }
                 }

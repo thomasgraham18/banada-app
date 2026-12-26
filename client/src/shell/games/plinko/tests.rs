@@ -168,7 +168,7 @@ fn nothing_overlaps_or_leaves_the_window() {
         }
         parts.extend(lay.stats().into_iter().enumerate().map(|(i, r)| (format!("stat {i}"), r)));
         let keys = lay.keys(124.0);
-        parts.extend([("line", keys.line), ("drop", keys.drop), ("auto", keys.auto), ("many", keys.many.all()), ("floor", keys.floor.all())].map(|(n, r)| (n.to_owned(), r)));
+        parts.extend([("line", keys.line), ("drop", keys.drop), ("auto", keys.auto), ("many", keys.many.all()), ("floor", keys.floor.all()), ("ceiling", keys.ceiling.all())].map(|(n, r)| (n.to_owned(), r)));
         parts.push(("arch".into(), lay.arch()));
         for (name, side) in [("left lamp", -1.0), ("right lamp", 1.0)] {
             parts.push((name.into(), Rect::from_center_size(pos2(lay.cx + side * lay.lamp(), lay.top + 7.0), vec2(40.0, 40.0))));
@@ -301,6 +301,36 @@ fn nothing_is_said_of_the_floor_while_auto_is_on() {
     table(&mut save, &mut board, &mut run, floor, |t| t.line_up(50));
     says.append(&mut play(&mut save, &mut board, &mut run, floor, 10.0));
     assert!(save.plinko.line == 0 && !says.contains(&logic::FLOOR), "{says:?}");
+}
+
+/// Over the ceiling, by what has landed, Auto is off and stays off; a line
+/// goes on. The ceiling is never under the floor.
+#[test]
+fn auto_turns_off_over_the_ceiling() {
+    let (mut save, mut board, mut run) = (purse(100_000), Board::default(), Run::default());
+    save.plinko.ceiling = Some(100_000u64.into());
+    table(&mut save, &mut board, &mut run, Shells::ZERO, |t| t.auto_key());
+    play(&mut save, &mut board, &mut run, Shells::ZERO, 0.1);
+    assert!(run.auto && save.plinko.dropped == 1, "at the ceiling is not over it");
+    save.shells += Shells::from(50_000u64);
+    let had = save.plinko.dropped;
+    play(&mut save, &mut board, &mut run, Shells::ZERO, 10.0);
+    assert!(!run.auto && !run.resting && save.plinko.dropped == had, "{had} {}", save.plinko.dropped);
+    save.shells = Shells::from(90_000u64);
+    play(&mut save, &mut board, &mut run, Shells::ZERO, 5.0);
+    assert!(!run.auto && save.plinko.dropped == had, "it waits for the player");
+    save.shells = Shells::from(150_000u64);
+    table(&mut save, &mut board, &mut run, Shells::ZERO, |t| t.line_up(20));
+    play(&mut save, &mut board, &mut run, Shells::ZERO, 10.0);
+    assert_eq!((save.plinko.line, save.plinko.dropped), (0, had + 20));
+
+    let floor = Shells::from(15_000u64);
+    let purse = Shells::from(18_000u64);
+    assert_eq!(logic::ceiling_at(Shells::ZERO, floor), None);
+    assert_eq!(logic::ceiling_at(10u64.into(), floor), Some(floor));
+    assert_eq!(logic::ceiling_step(None, floor, purse, true), Some(25_000u64.into()));
+    assert_eq!(logic::ceiling_step(None, floor, purse, false), None);
+    assert_eq!(logic::ceiling_step(Some(25_000u64.into()), floor, purse, false), None, "10,000 is under the floor");
 }
 
 /// A line left when Banada closed waits for T, and Stop clears it.
