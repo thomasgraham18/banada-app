@@ -2,7 +2,7 @@
 //! down, and what they come to (`setAdd`, `raiseTo`, `addChip`, `comesTo`).
 //! Nothing here bets: only the Call and Raise keys do.
 
-use banada_core::holdem::{Legal, TableView};
+use banada_core::holdem::{Legal, Move, TableView};
 
 use crate::shell::games::full_table::{poker::times, CHIPS};
 
@@ -73,6 +73,15 @@ impl Raise {
     /// Your chips that lie in the ring, not bet.
     pub fn laid(&self) -> u32 {
         self.add
+    }
+
+    /// How many of your chips `play` puts in.
+    pub fn takes(&self, play: Move, legal: &Legal) -> u32 {
+        match play {
+            Move::Call => legal.call.unwrap_or(0),
+            Move::Raise { to } => to.saturating_sub(self.own),
+            _ => 0,
+        }
     }
 
     pub fn comes(&self, legal: &Legal) -> Comes {

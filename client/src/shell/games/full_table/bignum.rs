@@ -420,9 +420,8 @@ impl Counting {
         let size = places.len(places.pick(88.0, 58.0) * (0.56 + 0.44 * heat));
         let burns = count.burning(shown);
         let color = match () {
-            _ if self.neon => ink::NEON,
-            _ if burns => rgb(0xfff3d0),
-            _ if shown as f64 >= top_bet => rgb(0xffd27a),
+            // One purple at every table, on fire too: no yellow.
+            _ if self.neon || burns || shown as f64 >= top_bet => ink::NEON,
             _ => ink::MINT,
         };
         // The name, then the digits: the two together stand in the middle.
