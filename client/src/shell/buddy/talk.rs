@@ -266,39 +266,47 @@ pub fn pick(what_for: For, scene: &Scene, m: &mut Memories, about: Option<&Momen
 }
 
 /// What it says unasked: `hello` right after Banada was opened.
+#[cfg(test)]
 pub fn speak(hello: bool, scene: &Scene, m: &mut Memories, dice: &mut Dice) -> Option<String> {
+    speak_up(hello, scene, m, dice).map(|said| said.0)
+}
+
+/// `speak`, and whether it is only chat: a hello or a passing remark, which a
+/// picked voice says in its own recorded words instead.
+pub fn speak_up(hello: bool, scene: &Scene, m: &mut Memories, dice: &mut Dice) -> Option<(String, bool)> {
     while !m.news.is_empty() {
         let (kind, detail) = m.news.remove(0);
         let about = Moment { day: scene.today.clone(), kind, detail, ..Moment::default() };
         // News this version has no words for is skipped.
         if let Some(words) = pick(For::News, scene, m, Some(&about), dice) {
-            return Some(words);
+            return Some((words, false));
         }
     }
+    let told = |words: String| (words, false);
     if hello {
-        return pick(For::Hello, scene, m, None, dice);
+        return pick(For::Hello, scene, m, None, dice).map(|words| (words, true));
     }
     if let Some(words) = tale::beat(scene, m).or_else(|| tale::elder(scene, m)) {
-        return Some(words);
+        return Some(told(words));
     }
     if let Some(words) = blurt(scene, m, dice) {
-        return Some(words);
+        return Some(told(words));
     }
     // A new buddy first says who it is.
     if scene.days >= 2 && m.joked != scene.today && dice.roll(3) == 0 {
         if let Some(words) = next_joke(scene, m, dice) {
-            return Some(words);
+            return Some(told(words));
         }
     }
     if (m.recalled.is_empty() || days_between(&m.recalled, &scene.today) >= RECALL_EVERY) && dice.roll(4) == 0 {
         if let Some(words) = remember(scene, m, dice) {
-            return Some(words);
+            return Some(told(words));
         }
     }
     if let Some(words) = tale::after(scene, m, dice) {
-        return Some(words);
+        return Some(told(words));
     }
-    pick(For::Remark, scene, m, None, dice)
+    pick(For::Remark, scene, m, None, dice).map(|words| (words, true))
 }
 
 /// Rarely, instead of a remark, something unhinged: at most
@@ -449,6 +457,8 @@ pub fn calm(mood: Mood) -> bool {
 pub struct Voice {
     pub dice: Dice,
     saying: Option<(String, Instant)>,
+    /// Those words are only chat, a hello or a remark (`speak_up`).
+    chat: Option<bool>,
     /// When it speaks up next; `None` before the first visit.
     next: Option<Instant>,
     hello: bool,
@@ -485,7 +495,18 @@ impl Voice {
         self.say(words, now);
     }
 
+    /// The words just said are only chat: a hello, or else a remark.
+    pub fn chats(&mut self, hello: bool) {
+        self.chat = Some(hello);
+    }
+
+    /// `Some` while what it says is only chat: whether it is a hello.
+    pub fn chat(&self) -> Option<bool> {
+        self.chat.filter(|_| self.saying.is_some())
+    }
+
     pub fn say(&mut self, words: String, now: Instant) {
+        self.chat = None;
         self.saying = Some((words.clone(), now + reading_time(&words)));
     }
 

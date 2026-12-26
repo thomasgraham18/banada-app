@@ -901,6 +901,19 @@ impl BuddyUi {
     }
 
     /// Say something: `what` picks the words from what it knows.
+    /// It speaks up unasked, and remembers whether that was only chat.
+    fn chat(&mut self, settings: &mut SettingsStore, owner: &str, hello: bool) {
+        let mut chat = false;
+        self.talk(settings, owner, |scene, m, dice| {
+            let (words, only) = talk::speak_up(hello, scene, m, dice)?;
+            chat = only;
+            Some(words)
+        });
+        if chat {
+            self.voice.chats(hello);
+        }
+    }
+
     fn talk(&mut self, settings: &mut SettingsStore, owner: &str, what: impl FnOnce(&talk::Scene, &mut Memories, &mut talk::Dice) -> Option<String>) {
         let mut here = self.here.clone();
         if !here.is_empty() {
@@ -1182,7 +1195,7 @@ impl BuddyUi {
         if words.is_none() && may {
             if let Some(hello) = self.voice.speaks_up(now, of(settings.get()).buddy.temper) {
                 self.greeting = hello;
-                self.talk(settings, owner, |scene, m, dice| talk::speak(hello, scene, m, dice));
+                self.chat(settings, owner, hello);
                 words = self.voice.saying(now, true).map(str::to_owned);
             } else if let Some(song) = (self.jams() && !telling && !self.voice.greets()).then(|| self.jam.remark(now)).flatten() {
                 self.talk(settings, owner, |scene, m, dice| talk::about_song(song, scene, m, dice));
@@ -1794,19 +1807,30 @@ fn send_to(owner: &str) -> String {
 }
 
 /// How tall a speech tag `wide` across is with these words in it.
-fn tag_height(painter: &egui::Painter, wide: f32, words: &str, link: Option<&str>) -> f32 {
+fn tag_height(painter: &egui::Painter, wide: f32, words: &str, under: Option<&str>, link: Option<&str>) -> f32 {
     let galley = painter.layout(words.to_owned(), text(14.0), kit::pal::text(), wide - 24.0);
-    galley.size().y + if link.is_some() { 24.0 } else { 0.0 } + 20.0
+    galley.size().y + under.map_or(0.0, |u| note(painter, wide, u).size().y + 4.0) + if link.is_some() { 24.0 } else { 0.0 } + 20.0
+}
+
+/// The small line under a buddy's own words: its name, and what it is about.
+fn note(painter: &egui::Painter, wide: f32, under: &str) -> std::sync::Arc<egui::Galley> {
+    painter.layout(under.to_owned(), text(11.0), kit::pal::muted(), wide - 24.0)
 }
 
 /// The mint box with its pointer: the one place Banada says "I". Its
 /// bottom edge stays put and it grows upwards from there. True when its
 /// link (or, with `whole`, the box itself) was clicked.
 pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: Option<&str>, whole: bool) -> bool {
+    noted_tag(ui, area, tip, words, None, link, whole)
+}
+
+/// `speech_tag` with a small line under the words, which holds what the words
+/// themselves leave out.
+pub fn noted_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, under: Option<&str>, link: Option<&str>, whole: bool) -> bool {
     let inner = area.width() - 24.0;
     let painter = ui.painter().clone();
     let galley = painter.layout(words.to_owned(), text(14.0), kit::pal::text(), inner);
-    let height = tag_height(&painter, area.width(), words, link);
+    let height = tag_height(&painter, area.width(), words, under, link);
     let rect = Rect::from_min_max(pos2(area.left(), area.bottom() - height), area.right_bottom());
     let mut clicked = false;
     let mut line = kit::pal::mint();
@@ -1839,8 +1863,14 @@ pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: O
         painter.add(egui::Shape::line(vec![base - along, tip, base + along], Stroke::new(1.0, line)));
     }
     let at = rect.min + vec2(12.0, 10.0);
-    let words_h = galley.size().y;
+    let mut words_h = galley.size().y;
     painter.galley(at, galley, kit::pal::text());
+    if let Some(under) = under {
+        let small = note(&painter, area.width(), under);
+        let h = small.size().y;
+        painter.galley(at + vec2(0.0, words_h + 4.0), small, kit::pal::muted());
+        words_h += h + 4.0;
+    }
     if let Some(link) = link {
         let row = Rect::from_min_size(at + vec2(0.0, words_h + 4.0), vec2(inner, 20.0));
         let mut row_ui = ui.new_child(egui::UiBuilder::new().max_rect(row));

@@ -26,7 +26,7 @@ use std::{
 use banada_core::{
     account::{Keep, Me, Outcome, Resident},
     aura::Aura,
-    buddy::{Buddy, Edit, Feat, Made, Reroll, Worn},
+    buddy::{Buddy, Edit, Feat, Made, Reroll, Voice, Worn},
     pc_card::PackNews,
     quiz::Answers,
 };
@@ -226,6 +226,9 @@ pub struct BuddySave {
     /// The tour's free treat was handed over.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub tour_treat: bool,
+    /// The voice picked for it; `None`: its kind's own (`Voice::of`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice: Option<Voice>,
 }
 
 /// How the player and the buddy met. The answers and traits are never sent
@@ -835,6 +838,7 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         played: read(take("played")),
         fish: read(take("fish")),
         slides: read(take("slides")),
+        voice: read(take("voice")),
         seen_stage: read(take("seen_stage")),
         tools: read(take("tools")),
         pc_open: read(take("pc_open")),

@@ -12,12 +12,12 @@ use std::{
     time::Duration,
 };
 
-use banada_core::buddy::Species;
+use banada_core::buddy::{Buddy, Species, Stage, Temper, Voice};
 use eframe::egui;
 
 use super::{
     card_sounds::{decode, level},
-    mixer,
+    mixer, said,
     sound::{Player, Song},
 };
 
@@ -31,6 +31,7 @@ pub const ELLIE: &str = "ellie";
 const HUNTER: &str = "hunter";
 pub const TOUR: &str = "walrus-tour";
 const NANA: &str = "nana-moss";
+#[allow(dead_code)] // Their exchanges are silent while Hunter is off Home; the recordings stay.
 const SIBLINGS: &str = "siblings";
 /// Between the two of them.
 const GAP_SECS: f64 = 0.35;
@@ -50,6 +51,78 @@ pub fn of(species: Species) -> &'static str {
         Fox | Penguin => "elowen",
         Crab => "jimbo",
         Reindeer => "josh",
+    }
+}
+
+/// Where a picked voice's recordings lie: `voices/<folder>/`.
+fn folder(voice: Voice) -> &'static str {
+    match voice {
+        Voice::SouthernWoman => "buddy-sw",
+        Voice::GravellyWoman => "buddy-lg",
+        Voice::Diva => "buddy-dv",
+        Voice::CanadianWoman => "buddy-ca",
+        Voice::AtlanticMan => "buddy-at",
+        Voice::SouthernMan => "buddy-sm",
+        Voice::HeroMan => "buddy-ah",
+        Voice::AustralianMan => "buddy-au",
+    }
+}
+
+/// The player's own buddy, as far as its voice goes.
+#[derive(Clone, Copy)]
+struct Mine {
+    species: Species,
+    stage: Stage,
+    temper: Temper,
+}
+
+impl Mine {
+    /// The names of its recordings of `line`: the line's number, its age, and
+    /// for the lines that sound different by temper, the temper.
+    fn names(self, line: Line) -> Vec<String> {
+        /// The lines recorded once for each temper.
+        const BY_TEMPER: [u8; 6] = [1, 9, 10, 12, 14, 16];
+        let age = match self.stage {
+            Stage::Hatchling => "baby",
+            Stage::Fledgling => "young",
+            Stage::Grown => "grown",
+            Stage::Elder => "elder",
+        };
+        let numbers: Vec<u8> = match line {
+            Line::Hello => vec![1, 2, 3],
+            Line::Packs => vec![4, 5, 6],
+            Line::Installing => vec![7, 8],
+            Line::Chatter => {
+                // Small talk: the everyday line, what suits where its kind
+                // lives, and a noise.
+                let from = home_lines(self.species);
+                std::iter::once(9).chain(from..from + 6).chain(42..=45).collect()
+            }
+            Line::Asleep => vec![10, 11],
+            Line::Broke => vec![12, 13],
+            Line::FriendIn => vec![14, 15],
+            Line::Fed => vec![16, 17],
+            _ => Vec::new(),
+        };
+        numbers
+            .into_iter()
+            .map(|n| match BY_TEMPER.contains(&n) {
+                true => format!("{n:02}-{age}-{}", self.temper.word()),
+                false => format!("{n:02}-{age}"),
+            })
+            .collect()
+    }
+}
+
+/// The first of the six lines about where a kind lives: snow, sea, legend or
+/// wild.
+fn home_lines(species: Species) -> u8 {
+    use Species::*;
+    match species {
+        Puffin | Fox | Owl | Penguin | Bear | Hare => 18,
+        Seal | Narwhal | Otter | Crab | Kraken | Megalodon | Nessie => 24,
+        Dragon | Yeti | Phoenix | Fenrir | Cerberus | Minotaur | Griffin | Mothman => 30,
+        Reindeer | Lynx | Trex | Sabertooth | Mammoth | Gremlin | Sloth => 36,
     }
 }
 
@@ -84,6 +157,8 @@ pub enum Line {
     BigPot,
     Back,
     VeryLate,
+    /// Quiet until Mr. Walrus is drawn where it is said.
+    #[allow(dead_code)]
     Fireside,
     NewBuddy,
     /// Levels are bought.
@@ -105,7 +180,8 @@ pub enum Line {
     Cawfee,
     /// One recording, by the start of its name.
     Said(&'static [&'static str]),
-    /// Ellie and Hunter, to and fro.
+    /// Ellie and Hunter, to and fro. Quiet until Hunter is drawn somewhere.
+    #[allow(dead_code)]
     Exchange(u8),
     // Ellie's own.
     CaughtSinging,
@@ -121,6 +197,8 @@ pub enum Line {
     BackAtTheTable,
     Hatched,
     Gabagool,
+    /// Quiet until Hunter is drawn somewhere.
+    #[allow(dead_code)]
     Penguins,
     Egg,
 }
@@ -253,11 +331,18 @@ const WAIT_MOST: f64 = 10.0;
 #[derive(Default)]
 struct Cast {
     queued: Option<(&'static str, Line)>,
+    mine: Option<Mine>,
+    /// The recorded line in a buddy's box: what it is for, and its words.
+    shown: Option<(u64, &'static str)>,
+    /// The very take those words are of, to be played.
+    fixed: Option<(&'static str, Line, &'static [u8])>,
     said: HashMap<(&'static str, Line), f64>,
     /// Nobody speaks before this.
     free_at: f64,
     /// When whoever is speaking has finished.
     busy_until: f64,
+    /// Who that is, and what kind of thing they are saying.
+    speaker: Option<(&'static str, Line)>,
     /// The queued line is the tour's, waiting since then.
     waiting: Option<f64>,
     /// The speech tag that was last heard.
@@ -374,7 +459,16 @@ impl Cast {
 
     /// The recording to play for `line`, the takes in turn.
     fn pick<'a>(&mut self, clips: &[(&str, &str, &'a [u8])], voice: &'static str, line: Line) -> Option<&'a [u8]> {
-        let named = |name: &str| line.names().iter().position(|n| name == *n || name.strip_prefix(n).is_some_and(|r| r.starts_with('-')));
+        if let Some((_, _, take)) = self.fixed.take_if(|f| (f.0, f.1) == (voice, line)) {
+            return Some(take);
+        }
+        // A picked voice has a whole file name for each age and temper; every
+        // other voice has the start of one.
+        let own = self.mine.filter(|_| voice.starts_with("buddy-")).map(|m| m.names(line));
+        let named = |name: &str| match &own {
+            Some(names) => names.iter().position(|n| name == n),
+            None => line.names().iter().position(|n| name == *n || name.strip_prefix(n).is_some_and(|r| r.starts_with('-'))),
+        };
         let mut takes: Vec<_> = clips.iter().filter(|c| c.0 == voice).filter_map(|c| named(c.1).map(|at| (at, c.2))).collect();
         takes.sort_by_key(|t| t.0);
         let turn = self.turn.entry((voice, line)).or_default();
@@ -516,27 +610,17 @@ impl Cast {
         }
     }
 
-    /// Home is on screen at `hour`, with a penguin or without.
-    fn home(&mut self, penguin: bool, hour: u16, now: f64) {
+    /// Home is on screen at `hour`. Only Ellie is drawn there to be seen
+    /// saying something: nobody off screen speaks.
+    fn home(&mut self, hour: u16, now: f64) {
         let arrived = self.home_seen.is_none_or(|at| now - at > 60.0);
         self.home_seen = Some(now);
         if !arrived {
-        } else if penguin && self.one_in(8) {
-            self.say(HUNTER, Line::Penguins, now);
-        } else if self.one_in(100) {
-            self.say(SIBLINGS, Line::Exchange(4), now);
-        } else if self.one_in(15) {
-            // A roll of its own: the one just taken is a multiple of 15, so it
-            // would always pick the first.
-            let which = if self.one_in(3) { 1 } else if self.one_in(2) { 2 } else { 3 };
-            self.say(SIBLINGS, Line::Exchange(which), now);
         } else if self.one_in(10) {
             self.say(ELLIE, Line::CaughtSinging, now);
         // By day she sleeps: springs are for her rounds.
         } else if !(7..18).contains(&hour) && self.one_in(10) {
             self.say(ELLIE, Line::Spring, now);
-        } else if self.one_in(12) {
-            self.say(WALRUS, Line::Fireside, now);
         }
     }
 
@@ -547,8 +631,9 @@ impl Cast {
     }
 
     /// `voice` has begun `line`, over at `until`.
-    fn began(&mut self, voice: &str, line: Line, until: f64) {
+    fn began(&mut self, voice: &'static str, line: Line, until: f64) {
         (self.busy_until, self.free_at) = (until, until + BREATH);
+        self.speaker = Some((voice, line));
         self.answer_at = None;
         if voice == WALRUS && line == Line::TipAsk {
             // Whether this one ends in a grumble, and after how long.
@@ -593,6 +678,28 @@ impl Cast {
         self.waiting.is_some_and(|since| now - since <= WAIT_MOST && now < self.busy_until + PAUSE)
     }
 
+    /// The words of one of a picked voice's recordings of `line`, to be shown
+    /// while that very take plays. The same words for as long as `about` is.
+    fn spoken(&mut self, clips: &[(&str, &str, &'static [u8])], voice: &'static str, about: &str, line: Line, now: f64) -> Option<&'static str> {
+        let mut hasher = DefaultHasher::new();
+        (voice, about).hash(&mut hasher);
+        let key = hasher.finish();
+        if let Some((_, words)) = self.shown.filter(|s| s.0 == key) {
+            return Some(words);
+        }
+        self.fixed = None;
+        let take = self.pick(clips, voice, line)?;
+        let name = clips.iter().find(|c| std::ptr::eq(c.2, take))?.1;
+        let words = said::words(voice, name.get(..2)?.parse().ok()?)?;
+        self.shown = Some((key, words));
+        let free = self.queued.is_none();
+        self.say(voice, line, now);
+        if free && self.queued == Some((voice, line)) {
+            self.fixed = Some((voice, line, take));
+        }
+        Some(words)
+    }
+
     fn tag(&mut self, voice: &'static str, words: &str, line: Line, now: f64) {
         let mut hasher = DefaultHasher::new();
         (voice, words).hash(&mut hasher);
@@ -623,6 +730,23 @@ fn cast(f: impl FnOnce(&mut Cast)) {
     }
 }
 
+/// Has this voice been recorded in this build?
+pub fn has(voice: Voice) -> bool {
+    CLIPS.iter().any(|c| c.0 == folder(voice))
+}
+
+/// The voice the player's own buddy speaks with now: the picked one (or its
+/// kind's own), grown and tempered as the buddy is. A build without that
+/// recording keeps the kind's older voice.
+pub fn mine(buddy: &Buddy, stage: Stage, picked: Option<Voice>) -> &'static str {
+    let voice = picked.unwrap_or_else(|| Voice::of(buddy.species));
+    if !has(voice) {
+        return of(buddy.species);
+    }
+    cast(|c| c.mine = Some(Mine { species: buddy.species, stage, temper: buddy.temper }));
+    folder(voice)
+}
+
 /// Something worth saying, at egui's time `now`.
 pub fn say(voice: &'static str, line: Line, now: f64) {
     cast(|c| c.say(voice, line, now));
@@ -631,6 +755,15 @@ pub fn say(voice: &'static str, line: Line, now: f64) {
 /// A speech tag shows `words`: heard once, when the words are new.
 pub fn tag(voice: &'static str, words: &str, line: Line, now: f64) {
     cast(|c| c.tag(voice, words, line, now));
+}
+
+/// For a picked voice: what it says now, in the words of the recording that
+/// plays. `None` for any other voice, whose box keeps its written words.
+pub fn spoken(voice: &'static str, about: &str, line: Line, now: f64) -> Option<&'static str> {
+    if !voice.starts_with("buddy-") {
+        return None;
+    }
+    CAST.with_borrow_mut(|c| c.spoken(CLIPS, voice, about, line, now))
 }
 
 /// Is Mr. Walrus waiting to say the tour's line? Its words wait with him.
@@ -692,8 +825,8 @@ pub fn card_table(hour: u16, now: f64) {
     cast(|c| c.card_table(hour, now));
 }
 
-pub fn home(penguin: bool, hour: u16, now: f64) {
-    cast(|c| c.home(penguin, hour, now));
+pub fn home(hour: u16, now: f64) {
+    cast(|c| c.home(hour, now));
 }
 
 /// One of Ellie's lines, one time in `n`.
@@ -734,6 +867,32 @@ fn joined(takes: &[&[u8]]) -> Option<Song> {
         }
     }
     all
+}
+
+/// Is `voice` the one being heard? Its owner hops while it is.
+pub fn speaking(voice: &str, now: f64) -> bool {
+    HAVE && CAST.with_borrow(|c| now < c.busy_until && c.speaker.is_some_and(|s| s.0 == voice))
+}
+
+/// How far up a speaker is at `now`, in the points of a 92-point buddy.
+pub fn hop(now: f64) -> f32 {
+    8.0 * (now * 9.0).sin().abs() as f32
+}
+
+/// What Ellie is saying of her own accord on Home, for the box over her head.
+pub fn ellie_says(now: f64) -> Option<&'static str> {
+    let speaker = CAST.with_borrow(|c| c.speaker.filter(|_| now < c.busy_until))?;
+    ellie_words(speaker).filter(|_| HAVE)
+}
+
+/// Word for word as `ellie/1-`, `3-` and `4-` were recorded.
+fn ellie_words(speaker: (&str, Line)) -> Option<&'static str> {
+    match speaker {
+        (ELLIE, Line::CaughtSinging) => Some("La, the snow is mine, all mine. Oh, hello. I didn't see you there."),
+        (ELLIE, Line::Spring) => Some("A springle! Get it! Get it! Ahem, ahem. How undignified."),
+        (ELLIE, Line::BellyRubs) => Some("You may rub the belly. That is enough. No more."),
+        _ => None,
+    }
 }
 
 /// Is somebody speaking? Music gives way until they are done.
@@ -891,13 +1050,12 @@ mod tests {
     fn asked() -> Vec<(&'static str, Line)> {
         use Line::*;
         let buddy = [Hello, Packs, Installing, Chatter, Asleep, Broke, FriendIn, Fed];
-        let walrus = [Deal, YouWin, TipAsk, NoTip, TipThanks, TipThanksKindly, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore, Knocked(0), Knocked(1), Knocked(2)];
+        let walrus = [Deal, YouWin, TipAsk, NoTip, TipThanks, TipThanksKindly, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, NewBuddy, LevelUp, Lore, Knocked(0), Knocked(1), Knocked(2)];
         let noises = [Chuckle, Laugh, Hmm, Ohh, Hum, Ha, Grumble];
         let mut all: Vec<(&str, Line)> = Species::ALL.iter().flat_map(|&s| buddy.map(|l| (of(s), l))).collect();
         all.extend(walrus.into_iter().chain(noises).map(|l| (WALRUS, l)));
         all.extend([Chatter, CaughtSinging, Churu, BellyRubs, Spring, HooahAgain].map(|l| (ELLIE, l)));
-        all.extend([Hooah, Jersey, BackAtTheTable, Hatched, Gabagool, Penguins, Egg].map(|l| (HUNTER, l)));
-        all.extend((1..=4).map(|i| (SIBLINGS, Exchange(i))));
+        all.extend([Hooah, Jersey, BackAtTheTable, Hatched, Gabagool, Egg].map(|l| (HUNTER, l)));
         all.push((NANA, Cawfee));
         all
     }
@@ -905,9 +1063,44 @@ mod tests {
     /// Recorded with every voice's set, and asked for by nothing (Mr. Walrus
     /// and Ellie have their own lines: their sets of made-up words stay quiet).
     fn spare(voice: &str, name: &str) -> bool {
+        // Kept for when their speaker is drawn: nobody off screen speaks.
+        if voice == SIBLINGS || (voice == WALRUS && name.starts_with("17-")) || (voice == HUNTER && name.starts_with("penguins")) {
+            return true;
+        }
         let id = name.split('-').next().unwrap_or_default();
         let of_the_set = id.starts_with('a') || id.starts_with('b');
         ["a10", "a17", "a18", "a19", "a20", "a23", "a24", "a25", "a28", "a29"].contains(&id) || (of_the_set && (voice == WALRUS || voice == ELLIE))
+    }
+
+    /// Every file name a picked voice can be asked for.
+    fn picked_names() -> std::collections::HashSet<String> {
+        use Line::*;
+        let mut all = std::collections::HashSet::new();
+        for &species in Species::ALL {
+            for stage in Stage::ALL {
+                for &temper in Temper::ALL {
+                    let mine = Mine { species, stage, temper };
+                    all.extend([Hello, Packs, Installing, Chatter, Asleep, Broke, FriendIn, Fed].into_iter().flat_map(|l| mine.names(l)));
+                }
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn a_picked_voices_box_shows_the_words_of_the_take_that_plays() {
+        static CLIPS: [(&str, &str, &[u8]); 3] = [("buddy-au", "04-grown", b"a"), ("buddy-au", "05-grown", b"b"), ("buddy-au", "06-grown", b"c")];
+        let mine = Mine { species: Species::Fox, stage: Stage::Grown, temper: Temper::Sleepy };
+        let mut c = Cast { mine: Some(mine), ..Cast::default() };
+        let words = c.spoken(&CLIPS, "buddy-au", "news", Line::Packs, 1.0).unwrap();
+        assert_eq!(words, said::words("buddy-au", 4).unwrap());
+        // Shown again the next frame, and the same take is the one heard.
+        assert_eq!(c.spoken(&CLIPS, "buddy-au", "news", Line::Packs, 1.1), Some(words));
+        let (voice, line) = c.due(1.1).unwrap();
+        assert_eq!(c.pick(&CLIPS, voice, line), Some(CLIPS[0].2));
+        // The next piece of news has the next words, too soon to be heard.
+        assert_eq!(c.spoken(&CLIPS, "buddy-au", "more", Line::Packs, 30.0), said::words("buddy-au", 5));
+        assert!(c.queued.is_none() && c.fixed.is_none());
     }
 
     /// Every recording the list packs has a line that asks for it.
@@ -1021,6 +1214,12 @@ mod tests {
             let (voice, file) = path.split_once('/').expect("voices/<voice>/<name>");
             let name = file.trim_end_matches(".ogg");
             let starts = |n: &str| name == n || name.strip_prefix(n).is_some_and(|r| r.starts_with('-'));
+            if voice.starts_with("buddy-") {
+                if !picked_names().contains(name) {
+                    lost.push(path);
+                }
+                continue;
+            }
             // The tour asks for its lines by number (`tour.rs` and its pages).
             let tour = voice == TOUR && (1..=19).any(|n| starts(&format!("{n:02}")));
             if !tour && !spare(voice, name) && !asked.iter().any(|&(v, l)| v == voice && l.names().iter().any(|n| starts(n))) {
@@ -1061,6 +1260,25 @@ mod tests {
         for n in 1..=19 {
             assert!(source.contains(&format!("&[\"{n:02}\"]")), "the tour never says {n:02}");
         }
+    }
+
+    #[test]
+    fn a_picked_voice_follows_the_buddys_age_temper_and_home() {
+        let mine = Mine { species: Species::Seal, stage: Stage::Hatchling, temper: Temper::Sleepy };
+        assert_eq!(mine.names(Line::Hello), ["01-baby-sleepy", "02-baby", "03-baby"]);
+        assert_eq!(mine.names(Line::Fed), ["16-baby-sleepy", "17-baby"]);
+        assert!(mine.names(Line::Chatter).contains(&"24-baby".to_owned()), "a seal talks of the sea");
+        assert!(mine.names(Line::Deal).is_empty());
+        // The takes come in turn, and only its own age and temper.
+        let clips: &[(&str, &str, &[u8])] = &[
+            ("buddy-au", "01-baby-brave", b"brave"),
+            ("buddy-au", "01-baby-sleepy", b"sleepy"),
+            ("buddy-au", "02-baby", b"here"),
+            ("buddy-au", "02-grown", b"grown"),
+        ];
+        let mut cast = Cast { mine: Some(mine), ..Cast::default() };
+        let heard: Vec<&[u8]> = (0..3).filter_map(|_| cast.pick(clips, "buddy-au", Line::Hello)).collect();
+        assert_eq!(heard, [&b"sleepy"[..], b"here", b"sleepy"]);
     }
 
     #[test]
@@ -1106,17 +1324,18 @@ mod tests {
     }
 
     #[test]
-    fn all_four_of_the_siblings_exchanges_come_up_at_home() {
-        let mut cast = Cast::default();
-        let mut heard = [false; 4];
-        for n in 0..5000 {
-            cast.queued = None;
-            cast.home(false, 12, f64::from(n) * 200.0);
-            if let Some((SIBLINGS, Line::Exchange(which))) = cast.queued {
-                heard[usize::from(which - 1)] = true;
+    fn only_whoever_is_drawn_on_home_speaks_there() {
+        for hour in [12, 21] {
+            let mut cast = Cast::default();
+            for n in 0..5000 {
+                cast.queued = None;
+                cast.home(hour, f64::from(n) * 200.0);
+                if let Some(speaker) = cast.queued {
+                    assert_eq!(speaker.0, ELLIE);
+                    assert!(ellie_words(speaker).is_some(), "{speaker:?} has no words for her box");
+                }
             }
         }
-        assert_eq!(heard, [true; 4]);
     }
 
     /// Ellie's two that wait for their moment.
@@ -1126,7 +1345,7 @@ mod tests {
             let mut cast = Cast::default();
             (0..2000).any(|n| {
                 cast.queued = None;
-                cast.home(false, hour, f64::from(n) * 200.0);
+                cast.home(hour, f64::from(n) * 200.0);
                 cast.queued == Some((ELLIE, Line::Spring))
             })
         };

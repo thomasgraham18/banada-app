@@ -167,7 +167,10 @@ fn sample(ctx: &egui::Context, settings: &SettingsStore, kind: Kind) {
         Kind::Music | Kind::Fire => {
             ctx.data_mut(|d| d.insert_temp(tried(), (kind, now + TRY_SECS)));
         }
-        Kind::Voices => voices::sample(voices::of(buddy::of(settings.get()).buddy.species), now),
+        Kind::Voices => {
+            let dressed = buddy::of(settings.get());
+            voices::sample(voices::mine(&dressed.buddy, dressed.stage, settings.get().buddy.voice), now);
+        }
         Kind::Cards => card_sounds::play(card_sounds::Cue::Deal, now),
         Kind::Chips => card_sounds::play(card_sounds::Cue::Bet, now),
         Kind::Games => brick_sounds::play(brick_sounds::Cue::Tap(2)),

@@ -11,6 +11,7 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, vec2, Sense, Stroke, StrokeKind};
 
+use banada_core::buddy::Voice;
 use super::{
     options::{Id, Opt},
     parts, report, Around, Ask, Page,
@@ -22,6 +23,7 @@ use crate::{
         content::ContentChecks,
         settings::{Settings, StartPage},
         updates::{Status, Updates},
+        voices,
         weather::{self, Search},
     },
     shell::{buddy, sign_in, sound_panel, Nav},
@@ -111,7 +113,7 @@ fn one(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
         Id::Rude => flag(ui, size, desk, o, !s.skip_unhinged, |s, on| s.skip_unhinged = !on),
         Id::AppVolume => block(ui, size, &o.title, &o.words, &o.tip, |ui| sound_panel::lying(ui, super::sound::by(size), desk.cx.settings)),
         Id::SoundOf(kind) => super::sound::kind(ui, size, desk.cx.settings, kind, &o.tip),
-        Id::RoomSound | Id::TableMusic | Id::Music | Id::RudeSurprise => sound_switch(ui, size, desk, o),
+        Id::RoomSound | Id::TableMusic | Id::Music | Id::RudeSurprise | Id::BuddyVoice => sound_switch(ui, size, desk, o),
         Id::Mitten => flag(ui, size, desk, o, !s.skip_mitten, |s, on| s.skip_mitten = !on),
         Id::Visits => flag(ui, size, desk, o, !s.skip_visits, |s, on| s.skip_visits = !on),
         Id::Desk => {
@@ -259,6 +261,9 @@ fn flag(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt, on: bool, set: 
 
 /// A switch of the Sound section, without a line under it.
 pub(super) fn sound_switch(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
+    if matches!(o.id, Id::BuddyVoice) {
+        return buddy_voice(ui, size, desk, o);
+    }
     let which: fn(&mut Settings) -> &mut bool = match o.id {
         Id::RoomSound => |s| &mut s.skip_room_sound,
         Id::TableMusic => |s| &mut s.skip_table_music,
@@ -270,6 +275,27 @@ pub(super) fn sound_switch(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &O
     if pieces::switch(ui, size, !off, &o.title, &o.words, true, &o.tip, false) {
         desk.cx.settings.update(|s| *which(s) = !off);
     }
+}
+
+/// Which voice the buddy speaks with; a new pick says hello.
+fn buddy_voice(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
+    let dressed = buddy::of(desk.cx.settings.get());
+    let chosen = desk.cx.settings.get().buddy.voice.unwrap_or_else(|| Voice::of(dressed.buddy.species));
+    // As tall as the switches it stands beside, so the two columns line up.
+    let line = vec2(ui.available_width(), size.px(62.0));
+    ui.allocate_ui_with_layout(line, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_min_height(line.y);
+        parts::para(ui, size, &o.title, text_strong, 18.0, kit::pal::text());
+        let width = size.px(220.0);
+        ui.add_space((ui.available_width() - width).max(0.0));
+        if let Some(new) = kit::neon::quiet_choice(ui, &o.title, chosen, Voice::ALL, Voice::label, width, true) {
+            desk.cx.settings.update(|s| s.buddy.voice = Some(new));
+            let voice = voices::mine(&dressed.buddy, dressed.stage, Some(new));
+            voices::sample(voice, ui.input(|i| i.time));
+        }
+    })
+    .response
+    .tip(&o.tip);
 }
 
 /// A title, its words, a control under them, and the line that ends it.

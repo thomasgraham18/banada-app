@@ -50,6 +50,28 @@ macro_rules! traits {
 }
 pub(crate) use traits;
 
+traits! {
+    /// The voice a player picks for their buddy: who is speaking. How it
+    /// speaks follows the buddy's age and temper (`client`'s `services::voices`).
+    Voice {
+        SouthernWoman = "southern_woman", "Southern woman";
+        GravellyWoman = "gravelly_woman", "Gravelly woman";
+        Diva = "diva", "Diva";
+        CanadianWoman = "canadian_woman", "Canadian woman";
+        AtlanticMan = "atlantic_man", "Atlantic Canadian man";
+        SouthernMan = "southern_man", "Southern man";
+        HeroMan = "hero_man", "Hero";
+        AustralianMan = "australian_man", "Australian man";
+    }
+}
+
+impl Voice {
+    /// What a buddy speaks with until its player picks.
+    pub fn of(species: Species) -> Voice {
+        Voice::ALL[species as usize % Voice::ALL.len()]
+    }
+}
+
 /// The alien is nobody's animal. In a pretend friend's run one animal's word
 /// stands for it, and nowhere else.
 static ALIEN: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
