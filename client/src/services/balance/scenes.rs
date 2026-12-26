@@ -125,7 +125,8 @@ pub fn play(scene: Scene, notch: u8) -> Page {
             tape::at(now, "island");
             island_sounds::tick(ctx, notch);
             tape::at(now, "place");
-            place_sounds::tick(ctx, notch);
+            // Its steps; the wind and the fire are added below.
+            place_sounds::tick(ctx, notch, voices::talking(now));
             tape::at(now, "voice");
             voices::tick(ctx, notch, true);
         });
@@ -155,6 +156,9 @@ pub fn play(scene: Scene, notch: u8) -> Page {
             heard.insert("music", music.as_chunks::<2>().0.iter().map(|f| f.map(|s| f32::from(s) / 32768.0)).collect());
         }
     }
+    if matches!(under, Under::Home(..)) && place_sounds::HAVE {
+        heard.insert("village", place_sounds::heard(&talking, notch).as_chunks::<2>().0.iter().map(|f| f.map(|s| f32::from(s) / 32768.0)).collect());
+    }
     if under == Under::Bricks {
         // Well into its full part.
         if let Some(music) = table_music::heard_bricks(40.0, &talking, notch) {
@@ -169,7 +173,7 @@ pub fn play(scene: Scene, notch: u8) -> Page {
 /// Home's wind and fire, and the music there, with nobody about.
 pub fn beds(notch: u8) -> Option<(Frames, Frames)> {
     let mut page = play(Scene { name: "", secs: 14.0, under: Under::Home(0, 20.0), plan: Vec::new(), crowd: 0 }, notch);
-    Some((page.remove("place")?, page.remove("music")?))
+    Some((page.remove("village")?, page.remove("music")?))
 }
 
 /// All of it together, as Windows adds it up.

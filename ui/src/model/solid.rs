@@ -261,7 +261,7 @@ impl Solids {
         let written = frames.clone();
         let calm = self.sharpest(model, clip, &written);
         let mut out = ([0.0; 2], [calm; 2], false);
-        for firm in [1.0, 5.0, 25.0] {
+        for firm in [1.0, 5.0, 25.0, 125.0] {
             *frames = written.clone();
             let deep = self.settle(model, clip, frames, firm);
             let sharp = self.sharpest(model, clip, frames);

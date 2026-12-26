@@ -1400,7 +1400,8 @@ impl eframe::App for App {
         island_sounds::tick(ctx, games);
         let looking = ctx.input(|i| i.focused && i.viewport().minimized != Some(true));
         let fire = s.heard(Kind::Fire).filter(|_| looking);
-        place_sounds::tick(ctx, fire.filter(|_| !s.skip_place_sounds));
+        let talking = voices::talking(ctx.input(|i| i.time));
+        place_sounds::tick(ctx, fire.filter(|_| !s.skip_place_sounds), talking);
         // What Settings plays for a moment, to hear a slider that was moved.
         let trying = settings::trying(ctx);
         // The music steps back for whatever else plays on this PC. Igloo 21
@@ -1414,7 +1415,6 @@ impl eframe::App for App {
             Music::Table => (music.filter(|_| !self.hidden), false),
             Music::Own | Music::Bricks => (None, false),
         };
-        let talking = voices::talking(ctx.input(|i| i.time));
         let lift = if self.page == Page::Plinko { table_music::AT_PLINKO } else { 1.0 };
         table_music::tick(ctx, notch, lift, paused, talking);
         let bricks = volume.filter(|_| !self.hidden && here == Music::Bricks);

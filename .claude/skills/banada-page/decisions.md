@@ -55,6 +55,7 @@ Dates are Halifax time, December 2026. This is what Thomas decided, not what is 
 | The left side is a board, with blocks that play when you point at them (later) | 25 | The lines and icons there |
 | The page is Mr. Walrus's own table in 3D: the real game table fills the middle, with our real cards on it, and turns into whichever game you point at. The colour and light of the room change with the game. He stands far enough back that no move of his touches the table, and nothing flickers. How the page answers to the mouse and the window stays exactly as it is. The finer look, such as more tables behind it, waits for Thomas's yes to the second sketch (#371, #372, later) | 25 | A page with empty space |
 | Fair games is linked from each game's rules | 24 | A button in the room |
+| Fair games also has its own big key at the bottom left of the game room, with Game Night just above it | 26 | Only reachable through a game's rules |
 
 ## Igloo 21
 
@@ -157,7 +158,8 @@ The full rules are in the skill `banada-game-table`.
 | About | No loose "icon by the clock" block (later) | 24 |
 | Settings | One search box that finds any option | 24 |
 | Buying levels | Whatever takes more than half your shells asks first, a single level too (#273, later) | 25 |
-| Boards, Levels, Fair games | Boards is a podium, Levels a mountain your buddy climbs, Fair games shows the odds as 100 chips | 24 |
+| Boards, Levels, Fair games | Boards is a podium, Levels a mountain your buddy climbs | 24 |
+| Fair games opens on 100 blocks falling into bins (Deal 100), Mr. Walrus beside them and three plain facts. The full table and how it's dealt are behind "All the numbers" and "How it's dealt". No links to the code | 26 | The odds as 100 chips |
 | Ice on Home | Soft mint and violet light drifts under the skating ice with a narrow sheen, and mint round the fishing hole, once every 8 seconds. Never on the white lines or grey blocks | 26 |
 | The tour | A hopping neon arrow at exactly what to click, never over words, on every step and hopping until it is pressed (26). A rigged practice hand (later). Replaced the green arrow | 24, 26 |
 | Banada Admin | Looks like the friends' app, hides nothing from Thomas. Thomas sees pictures before it is built | 24 |
@@ -183,6 +185,7 @@ The full rules are in the skill `banada-game-sounds`.
 | Plinko's music is 2 decibels louder than it was; the fire and wind stay (#395, later) | 25 | |
 | At the table that button is called "Sound". A small neon panel with rounded corners drops out of it on a small neck and never covers the whole table. Inside is one thick bar that fills as you drag it, as on a phone, a mute, and a switch for the room (#389, later) | 25 | "Room sound" |
 | Banada starts quieter: its own volume stands at 55% until somebody moves it, about half as loud as the full mix. The balance between the sounds stays (later) | 25 | Started at full |
+| Voices are 4 dB louder in the mix, buddies and Mr. Walrus alike, and Home's wind, fire and footsteps step back 5 dB while somebody speaks, as the music does. The music itself stays (#448) | 26 | Voices barely over the wind, fire and steps |
 | Two voices never talk at the same time | 24 | |
 | Every new sound is heard by Thomas from the app itself before a build | 25 | |
 

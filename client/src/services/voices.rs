@@ -17,6 +17,7 @@ use eframe::egui;
 
 use super::{
     card_sounds::{decode, level},
+    mixer,
     sound::{Player, Song},
 };
 
@@ -756,6 +757,18 @@ fn trim(name: &str) -> f32 {
     }
 }
 
+/// Every voice is this much over its recording (4 dB): Thomas wanted them
+/// louder in the mix (December 26).
+const LOUDER: f32 = 1.585;
+/// His noises over a big win stay as they were: that moment is loud already, and
+/// more on top of it would clip.
+fn louder(line: Line) -> f32 {
+    if matches!(line, Line::Grumble | Line::Ha) { 1.0 } else { LOUDER }
+}
+/// Where their peaks are held. Only the loudest volumes come up to it, so that
+/// a voice, the music and the table still add up without clipping.
+const HIGHEST: f32 = 0.72;
+
 /// A packed recording at the loudness it is played with.
 fn levelled(take: &[u8]) -> Option<Song> {
     let mut song = decode(take)?;
@@ -796,8 +809,7 @@ pub fn tick(ctx: &egui::Context, notch: Option<u8>, rude: bool) {
         return;
     };
     let (Some(mut song), Some(notch)) = (joined(&takes), notch) else { return };
-    let gain = level(notch);
-    song.pcm.iter_mut().for_each(|s| *s = (f32::from(*s) * gain) as i16);
+    mixer::raised(&mut song.pcm, level(notch) * louder(line), HIGHEST);
     let song: Arc<Song> = Arc::new(song);
     CAST.with_borrow_mut(|c| c.began(voice, line, now + song.seconds()));
     if CAST.with_borrow(|c| c.answer_at).is_some() {
@@ -830,6 +842,28 @@ mod tests {
         for &species in Species::ALL.iter().filter(|_| HAVE) {
             assert!(Cast::default().pick(CLIPS, of(species), Line::Hello).is_some(), "{species:?}");
         }
+    }
+
+    /// At the volume everybody starts on, a line is 4 dB up and otherwise as it
+    /// was recorded; at the loudest its peaks stop at the ceiling.
+    #[test]
+    fn a_voice_is_louder_and_never_too_loud() {
+        let line: Vec<i16> = (0..44_100).map(|i| ((i as f32 * 0.03).sin() * 29_000.0 * (i as f32 / 44_100.0)) as i16).collect();
+        let at = |notch| {
+            let mut out = line.clone();
+            mixer::raised(&mut out, level(notch) * LOUDER, HIGHEST);
+            out
+        };
+        let usual = at(crate::services::card_sounds::USUAL_NOTCH);
+        assert!(line.iter().zip(&usual).all(|(a, b)| (f32::from(*a) * 0.45 * LOUDER - f32::from(*b)).abs() <= 1.0));
+        let (loud, louder) = (at(3), at(4));
+        let most = |s: &[i16]| s.iter().map(|s| s.unsigned_abs()).max().unwrap();
+        // The ceiling may be missed by a hair.
+        let highest = (HIGHEST * 32768.0 * 1.01) as u16;
+        assert!(most(&loud) <= highest && most(&louder) <= highest, "{} {} {highest}", most(&loud), most(&louder));
+        let sum = |s: &[i16]| s.iter().map(|&s| f64::from(s).powi(2)).sum::<f64>();
+        assert!(sum(&louder) > sum(&loud) * 1.1, "the last notch is still the loudest");
+        assert_eq!(louder.len(), line.len());
     }
 
     /// Nothing is asked for that the recordings don't have. (A line is dropped

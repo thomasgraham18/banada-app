@@ -107,6 +107,9 @@ fn roll(seed: u64) -> f32 {
     ((x >> 40) as f32 / (1u32 << 24) as f32) - 0.5
 }
 
+/// How far above its place a new digit drops in from, in digit sizes.
+const DROP: f32 = 0.13;
+
 /// Where the number's middle stands, in units.
 fn stands(places: &Places) -> Pos2 {
     // At poker the rack makes way for it: your cards and their name are over it.
@@ -481,7 +484,7 @@ impl Counting {
             if t >= 1.0 || self.was.chars().nth(i) == Some(c) {
                 return (0.0, 1.0, 1.0);
             }
-            let (from, mid) = ((-0.13, 1.08, 0.75), (0.03, 0.97, 1.0));
+            let (from, mid) = ((-DROP, 1.08, 0.75), (0.03, 0.97, 1.0));
             let (a, b, u) = if t < 0.55 { (from, mid, t / 0.55) } else { (mid, (0.0, 1.0, 1.0), (t - 0.55) / 0.45) };
             (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u, a.2 + (b.2 - a.2) * u)
         };
@@ -520,7 +523,9 @@ impl Counting {
         // What it is, over it. Burning, it needs no name.
         if named && !called && !burns && self.home.is_none() {
             let style = top::Type { font: kit::mono_bold(name_size), spacing: 0.08, floor: top::LEAST_LABEL, glow: false, caps: true };
-            let at = pos2(middle.x, middle.y - size / 2.0 - under_name + name_size / 2.0) + shake;
+            // It keeps out of the way of the digits' hops.
+            let hop = (scale.max(1.0) - 1.0) * size / 2.0 + DROP * size * (1.0 - t);
+            let at = pos2(middle.x, middle.y - size / 2.0 - under_name + name_size / 2.0 - hop) + shake;
             for off in [vec2(-1.5, 0.0), vec2(1.5, 0.0), vec2(0.0, -1.5), vec2(0.0, 1.5)] {
                 top::words(painter, at + off, egui::Align2::CENTER_CENTER, places.len(560.0), &self.name, &style, ink::GROUND);
             }

@@ -48,7 +48,7 @@ fn every_sound_follows_the_volume_of_the_app() {
     thread::scope(|scope| {
         for (full, half) in scenes::all().into_iter().zip(scenes::all()) {
             scope.spawn(move || {
-                let streams = ["igloo", "fire", "music", "plinko"];
+                let streams = ["igloo", "fire", "music", "plinko", "village"];
                 let name = full.name;
                 super::sound::set_volume(0.0);
                 for (bus, sound) in scenes::play(full, USUAL_NOTCH).iter().filter(|b| !streams.contains(b.0)) {
@@ -126,7 +126,12 @@ fn every_page_keeps_its_order() {
             let (from, to) = spoken(voice);
             let over = overall(&voice[from..to]) - overall(&bed[from..to]);
             // A grumble in the middle of a huge win is allowed to drown.
-            assert!(over >= 4.0 || name.contains("huge"), "{name}: the voice is only {over:.1} over the music");
+            assert!(over >= 8.0 || name.contains("huge"), "{name}: the voice is only {over:.1} over the music");
+            let rest: Page = page.iter().filter(|b| *b.0 != "voice").map(|(bus, sound)| (*bus, sound[from..to].to_vec())).collect();
+            let over = overall(&voice[from..to]) - overall(&scenes::together(&rest));
+            // Bricks land right on it there.
+            let least = if name == "Brick by Brick" { 5.0 } else { 8.0 };
+            assert!(over >= least || name.contains("huge"), "{name}: the voice is only {over:.1} over everything else");
         }
     });
 }

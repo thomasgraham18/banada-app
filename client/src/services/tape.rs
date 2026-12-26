@@ -10,12 +10,11 @@ use super::sound::Song;
 /// Frames a second of the tape.
 pub const RATE: u32 = 44_100;
 
-/// One player's sound: `song`, then `around` over and over.
+/// One player's sound.
 struct Voice {
     player: u64,
     bus: &'static str,
     song: Arc<Song>,
-    around: Option<Arc<Song>>,
     /// Frames of `song` heard.
     at: f64,
 }
@@ -24,10 +23,8 @@ impl Voice {
     /// The next frame, or `None` once it is over.
     fn next(&mut self) -> Option<[f32; 2]> {
         let frames = |s: &Song| s.pcm.len() / usize::from(s.channels.max(1));
-        while self.at as usize >= frames(&self.song) {
-            let around = self.around.clone().filter(|a| !a.pcm.is_empty())?;
-            self.at -= frames(&self.song) as f64;
-            self.song = around;
+        if self.at as usize >= frames(&self.song) {
+            return None;
         }
         let (n, part) = (self.at as usize, self.at.fract() as f32);
         let channels = usize::from(self.song.channels);
@@ -112,23 +109,15 @@ impl Player {
         })
     }
 
-    fn put(&mut self, song: &Arc<Song>, around: Option<Arc<Song>>, from: f64) -> bool {
+    pub fn play(&mut self, song: &Arc<Song>, from: f64) -> bool {
         self.stop();
         self.from = from;
         self.playing = with(|t| {
             let at = from.max(0.0) * f64::from(song.rate);
-            t.voices.push(Voice { player: self.id, bus: t.bus, song: song.clone(), around, at });
+            t.voices.push(Voice { player: self.id, bus: t.bus, song: song.clone(), at });
         })
         .is_some();
         self.playing
-    }
-
-    pub fn play(&mut self, song: &Arc<Song>, from: f64) -> bool {
-        self.put(song, None, from)
-    }
-
-    pub fn play_looped(&mut self, first: &Arc<Song>, around: &Arc<Song>) -> bool {
-        self.put(first, Some(around.clone()), 0.0)
     }
 
     pub fn stop(&mut self) {
