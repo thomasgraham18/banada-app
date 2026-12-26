@@ -358,8 +358,18 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
     let room_for_words = w - 2.0 * (EDGE + if guest { 0.0 } else { 24.0 + if fair { fair_wide(w) } else { corner(w) } });
     // Where the sentence takes two lines, they come out about even rather than
     // leave one word alone.
-    let about_width = tile.map_or(room_for_words, |t| if fit.second_line(ui.painter(), text, 21.0, room_for_words, t.choice.about()) > 0.0 { room_for_words * 0.86 } else { room_for_words });
-    let about_more = tile.map_or(0.0, |t| fit.second_line(ui.painter(), text, 21.0, about_width, t.choice.about()));
+    // "Mr. Walrus" is never broken over two lines.
+    let about = tile.map(|t| t.choice.about().replace("Mr. ", "Mr.\u{a0}"));
+    let about_width = about.as_deref().map_or(room_for_words, |about| {
+        let taken = |width: f32| fit.second_line(ui.painter(), text, 21.0, width, about);
+        let full = taken(room_for_words);
+        if full <= 0.0 {
+            return room_for_words;
+        }
+        // The narrowest that takes no more lines.
+        (10..20).map(|i| room_for_words * i as f32 / 20.0).find(|&width| taken(width) <= full).unwrap_or(room_for_words)
+    });
+    let about_more = about.as_deref().map_or(0.0, |about| fit.second_line(ui.painter(), text, 21.0, about_width, about));
     let head_tall = name_tall + 30.0 + about_more + if said { 28.0 } else { 0.0 };
     let options_room = if options_tall > 0.0 { options_tall + 10.0 } else { 0.0 };
     let controls = options_room + notes_tall + chips_tall + play_tall;
@@ -411,7 +421,7 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
                 fit.title_in(ui.painter(), middle, y + name_size * 0.55, Align::Center, name_size, w - 2.0 * EDGE, ink, tile.name);
                 y += name_tall;
             }
-            y += 30.0 + fit.two_lines(ui.painter(), middle, y + 14.0, Align::Center, text, 21.0, kit::pal::text(), about_width, tile.choice.about());
+            y += 30.0 + fit.two_lines(ui.painter(), middle, y + 14.0, Align::Center, text, 21.0, kit::pal::text(), about_width, about.as_deref().unwrap_or_default());
             if said {
                 let line = [why.now.clone(), why.more.clone()].into_iter().flatten().collect::<Vec<_>>().join("  ·  ");
                 let color = if why.hot { kit::pal::mint() } else { kit::pal::muted() };
