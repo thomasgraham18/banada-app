@@ -11,10 +11,14 @@ Semantic Versioning.
 - Igloo 21: after three "No thanks" to insurance in a row, Mr. Walrus offers to stop asking. Turn it back on in Rules.
 - Igloo 21: "Review" between rounds lists each choice of the last one against the book, green or red.
 - Igloo 21 and poker: Restack stays readable and pressable when chips lie on it.
+- **Playtest link:** somebody without Discord can be invited to try Igloo 21, Hold'em and Plinko on their own.
 
 ### Changed
 - Game Night and the friends' tables hear of a new or closed table within a few seconds, and a table still waiting to start goes a few minutes after its host does.
 - The light that runs round a key goes once when the key lights up, then only every 10 seconds.
+
+### Behind the scenes
+- **Banada Admin:** a small page on the owner's own PC opens and closes the playtest and picks the three buddies a friend chooses from.
 
 ## [0.140.1] - 2026-12-26
 

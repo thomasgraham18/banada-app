@@ -35,6 +35,9 @@
 //!   the same;
 //! * a PC or address the owner blocked by hand (`block`) gets `403` for
 //!   everything, whether access control is on or off;
+//! * `/playtest/...` is for the guests of the owner's playtest link
+//!   (`playtest`, `server/playtest_route.rs`), who are not friends: no other
+//!   route takes their token, and these take nobody else's;
 //! * only these URL shapes, everything else is `404` with a tiny body:
 //!   `/catalog.json`, `/games.json`, `/manifests/<id>.json`, `/blobs/<xx>/<sha256>`, the
 //!   content signatures `/catalog.json.sig` and `/manifests/<id>.json.sig`, and the
@@ -216,6 +219,8 @@ const PLAYS_PER_FRIEND_PER_MINUTE: usize = 6;
 const MAX_PLAY_BYTES: usize = 2048;
 /// How often the list for the Minecraft server is brought up to date.
 const FRIENDS_EVERY: Duration = Duration::from_secs(3);
+/// How often the playtest is looked over for people to forget.
+const TIDY_EVERY: Duration = Duration::from_secs(60 * 60);
 
 /// Pieces of friends' files taken at the same time, in all and per friend. A
 /// slow upload holds a thread (and a piece in memory), and packs must still
@@ -417,6 +422,9 @@ struct Shared {
     lookups: Mutex<HashMap<String, Vec<Instant>>>,
     /// The same, for `/voice`.
     voice_posts: Mutex<Posts>,
+    /// `/playtest/join`, and wrong codes at `/playtest/setup`.
+    join_posts: Mutex<Posts>,
+    setup_misses: Mutex<Posts>,
     voice_plays: Mutex<HashMap<String, Vec<Instant>>>,
     /// When the bot was last asked about each waiting account.
     asked_bot: Mutex<HashMap<String, Instant>>,
@@ -577,6 +585,8 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         name_posts: Mutex::default(),
         lookups: Mutex::default(),
         voice_posts: Mutex::default(),
+        join_posts: Mutex::default(),
+        setup_misses: Mutex::default(),
         voice_plays: Mutex::default(),
         asked_bot: Mutex::default(),
         waiting: AtomicUsize::new(0),
@@ -621,7 +631,13 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
 fn keep_friends_listed(shared: &Shared) {
     let Some(workspace) = shared.inbox.as_ref().and_then(|dir| dir.parent()) else { return };
     let mut next = Instant::now();
+    let mut tidy = Instant::now();
     while !shared.stopping.load(Ordering::SeqCst) {
+        // The playtest forgets who is long gone, asked or not.
+        if let Some(dir) = shared.inbox.as_ref().filter(|_| Instant::now() >= tidy) {
+            tidy = Instant::now() + TIDY_EVERY;
+            crate::playtest::Store::new(dir).tidy(now_secs());
+        }
         if Instant::now() >= next {
             next = Instant::now() + FRIENDS_EVERY;
             // Banada Admin shows what is wrong; here it is tried again.
@@ -853,7 +869,7 @@ fn note_roles(dir: &Path, account: &str) -> bool {
 fn start_log(request: &tiny_http::Request) -> RequestLog {
     RequestLog {
         method: clean(request.method().as_str(), 16),
-        path: clean(request.url(), LOG_PATH_LIMIT),
+        path: playtest_route::loggable(request.url()).unwrap_or_else(|| clean(request.url(), LOG_PATH_LIMIT)),
         status: 0,
         bytes: 0,
         client: client_info(request),
@@ -1226,6 +1242,7 @@ fn reason(status: u16) -> &'static str {
         410 => "Gone",
         413 => "Content Too Large",
         416 => "Range Not Satisfiable",
+        422 => "Unprocessable Content",
         429 => "Too Many Requests",
         500 => "Internal Server Error",
         501 => "Not Implemented",
@@ -1496,6 +1513,9 @@ fn stamp(shared: &Shared, key: &str) -> Stamp {
 }
 
 mod hatch_route;
+mod playtest_route;
+#[cfg(test)]
+mod playtest_tests;
 mod village_route;
 
 /// Keeps `Shared::waiting` right, also if the thread panics.
@@ -1687,6 +1707,19 @@ fn within_limits(counter: &Mutex<Posts>, per_hour: u32, per_ip: u32, ip: String,
     posts.1 += 1;
     posts.2.insert(ip, from_ip + 1);
     true
+}
+
+/// Take one post of `ip`'s back out of this hour's count.
+fn not_counted(counter: &Mutex<Posts>, ip: &str, now: u64) {
+    let ip = block::address_key(ip).unwrap_or_else(|| ip.to_owned());
+    let mut posts = lock(counter);
+    if posts.0 != now / 3600 {
+        return;
+    }
+    if let Some(n) = posts.2.get_mut(&ip).filter(|n| **n > 0) {
+        *n -= 1;
+        posts.1 = posts.1.saturating_sub(1);
+    }
 }
 
 /// `POST /auth/discord` and `/auth/signout`. Returns (status, body bytes).
@@ -2160,6 +2193,10 @@ fn room_post(shared: &Shared, lineup: &Lineup, key: &str, pc: &str, body: &[u8],
 fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     // Before anything else, so a block covers every URL and every post.
     if is_blocked(shared, &request) {
+        // A guest hears what a wrong code hears.
+        if playtest_route::is_guest_route(request.url()) {
+            return playtest_route::blocked(request, shared);
+        }
         let head = *request.method() == Method::Head;
         let bytes = send(request, 403, head, &error_headers(), Body::Text("not allowed\n"), shared);
         return (403, bytes);
@@ -2174,6 +2211,7 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Method::Get => false,
         Method::Head => true,
         Method::Post if shared.inbox.is_some() && request.url().starts_with("/upload/") => return answer_upload(request, shared),
+        Method::Post if shared.inbox.is_some() && request.url().starts_with("/playtest/") => return playtest_route::post(request, shared),
         Method::Post if shared.inbox.is_some() && request.url().starts_with("/auth/") => return answer_auth(request, shared),
         Method::Post if shared.inbox.is_some() && request.url() == "/help/history" => return answer_history(request, shared),
         Method::Post if shared.inbox.is_some() && request.url() == "/village" => return village_route::answer(request, shared),
@@ -2204,6 +2242,9 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
         let bytes = send(request, 200, head, &headers, Body::Text(&text), shared);
         return (200, bytes);
+    }
+    if playtest_route::is_setup(request.url()) {
+        return playtest_route::setup(request, shared);
     }
     if request.url() == "/wait" || request.url().starts_with("/wait?") {
         return answer_wait(request, shared, head);

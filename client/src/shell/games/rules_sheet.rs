@@ -18,7 +18,7 @@ pub(super) fn show(ui: &mut egui::Ui, page: Rect, title: &str, lines: &[(String,
     let (size, name_wide, gap) = (pick(15.0, 12.5), pick(118.0, 96.0), pick(20.0, 12.0));
     let cyan = kit::pal::cyan();
     let mut odds = false;
-    pop_up(ui, page, title, open, |ui| {
+    pop_up(ui, page, title, true, open, |ui| {
         for (name, what) in lines {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
@@ -40,8 +40,8 @@ pub(super) fn show(ui: &mut egui::Ui, page: Rect, title: &str, lines: &[(String,
 }
 
 /// The box such a pop-up stands in, what `inside` draws scrolling under its
-/// title. A click beside it closes it.
-pub(super) fn pop_up(ui: &mut egui::Ui, page: Rect, title: &str, open: &mut bool, inside: impl FnOnce(&mut egui::Ui)) {
+/// title. A click beside it closes it. `from_rules`: its tail points at "Rules".
+pub(super) fn pop_up(ui: &mut egui::Ui, page: Rect, title: &str, from_rules: bool, open: &mut bool, inside: impl FnOnce(&mut egui::Ui)) {
     let places = Places::long(page);
     let beside = ui.interact(page, ui.scope_id().with("rules-behind"), Sense::click());
     ui.painter().rect_filled(page, 0, Color32::from_rgba_unmultiplied(7, 11, 31, 128));
@@ -66,12 +66,14 @@ pub(super) fn pop_up(ui: &mut egui::Ui, page: Rect, title: &str, open: &mut bool
     let card = shown.response.rect;
     let shadow = egui::epaint::Shadow { offset: [0, 0], blur: 18, spread: 1, color: cyan.gamma_multiply(0.38) };
     over.painter().set(glow, shadow.as_shape(card, 14));
-    // Its thicker lip, and the tail up to "Rules".
+    // Its thicker lip, and the tail up to "Rules" where it hangs from that.
     over.painter().hline(card.left() + 10.0..=card.right() - 10.0, card.bottom() - 2.5, Stroke::new(3.0, cyan));
-    let x = (page.right() - places.len(if small { 56.0 } else { 72.0 }) - 8.0).clamp(card.left() + 18.0, card.right() - 18.0);
-    let tail = vec![pos2(x - 8.0, card.top() + 1.0), pos2(x, card.top() - 7.0), pos2(x + 8.0, card.top() + 1.0)];
-    over.painter().add(egui::Shape::convex_polygon(tail.clone(), ground, Stroke::NONE));
-    over.painter().add(egui::Shape::line(tail, Stroke::new(2.0, cyan)));
+    if from_rules {
+        let x = (page.right() - places.len(if small { 56.0 } else { 72.0 }) - 8.0).clamp(card.left() + 18.0, card.right() - 18.0);
+        let tail = vec![pos2(x - 8.0, card.top() + 1.0), pos2(x, card.top() - 7.0), pos2(x + 8.0, card.top() + 1.0)];
+        over.painter().add(egui::Shape::convex_polygon(tail.clone(), ground, Stroke::NONE));
+        over.painter().add(egui::Shape::line(tail, Stroke::new(2.0, cyan)));
+    }
     // A click beside it closes it (not one that opened it).
     let on_card = ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| card.contains(p));
     if beside.clicked() && !on_card {

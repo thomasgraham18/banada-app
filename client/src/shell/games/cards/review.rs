@@ -66,7 +66,7 @@ impl Review {
             _ => "Where you went wrong",
         };
         let size = Places::long(page).len(15.0).max(12.5);
-        super::super::rules_sheet::pop_up(ui, page, title, &mut self.open, |ui| {
+        super::super::rules_sheet::pop_up(ui, page, title, false, &mut self.open, |ui| {
             for (right, words) in &lines {
                 let color = if *right { ft::ink::MINT } else { ft::ink::CORAL };
                 ui.horizontal_top(|ui| {

@@ -48,6 +48,13 @@ struct Frame<'a> {
 pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &Desk, aside: Option<&str>, time: f64) -> Option<Pressed> {
     let save = desk.igloo.get();
     let betting = solo.betting();
+    // A playtest's "Sent" stands between the cards' place and the bet.
+    if crate::shell::playtest::guest(ui.ctx()) {
+        let sides = betting || solo.show.as_ref().is_some_and(|s| !s.sides.is_empty());
+        let part = if sides { Part::Tab(1) } else { Part::Ring };
+        let shape = egui::Rect::from_points(&spot::shape_of(places, ft::Place::Middle, part));
+        crate::shell::playtest::clear_spot(ui.ctx(), pos2(shape.center().x, shape.top() - 3.0));
+    }
     if betting && !solo.dealing() {
         solo.mind_the_bets(save);
     }
@@ -100,7 +107,8 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
         ice::board_in(ui, places, stands, 1.0);
     }
     let down = solo.bets.mains() > 0 || solo.dealing() || solo.practice;
-    solo.cleaned = ft::cleaned::look(ui.ctx(), betting, save.total(), MIN_BET, down);
+    // (A playtest's guest is given their shells again instead.)
+    solo.cleaned = ft::cleaned::look(ui.ctx(), betting, save.total(), MIN_BET, down).filter(|_| !crate::shell::playtest::guest(ui.ctx()));
     let says = solo.scene.poked().map_or_else(|| ft::insure::said(ui.ctx(), walrus_says(&frame, solo, aside)), str::to_owned);
     // The penguin walks where he speaks.
     if !says.is_empty() && solo.scene.box_look.swap.is_none() {

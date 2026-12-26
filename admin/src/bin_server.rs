@@ -47,6 +47,10 @@ struct Args {
     /// Folder for `server.log`. Default: next to this program.
     #[arg(long)]
     log_dir: Option<PathBuf>,
+    /// The port of the owner's own page (`local_page`). It only ever listens
+    /// on 127.0.0.1. 0 turns it off.
+    #[arg(long, default_value_t = banada_admin::local_page::DEFAULT_PORT)]
+    page_port: u16,
 }
 
 /// An append-only log file with one-step rotation. Shared by the request
@@ -138,6 +142,21 @@ fn main() -> ExitCode {
     if !args.bind.is_loopback() && args.bind != IpAddr::V4(Ipv4Addr::UNSPECIFIED) {
         log.line("warning: not listening on loopback only");
     }
+    // The owner's page. The tunnel forwards the site's port, never this one.
+    // Without it the site server runs on as before.
+    let _page = (args.page_port != 0 && args.page_port != args.port).then(|| {
+        let workspace = args.site.parent().unwrap_or(&args.site);
+        match banada_admin::local_page::start(workspace, args.page_port) {
+            Ok(page) => {
+                log.line(&format!("the owner's page is at http://{}", page.addr()));
+                Some(page)
+            }
+            Err(e) => {
+                log.line(&format!("the owner's page couldn't start on port {}: {e}", args.page_port));
+                None
+            }
+        }
+    });
     loop {
         thread::sleep(Duration::from_millis(500));
         if let Some(why) = server.failure() {
