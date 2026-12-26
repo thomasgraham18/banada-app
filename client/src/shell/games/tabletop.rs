@@ -568,6 +568,7 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
     let title_end = at.x + galley.size().x;
     kit::paint::glow_galley(&painter, at, &galley, kit::pal::coral_glow());
     named(ui, Rect::from_min_size(at, galley.size()), row.title);
+    crate::shell::playtest::titled(ui.ctx(), Rect::from_min_size(at, galley.size()));
     painter.galley(at, galley, kit::pal::warm_white());
 
     // The purse as it would be written with all the room there is.

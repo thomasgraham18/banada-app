@@ -7,6 +7,9 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Playtest link:** somebody without Discord can be invited to try Igloo 21, Hold'em and Plinko on their own.
+
 ### Changed
 - Igloo Hold'em: a chip you put down stays that chip, beside what you have bet already, with its own amount. A note under your ring says what it comes to ("20 more to call", "That's a raise"), and Call or Raise lights up once it is enough.
 - Igloo Hold'em: "You're in for" shows everything you have put in this hand, and all your chips are counted at the top right.
@@ -15,6 +18,9 @@ Semantic Versioning.
 
 ### Fixed
 - Igloo 21 and Hold'em: the fire under a big win's number no longer ends in a straight line.
+
+### Behind the scenes
+- **Banada Admin:** a small page on the owner's own PC opens and closes the playtest and picks the three buddies a friend chooses from.
 
 ## [0.140.1] - 2026-12-26
 

@@ -37,6 +37,16 @@ fn main() -> eframe::Result {
         eprintln!("Banada UI-testing build won't start: {why}");
         std::process::exit(2);
     }
+    // A playtest may have a data folder of its own: before any is used.
+    let playtest = services::playtest::start();
+    if let Some(start) = &playtest {
+        services::dirs::use_folders(start.dirs.clone());
+    }
+    let playtest = playtest.is_some();
+    // A guest's Banada has no tray to wait in: a start at sign-in does nothing.
+    if playtest && services::background::started_in_tray() {
+        return Ok(());
+    }
     let dirs = services::dirs::init();
     if let Some(dirs) = dirs {
         services::log::init(&dirs.logs());
@@ -81,10 +91,10 @@ fn main() -> eframe::Result {
             .with_decorations(false)
             .with_icon(banada_ui::window_icon())
             // Started at sign-in: stay in the tray until the player opens it.
-            .with_visible(!services::background::started_in_tray())
+            .with_visible(playtest || !services::background::started_in_tray())
             // eframe shows every window at its first frame. Then at least
             // without taking the keyboard; `App::ui` hides it again at once.
-            .with_active(!services::background::started_in_tray()),
+            .with_active(playtest || !services::background::started_in_tray()),
         ..Default::default()
     };
     // Downloads from an earlier update are no longer needed. Done before any
@@ -101,9 +111,13 @@ fn main() -> eframe::Result {
         Box::new(|cc| {
             let show = services::background::ShowRequest::default();
             instance.watch(show.clone(), cc.egui_ctx.clone());
-            let app = shell::App::new(cc, show);
+            let app: Box<dyn eframe::App> = if playtest {
+                Box::new(shell::playtest::PlaytestApp::new(cc, show))
+            } else {
+                Box::new(shell::App::new(cc, show))
+            };
             services::log::info(format!("ready after {}", banada_core::trace::secs(started.elapsed())));
-            Ok(Box::new(app))
+            Ok(app)
         }),
     );
     match &result {
