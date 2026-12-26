@@ -346,10 +346,20 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     }
     // The arrows move the glow from hand to hand.
     let arrow = [(egui::Key::ArrowLeft, false), (egui::Key::ArrowRight, true)].into_iter().find(|a| open && rack::typed(ui, a.0));
-    // The tour: a chip first, then Deal.
+    // The tour: a chip, then the ring it goes in, then Deal. Never the picked
+    // chip: the next click is the ring.
     if bets.mains() == 0 && !empty {
-        let chip = rack::chip_with_number(ui, places, bets.picked);
-        kit::guide::mark(ui, crate::shell::tour::CARDS, chip, kit::guide::Side::Above);
+        if bets.up {
+            let c = places.at(places.ring(ft::Place::ALL[bets.cursor.min(2)]));
+            let r = places.len(places.r);
+            // No frame: it would cross the side bets' names beside the ring.
+            let ring = Rect::from_center_size(c, vec2(r * 2.0, r * 1.74));
+            let fan = Rect::from_center_size(c, vec2(r * 4.8, r * 1.74));
+            kit::guide::arrow_past(ui, crate::shell::tour::CARDS, ring, fan, kit::guide::Side::Left);
+        } else {
+            let chip = rack::chip_with_number(ui, places, bets.picked);
+            kit::guide::mark(ui, crate::shell::tour::CARDS, chip, kit::guide::Side::Above);
+        }
     }
     let max_name = format!("The most: {}", short(bets.most(purse)));
     let free = purse.saturating_sub(bets.total());
@@ -510,7 +520,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
             }
             solo.bets.again = false;
             if open && rested && cant.is_none() && solo.scene.box_look.swap.is_none() {
-                kit::guide::mark(ui, crate::shell::tour::CARDS, places.area(places.coral()), kit::guide::Side::Right);
+                kit::guide::mark(ui, crate::shell::tour::CARDS, rack::with_letters(ui, places, places.coral(), true), kit::guide::Side::Right);
             }
             if let Some((t, _)) = solo.scene.box_look.swap {
                 // The chips can go down meanwhile; only the cards wait.
