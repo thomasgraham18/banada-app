@@ -31,6 +31,7 @@ pub const ELLIE: &str = "ellie";
 const HUNTER: &str = "hunter";
 pub const TOUR: &str = "walrus-tour";
 const NANA: &str = "nana-moss";
+#[allow(dead_code)] // Their exchanges are silent while Hunter is off Home; the recordings stay.
 const SIBLINGS: &str = "siblings";
 /// Between the two of them.
 const GAP_SECS: f64 = 0.35;
@@ -826,7 +827,7 @@ pub fn speaking(voice: &str, now: f64) -> bool {
 
 /// How far up a speaker is at `now`, in the points of a 92-point buddy.
 pub fn hop(now: f64) -> f32 {
-    3.0 * (now * 9.0).sin().abs() as f32
+    8.0 * (now * 9.0).sin().abs() as f32
 }
 
 /// What Ellie is saying of her own accord on Home, for the box over her head.
