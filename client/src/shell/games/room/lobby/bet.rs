@@ -6,14 +6,14 @@ use banada_core::{rooms::GameKind, shells::Shells};
 use banada_ui::{
     self as kit,
     fit::{soft, Button, Fit, Part, Under},
-    mono, mono_bold, text,
+    mono_bold, text,
 };
 use eframe::egui::{self, vec2, Align, CursorIcon, Galley, Rect, Sense, Shape, Stroke};
 use serde_json::Value;
 
 use super::{super::{pot, GameRoom}, games::Choice};
 use crate::games::{
-    economy::{pot as money, stake_time},
+    economy::pot as money,
     save::IglooSave,
 };
 
@@ -135,28 +135,6 @@ pub fn chips(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, zoom: f32, offer: &Off
         }
     }
     pressed
-}
-
-/// "84,000" and "shells, winner takes the pot", or that nothing is.
-fn bet_words(offer: &Offer) -> (String, String) {
-    let time = stake_time(offer.stake).1;
-    match () {
-        _ if offer.stake == 0 => ("Nothing".to_owned(), "this one is for fun".to_owned()),
-        _ if offer.bet.is_zero() => ("Nothing".to_owned(), format!("for the trophy, {time}")),
-        _ => (kit::roll::digits(offer.bet), "shells, winner takes the pot".to_owned()),
-    }
-}
-
-/// "Your bet" and what it is, its top at `y`.
-pub fn bet_block(ui: &egui::Ui, fit: Fit, x: f32, y: f32, width: f32, offer: &Offer) {
-    let painter = ui.painter();
-    let (figure, words) = bet_words(offer);
-    fit.label(painter, x, y + 16.0, Align::Min, 16.0, kit::pal::amber(), "Your bet");
-    fit.words(painter, x, y + 52.0, Align::Min, mono, 32.0, 0.0, kit::pal::text(), width, &figure);
-    let mut job = kit::spaced_job(&words, fit.font(text, 18.0), kit::pal::muted(), 0.0);
-    job.wrap.max_width = fit.len(width);
-    job.wrap.max_rows = 2;
-    painter.galley(fit.pos(x, y + 76.0), painter.layout_job(job), kit::pal::muted());
 }
 
 /// The notes wrapped to `width`, and how tall they are in units.

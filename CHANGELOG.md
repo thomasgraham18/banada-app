@@ -21,6 +21,7 @@ Semantic Versioning.
 - The light that runs round a key goes once when the key lights up, then only every 10 seconds.
 - Voices are louder, the buddies' and Mr. Walrus's alike, and Home's wind, fire and footsteps step back while somebody speaks.
 - Fair games is new: deal or drop a hundred and watch them land, with the odds in plain words and what a hot Plinko run can do. The full table of numbers is behind "All the numbers".
+- The Pick a game page is new: every game lies on Mr. Walrus's own table. Point at one and its cloth, light and buttons are there. Fair games has a key of its own.
 
 ### Fixed
 - Home: light moves inside the skating ice and round the fishing hole again.

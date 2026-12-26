@@ -52,8 +52,10 @@ Dates are Halifax time, December 2026. This is what Thomas decided, not what is 
 | What holds | Since | Replaced |
 |---|---|---|
 | Only Igloo 21, Hold'em and Brick by Brick, and Plinko when it is ready. The others are hidden everywhere, never deleted | 24 | Eleven games |
-| The left side is a board, with blocks that play when you point at them (later) | 25 | The lines and icons there |
-| The page is Mr. Walrus's own table in 3D: the real game table fills the middle, with our real cards on it, and turns into whichever game you point at. The colour and light of the room change with the game. He stands far enough back that no move of his touches the table, and nothing flickers. How the page answers to the mouse and the window stays exactly as it is. The finer look, such as more tables behind it, waits for Thomas's yes to the second sketch (#371, #372, later) | 25 | A page with empty space |
+| Pick a game is "His table": Mr. Walrus stands at the real Igloo 21 table, the felt set for the game you point at, the four games on their own rings with their names under the table, two tables behind and your buddy on an ice block | 25 | The board of rows at the left |
+| The room's colour and light follow the game pointed at: blue-green for Igloo 21, red for the pot, violet for Hold'em, amber for Plinko | 25 | One navy room |
+| On this page cards never flicker, Mr. Walrus never goes through the table, and nothing on the felt or its rim touches | 25 | |
+| How the page answers to the mouse and the window stays as it was, Thomas calls it perfect | 25 | |
 | Fair games is linked from each game's rules | 24 | A button in the room |
 | Fair games also has its own big key at the bottom left of the game room, with Game Night just above it | 26 | Only reachable through a game's rules |
 

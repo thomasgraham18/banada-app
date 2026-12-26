@@ -1,23 +1,16 @@
-//! The games on the shelf, "Pick a game": every game that isn't held, as a
-//! board of rows. A row says why to play now, only with what is really known,
-//! and its block plays while pointed at (Thomas, December 25).
+//! The games of "Pick a game": every game that isn't held, in order, and why
+//! to play each one now, said only with what is really known.
 
-use banada_ui::tip::Tip as _;
 use std::collections::BTreeSet;
 
-use banada_ui::{
-    sprite::Pose,
-    sticker::{self, moving::Kind, Sticker},
-};
-
 use banada_core::{gamenight_result::NightGame, rooms::GameKind};
-use banada_ui::{self as kit, fit::Fit, text, text_strong};
-use eframe::egui::{self, emath::Rot2, vec2, Align, Color32, CursorIcon, Painter, Rect, Response, Sense, Shape};
+use banada_ui as kit;
+use eframe::egui::{Color32, Painter, Rect};
 
 use super::super::{kind_of, kinds, look_of};
 use crate::shell::{
-    buddy::{shelved_page, Opened},
-    games::{pictures, place_color, press_give, Page},
+    buddy::shelved_page,
+    games::{place_color, Page},
 };
 
 /// A tile on the shelf.
@@ -57,7 +50,7 @@ impl Choice {
     }
 }
 
-/// A game's drawing, fitted into the rect.
+/// A game's drawing, fitted into the rect, for its ticket.
 pub type Picture = fn(&Painter, Rect, Color32);
 
 #[derive(Clone, Copy)]
@@ -65,7 +58,6 @@ pub struct Tile {
     pub choice: Choice,
     pub name: &'static str,
     pub color: Color32,
-    pub picture: Picture,
 }
 
 /// Which games the shelf shows.
@@ -111,26 +103,28 @@ const ORDER: [Choice; 13] = [
 fn tile(choice: Choice) -> Option<Tile> {
     match choice {
         Choice::Page(page) => {
-            let (name, picture): (_, Picture) = match page {
-                Page::Igloo21 => ("Igloo 21", pictures::igloo21),
-                Page::Holdem => ("Igloo Hold'em", pictures::holdem),
-                Page::Plinko => ("Plinko", pictures::plinko),
-                Page::PolarPulse => ("Polar Pulse", pictures::polar_pulse),
-                Page::SnowRun => ("Snow Run", pictures::snow_run),
+            let name = match page {
+                Page::Igloo21 => "Igloo 21",
+                Page::Holdem => "Igloo Hold'em",
+                Page::Plinko => "Plinko",
+                Page::PolarPulse => "Polar Pulse",
+                Page::SnowRun => "Snow Run",
                 _ => return None,
             };
             // The name in its picture's colour.
             let color = match page {
                 Page::Igloo21 => kit::pal::mint(),
                 Page::Holdem => kit::pal::violet(),
+                // As the approved table has it.
+                Page::Plinko => kit::pal::amber(),
                 _ => place_color(page),
             };
-            Some(Tile { choice, name, color, picture })
+            Some(Tile { choice, name, color })
         }
         Choice::Table(game) => {
             let (kind, look) = (kind_of(game)?, look_of(game)?);
             let color = if game == NightGame::Igloo21 { kit::pal::coral() } else { (look.color)() };
-            Some(Tile { choice, name: kind.name, color, picture: look.picture })
+            Some(Tile { choice, name: kind.name, color })
         }
     }
 }
@@ -154,29 +148,6 @@ pub fn shown(held: &BTreeSet<NightGame>, plinko: bool, filter: Filter) -> Vec<Ti
             }
     });
     tiles
-}
-
-/// How the board is drawn: units.
-pub struct Shelf {
-    /// A row's height and its block's side.
-    pub row: f32,
-    pub art: f32,
-    /// The name, what is going on, and what goes with that.
-    pub fonts: [f32; 3],
-}
-
-impl Shelf {
-    /// The full page's rows, sized to what there is room for.
-    pub fn full(room: f32, games: usize) -> Shelf {
-        // Room is kept for four, so that a new game doesn't move the others.
-        let row = (room / games.max(4) as f32).min(250.0);
-        let by = (row / 250.0).max(0.6);
-        Shelf { row, art: 158.0 * by, fonts: [29.0, 25.0, 22.0].map(|f| f * by.max(0.75)) }
-    }
-
-    pub fn small() -> Shelf {
-        Shelf { row: 122.0, art: 100.0, fonts: [21.0, 18.0, 17.0] }
-    }
 }
 
 /// Why to play a game now. A line with nothing real to say is left out.
@@ -229,183 +200,6 @@ pub fn why(choice: Choice, known: &Known) -> Why {
         },
         _ => Why::default(),
     }
-}
-
-/// The icon a game's block is, when it comes in pieces.
-fn block(choice: Choice) -> Option<Sticker> {
-    match choice {
-        Choice::Page(Page::Igloo21) => Some(Sticker::Igloo21),
-        Choice::Page(Page::Holdem) => Some(Sticker::Holdem),
-        Choice::Page(Page::Plinko) => Some(Sticker::Plinko),
-        Choice::Table(NightGame::Igloo21) => Some(Sticker::Igloo21Pot),
-        _ => None,
-    }
-}
-
-/// What the board needs to know of each game.
-pub struct Marks<'a> {
-    pub opened: Opened,
-    /// The buddy's name, for when a closed one opens.
-    pub buddy: &'a str,
-    /// The game on the table.
-    pub on_table: Option<Choice>,
-    pub why: &'a [(Choice, Why)],
-    pub moves: bool,
-}
-
-#[derive(Default)]
-pub struct Pointed {
-    pub clicked: Option<Choice>,
-    /// The game under the pointer, when it isn't the one on the table.
-    pub hovered: Option<Choice>,
-}
-
-/// The rows, the first at `(0, y)`, `width` units wide.
-pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, how: &Shelf, tiles: &[Tile], marks: &Marks) -> Pointed {
-    let mut pointed = Pointed::default();
-    let painter = ui.painter().clone();
-    let opened = |choice: Choice| !matches!(choice, Choice::Page(page) if !marks.opened.has(page));
-    for (i, one) in tiles.iter().enumerate() {
-        let top = y + i as f32 * how.row;
-        let open = opened(one.choice);
-        let sense = if open { Sense::click() } else { Sense::hover() };
-        let id = ui.scope_id().with(("shelf", one.name));
-        let response: Response = ui.interact(fit.rect(0.0, top, width, how.row - 4.0), id, sense);
-        let cell = response.rect;
-        let on = marks.on_table == Some(one.choice);
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, open, on, one.name));
-        let over = open && response.hovered();
-        if over && !on {
-            pointed.hovered = Some(one.choice);
-        }
-        if over || on {
-            lit(&painter, cell, fit.len(5.0), one.color);
-        }
-
-        // Since when it has been pointed at.
-        let now = ui.input(|i| i.time);
-        let since = ui.data_mut(|d| {
-            if !over {
-                d.remove::<f64>(id);
-                return None;
-            }
-            Some(now - *d.get_temp_mut_or_insert_with(id, || now))
-        });
-        let art = fit.rect(16.0, top + (how.row - how.art) / 2.0 - 2.0, how.art, how.art);
-        let art = art.shrink(press_give(ui, &response, open && marks.moves) * fit.k);
-        let played = since.filter(|_| marks.moves).is_some_and(|t| {
-            let moving = play(&painter, art, one.choice, t);
-            if moving.unwrap_or(false) {
-                kit::smooth::next(ui.ctx());
-            }
-            moving.is_some()
-        });
-        if !played {
-            (one.picture)(&painter, art, Color32::from_white_alpha(if open { 255 } else { 90 }));
-        }
-
-        let why = marks.why.iter().find(|w| w.0 == one.choice && open).map(|w| w.1.clone()).unwrap_or_default();
-        let [name, now_size, more_size] = how.fonts;
-        let left = 16.0 + how.art + 22.0;
-        let most = width - left - 8.0;
-        let color = if open { one.color } else { one.color.gamma_multiply(0.35) };
-        // Long names wrap; the words are never made smaller.
-        let lay = |words: &Option<String>, size: f32, color: Color32| words.as_ref().map(|w| painter.layout(w.clone(), fit.font(text, size), color, fit.len(most)));
-        let now_color = if why.hot { kit::pal::mint() } else { kit::pal::text() };
-        let said: Vec<_> = [lay(&why.now, now_size, now_color), lay(&why.more, more_size, kit::pal::muted())].into_iter().flatten().collect();
-        let tall = name * 1.35 + said.iter().map(|g| g.size().y / fit.k).sum::<f32>();
-        let mut line = top + (how.row - tall) / 2.0 - 2.0;
-        fit.words(&painter, left, line + name * 0.675, Align::Min, text_strong, name, 0.0, color, most, one.name);
-        line += name * 1.35;
-        for galley in said {
-            let height = galley.size().y / fit.k;
-            painter.galley(fit.pos(left, line), galley, color);
-            line += height;
-        }
-
-        if !open {
-            if let Choice::Page(page) = one.choice {
-                response.tip(Opened::when(page, marks.buddy));
-            }
-        } else if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-            pointed.clicked = Some(one.choice);
-        }
-    }
-    pointed
-}
-
-/// The light on the row picked or pointed at: a bar at its left, fading off.
-fn lit(painter: &Painter, cell: Rect, bar: f32, color: Color32) {
-    let mut wash = egui::Mesh::default();
-    let (from, to) = (color.gamma_multiply(0.16), Color32::TRANSPARENT);
-    for (at, shade) in [(cell.left_top(), from), (cell.right_top(), to), (cell.right_bottom(), to), (cell.left_bottom(), from)] {
-        wash.colored_vertex(at, shade);
-    }
-    wash.add_triangle(0, 1, 2);
-    wash.add_triangle(0, 2, 3);
-    painter.add(Shape::mesh(wash));
-    painter.rect_filled(Rect::from_min_size(cell.min, vec2(bar, cell.height())), 0.0, color);
-}
-
-/// The block in its pieces, `t` seconds after the pointer came: cards fan out,
-/// stacks hop, and Plinko's chip falls. `None`: it has no pieces, or is too
-/// small to show them. Else whether anything is still moving.
-fn play(painter: &Painter, rect: Rect, choice: Choice, t: f64) -> Option<bool> {
-    let what = block(choice)?;
-    let moving = sticker::moving::moving(what)?;
-    // Narrower than this an icon is its simpler drawing, which has no pieces.
-    if rect.width() < 64.0 {
-        return None;
-    }
-    let square = sticker::fitted(rect, what, 0.5);
-    let side = square.width();
-    let t = t as f32;
-    sticker::paint_in(painter, square, moving.base, Pose::default());
-    let cards: Vec<f32> = moving.pieces.iter().filter(|p| p.kind == Kind::Card).map(|p| p.at[0]).collect();
-    let middle = cards.iter().sum::<f32>() / cards.len().max(1) as f32;
-    let (mut card, mut stack, mut going) = (0, 0, false);
-    for piece in moving.pieces {
-        let (mut shift, mut angle, mut alpha) = (vec2(0.0, 0.0), 0.0, 1.0);
-        match piece.kind {
-            Kind::Card => {
-                let p = ((t - 0.07 * card as f32) / 0.3).clamp(0.0, 1.0);
-                card += 1;
-                going |= p < 1.0;
-                // A little past, and back.
-                let u = p - 1.0;
-                let eased = 1.0 + 2.7 * u * u * u + 1.7 * u * u;
-                let way = if piece.at[0] < middle { -1.0 } else { 1.0 };
-                shift = vec2(way * 0.05, -0.08) * eased;
-                angle = way * 0.21 * eased;
-            }
-            Kind::Stack => {
-                let p = ((t - 0.09 * stack as f32) / 0.55).clamp(0.0, 1.0);
-                stack += 1;
-                going |= p < 1.0;
-                shift.y = keys(p, &[(0.0, 0.0), (0.4, -0.1), (0.72, 0.012), (1.0, 0.0)]);
-            }
-            Kind::Drop => {
-                let p = (t / 1.5).fract();
-                going = true;
-                shift.x = keys(p, &[(0.0, 0.0), (0.08, 0.0), (0.22, 0.04), (0.44, -0.04), (0.66, 0.02), (0.9, -0.05), (1.0, -0.05)]);
-                shift.y = keys(p, &[(0.0, -0.06), (0.08, -0.06), (0.22, 0.06), (0.3, 0.02), (0.44, 0.17), (0.52, 0.13), (0.66, 0.27), (0.74, 0.23), (0.9, 0.36), (1.0, 0.36)]);
-                alpha = keys(p, &[(0.0, 0.0), (0.08, 1.0), (0.9, 1.0), (1.0, 0.0)]);
-            }
-        }
-        // Turned about its own middle; a sticker turns about its foot.
-        let mid = square.min + vec2(piece.at[0], piece.at[1]) * side;
-        let foot = square.min + what.foot() * square.size();
-        let by = mid + shift * side + Rot2::from_angle(angle) * (foot - mid) - foot;
-        sticker::paint_in(painter, square.translate(by), piece.picture, Pose { angle, alpha, ..Pose::default() });
-    }
-    Some(going)
-}
-
-/// The value at `p` along the points `(place, value)`.
-fn keys(p: f32, points: &[(f32, f32)]) -> f32 {
-    let after = points.iter().position(|k| k.0 >= p).unwrap_or(points.len() - 1).max(1);
-    let ((a, from), (b, to)) = (points[after - 1], points[after]);
-    from + (to - from) * ((p - a) / (b - a)).clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
