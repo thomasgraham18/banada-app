@@ -991,8 +991,8 @@ impl Scene {
         }
         let dt = ui.input(|i| i.unstable_dt).clamp(0.0, 0.05);
         let calm = !self.moves || !kit::smooth::lively() || self.auras.spare;
-        // At poker the stack stands right under Restack: it burns low there.
-        if let Some(key) = super::toys::restack_area(places, self.heap.walls()).filter(|_| poker) {
+        // The stack stands right under Restack: it burns low there.
+        if let Some(key) = super::toys::restack_area(places, self.heap.walls()) {
             self.auras.shy_of(key);
         }
         self.auras.survey();
