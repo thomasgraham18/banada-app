@@ -24,12 +24,15 @@ pub(super) fn camo_look(desk: &Desk, camo: Option<Camo>) -> Look {
 /// `n` cards of `look` in a fan filling the middle of `rect`.
 pub(super) fn fan(painter: &Painter, rect: Rect, look: &Look, faces: &[(&str, u8)]) {
     let n = faces.len() + 1;
-    let tall = (rect.height() * 0.93).min(rect.width() / (0.55 * n as f32 + 0.8) * igloo_art::CARD.y / igloo_art::CARD.x);
+    // A camo's back is its picture: it stands clear of the faces.
+    let apart = if look.camo.is_some() { 0.5 } else { 0.0 };
+    let tall = (rect.height() * 0.93).min(rect.width() / (0.55 * n as f32 + 0.8 + apart) * igloo_art::CARD.y / igloo_art::CARD.x);
     let size = vec2(tall * igloo_art::CARD.x / igloo_art::CARD.y, tall);
     let middle = (n - 1) as f32 / 2.0;
     for i in 0..n {
         let off = i as f32 - middle;
-        let at = rect.center() + vec2(off * size.x * 0.55, off * off * size.y * 0.025);
+        let clear = if i == 0 { -apart / 2.0 } else { apart / 2.0 };
+        let at = rect.center() + vec2((off * 0.55 + clear) * size.x, off * off * size.y * 0.025);
         let card = Rect::from_center_size(at, size);
         let pose = Pose { angle: off * 0.1, ..Default::default() };
         match i.checked_sub(1) {
