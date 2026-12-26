@@ -355,7 +355,12 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
     // A low window keeps the name for the lit one under the table, and gives
     // its height to the table.
     let name_tall = if low { 0.0 } else { name_size * 1.15 };
-    let head_tall = name_tall + 30.0 + if said { 28.0 } else { 0.0 };
+    let room_for_words = w - 2.0 * (EDGE + if guest { 0.0 } else { 24.0 + if fair { fair_wide(w) } else { corner(w) } });
+    // Where the sentence takes two lines, they come out about even rather than
+    // leave one word alone.
+    let about_width = tile.map_or(room_for_words, |t| if fit.second_line(ui.painter(), text, 21.0, room_for_words, t.choice.about()) > 0.0 { room_for_words * 0.86 } else { room_for_words });
+    let about_more = tile.map_or(0.0, |t| fit.second_line(ui.painter(), text, 21.0, about_width, t.choice.about()));
+    let head_tall = name_tall + 30.0 + about_more + if said { 28.0 } else { 0.0 };
     let options_room = if options_tall > 0.0 { options_tall + 10.0 } else { 0.0 };
     let controls = options_room + notes_tall + chips_tall + play_tall;
     let foot_top = h - EDGE - controls - head_tall - 8.0;
@@ -406,12 +411,11 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
                 fit.title_in(ui.painter(), middle, y + name_size * 0.55, Align::Center, name_size, w - 2.0 * EDGE, ink, tile.name);
                 y += name_tall;
             }
-            fit.words(ui.painter(), middle, y + 14.0, Align::Center, text, 21.0, 0.0, kit::pal::text(), w - 2.0 * EDGE, tile.choice.about());
-            y += 30.0;
+            y += 30.0 + fit.two_lines(ui.painter(), middle, y + 14.0, Align::Center, text, 21.0, kit::pal::text(), about_width, tile.choice.about());
             if said {
                 let line = [why.now.clone(), why.more.clone()].into_iter().flatten().collect::<Vec<_>>().join("  ·  ");
                 let color = if why.hot { kit::pal::mint() } else { kit::pal::muted() };
-                fit.words(ui.painter(), middle, y + 12.0, Align::Center, text, 18.0, 0.0, color, w - 2.0 * EDGE, &line);
+                fit.words(ui.painter(), middle, y + 12.0, Align::Center, text, 18.0, 0.0, color, room_for_words, &line);
                 y += 28.0;
             }
         }
@@ -649,12 +653,9 @@ fn fair_games(ui: &mut egui::Ui, fit: Fit, w: f32, h: f32) -> bool {
     let (mint, ground, radius) = (kit::pal::mint(), kit::look().ground, fit.len(22.0));
     let face = if down { rect.translate(vec2(0.0, fit.len(5.0))) } else { rect };
     let painter = ui.painter();
-    // The glow, wider and fainter outwards.
-    let (reach, strength) = if over { (40.0, 0.16) } else { (26.0, 0.07) };
-    for i in 1..=5 {
-        let out = fit.len(reach * i as f32 / 5.0);
-        painter.rect_filled(face.expand(out), radius + out, mint.gamma_multiply(strength * (6 - i) as f32 / 5.0 * kit::look().glow));
-    }
+    // One soft glow, stronger and wider when pointed at.
+    let (blur, strength) = if over { (41.0, 1.0) } else { (26.0, 0.4) };
+    kit::fit::soft(painter, face, radius, mint.gamma_multiply(strength * kit::look().glow), fit.len(blur), false);
     let edge = if over { mint.lerp_to_gamma(ground, 0.4) } else { mint };
     painter.rect_filled(rect.translate(vec2(0.0, fit.len(9.0))), radius, edge);
     painter.rect_filled(face, radius, if over { mint } else { ground });
