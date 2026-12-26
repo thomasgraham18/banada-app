@@ -108,6 +108,11 @@ struct Worn {
 const RED: [Rgb; 3] = [[0xb8, 0x43, 0x3f], [0xef, 0x6a, 0x5b], [0xff, 0x95, 0x83]];
 const CREAM: [Rgb; 3] = [[0xc9, 0xbf, 0xd0], [0xff, 0xf3, 0xe0], [0xff, 0xff, 0xff]];
 
+/// The youngest megalodon lies on its ice: a whole scarf's end would be under it.
+fn short_scarf(d: &Dressed) -> bool {
+    d.buddy.species == Species::Megalodon && stage(d) == Stage::Hatchling
+}
+
 fn worn(d: &Dressed, f: &Figure) -> Worn {
     let mut w = Worn::default();
     // A crab has its eyes on top, and its neck underneath.
@@ -127,7 +132,7 @@ fn worn(d: &Dressed, f: &Figure) -> Worn {
             put("goggles_strap", "at_eyes", "eyes", 0.0);
         }
         Some(Hat::Lantern) => put("lantern", "at_hand_r", "hand", 0.0),
-        Some(Hat::Scarf) if !f.model.wears("neck") => put("scarf", "at_neck", "neck", neck),
+        Some(Hat::Scarf) if !f.model.wears("neck") && !short_scarf(d) => put("scarf", "at_neck", "neck", neck),
         Some(Hat::Scarf) | None => {}
     }
     match d.wear {
@@ -137,8 +142,20 @@ fn worn(d: &Dressed, f: &Figure) -> Worn {
             put("shades_arms", "at_eyes", "eyes", 0.0);
         }
         Some(Item::Earmuffs) => put("earmuffs", "at_head", "head", head),
-        Some(Item::AuroraScarf) if !f.model.wears("neck") => put("aurora_scarf", "at_neck", "neck", neck),
+        Some(Item::AuroraScarf) if !f.model.wears("neck") && !short_scarf(d) => put("aurora_scarf", "at_neck", "neck", neck),
         _ => {}
+    }
+    if short_scarf(d) {
+        // The same scarf with less of an end, fitted where the whole one would be.
+        let file = match (d.hat, d.wear) {
+            (_, Some(Item::AuroraScarf)) => Some(("aurora_scarf_short", "aurora_scarf")),
+            (Some(Hat::Scarf), _) => Some(("scarf_short", "scarf")),
+            _ => None,
+        };
+        if let Some((file, like)) = file {
+            w.on.push((file, Put { place: "at_neck", like, higher: 0.0 }));
+            w.without.push("neck");
+        }
     }
     if d.crown {
         // On top of whatever hat it has, and as that sits.

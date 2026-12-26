@@ -1727,7 +1727,13 @@ mod worn_tests {
                 let ground = low(&points(&m, &ONE, "", false));
                 for t in ["scarf", "aurora_scarf"] {
                     let to = m.wearing(&places, Put { place: "at_neck", like: t, higher: 0.0 }).unwrap();
-                    let end = low(&points(&thing(t).unwrap(), &to, "", false));
+                    let short = *name == "megalodon" && age == 0;
+                    let file = match (short, t) {
+                        (true, "scarf") => "scarf_short",
+                        (true, _) => "aurora_scarf_short",
+                        _ => t,
+                    };
+                    let end = low(&points(&thing(file).unwrap(), &to, "", false));
                     if end < ground {
                         under.push(format!("{name} {age}: {t} ends {:.2} under the ground", ground - end));
                     }
