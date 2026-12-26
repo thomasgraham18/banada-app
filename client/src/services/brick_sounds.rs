@@ -152,6 +152,9 @@ thread_local! {
 
 /// Something is heard now.
 pub fn play(cue: Cue) {
+    if matches!(cue, Cue::Build) {
+        super::table_music::built();
+    }
     VOICES_NOW.with_borrow_mut(|v| {
         if v.asked.len() < MOST || !matches!(cue, Cue::Clack(_)) {
             v.asked.push(cue);

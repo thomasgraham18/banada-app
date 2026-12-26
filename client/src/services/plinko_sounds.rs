@@ -4,7 +4,8 @@
 //! notes clash. Nothing sharp and nothing that rings, so that an evening of it
 //! stays kind to the ears, and the more chips fall the softer each is.
 //!
-//! It is the approved page's sound, note for note and through the same mixing
+//! Single drops and payouts keep the page's notes. Crowds leave more space
+//! between pegs. Everything goes through the same mixing
 //! desk (`banada_ui::sound_desk`): without that desk the notes drown under the
 //! thocks. `plinko_sounds/page.txt` is what the page plays for the same falls,
 //! and a test holds the two together (`scripts/plinko_page_sound.js`).
@@ -50,9 +51,9 @@ pub enum Cue {
 }
 
 /// Two thocks closer together than this are one, in seconds.
-const APART: f64 = 0.03;
-/// Notes keep this far apart, and up to `CROWD` more the more chips fall.
-const NOTES: f64 = 0.045;
+const APART: f64 = 0.035; // At most three peg impacts per 105 ms.
+/// Keep notes apart even on a quiet board. Retain the longer gap at maximum crowd.
+const NOTES: f64 = 0.071;
 const CROWD: f64 = 0.05;
 /// The note for getting it back is heard this often at most, so that a long
 /// queue of chips doesn't hammer on it. Auto's pace is under this.
@@ -170,16 +171,16 @@ impl Ear {
         let mut out = Vec::new();
         match cue {
             Cue::Block { row, steps, side } => {
-                if self.sung.is_none_or(|t| now - t > NOTES + (self.crowd as f64 / 2000.0).min(CROWD)) {
+                if self.sung.is_none_or(|t| now - t >= NOTES.max(0.045 + (self.crowd as f64 / 2000.0).min(CROWD))) {
                     self.sung = Some(now);
                     let step = steps.clamp(-9, 9) - 1;
                     let low = (300.0 / pitch(step.into())).powf(0.35).clamp(0.7, 1.25);
-                    out.push(sound(0.0, What::Sing(step), 0.3 * (0.85 + self.dice.roll() * 0.25) / (1.0 + crowd / 22.0) * low, side));
+                    out.push(sound(0.0, What::Sing(step), 0.3 * (0.85 + self.dice.roll() * 0.25) / (1.0 + crowd / 22.0) * low, side.clamp(-0.6, 0.6)));
                 }
                 if self.thocked.is_none_or(|t| now - t >= APART) {
                     self.thocked = Some(now);
                     let which = (self.dice.roll() * thock::KEYS as f32) as u8;
-                    let mut key = sound(0.0, What::Thock(which, row / 3, 100), 0.62 * (0.8 + self.dice.roll() * 0.3) / (1.0 + crowd / 26.0), side);
+                    let mut key = sound(0.0, What::Thock(which, row / 3, 100), 0.62 * (0.8 + self.dice.roll() * 0.3) / (1.0 + crowd / 26.0), 0.0);
                     key.how.rate = 0.975 + self.dice.roll() * 0.05;
                     key.how.room = if self.crowd < 40 { 0.16 } else { 0.0 };
                     out.push(key);

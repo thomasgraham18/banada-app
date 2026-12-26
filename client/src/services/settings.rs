@@ -616,6 +616,9 @@ pub const VOLUME_STOPS: usize = 21;
 /// Where that slider starts: 10.4 dB under the full mix, about half as loud. At
 /// full Thomas found that anybody would turn it down at once.
 pub const START_VOLUME: u8 = 55;
+/// About 1.5 dB of reconstruction headroom when the device sums the
+/// independent music, voice and game outputs. Never modulate a playing song.
+const MASTER_TOP: f32 = 0.8414;
 
 impl Settings {
     /// Where the slider of the whole app's volume stands, of `VOLUME_STOPS`.
@@ -636,7 +639,11 @@ impl Settings {
         if self.app_muted {
             return 0.0;
         }
-        (f32::from(self.app_volume.unwrap_or(START_VOLUME).min(100)) / 100.0).powi(2)
+        let slider = f32::from(self.app_volume.unwrap_or(START_VOLUME).min(100)) / 100.0;
+        // Preserve the entire quiet half, including the approved starting mix.
+        let start = f32::from(START_VOLUME) / 100.0;
+        let upper = ((slider - start) / (1.0 - start)).max(0.0);
+        slider * slider - (1.0 - MASTER_TOP) * upper * upper
     }
 
     /// May Banada come up with something by itself: a Windows pop-up, a buddy
@@ -1017,13 +1024,16 @@ mod tests {
         assert!(back.app_muted && back.app_volume == Some(50));
         // Moving it is meant to be heard.
         s.set_volume_stop(20);
-        assert!(!s.app_muted && s.loudness() == 1.0);
+        assert!(!s.app_muted && (20.0 * s.loudness().log10() + 1.5).abs() < 0.01);
         // Full is a choice too, and is kept.
         let back = lenient(serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap());
         assert_eq!(back.app_volume, Some(100));
+        let mut previous = -1.0;
         for stop in 0..VOLUME_STOPS {
             s.set_volume_stop(stop);
             assert_eq!(s.volume_stop(), stop);
+            assert!(s.loudness() > previous);
+            previous = s.loudness();
         }
     }
 

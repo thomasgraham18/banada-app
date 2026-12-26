@@ -1,5 +1,29 @@
 use super::*;
 
+#[test]
+fn the_two_layer_rides_wrap_on_the_song_clock() {
+    for points in [PULSE, ICE] {
+        assert!(points.windows(2).all(|p| p[1].0 > p[0].0));
+        assert_eq!(contour(points, 0), contour(points, LAYER * 12));
+        assert!((contour(points, LAYER * 12 - 1) - contour(points, 0)).abs() < 0.001);
+    }
+    assert_eq!(contour(ICE, 5 * LAYER), 1.0);
+    assert!((contour(ICE, frames(78.0)) - 0.08).abs() < 0.001);
+    assert!((contour(PULSE, frames(78.0)) - 0.56).abs() < 0.001);
+}
+
+#[test]
+fn rare_music_respects_its_own_mute_and_cancel() {
+    for (song, cancel, audible) in [(Some(1.0), false, true), (None, false, false), (Some(1.0), true, false)] {
+        let mut mixer = Mixer::new(1);
+        mixer.give("windowlight", click(100));
+        mixer.set(Levels { song, ..loud() });
+        mixer.hit(Hit::Rare, 500);
+        if cancel { mixer.cancel(); }
+        assert_eq!(left(&mut mixer, 2000).iter().any(|x| x.abs() > 0.0001), audible);
+    }
+}
+
 fn clip(channels: u16, pcm: Vec<i16>) -> Song {
     Song { pcm, rate: RATE, channels }
 }

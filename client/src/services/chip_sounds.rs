@@ -109,7 +109,7 @@ impl Maker {
         match what {
             Handling::Pick => {
                 for i in 0..many.min(3) {
-                    layers.push((self.pick(LAY), 1.18 + 0.12 * self.chance(), 0.45 * 0.6f32.powi(i as i32), 0.022 * i as f32));
+                    layers.push((self.pick(LAY), 1.24, 0.45 * 0.6f32.powi(i as i32), 0.022 * i as f32));
                 }
             }
             Handling::Stack => {
@@ -117,7 +117,7 @@ impl Maker {
                 let gap = 0.030 - 0.014 * force;
                 for i in 0..many.min(7) {
                     let late = gap * i as f32 + 0.008 * self.chance();
-                    layers.push((self.pick(LAY), 0.92 + 0.16 * self.chance(), hard * 0.82f32.powi(i as i32), late));
+                    layers.push((self.pick(LAY), 1.0, hard * 0.82f32.powi(i as i32), late));
                 }
                 if many >= 6 {
                     layers.push((self.pick(LAND), 0.9, 0.5 * hard, gap * 2.0));
@@ -125,13 +125,13 @@ impl Maker {
             }
             Handling::Toss => {
                 for i in 0..many.min(3) {
-                    layers.push((self.pick(LAY), 1.22 + 0.14 * force + 0.05 * self.chance(), 0.55 * hard * 0.7f32.powi(i as i32), 0.035 * i as f32));
+                    layers.push((self.pick(LAY), 1.245 + 0.14 * force, 0.55 * hard * 0.7f32.powi(i as i32), 0.035 * i as f32));
                 }
             }
             Handling::Hit => {
                 // A little brighter with every hit in a row.
                 let up = 1.0 + 0.028 * many.min(12) as f32;
-                layers.push((self.pick(LAY), up * (0.98 + 0.04 * self.chance()), hard, 0.0));
+                layers.push((self.pick(LAY), up, hard, 0.0));
             }
             Handling::Spill => {
                 let n = (2 + many / 2).min(11);
@@ -140,14 +140,14 @@ impl Maker {
                     let from = if i % 3 == 0 { COLLIDE } else { LAY };
                     let late = long * (i as f32 / n as f32).powf(1.3) + 0.02 * self.chance();
                     let loud = hard * (1.0 - 0.6 * i as f32 / n as f32);
-                    layers.push((self.pick(from), 0.86 + 0.3 * self.chance(), loud * 0.7, late));
+                    layers.push((self.pick(from), 1.01, loud * 0.7, late));
                 }
                 if many >= 8 {
-                    layers.push((self.pick(HANDFUL), 0.95 + 0.1 * self.chance(), 0.45 * hard, 0.03));
+                    layers.push((self.pick(HANDFUL), 1.0, 0.45 * hard, 0.03));
                 }
             }
             Handling::Land => {
-                layers.push((self.pick(LAND), 0.9 + 0.22 * self.chance(), 0.35 + 0.65 * force, 0.0));
+                layers.push((self.pick(LAND), 1.01, 0.35 + 0.65 * force, 0.0));
             }
         }
         let mut mix: Vec<f32> = Vec::new();
@@ -157,7 +157,8 @@ impl Maker {
                 continue;
             }
             // Never quite the same loudness twice.
-            let loud = loud * (0.88 + 0.24 * self.chance());
+            let speed = speed * (0.992 + 0.016 * self.chance());
+            let loud = loud * 10f32.powf((-0.45 + 0.8 * self.chance()) / 20.0);
             let start = (late * RATE as f32) as usize;
             let long = ((pcm.len() - 1) as f32 / speed) as usize;
             if mix.len() < start + long {

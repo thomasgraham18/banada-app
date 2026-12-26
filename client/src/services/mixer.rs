@@ -85,8 +85,13 @@ struct Shot {
     clip: Arc<Song>,
     start: u64,
     gain: f32,
-    /// At the volume of the cards.
-    card: bool,
+    bus: Bus,
+}
+
+enum Bus {
+    Cards,
+    Chips,
+    Music,
 }
 
 /// A sound that goes round until it has faded away.
@@ -103,6 +108,33 @@ impl Loop {
         let [l, r] = frame_of(&self.clip, (now - self.start) % length(&self.clip));
         [l * gain, r * gain]
     }
+}
+
+// Gain rides of the approved 48-bar arrangement. Use the song clock, even
+// when a layer is turned down, so rejoining never restarts its phrase.
+const ICE: &[(f32, f32)] = &[
+    (0.0, 0.14), (8.0, 0.14), (12.0, 0.45), (18.0, 0.45), (22.0, 0.08),
+    (25.0, 0.08), (30.0, 0.68), (34.0, 0.68), (38.0, 0.19), (44.0, 0.19),
+    (48.0, 0.84), (53.0, 0.84), (57.0, 0.24), (60.0, 0.24), (64.0, 1.0),
+    (66.96, 1.0), (67.48, 0.19), (70.15, 0.19), (70.52, 0.84), (73.4, 0.84),
+    (74.0, 0.26), (76.6, 0.26), (77.12, 0.08), (82.8, 0.08), (83.4, 0.64),
+    (86.2, 0.64), (86.7, 0.16), (89.6, 0.16), (94.0, 0.04), (98.0, 0.31),
+    (102.0, 0.31), (107.0, 0.76), (110.0, 0.76), (115.0, 0.12), (119.0, 0.12),
+    (123.0, 0.52), (128.0, 0.52), (134.0, 0.16), (139.0, 0.16), (144.0, 0.81),
+    (149.0, 0.81), (153.6, 0.14),
+];
+const PULSE: &[(f32, f32)] = &[
+    (0.0, 0.47), (11.0, 0.56), (23.0, 0.9), (39.0, 0.68), (50.0, 0.72),
+    (62.0, 1.0), (75.2, 1.0), (77.0, 0.56), (89.6, 0.56), (97.0, 0.32),
+    (104.0, 0.83), (128.0, 1.0), (141.0, 0.91), (151.0, 0.47), (153.6, 0.47),
+];
+
+fn contour(points: &[(f32, f32)], at: u64) -> f32 {
+    let seconds = (at % (12 * LAYER)) as f32 / RATE as f32;
+    let next = points.partition_point(|&(t, _)| t <= seconds).min(points.len() - 1);
+    let (a, low) = points[next - 1];
+    let (b, high) = points[next];
+    low + (high - low) * ((seconds - a) / (b - a))
 }
 
 /// One playing of the song with its layers, which keep time with it by
@@ -139,10 +171,13 @@ impl Band {
         }
         let at = now - self.start;
         add(&mut sum, frame_of(&self.song.0, at % length(&self.song.0)), self.song.1.next());
-        for (clip, gain) in self.layers.iter_mut().flatten() {
+        for (layer, points) in self.layers.iter_mut().zip([PULSE, ICE]) {
+            let Some((clip, gain)) = layer else { continue };
             let gain = gain.next();
-            if let Some(at) = at.checked_sub(LAYER_AFTER) {
-                add(&mut sum, frame_of(clip, at % LAYER), gain);
+            if gain > 0.0 && at >= LAYER_AFTER {
+                let pos = at - LAYER_AFTER;
+                let shape = if length(&self.song.0) == 12 * LAYER { contour(points, at) } else { 1.0 };
+                add(&mut sum, frame_of(clip, pos % LAYER), gain * shape);
             }
         }
         let fade = self.fade.next();
@@ -324,7 +359,7 @@ impl Mixer {
             now: 0,
             levels: Levels::default(),
             bed: Ease::at(1.0),
-            song_volume: Ease::at(1.0),
+            song_volume: Ease::at(0.0),
             room_volume: Ease::at(1.0),
             hits_volume: Ease::at(0.0),
             cards_volume: Ease::at(0.0),
@@ -395,6 +430,7 @@ impl Mixer {
                 }
             }
         } else {
+            self.song_volume.to(0.0, tau);
             for band in self.bands.iter_mut().filter(|b| b.end.is_none()) {
                 band.end = Some(now + SONG_OUT);
                 band.fade.to(0.0, 0.12);
@@ -427,7 +463,10 @@ impl Mixer {
 
     /// Play `hit` from frame `start`. A sound not decoded yet is left out.
     pub fn hit(&mut self, hit: Hit, start: u64) {
-        let card = matches!(hit, Hit::Lift | Hit::Snap | Hit::QuickSnap | Hit::Turn);
+        let bus = if matches!(hit, Hit::Lift | Hit::Snap | Hit::QuickSnap | Hit::Turn) { Bus::Cards } else { Bus::Chips };
+        if let Some(clip) = self.clips.get("windowlight").filter(|_| matches!(hit, Hit::Rare) && self.levels.song.is_some() && self.shots.len() + 1 < MOST) {
+            self.shots.push(Shot { clip: clip.clone(), start: start.max(self.now), gain: 0.24, bus: Bus::Music });
+        }
         let (name, gain) = match hit {
             Hit::Tick { step, of } => {
                 let gain = 0.34 + 0.16 * f32::from(step.saturating_sub(1)) / f32::from(of.max(1));
@@ -447,7 +486,7 @@ impl Mixer {
             Hit::Thump(strength) => ("thump".to_owned(), 0.85 * strength.clamp(0.0, 1.0)),
         };
         if let Some(clip) = self.clips.get(name.as_str()).filter(|_| self.shots.len() < MOST) {
-            self.shots.push(Shot { clip: clip.clone(), start: start.max(self.now), gain, card });
+            self.shots.push(Shot { clip: clip.clone(), start: start.max(self.now), gain, bus });
         }
     }
 
@@ -508,8 +547,8 @@ impl Mixer {
             for band in &mut self.bands {
                 add(&mut song, band.frame(now), 1.0);
             }
-            let volume = SONG_BUS * self.song_volume.next();
-            let mut bed = [song[0] * volume, song[1] * volume];
+            let music = SONG_BUS * self.song_volume.next();
+            let mut bed = [song[0] * music, song[1] * music];
             let volume = self.room_volume.next();
             if let Some(room) = &mut self.room {
                 add(&mut bed, room.frame(now), volume);
@@ -519,7 +558,12 @@ impl Mixer {
             let (mut hits, mut cards) = ([0.0; 2], [0.0; 2]);
             for shot in &self.shots {
                 if let Some(at) = now.checked_sub(shot.start) {
-                    add(if shot.card { &mut cards } else { &mut hits }, frame_of(&shot.clip, at), shot.gain);
+                    let frame = frame_of(&shot.clip, at);
+                    match shot.bus {
+                        Bus::Cards => add(&mut cards, frame, shot.gain),
+                        Bus::Chips => add(&mut hits, frame, shot.gain),
+                        Bus::Music => add(&mut bed, frame, shot.gain * music),
+                    }
                 }
             }
             for burn in &mut self.burns {

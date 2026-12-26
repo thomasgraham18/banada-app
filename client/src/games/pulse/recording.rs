@@ -39,6 +39,27 @@ pub fn song(folder: Option<&Path>, index: usize, night: &Night) -> Song {
     folder.and_then(|f| load(f, index, night)).unwrap_or_else(|| Song { pcm: synth::render(night), rate: RATE, channels: 1 })
 }
 
+// Static trims to -23 LUFS, before the hop bells. Only these particular
+// recordings were measured. Never boost a friend's replacement or the synth.
+fn trim(song: &mut Song, bytes: &[u8], index: usize) {
+    use sha2::{Digest, Sha256};
+    const MIXES: [(&str, f32); 6] = [
+        ("a9480df15d35033ab9354cfb6e21125ea700912c0a133d5c7650d697c39010ae", -3.99),
+        ("099c085139a83ccc8799ce21967a8b0b77babc87b43b836cbcfc1e1bce47a0bc", 1.77),
+        ("0c493860de1b8136e785f35563fefc374720459e3ad91ebe241470756e4e73bf", 4.08),
+        ("4492a6ee98b6b2af90fc659dbb6dcb14b17008d1a3f2d8a57d2876f4a34e028b", 5.66),
+        ("4da8befff3a300544e26884dc4799fa6201793c75b2686e9b8e0f7755107641f", -5.19),
+        ("e29edd386b95f552f29faee31783bb076883a8ae921346e5af398d3a412d8d95", -0.13),
+    ];
+    let Some(&(expected, db)) = MIXES.get(index) else { return };
+    if format!("{:x}", Sha256::digest(bytes)) == expected {
+        let gain = 10f32.powf(db / 20.0);
+        for sample in &mut song.pcm {
+            *sample = (f32::from(*sample) * gain).round() as i16;
+        }
+    }
+}
+
 fn load(folder: &Path, index: usize, night: &Night) -> Option<Song> {
     let level = f64::from(night.len()) / night.ticks_a_second();
     for kind in ["ogg", "wav"] {
@@ -56,6 +77,7 @@ fn load(folder: &Path, index: usize, night: &Night) -> Option<Song> {
         if song.seconds() < level - 0.05 {
             continue;
         }
+        trim(&mut song, &bytes, index);
         // A little quiet at the end, as the synth has.
         let least = ((level + 1.5) * f64::from(song.rate)) as usize * usize::from(song.channels);
         if song.pcm.len() < least {

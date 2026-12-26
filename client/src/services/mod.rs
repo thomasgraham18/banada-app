@@ -51,6 +51,9 @@ mod tape;
 #[cfg(test)]
 mod balance;
 pub mod table_music;
+mod signatures {
+    include!(concat!(env!("OUT_DIR"), "/signatures.rs"));
+}
 pub mod thock;
 pub mod felt_knock;
 pub mod brick_sounds;

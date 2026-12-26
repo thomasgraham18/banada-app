@@ -321,6 +321,34 @@ impl Plan {
     }
 }
 
+// Follow the live harmony rather than looping a recording of a particular village.
+// Keep the decorations on their own random stream so the tune stays the same.
+fn buildings(band: &mut Band, plan: &Plan, beats: f32, mut dice: Dice) {
+    let beat = plan.bar / beats;
+    for (i, &chord) in plan.chords.iter().enumerate() {
+        let at = i as f32 * plan.bar;
+        let notes = tones(chord, 50, 74, false);
+        if i > 0 && i % 8 < 6 {
+            for j in 0..beats as usize {
+                let sweep = brush(&mut dice, 0.18, (420.0, 1980.0), 0.06);
+                band.put(&sweep, at + (j as f32 + 0.54) * beat, 0.018, -0.31, 0.18);
+            }
+        }
+        if i % 4 == 3 {
+            band.put(&vibes(notes[3], 1.7), at + plan.bar - beat, 0.033, 0.34, 0.26);
+        }
+        for (j, &m) in notes.iter().take(3).enumerate() {
+            let pan = j as f32 - 1.0;
+            if matches!(i % 4, 1 | 2) {
+                band.put(&piano(m, 1.9), at + beat * 0.52 + 0.035 * j as f32, 0.022, 0.2 * pan, 0.26);
+            }
+            if i % 8 >= 4 {
+                band.put(&pad(m, plan.bar + 0.54), at, 0.023, 0.28 * pan, 0.26);
+            }
+        }
+    }
+}
+
 fn fireside(band: &mut Band, dice: &mut Dice, plan: &Plan) {
     let beat = plan.bar / 4.0;
     let tune = melody(dice, &plan.chords, 4.0, (66, 81), [&[(0.0, 1.5), (1.5, 0.5), (2.0, 2.0)], &[(0.0, 1.0), (1.0, 1.0), (2.0, 1.0), (3.0, 1.0)], &[(0.0, 2.0), (2.5, 0.5), (3.0, 1.0)], &[(0.5, 0.5), (1.0, 2.0), (3.0, 1.0)]], 0.18);
@@ -502,6 +530,7 @@ pub fn piece(seed: u64, n: usize) -> Piece {
     let frames = ((bars as f32 * bar + 3.0) * SR) as usize;
     let mut band = Band::new(frames);
     play(&mut band, &mut dice, &plan);
+    buildings(&mut band, &plan, beats, Dice::new(seed ^ 0x42b7));
     let ir = room(&mut dice);
     for (dry, send) in band.dry.iter_mut().zip(&band.send) {
         reverb(dry, send, &ir);
