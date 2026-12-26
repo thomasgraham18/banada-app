@@ -11,6 +11,7 @@ use super::{
     sound::{Player, Song},
 };
 
+pub mod music;
 mod synth;
 
 use synth::{Way, RATE};
@@ -88,7 +89,7 @@ fn key(cue: Cue, turn: usize, way: Way) -> Key {
     };
     // The big moments have one take: they are rare and long to make.
     let take = if matches!(kind, 7 | 8 | 9 | 11) { 0 } else { take };
-    (kind, step, take, u8::from(way.quick) * 2 + u8::from(way.sings))
+    (kind, step, take, way.chord * 4 + u8::from(way.quick) * 2 + u8::from(way.sings))
 }
 
 #[derive(Default)]
@@ -115,6 +116,10 @@ impl Voices {
             if way.sings {
                 self.sung = Some(now);
             }
+        }
+        // What a brick sings is in tune with the music, where it plays.
+        if matches!(cue, Cue::Tap(_) | Cue::Spot(_) | Cue::Toss(_)) {
+            way.chord = music::chord();
         }
         self.next = self.next.wrapping_add(1);
         let key = key(cue, self.next, way);

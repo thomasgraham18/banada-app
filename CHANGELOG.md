@@ -8,6 +8,7 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Brick by Brick has its own music:** three songs that take turns and are made as they play, so they never loop. The notes your bricks sing are in tune with it. The **Music** key at the top pauses it.
 - **Playtest link:** somebody without Discord can be invited to try Igloo 21, Hold'em and Plinko on their own.
 - Keep knocking on Mr. Walrus's table and in the end he has something to say about it.
 - Igloo 21 on your own: knocking on the felt hurries the dealing and the animations along, a little more with each knock, and it eases back when you stop. The cards and results are the same.
