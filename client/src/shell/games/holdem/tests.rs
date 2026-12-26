@@ -679,6 +679,20 @@ fn a_chip_in_a_friends_ring_never_bets_by_itself() {
     assert_eq!(sent(), 1);
 }
 
+/// The ring kept a whole raise after Call until the site had answered.
+#[test]
+fn a_call_at_a_friends_table_gives_the_rest_back_at_once() {
+    let mut rig = counted().0;
+    rig.press(egui::Key::Q);
+    assert!(!rig.frames(20).contains("920"));
+    rig.press(egui::Key::W);
+    let now = rig.frames(2);
+    assert!(now.contains("920"), "60 of 980 are called: {now}");
+    hear(&mut rig, 60);
+    let then = rig.frames(20);
+    assert!(then.contains("920"), "{then}");
+}
+
 /// Whose card a click on `words` opens (empty: your own), put away again.
 fn card_at(rig: &mut Rig, words: &str) -> Option<String> {
     rig.click(words);

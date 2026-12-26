@@ -23,7 +23,7 @@ use eframe::egui::{self, Id, Key, Pos2, Rect, Sense, Shape};
 use super::{
     raise::Raise,
     says,
-    show::{Event, Show, Stage},
+    show::{Event, Show, Stage, What},
 };
 use crate::shell::games::full_table::{self as ft, ice, places::{HandAt, Place, Places}, poker, rack, shoe, Cover, Spot, Width};
 
@@ -466,9 +466,15 @@ impl Table {
         if pressed.is_none() && !counts && over && (rack::typed(ui, Key::Space) || behind.clicked()) {
             pressed = Some(Pressed::Next);
         }
-        if let Some(Pressed::Move(_)) = pressed {
-            // What lies in your ring goes where the move says.
-            self.show.sending(self.raise.laid());
+        if let Some(Pressed::Move(play)) = pressed {
+            // What lies in your ring goes where the move says: what it takes
+            // stays, the rest is yours again at once. A friends' table may
+            // take a while to answer.
+            let (laid, takes) = (self.raise.laid(), legal.map_or(0, |l| self.raise.takes(play, &l)));
+            self.show.sending(laid.min(takes));
+            if let Some(me) = self.seat_of_mine(input).filter(|_| laid > takes) {
+                self.pending.push(Event { at: self.scene.now(), secs: 0.38, what: What::Fly { seat: me, amount: laid - takes, to_ring: false } });
+            }
             self.raise = Raise::default();
             ui.ctx().request_repaint();
         }

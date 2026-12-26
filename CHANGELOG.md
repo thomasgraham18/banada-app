@@ -160,7 +160,7 @@ Semantic Versioning.
 - "Find a setting" finds Report a problem and Credits too.
 - At Igloo Hold'em, your own buddy, a friend's buddy at the solo table and the names of the month's winners open their player card too, and the game waits while you read one.
 - At Igloo Hold'em, what a buddy says no longer covers the dealer's button, a bet or anyone's cards, in any window.
-- A big win at Igloo Hold'em fans your two cards open in electric purple neon and counts up in purple, instead of throwing circles and chips. An all-in's rings of light stay on the felt and run under the cards and buddies; at Igloo 21 the rings stay on the felt too.
+- A big win's rings of light and flying chips stay on the felt at Igloo Hold'em, and run under the cards and buddies. At Igloo 21 the rings stay on the felt too.
 - The first-start questions and every block of ice are drawn in neon blocks, no more old sticker art.
 - The first-start questions and the three blocks of ice stand in the middle and grow with a big window.
 - At the smallest size, the lantern note, the bell's count and the shell total in the game room keep clear of their neighbours.
