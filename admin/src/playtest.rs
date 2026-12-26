@@ -30,6 +30,8 @@ pub mod help;
 const FILE: &str = "playtest.json";
 const PICTURES: &str = "playtest";
 const DAY: u64 = 24 * 60 * 60;
+/// An open Banada is heard from every two minutes at least.
+pub const ONLINE_SECS: u64 = 3 * 60;
 /// Somebody not heard from this long is forgotten, but for their numbers.
 const FORGET_AFTER: u64 = 90 * DAY;
 const PICTURES_MOST: usize = 200;
@@ -88,6 +90,9 @@ struct Kept {
     name: String,
     joined: u64,
     heard: u64,
+    /// Since when they have been where they are.
+    #[serde(default)]
+    since: u64,
     #[serde(default)]
     stats: Stats,
     #[serde(default)]
@@ -101,6 +106,16 @@ struct Kept {
     /// (the day, "Get help" asked in it)
     #[serde(default)]
     asked: (u64, u32),
+}
+
+impl Kept {
+    /// Heard from now. After a silence their stay begins anew.
+    fn hear(&mut self, now: u64) {
+        if now.saturating_sub(self.heard) >= ONLINE_SECS {
+            self.since = now;
+        }
+        self.heard = now;
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -141,6 +156,8 @@ pub struct Person {
     pub looks_like: bool,
     pub joined: u64,
     pub heard: u64,
+    /// Since when they have been where they are.
+    pub since: u64,
     pub stats: Stats,
 }
 
@@ -369,7 +386,7 @@ impl Store {
             if let Some(guest) = data.guests.iter_mut().find(|g| g.install == install) {
                 // Their name stays: the owner may have changed it.
                 guest.token = hashed(&token);
-                guest.heard = now;
+                guest.hear(now);
                 return Ok((token, guest.name.clone()));
             }
             if data.guests.len() >= wire::GUESTS_MOST {
@@ -382,6 +399,7 @@ impl Store {
                 name: name.clone(),
                 joined: now,
                 heard: now,
+                since: now,
                 stats: Stats::default(),
                 stats_at: 0,
                 checks: Vec::new(),
@@ -423,7 +441,7 @@ impl Store {
                 return Err(No::TooMany);
             }
             kept.checks.push(now);
-            kept.heard = now;
+            kept.hear(now);
             Ok((open, kept.name.clone()))
         })
     }
@@ -439,8 +457,12 @@ impl Store {
                 return Err(No::TooMany);
             }
             kept.stats_at = now;
-            kept.heard = now;
+            kept.hear(now);
+            let was = kept.stats.last.map(|l| l.at);
             kept.stats = kept.stats.replaced_by(stats.clamped());
+            if kept.stats.last.map(|l| l.at) != was {
+                kept.since = now;
+            }
             Ok(())
         })
     }
@@ -463,7 +485,7 @@ impl Store {
                 return Err(No::TooMany);
             }
             kept.sent.1 += 1;
-            kept.heard = now;
+            kept.hear(now);
             Ok(())
         })?;
         let jpeg = picture.map(|p| jpeg_of(p).ok_or(No::Bad)).transpose()?;
@@ -517,7 +539,7 @@ impl Store {
             people: data
                 .guests
                 .into_iter()
-                .map(|g| Person { looks_like: taken.contains(&accounts::plain(&g.name)), id: g.id, name: g.name, joined: g.joined, heard: g.heard, stats: g.stats })
+                .map(|g| Person { looks_like: taken.contains(&accounts::plain(&g.name)), id: g.id, name: g.name, joined: g.joined, heard: g.heard, since: g.since, stats: g.stats })
                 .collect(),
             notes: data
                 .notes

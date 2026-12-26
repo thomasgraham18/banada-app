@@ -15,6 +15,7 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, vec2, Align2, Event, Key, Modifiers, Rect, RichText, Stroke, UiBuilder};
 
+use super::key::{self, Cap};
 use crate::services::playtest::site::Picture;
 
 /// Longer than this for the picture and the box opens without one.
@@ -33,7 +34,7 @@ pub enum Pressed {
 }
 
 /// Where the key right of the title at `at` stands, and the box's scale.
-fn key_at(screen: Rect, at: Rect) -> (Rect, f32) {
+pub(super) fn key_at(screen: Rect, at: Rect) -> (Rect, f32) {
     let k = (screen.width() / 1600.0).clamp(0.82, 1.3);
     let wide = 136.0 * k;
     let min = pos2((at.right() + 30.0 * k).min(screen.right() - wide - 8.0), at.center().y - 20.0 * k);
@@ -215,22 +216,13 @@ impl Tell {
             });
 
             if open.picture.is_some() {
-                let row = fit.rect(30.0, 270.0, 410.0, 28.0);
-                let mut child = ui.new_child(UiBuilder::new().max_rect(row));
-                child.spacing_mut().icon_width = 22.0 * k;
-                let widgets = &mut child.visuals_mut().widgets;
-                for widget in [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active] {
-                    (widget.bg_stroke, widget.fg_stroke) = (Stroke::new(1.5, kit::pal::cyan()), Stroke::new(2.0, kit::pal::cyan()));
-                }
-                child.checkbox(&mut open.with_picture, RichText::new(format!("Send a picture of {} too", of(place))).font(text(16.0 * k)).color(kit::pal::text()));
+                let row = fit.rect(30.0, 264.0, 410.0, 36.0);
+                key::tick(ui, row, k, &mut open.with_picture, &format!("Send a picture of {} too", of(place)));
             }
 
-            let parts = [Part::Words("Send")];
             let ready = !open.text.trim().is_empty() && !open.sending;
-            send = fit.button(ui, fit.rect(30.0, 320.0, 128.0, 60.0), &Button { size: 20.0, enabled: ready, ..Button::lit("Send", &parts) }).clicked();
-            let parts = [Part::Words("Get help")];
-            let get = Button { size: 14.0, glow: true, enabled: help, ..Button::outline("Get help", &parts, kit::pal::cyan()) };
-            ask = fit.button(ui, fit.rect(178.0, 326.0, 124.0, 52.0), &get).clicked();
+            send = key::raised(ui, fit.rect(30.0, 318.0, 128.0, 64.0), k, "Send", 20.0, Cap::Call, 6.0, ready);
+            ask = key::raised(ui, fit.rect(178.0, 325.0, 128.0, 53.0), k, "Get help", 14.0, Cap::Key(kit::pal::cyan()), 5.0, help);
             if let Some(why) = open.why {
                 let mut job = egui::text::LayoutJob::simple(why.to_owned(), text(14.0 * k), kit::pal::amber(), 410.0 * k);
                 job.halign = egui::Align::LEFT;

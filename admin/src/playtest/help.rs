@@ -115,7 +115,7 @@ impl Store {
             if !open {
                 return Err(No::Closed);
             }
-            kept.heard = now;
+            kept.hear(now);
             kept.name.clone()
         };
         let mut all = requests();

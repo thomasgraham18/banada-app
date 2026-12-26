@@ -15,7 +15,7 @@ use eframe::egui::{self, Align2, Margin, RichText};
 
 use super::{
     gate::{self, Door},
-    get_help, guest, may, screens, set_guest, spot, tell, title, PAGES,
+    get_help, guest, may, screens, set_covered, set_guest, spot, tell, title, PAGES,
 };
 use crate::{
     games::{economy, save::IglooSave},
@@ -37,6 +37,8 @@ use crate::{
 
 /// Numbers go to Thomas this often, when they changed.
 const SEND_EVERY: Duration = Duration::from_secs(120);
+/// And this soon when they went elsewhere. The site takes none within 10 s.
+const SEND_MOVED: Duration = Duration::from_secs(12);
 /// A join that found the playtest closed, or didn't know them, is tried again.
 const JOIN_AGAIN: Duration = Duration::from_secs(60);
 /// Once it is over for them, far less often.
@@ -182,6 +184,8 @@ impl PlaytestApp {
         if may(page) && page != self.page {
             self.games.left(self.page);
             self.page = page;
+            // Said of the page they left.
+            self.toast = self.toast.filter(|(words, _)| *words != SENT);
         }
     }
 
@@ -330,7 +334,9 @@ impl PlaytestApp {
         }
         let save = self.games.igloo.get();
         self.tracker.watch(&mut self.kept, save, Self::unit(save));
-        if self.joined && self.sent.1.elapsed() >= SEND_EVERY && self.sent.0 != self.kept.stats {
+        let at = |stats: &Stats| stats.last.map(|l| l.at);
+        let wait = if at(&self.sent.0) == at(&self.kept.stats) { SEND_EVERY } else { SEND_MOVED };
+        if self.joined && self.sent.1.elapsed() >= wait && self.sent.0 != self.kept.stats {
             self.sent = (self.kept.stats.clone(), Instant::now());
             self.site.say(Say::Stats(Box::new(self.kept.stats.clone())));
         }
@@ -409,10 +415,18 @@ impl PlaytestApp {
         }
         ctx.request_repaint_after(left);
         let screen = ctx.content_rect();
-        // Where the page says it is clear; else in the middle, a little low.
-        let (pivot, at) = match spot(ctx) {
-            Some(at) => (Align2::CENTER_BOTTOM, at - egui::vec2(0.0, 5.0)),
-            None => (Align2::CENTER_CENTER, screen.center() + egui::vec2(0.0, screen.height() * 0.12)),
+        // Where the page says it is clear, else by "Tell Thomas", which every
+        // page keeps clear; with neither, in the middle, a little low.
+        let (pivot, at) = match (spot(ctx), title(ctx)) {
+            (Some(at), _) => (Align2::CENTER_BOTTOM, at - egui::vec2(0.0, 5.0)),
+            (None, Some(title)) => {
+                let key = tell::key_at(screen, title).0;
+                match self.page {
+                    Page::GameNight => (Align2::LEFT_BOTTOM, key.left_top() - egui::vec2(0.0, 9.0)),
+                    _ => (Align2::LEFT_TOP, egui::pos2(title.left(), key.bottom() + 5.0)),
+                }
+            }
+            _ => (Align2::CENTER_CENTER, screen.center() + egui::vec2(0.0, screen.height() * 0.12)),
         };
         egui::Area::new(egui::Id::unique("playtest-toast"))
             .order(egui::Order::Foreground)
@@ -424,9 +438,9 @@ impl PlaytestApp {
                     .fill(kit::look().ground)
                     .stroke(egui::Stroke::new(1.5, kit::pal::mint()))
                     .corner_radius(14)
-                    .inner_margin(Margin::symmetric(18, 7))
+                    .inner_margin(Margin::symmetric(14, 5))
                     .show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(words).size(16.0).color(kit::pal::text())).extend());
+                        ui.add(egui::Label::new(RichText::new(words).size((16.0 * screen.width() / 1600.0).clamp(13.5, 17.0)).color(kit::pal::text())).extend());
                     });
             });
     }
@@ -618,6 +632,7 @@ impl eframe::App for PlaytestApp {
                 }
                 sound_panel::show(&ctx, &mut self.settings, moves);
                 self.tell.give_back(&ctx, held);
+                set_covered(&ctx, self.tell.is_open() || self.get_help.box_open());
                 let place = self.place();
                 if let Some(at) = title(&ctx).filter(|_| self.joined) {
                     let asked = self.get_help.boxed(&ctx, at);
