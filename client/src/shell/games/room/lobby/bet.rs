@@ -203,7 +203,8 @@ pub fn buttons(ui: &mut egui::Ui, fit: Fit, open: Rect, buddies: Rect, look: &Lo
 
 /// The way into a game with a page of its own. Whether it was pressed.
 pub fn play(ui: &mut egui::Ui, fit: Fit, at: Rect, size: f32, game: Choice) -> bool {
-    let under = if game.alone() { "starts when you're ready" } else { "alone or with friends" };
+    // (A playtest's guest has no friends' tables to be told of.)
+    let under = if game.alone() || crate::shell::playtest::guest(ui.ctx()) { "starts when you're ready" } else { "alone or with friends" };
     let parts = [Part::Words("Play")];
     let lit = Button { under: Some(Under::Words(under.to_owned())), size, border: 3.0, radius: 20.0, ..Button::lit("Play", &parts) };
     fit.button(ui, at, &lit).clicked()

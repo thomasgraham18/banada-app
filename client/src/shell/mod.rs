@@ -11,6 +11,7 @@ mod check_page;
 mod credits;
 mod home;
 mod optins_page;
+pub(crate) mod playtest;
 pub(crate) mod presence;
 pub(crate) mod pc_tools;
 mod player;

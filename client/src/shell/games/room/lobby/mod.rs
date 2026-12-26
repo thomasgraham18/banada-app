@@ -2,6 +2,7 @@
 //! (`stage`), who is waiting at the top right, the picked game's words and
 //! buttons under the table, and the boards and Game Night in its corners.
 
+mod backdrop;
 mod bet;
 mod camera;
 pub mod games;
@@ -20,7 +21,7 @@ use banada_core::{
 use banada_ui::{
     self as kit,
     buddy::Dressed,
-    fit::{Button, Fit, Part, Sheet},
+    fit::{Arrangement, Button, Fit, Part, Sheet},
     mono_bold, text,
 };
 use eframe::egui::{self, vec2, Align, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, StrokeKind, UiBuilder, Vec2};
@@ -83,9 +84,28 @@ struct Did {
     night: Option<night::Press>,
 }
 
+/// Mr. Walrus at his table with Igloo 21 on it and `dressed` beside it, as a
+/// picture: the board's top middle at `top`, `width` points wide.
+pub(in crate::shell) fn backdrop(ui: &egui::Ui, top: Pos2, width: f32, dressed: Dressed, moves: bool) {
+    Fit::page_whole(ui).walls(ui);
+    backdrop::draw(ui, top, width, dressed, moves);
+}
+
+/// A playtest's room has no side column, so it can be drawn lower than the
+/// whole page, and the smallest window needs no scroll bar.
+const GUEST_LEAST: f32 = 1250.0;
+
+/// `sheet` as this room uses it.
+pub(super) fn sized(ctx: &egui::Context, mut sheet: Sheet) -> Sheet {
+    if matches!(sheet.arrangement, Arrangement::Full) && crate::shell::playtest::guest(ctx) {
+        sheet.size.y = sheet.size.y.min(sheet.shown.max(GUEST_LEAST));
+    }
+    sheet
+}
+
 /// The page under the bar, on a sheet of `sheet`'s size.
 pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) -> Option<Nav> {
-    let sheet = Fit::page_whole(ui);
+    let sheet = sized(ui.ctx(), Fit::page_whole(ui));
     let seen = look(room, ui.ctx(), desk, friends);
     let now = ui.input(|i| i.time);
     if room.lobby.laid.0 != room.lobby.chosen {
@@ -107,7 +127,11 @@ fn look(room: &mut GameRoom, ctx: &egui::Context, desk: &Desk, friends: &[Friend
         .map(|r| r.shown(ME, now_ms()))
         .chain(room.service.as_ref().and_then(|s| s.answer()).into_iter().flat_map(|a| a.rooms.clone()))
         .collect();
-    let tiles = games::shown(held, room.closed.plinko, room.lobby.filter);
+    let guest = crate::shell::playtest::guest(ctx);
+    let mut tiles = games::shown(held, room.closed.plinko, room.lobby.filter);
+    if guest {
+        tiles.retain(|t| matches!(t.choice, Choice::Page(page) if crate::shell::playtest::may(page)));
+    }
     let waits: Vec<(NightGame, String)> = rooms
         .iter()
         .filter(|r| !r.started && r.your.is_none())
@@ -117,7 +141,8 @@ fn look(room: &mut GameRoom, ctx: &egui::Context, desk: &Desk, friends: &[Friend
     #[cfg(feature = "ui-testing")]
     let night = room.pretend.clone().or(night);
     let tickets = waiting::tickets(room, &rooms, desk, friends);
-    let boards = boards(room, ctx, desk, friends);
+    // (A guest has no boards, and the site is not asked about them.)
+    let boards = if guest { String::new() } else { boards(room, ctx, desk, friends) };
     let why = why(&tiles, &rooms, &waits, &tickets, room.lobby.today.as_deref(), friends);
     Seen { tiles, tickets, why, night, boards }
 }
@@ -351,7 +376,10 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
 
     did.nav = bar(ui, fit, w, desk);
     title(room, ui, fit);
-    waiting_corner(room, ui, fit, w, seen, did);
+    let guest = crate::shell::playtest::guest(ui.ctx());
+    if !guest {
+        waiting_corner(room, ui, fit, w, seen, did);
+    }
     let places: Vec<Pos2> = spread
         .iter()
         .enumerate()
@@ -433,11 +461,13 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
     }
 
     corners(room, ui, fit, w, h, seen);
-    let fair = Who::of(desk.settings.get()).opened.has(Page::Fair);
+    let fair = !guest && Who::of(desk.settings.get()).opened.has(Page::Fair);
     if fair && !room.lobby.panel && fair_games(ui, fit, w, h) {
         did.nav = Some(Nav::Go(Page::Fair));
     }
-    more(room, ui, fit, w, h, if fair { FAIR_TALL + 14.0 } else { 0.0 }, seen);
+    if !guest {
+        more(room, ui, fit, w, h, if fair { FAIR_TALL + 14.0 } else { 0.0 }, seen);
+    }
     panel(room, ui, fit, w, h, desk, friends, seen, did);
     ui.allocate_rect(fit.rect(0.0, 0.0, w, h), Sense::hover());
 }
@@ -456,9 +486,11 @@ fn opened(desk: &Desk, choice: Choice) -> bool {
 /// "Pick a game", and what to show of them.
 fn title(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit) {
     let top = 112.0;
-    fit.title(ui.painter(), EDGE, top, Align::Min, 56.0, 420.0, "Pick a game");
-    // Nothing to sort by while no game is ridden alone.
-    if !games::shown(&Default::default(), room.closed.plinko, Filter::Solo).is_empty() {
+    let words = fit.title(ui.painter(), EDGE, top, Align::Min, 56.0, 420.0, "Pick a game");
+    crate::shell::playtest::titled(ui.ctx(), words);
+    // Nothing to sort by while no game is ridden alone, nor for a playtest's
+    // guest.
+    if !crate::shell::playtest::guest(ui.ctx()) && !games::shown(&Default::default(), room.closed.plinko, Filter::Solo).is_empty() {
         let chosen = Filter::ALL.iter().position(|f| f.0 == room.lobby.filter).unwrap_or(0);
         // Dark under them: a lamp may hang behind.
         ui.painter().rect_filled(fit.rect(EDGE, top + 46.0, 280.0, 44.0), fit.len(12.0), kit::look().ground);

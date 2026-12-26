@@ -24,6 +24,11 @@ pub fn market(painter: &Painter, rect: Rect, color: Color32) {
     sticker_tile(painter, rect, Sticker::IconMarket, color);
 }
 
+/// An ace and a king on a block.
+pub fn igloo21(painter: &Painter, rect: Rect, color: Color32) {
+    sticker_tile(painter, rect, Sticker::Igloo21, color);
+}
+
 /// The same, with everyone's chips.
 pub fn igloo21_pot(painter: &Painter, rect: Rect, color: Color32) {
     sticker_tile(painter, rect, Sticker::Igloo21Pot, color);
