@@ -174,6 +174,7 @@ The full rules are in the skill `banada-game-sounds`.
 | What holds | Since | Replaced |
 |---|---|---|
 | **Nothing cracks like a whip**, in any clip, bed or fire, at the table, on Home or anywhere (#140) | 24, everywhere since 25 | |
+| Keep Igloo 21 B, Classic B with the original chip recordings, Plinko spacing, Windowlight, Doorway and chord-following Brick music | 26 | Replacement chip materials |
 | Fix only the sound Thomas named. Never touch one they love | 24 | |
 | Music sits in the background and never gets louder when a layer joins | 24 | |
 | Igloo 21 has its own song: dreamy, with the warm bass. Every other page and game has Kevin MacLeod's quiet music, with a pause button (#152, later) | 24 | MacLeod at the blackjack table |

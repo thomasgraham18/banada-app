@@ -121,7 +121,31 @@ impl Queue {
 }
 
 /// A take of a sound at a volume: its notch, and whether it is Igloo 21's.
-type Take = (Cue, usize, (u8, bool));
+type Take = (Cue, (usize, usize), (u8, bool));
+
+// Classic B. Pair a recording with a small independent speed and level change.
+// Keep the number of cached combinations bounded even at a busy table.
+const CLASSIC: [(f32, f32); 5] = [(1.0, 0.0), (0.992, -0.35), (1.008, 0.25), (0.996, -0.2), (1.004, 0.35)];
+
+fn classic(song: &mut Song, variation: usize) -> f32 {
+    let (speed, db) = CLASSIC[variation];
+    if speed != 1.0 {
+        let channels = usize::from(song.channels);
+        let frames = song.pcm.len() / channels;
+        let mut pcm = Vec::with_capacity((frames as f32 / speed).ceil() as usize * channels);
+        for i in 0..(frames as f32 / speed) as usize {
+            let at = i as f32 * speed;
+            let first = at as usize * channels;
+            for ch in 0..channels {
+                let a = f32::from(song.pcm[first + ch]);
+                let b = f32::from(song.pcm.get(first + ch + channels).copied().unwrap_or(0));
+                pcm.push((a + (b - a) * at.fract()) as i16);
+            }
+        }
+        song.pcm = pcm;
+    }
+    10f32.powf(db / 20.0)
+}
 
 #[derive(Default)]
 struct Voices {
@@ -156,12 +180,13 @@ impl Voices {
         let turn = &mut self.take[cue as usize];
         let which = *turn % takes.len();
         *turn += 1;
-        let key = (cue, which, (notch, igloo));
+        let variation = if cue.is_card() || cue == Cue::Burst { 0 } else { (*turn - 1) % CLASSIC.len() };
+        let key = (cue, (which, variation), (notch, igloo));
         let song = match self.made.iter().find(|m| m.0 == key) {
             Some(m) => m.1.clone(),
             None => {
                 let Some(mut song) = decode(takes[which]) else { return };
-                let gain = if igloo { igloo_gain(cue, notch) } else { level(notch) };
+                let gain = classic(&mut song, variation) * if igloo { igloo_gain(cue, notch) } else { level(notch) };
                 song.pcm.iter_mut().for_each(|s| *s = (f32::from(*s) * gain) as i16);
                 let song = Arc::new(song);
                 self.made.retain(|m| m.0 .0 != cue || m.0 .2 == key.2);
@@ -268,6 +293,20 @@ pub fn waiting() -> Vec<(f64, Cue)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn classic_retains_the_first_take_and_keeps_the_pitch_close() {
+        for bytes in Cue::Bet.takes() {
+            let original = decode(bytes).unwrap();
+            for i in 0..CLASSIC.len() {
+                let mut song = decode(bytes).unwrap();
+                let gain = classic(&mut song, i);
+                assert!((0.949..1.042).contains(&gain));
+                assert!((song.seconds() / original.seconds() - 1.0).abs() < 0.009);
+                if i == 0 { assert_eq!(song.pcm, original.pcm); }
+            }
+        }
+    }
 
     #[test]
     fn every_take_is_a_sound() {

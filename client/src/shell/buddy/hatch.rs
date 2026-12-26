@@ -262,6 +262,7 @@ impl Hatch {
         let species = thawed?;
         (self.taps, self.tapped) = (TAPS, ui.input(|i| i.time));
         ui.ctx().request_repaint();
+        crate::services::table_music::hatch();
         Some(Step::Thawed(species))
     }
 
