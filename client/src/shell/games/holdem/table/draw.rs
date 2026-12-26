@@ -220,8 +220,8 @@ pub struct Table {
     pending: Vec<Event>,
     /// Until then a win's number is on its way out: no keys or chips under it.
     clears: f64,
-    /// Chips on their way into your ring: how many, and when they are there.
-    building: Vec<(u64, f64)>,
+    /// Your bet and what was laid beside it in the last frame.
+    had: (u32, u32),
     /// Cards thrown in: from where (units), since when, and how they turn.
     ghosts: Vec<(Rect, f64, f32)>,
     /// The list of hands is open.
@@ -250,7 +250,7 @@ pub struct Table {
 impl Default for Table {
     /// Shows what is there at once: a visit, a game taken up again.
     fn default() -> Table {
-        Table { scene: Default::default(), show: Show::default(), raise: Raise::default(), pending: Vec::new(), clears: f64::NEG_INFINITY, building: Vec::new(), ghosts: Vec::new(), list: false, game: 0, settle: true, cheered: 0, ground: egui::layers::ShapeIdx(0), dealt: Vec::new(), chats: Vec::new(), chat_boxes: Vec::new(), #[cfg(test)] faces: Vec::new() }
+        Table { scene: Default::default(), show: Show::default(), raise: Raise::default(), pending: Vec::new(), clears: f64::NEG_INFINITY, had: (0, 0), ghosts: Vec::new(), list: false, game: 0, settle: true, cheered: 0, ground: egui::layers::ShapeIdx(0), dealt: Vec::new(), chats: Vec::new(), chat_boxes: Vec::new(), #[cfg(test)] faces: Vec::new() }
     }
 }
 
@@ -276,7 +276,9 @@ impl Table {
     pub fn deal_anew(&mut self) {
         let mut scene = ft::Scene::default();
         scene.look = self.scene.look;
-        *self = Table { scene, show: Show::unlaid(), game: self.game + 1, settle: false, ..Table::default() };
+        let mut show = Show::unlaid();
+        show.heard = self.show.heard;
+        *self = Table { scene, show, game: self.game + 1, settle: false, ..Table::default() };
     }
 
     /// Another table is on screen: a count still going is over.
@@ -291,7 +293,8 @@ impl Table {
         }
         self.scene.begin(time, moves, &poker::values(view.map_or(20, |v| v.blinds.1)));
         let Some(view) = view else { return false };
-        self.raise.sync(view);
+        let own = mine.and_then(|m| view.seats.get(m.seat)).map_or(0, |s| s.bet);
+        self.raise.sync(view, own);
         let now = self.scene.now();
         let busy = self.show.advance(view, mine, moves, now);
         self.pending.extend_from_slice(self.show.events());
@@ -416,6 +419,7 @@ impl Table {
         let legal = your_turn(input, &self.show);
         // In the lesson only the big keys answer.
         let bets = legal.filter(|_| !input.lesson);
+        self.show.asks = input.ask;
         self.stack(ui, places, input, bets);
         if !input.lesson {
             self.print(ui, places, input);
@@ -427,18 +431,25 @@ impl Table {
         self.ring(ui, places, input, bets);
         self.cards(ui, places, input);
         self.chatter(ui, places);
-        self.mine_chips(ui, places, input);
+        self.in_for(ui, places, input, bets);
         if !input.lesson || !self.show.lit().is_empty() {
             self.holding(ui, places, input);
         }
         pressed = pressed.or(self.keys(ui, places, input, legal));
         self.words(ui, places, input);
         pressed = pressed.or(self.corner(ui, places, input, legal));
-        self.headline(ui, places, input);
+        // Chips on their way pass under its words, not over them.
+        if self.list {
+            self.headline(ui, places, input);
+        }
+        self.my_chips(ui, places, input);
         self.panels(ui, places, input);
         pressed = pressed.or(self.picker(ui, places, input));
         self.muck(ui, places);
         self.scene.finish(ui, places, &|n| crate::shell::games::thousands(u32::try_from(n).unwrap_or(u32::MAX)));
+        if !self.list {
+            self.headline(ui, places, input);
+        }
 
         // Over with the hand, over with its number.
         if !matches!(input.phase, Phase::Hand) && self.scene.number_up() {
@@ -457,8 +468,7 @@ impl Table {
         }
         if let Some(Pressed::Move(_)) = pressed {
             // What lies in your ring goes where the move says.
-            let laid = legal.zip(input.mine).map_or(0, |(l, m)| self.laid(input, &l, m.seat));
-            self.show.sending(laid);
+            self.show.sending(self.raise.laid());
             self.raise = Raise::default();
             ui.ctx().request_repaint();
         }
@@ -498,9 +508,17 @@ impl Table {
         (self.show.board(), self.show.pot() + (0..SEATS).map(|i| self.show.bet(i)).sum::<u32>())
     }
 
-    /// Your chips in the ring that are not bet.
-    fn laid(&self, input: &Input, legal: &Legal, me: usize) -> u32 {
-        let own = input.view.and_then(|v| v.seats.get(me)).map_or(0, |s| s.bet);
-        self.raise.laid(legal, own)
+    /// Your chips in the ring that are not bet, on your turn.
+    fn laid(&self, legal: Option<Legal>) -> u32 {
+        legal.map_or(0, |_| self.raise.laid())
+    }
+
+    /// What Mr. Walrus has explained, and what he need not say again.
+    pub fn heard(&self) -> u16 {
+        self.show.heard
+    }
+
+    pub fn has_heard(&mut self, heard: u16) {
+        self.show.heard |= heard;
     }
 }

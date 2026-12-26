@@ -10,13 +10,15 @@ use std::collections::VecDeque;
 
 use banada_core::holdem::{Card, Mine, Street, TableView, BLINDS, HANDS_A_LEVEL, SEATS};
 
-use super::says::Line;
+use super::says::{Line, New};
 use crate::shell::games::full_table::Count;
 
 mod plan;
 
 /// How much of each wait is left when hurried.
 const HURRY: f64 = 0.16;
+/// Time to read what is explained.
+const READ: f64 = 1.5;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum What {
@@ -122,6 +124,10 @@ enum Do {
     Runout,
     Open { seat: usize, cards: Vec<Card> },
     Look,
+    /// Your cards are there.
+    Yours,
+    /// Time to read, if something was explained.
+    Read,
     Street(Street),
     Board(Card, f64),
     Beat,
@@ -170,6 +176,12 @@ pub struct Show {
     /// Your chips lying in the ring when you pressed a move.
     sending: u32,
     line: Line,
+    /// What he has explained already, a bit each (`says::New`).
+    pub heard: u16,
+    /// "Ask Mr. Walrus" is there to be pressed.
+    pub asks: bool,
+    /// Something new is being said.
+    reading: bool,
     /// The decision `line` asks for: (hand, step).
     asked: Option<(u32, u32)>,
     /// Views it couldn't follow chip by chip and put down at once.
@@ -411,7 +423,22 @@ impl Show {
         }
         self.asked = Some(key);
         let raiser = self.raiser.filter(|r| r.0 != mine.seat);
-        self.line = Line::YourMove { raiser, check: legal.check, owe: legal.call.unwrap_or(0) };
+        let new = if legal.check { view.bet == 0 && self.first(New::Check) } else { self.asks && self.first(New::Price) };
+        // The table waits for you anyway.
+        self.reading = false;
+        self.line = Line::YourMove { raiser, check: legal.check, owe: legal.call.unwrap_or(0), new };
+    }
+
+    /// Is this the first time you, in the hand, meet `what`? It is then
+    /// explained, and never again.
+    fn first(&mut self, what: New) -> bool {
+        let bit = 1 << what as u16;
+        let plays = self.me.is_some_and(|m| self.start[m].is_some() && !self.folded[m]);
+        let new = plays && !self.runout && self.heard & bit == 0;
+        if new {
+            (self.heard, self.reading) = (self.heard | bit, true);
+        }
+        new
     }
 
     fn wait(&self, secs: f64) -> f64 {
@@ -485,11 +512,16 @@ impl Show {
                 return self.wait(if self.me == Some(seat) { 0.17 } else { 0.095 });
             }
             Do::Fold(seat) => {
-                self.folded[seat] = true;
+                let new = self.me == Some(seat) && self.first(New::Fold);
+                (self.folded[seat], self.reading) = (true, false);
                 self.tags[seat] = Some(Tag::Fold);
                 self.event(at, 0.38, What::Fold(seat));
                 if self.me == Some(seat) {
-                    self.line = if self.put[seat] > 0 { Line::Stays(self.put[seat]) } else { Line::None };
+                    self.line = match self.put[seat] {
+                        _ if new => Line::FoldFine,
+                        0 => Line::None,
+                        put => Line::Stays(put),
+                    };
                     let back = std::mem::take(&mut self.sending);
                     if back > 0 {
                         self.event(at, 0.38, What::Fly { seat, amount: back, to_ring: false });
@@ -581,8 +613,23 @@ impl Show {
                 self.line = Line::LetMeSee;
             }
             Do::Street(street) => {
-                let first_hands = self.seen.as_ref().is_some_and(|v| v.hand <= 2);
-                self.line = if first_hands && street == Street::Flop && !self.runout { Line::EveryBet } else { Line::Street(street) };
+                let what = match street {
+                    Street::Turn => New::Turn,
+                    Street::River => New::River,
+                    _ => New::Flop,
+                };
+                self.line = if self.first(what) { Line::NewStreet(street) } else { Line::Street(street) };
+            }
+            Do::Yours => {
+                if self.first(New::Cards) {
+                    self.line = Line::Yours;
+                }
+            }
+            // Where the site's clock runs nobody is kept waiting.
+            Do::Read => {
+                if std::mem::take(&mut self.reading) && self.within.is_none() {
+                    return self.wait(READ);
+                }
             }
             Do::Board(card, secs) => {
                 let index = self.board.len();

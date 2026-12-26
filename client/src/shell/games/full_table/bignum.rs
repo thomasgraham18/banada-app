@@ -110,7 +110,8 @@ fn roll(seed: u64) -> f32 {
 /// Where the number's middle stands, in units.
 fn stands(places: &Places) -> Pos2 {
     // At poker the rack makes way for it: your cards and their name are over it.
-    let y = if places.poker.is_some() { places.rack + places.pick(10.0, 7.0) } else { places.yb + places.pick(768.0 - 228.0, 520.0 - 146.0) };
+    // In a tall window your buddy's words are over it too, so it hits lower.
+    let y = if let Some(poker) = places.poker { places.rack + if poker.tall { 26.0 } else { places.pick(10.0, 7.0) } } else { places.yb + places.pick(768.0 - 228.0, 520.0 - 146.0) };
     pos2(places.cx, y)
 }
 
@@ -570,9 +571,21 @@ impl Counting {
                 }
             }
         }
-        // A bed of flame along its foot.
+        // The fire's foot: low in the middle and up at both ends, in tongues, so
+        // that it never ends in a line. The digits stand out under it.
         let wide = galley.size().x;
-        cells.push(Rect::from_min_size(pos2(middle.x - wide / 2.0, middle.y + size * 0.2), vec2(wide, size * 0.1)));
+        let foot = |x: f32| {
+            let u = ((x - middle.x) / (wide / 2.0)).clamp(-1.0, 1.0);
+            let tongues = (x / size * 9.0).sin() * 0.045 + (x / size * 21.0 + 1.0).sin() * 0.02;
+            middle.y + size * (0.3 - 0.34 * u.abs().powi(3) + tongues)
+        };
+        cells.retain(|c| c.max.y < foot(c.center().x));
+        // A bed of flame along it.
+        for i in 0..(wide / cell) as usize {
+            let x = middle.x - wide / 2.0 + i as f32 * cell;
+            let y = foot(x + cell / 2.0);
+            cells.push(Rect::from_min_max(pos2(x, y - size * 0.1), pos2(x + cell, y)));
+        }
         (self.cells, self.cells_of) = (cells.into(), of);
     }
 }

@@ -175,6 +175,9 @@ pub(super) struct Scene {
     pub timed: bool,
     /// The chips of poker's piles, as they were laid.
     poker_laid: poker::Laid,
+    /// Where your chips that aren't bet yet lie at poker: they are what comes
+    /// off your ring.
+    pub unbet: Option<(Spot, Width)>,
     /// Your bets in play, tossed.
     juggles: toys::Juggles,
     /// Hands having their moment (`neon`): where, and since when.
@@ -591,6 +594,12 @@ impl Scene {
         let (w, h, down) = self.flights.squash(pile, self.now);
         let about = at + vec2(0.0, 0.03 * d);
         draw::paint(painter, shapes, Xf { scale: vec2(w, h), shift: vec2(0.0, places.len(down) * h), ..Xf::about(about) });
+    }
+
+    /// What you laid in your ring is bet: those very chips lie on your bet.
+    pub fn laid_is_bet(&mut self) {
+        self.flights.take_back(Pile::Laid, self.now);
+        self.poker_laid.join(Pile::Laid, Pile::Bet(Place::Middle));
     }
 
     /// Where your winnings go: onto your stack, or to the purse if there is

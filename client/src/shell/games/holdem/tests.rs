@@ -454,7 +454,7 @@ fn a_chip_in_the_ring_never_bets_by_itself() {
     rig.frames(30);
     let moves = |rig: &Rig| rig.igloo.get().poker.solo.as_ref().map_or(0, |s| s.moves.len());
     let before = moves(&rig);
-    let laid = |rig: &mut Rig| rig.frames(20).contains("Not bet yet");
+    let laid = |rig: &mut Rig| ["That\u{2019}s a ", " more to "].iter().any(|w| rig.frames(20).contains(w));
     // The quick picks and their keys.
     for key in [egui::Key::Q, egui::Key::A, egui::Key::X, egui::Key::F] {
         rig.press(key);
@@ -477,6 +477,11 @@ fn a_chip_in_the_ring_never_bets_by_itself() {
     }
     rig.time += 60.0;
     assert!(laid(&mut rig) && moves(&rig) == before, "only Raise bets");
+    // A 10 is too small a raise: the key is off until there is enough.
+    rig.press(egui::Key::D);
+    rig.frames(5);
+    assert_eq!(moves(&rig), before);
+    rig.press(egui::Key::Q);
     rig.press(egui::Key::D);
     assert!(moves(&rig) > before);
 }
@@ -662,12 +667,12 @@ fn a_chip_in_a_friends_ring_never_bets_by_itself() {
     let (mut rig, count) = counted();
     let sent = || count.load(std::sync::atomic::Ordering::SeqCst);
     rig.press(egui::Key::Q);
-    assert!(rig.frames(20).contains("Not bet yet"));
+    assert!(rig.frames(20).contains("That\u{2019}s a "));
     for key in [egui::Key::Space, egui::Key::Enter] {
         rig.press(key);
     }
     hear(&mut rig, 30);
-    assert!(rig.frame().contains("Not bet yet"));
+    assert!(rig.frame().contains("That\u{2019}s a "));
     assert_eq!(sent(), 0, "only Raise bets");
     rig.press(egui::Key::D);
     hear(&mut rig, 30);

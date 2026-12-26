@@ -414,26 +414,17 @@ pub(in crate::shell::games) struct Clock {
     pub low: bool,
 }
 
-/// What is written in your ring at poker.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(in crate::shell::games) enum Inside<'a> {
-    /// Chips lie there.
-    Nothing,
-    YourBet,
-    /// What you put in that is in the pot by now.
-    InPot(&'a str),
-}
-
 /// Your ring at poker.
 #[derive(Clone, Copy)]
 pub(in crate::shell::games) struct YourRing<'a> {
     /// Its accessible name ("Your bet: 40").
     pub name: &'a str,
-    pub inside: Inside<'a>,
+    /// "Your bet" is written in it: nothing is in yet.
+    pub empty: bool,
     /// You are to play.
     pub turn: bool,
-    /// Chips are laid that aren't bet yet.
-    pub building: bool,
+    /// The colour of the move the chips laid in it make, if they make one.
+    pub makes: Option<Color32>,
     /// It takes a chip.
     pub enabled: bool,
     pub clock: Option<Clock>,
@@ -464,34 +455,27 @@ pub(in crate::shell::games) fn your_ring(ui: &mut egui::Ui, places: &Places, sce
     let painter = ui.painter();
     let outer = oval(places, c, 1.0, 49.0, 42.5);
     let lit = if look.turn { 1.0 } else { warm };
-    let edge = if look.building { ink::AMBER } else { mix(rgb(0x7482b4), ink::VIOLET, lit) };
+    let edge = look.makes.unwrap_or_else(|| mix(rgb(0x7482b4), ink::VIOLET, lit));
     painter.add(draw::filled(outer.clone(), rgb(0x0a1433)));
-    if look.building {
+    if let Some(color) = look.makes {
         for (wide, a) in [(13.0, 0.08), (8.0, 0.16), (5.0, 0.25)] {
-            painter.add(draw::closed(outer.clone(), places.len(wide), ink::AMBER.gamma_multiply(a)));
+            painter.add(draw::closed(outer.clone(), places.len(wide), color.gamma_multiply(a)));
         }
     } else if lit > 0.0 {
         glow(painter, places, &outer, lit);
     }
-    painter.add(draw::closed(outer, (2.0 + lit.max(f32::from(u8::from(look.building)))) * k, edge));
+    painter.add(draw::closed(outer, (2.0 + lit.max(f32::from(u8::from(look.makes.is_some())))) * k, edge));
     painter.add(draw::closed(oval(places, c, 1.0, 43.0, 37.0), k, rgba(0x5d67_9250)));
     // `y` of the drawing's box of 100 by 87.
     let write = |y: f32, size: f32, words: &str, color| {
         let style = mono(places, size * places.r / 50.0, 0.04, true);
         top::words(painter, c + vec2(0.0, (y - 43.5) * k), Align2::CENTER_CENTER, 86.0 * k, words, &style, color);
     };
-    match look.inside {
-        Inside::Nothing => {}
-        Inside::YourBet if places.small => {
-            write(33.0, 19.0, "Your", ink::MUTED);
-            write(56.0, 19.0, "bet", ink::MUTED);
-        }
-        Inside::YourBet => write(45.0, 13.0, "Your bet", ink::MUTED),
-        Inside::InPot(amount) => {
-            let (y, under, big, little) = places.pick((36.0, 57.0, 21.0, 13.0), (33.0, 59.0, 25.0, 18.0));
-            write(y, big, amount, ink::WARM);
-            write(under, little, "in pot", ink::MUTED);
-        }
+    if look.empty && places.small {
+        write(33.0, 19.0, "Your", ink::MUTED);
+        write(56.0, 19.0, "bet", ink::MUTED);
+    } else if look.empty {
+        write(45.0, 13.0, "Your bet", ink::MUTED);
     }
     if let Some(clock) = look.clock {
         time_left(painter, places, c, places.r, clock);

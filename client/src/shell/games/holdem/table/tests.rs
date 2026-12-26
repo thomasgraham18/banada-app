@@ -8,7 +8,7 @@ use banada_core::{
 
 use super::{
     says::{self, Line, Tone},
-    Raise, Refusal, Show, Size, Stage, Tag, What,
+    Comes, Raise, Refusal, Show, Size, Stage, Tag, What,
 };
 
 /// Every view of a game, in order, with the move that led to none left out.
@@ -342,20 +342,30 @@ fn facing(bet: u32, pot: u32, big: u32, step: u32) -> TableView {
 #[test]
 fn raises_add_up_as_in_the_drawing() {
     let mut r = Raise::default();
-    r.sync(&facing(40, 100, 20, 1));
-    let can = legal(80, 1000, 40);
-    assert_eq!((r.to(&can), r.laid(&can, 0), r.any()), (Some(80), 0, false));
+    // 20 of your own are in, the bet is 40, a raise starts at 80.
+    r.sync(&facing(40, 100, 20, 1), 20);
+    let can = legal(80, 1000, 20);
+    assert_eq!((r.to(&can), r.laid(), r.any(), r.comes(&can)), (Some(80), 0, false, Comes::Nothing));
     assert_eq!(r.ring(&can), Some(Refusal::PickUp));
-    // Too small a chip brings what the smallest raise needs.
-    assert_eq!(r.add(&can, 5), Some(Refusal::Smallest { least: 80, bet: false }));
-    assert_eq!((r.to(&can), r.laid(&can, 20)), (Some(80), 60));
-    assert_eq!(r.add(&can, 25), None);
-    assert_eq!(r.to(&can), Some(105));
+    // A chip stays that chip, however small.
+    assert_eq!(r.add(&can, 10), None);
+    assert_eq!((r.laid(), r.to(&can), r.comes(&can)), (10, Some(80), Comes::MoreToCall(10)));
+    r.add(&can, 10);
+    assert_eq!((r.laid(), r.comes(&can)), (20, Comes::Call));
+    r.add(&can, 25);
+    assert_eq!((r.laid(), r.comes(&can)), (45, Comes::MoreToRaise(15)));
+    r.add(&can, 25);
+    assert_eq!((r.laid(), r.to(&can), r.comes(&can)), (70, Some(90), Comes::Raise));
     r.undo();
-    assert_eq!(r.to(&can), Some(80));
-    r.undo();
+    assert_eq!(r.laid(), 45);
+    r.double(&can);
+    // 20 and 45, twice.
+    assert_eq!((r.laid(), r.to(&can)), (110, Some(130)));
+    (0..5).for_each(|_| r.undo());
     assert!(!r.any() && !r.can_undo());
 
+    r.sync(&facing(40, 100, 20, 9), 0);
+    let can = legal(80, 1000, 40);
     r.half(&can);
     // 40 + (100 + 40) / 2 = 110.
     assert_eq!((r.to(&can), r.lit()), (Some(110), Some(Size::Half)));
@@ -381,7 +391,7 @@ fn raises_add_up_as_in_the_drawing() {
     r.max(&legal(80, 997, 40));
     assert_eq!(r.to(&legal(80, 997, 40)), Some(997));
     r.clear();
-    r.sync(&facing(40, 103, 20, 2));
+    r.sync(&facing(40, 103, 20, 2), 0);
     assert!(!r.can_undo(), "forgotten at another step");
     r.half(&can);
     assert_eq!(r.to(&can), Some(110));
@@ -389,11 +399,15 @@ fn raises_add_up_as_in_the_drawing() {
 
     r.take(4);
     assert_eq!(r.held(), Some(4));
-    r.sync(&facing(0, 100, 100, 3));
+    r.sync(&facing(0, 100, 100, 3), 0);
     assert_eq!(r.worth(), [50, 100, 250, 500, 1000]);
     assert_eq!(r.held(), None);
     r.take(0);
-    assert_eq!(r.ring(&legal(100, 900, 0)), Some(Refusal::Smallest { least: 100, bet: true }));
+    assert_eq!(r.ring(&legal(100, 900, 0)), None);
+    assert_eq!((r.laid(), r.comes(&legal(100, 900, 0))), (50, Comes::MoreToRaise(50)));
+    // More than you have can't lie there.
+    r.add(&legal(100, 900, 0), 1000);
+    assert_eq!((r.laid(), r.comes(&legal(100, 900, 0))), (900, Comes::Raise));
 }
 
 fn names(i: usize) -> String {
@@ -407,19 +421,25 @@ fn every_line_of_the_walrus() {
         (Line::None, ""),
         (Line::BlindsUp { bigger_chips: true }, "Blinds go up. Bigger chips, too."),
         (Line::BlindsUp { bigger_chips: false }, "Blinds go up."),
-        (Line::Blinds(0), "Two seats pay the blinds first."),
-        (Line::Blinds(20), "You pay a blind this hand: 20."),
-        (Line::YourMove { raiser: None, check: true, owe: 0 }, "Your move. Checking is free."),
-        (Line::YourMove { raiser: None, check: false, owe: 20 }, "Your move. 20 to stay in."),
-        (Line::YourMove { raiser: Some((1, false)), check: false, owe: 40 }, "Pickle raised. 40 to stay in."),
-        (Line::YourMove { raiser: Some((1, true)), check: false, owe: 1200 }, "Pickle bet. 1,200 to stay in."),
+        (Line::Blinds(0), "Two seats start the pot. We take turns."),
+        (Line::Blinds(20), "Your turn to start the pot: 20."),
+        (Line::YourMove { raiser: None, check: true, owe: 0, new: false }, "Your move. Checking is free."),
+        (Line::YourMove { raiser: None, check: false, owe: 20, new: false }, "Your move. 20 to stay in."),
+        (Line::YourMove { raiser: Some((1, false)), check: false, owe: 40, new: false }, "Pickle raised. 40 to stay in."),
+        (Line::YourMove { raiser: Some((1, true)), check: false, owe: 1200, new: false }, "Pickle bet. 1,200 to stay in."),
         (Line::Stays(40), "Your 40 stays in the pot."),
         (Line::LetMeSee, "Let me see..."),
         (Line::CardsUp, "No more bets. Cards up."),
         (Line::Street(Street::Flop), "The flop."),
         (Line::Street(Street::Turn), "The turn."),
         (Line::Street(Street::River), "The river."),
-        (Line::EveryBet, "Bets go to the pot. Best hand wins."),
+        (Line::Yours, "These two are yours alone."),
+        (Line::YourMove { raiser: None, check: true, owe: 0, new: true }, "Nobody has bet. Checking is free."),
+        (Line::YourMove { raiser: Some((1, false)), check: false, owe: 40, new: true }, "40 to stay in. Not sure? Ask me."),
+        (Line::FoldFine, "Folding is fine. Most hands aren\u{2019}t worth it."),
+        (Line::NewStreet(Street::Flop), "These are for everyone. Best five cards win."),
+        (Line::NewStreet(Street::Turn), "One more for everyone."),
+        (Line::NewStreet(Street::River), "The last card. Then we see who wins."),
         (Line::WellPlayed, "Well played."),
     ];
     for (line, words) in all {
@@ -447,8 +467,17 @@ fn keys_tags_and_prints() {
     assert_eq!(says::refusal(Refusal::PickUp), "Pick up a chip first");
     assert_eq!(says::refusal(Refusal::CallOrFold), "You can only call or fold now");
     assert_eq!(says::refusal(Refusal::AllIn), "That\u{2019}s all your chips");
-    assert_eq!(says::refusal(Refusal::Smallest { least: 80, bet: false }), "80 is the smallest raise");
-    assert_eq!(says::refusal(Refusal::Smallest { least: 100, bet: true }), "100 is the smallest bet");
+    for (what, bet, words) in [
+        (Comes::MoreToCall(1200), 40, "1,200 more to call"),
+        (Comes::Call, 40, "That\u{2019}s a call"),
+        (Comes::MoreToRaise(15), 40, "15 more to raise"),
+        (Comes::Raise, 40, "That\u{2019}s a raise"),
+        (Comes::MoreToRaise(10), 0, "10 more to bet"),
+        (Comes::Raise, 0, "That\u{2019}s a bet"),
+    ] {
+        assert_eq!(says::comes(what, bet).as_deref(), Some(words));
+    }
+    assert_eq!(says::comes(Comes::Nothing, 40), None);
     for (tag, words, tone) in [
         (Tag::Fold, "Fold", Tone::Lose),
         (Tag::Check, "Check", Tone::Even),
@@ -464,8 +493,6 @@ fn keys_tags_and_prints() {
     }
     assert_eq!(says::pot(1200, &[]), ("Pot", "1,200".to_owned()));
     assert_eq!(says::pot(500, &[300, 200]), ("Pots", "300 + 200".to_owned()));
-    assert_eq!(says::ring(40), ("40".to_owned(), "in pot"));
-    assert_eq!(says::ring(0), ("your".to_owned(), "bet"));
     assert_eq!(says::under(980, false, None), "980");
     assert_eq!(says::under(980, true, None), "Away, 980");
     assert_eq!(says::under(0, false, Some(3)), "out, 3rd");
@@ -592,4 +619,44 @@ fn your_laid_chips_stay_where_they_lie() {
     assert!(events.iter().any(|e| matches!(e.what, What::Return { seat: 0, amount: 80, from_pot: false })), "{events:?}");
     assert_eq!(show.net(), Some(20));
     assert_eq!(says::line(show.line(), &names), "");
+}
+
+/// He explains each thing once, whatever comes: never twice, none in a hand
+/// you are out of, and nobody waits for it at the friends' table.
+#[test]
+fn each_new_thing_is_explained_once() {
+    let mut met = std::collections::HashSet::new();
+    for seed in 0..40 {
+        let views = game(seed, 2 + seed as usize % 5);
+        let run = |heard: u16, within: Option<f64>| {
+            let mut show = Show::unlaid();
+            (show.heard, show.asks, show.within) = (heard, true, within);
+            let (mut time, mut said) = (0.0, Vec::new());
+            for (view, own) in &views {
+                loop {
+                    let busy = show.advance(view, Some(own), true, time);
+                    let line = *show.line();
+                    let new = matches!(line, Line::Blinds(_) | Line::Yours | Line::FoldFine | Line::NewStreet(_) | Line::YourMove { new: true, .. });
+                    if new && said.last() != Some(&line) {
+                        said.push(line);
+                    }
+                    if !busy {
+                        break;
+                    }
+                    time = show.next_at().expect("more");
+                }
+            }
+            (said, time, show.heard)
+        };
+        let (said, slow, heard) = run(0, None);
+        for (i, line) in said.iter().enumerate() {
+            assert!(!said[..i].contains(line), "{line:?} twice, seed {seed}");
+            met.insert(says::line(line, &|_| String::new()).split(char::is_numeric).next().map(str::to_owned));
+        }
+        let (again, quick, _) = run(heard, None);
+        assert!(again.is_empty() || heard != 0x1ff, "{again:?}");
+        assert!(quick < slow, "there is time to read");
+        assert!(run(0, Some(1.6)).1 < slow, "the site's clock runs on");
+    }
+    assert!(met.len() >= 8, "{met:?}");
 }

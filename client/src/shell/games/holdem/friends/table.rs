@@ -62,7 +62,12 @@ impl FriendsSide {
         }
         let mine = answer.mine.as_ref();
         self.table.count_within(WIN_SECS);
+        self.table.has_heard(desk.igloo.get().poker.heard);
         let busy = self.table.advance(Some(view), mine, desk.moves, time);
+        let heard = self.table.heard();
+        if heard != desk.igloo.get().poker.heard {
+            desk.igloo.update(|s| s.poker.heard = heard);
+        }
 
         let me = mine_of(answer);
         let seat = me.map(|m| m.0);

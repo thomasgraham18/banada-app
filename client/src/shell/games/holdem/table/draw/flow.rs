@@ -52,7 +52,6 @@ impl Table {
                     self.scene.flights.clear();
                     self.scene.skip_count();
                     self.number_home(places);
-                    self.building.clear();
                     self.ghosts.clear();
                     self.scene.play(Clip::Deal);
                 }
@@ -208,9 +207,9 @@ impl Table {
     /// `from`: where the new ones leave; none: your stack.
     pub(super) fn size(&mut self, places: &Places, input: &Input, legal: &Legal, from: Option<Spot>, change: impl FnOnce(&mut Raise, &Legal) -> Option<Refusal>) {
         let Some(me) = self.seat_of_mine(input) else { return };
-        let before = self.laid(input, legal, me);
+        let before = self.raise.laid();
         let why = change(&mut self.raise, legal);
-        let after = self.laid(input, legal, me);
+        let after = self.raise.laid();
         if let Some(why) = why {
             self.scene.refuse(MINE.1, says::refusal(why));
             if before == after {
@@ -225,27 +224,27 @@ impl Table {
                 Some(spot) => (spot, Width::new(60.0, 40.0)),
                 None => (self.scene.poker_home(places), FROM_STACK),
             };
-            let mut f = Flight::new(by, from, MINE.1, now).widths(width, Width::BET).onto(MINE.0);
+            let (_, (spot, lies)) = self.piles(places, me, after);
+            let mut f = Flight::new(by, from, spot, now).widths(width, lies).onto(Pile::Laid);
             if matches!(from, Spot::Rack(_)) {
                 f = f.via(Spot::UnderCards);
             }
-            let lands = self.scene.flights.fly(f);
-            if lands > now {
-                self.building.push((by, lands));
-            }
+            self.scene.flights.fly(f);
         } else if after < before {
-            self.building.clear();
-            self.scene.flights.take_back(MINE.0, now);
+            self.scene.flights.take_back(Pile::Laid, now);
             let home = self.scene.poker_home(places);
             let back = Flight::new(u64::from(before - after), MINE.1, home, now);
             self.scene.flights.fly(back.widths(Width::BET, FROM_STACK).ms(300.0));
         }
     }
 
-    /// What is still on its way into your ring.
-    pub(super) fn building(&mut self) -> u64 {
-        let now = self.scene.now();
-        self.building.retain(|b| now < b.1);
-        self.building.iter().map(|b| b.0).sum()
+    /// Where your bet lies in the ring, and where what you lay beside it does.
+    pub(super) fn piles(&self, places: &Places, me: usize, laid: u32) -> ((Spot, Width), (Spot, Width)) {
+        if self.show.bet(me) == 0 || laid == 0 {
+            return ((MINE.1, Width::BET), (MINE.1, Width::BET));
+        }
+        let (c, off) = (places.ring(Place::Middle), places.r * 0.4);
+        let at = |x: f32| (Spot::Held((c.x + x).round() as i32, c.y.round() as i32), Width::BET.times(0.66));
+        (at(-off), at(off))
     }
 }
