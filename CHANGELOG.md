@@ -8,6 +8,7 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- Keep knocking on Mr. Walrus's table and in the end he has something to say about it.
 - Igloo 21 on your own: knocking on the felt hurries the dealing and the animations along, a little more with each knock, and it eases back when you stop. The cards and results are the same.
 
 ## [0.140.1] - 2026-12-26
