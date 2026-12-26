@@ -708,7 +708,10 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
             labels::headline(ui, places, &mut solo.scene, id * 2, places.headline(), &head, true);
         }
     } else if counted || ended {
-        let rounds: Vec<Round> = table.rounds().cloned().collect();
+        // Counted from the left, as the hands are called.
+        let mut rounds: Vec<(usize, &Round)> = table.rounds().enumerate().map(|(i, r)| (table.spot(i), r)).collect();
+        rounds.sort_by_key(|r| r.0);
+        let rounds: Vec<Round> = rounds.into_iter().map(|r| r.1.clone()).collect();
         let parts = parts_of(&rounds, money);
         let mut head = words::head_of(table, money);
         if let Some(n) = small {
@@ -726,7 +729,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         // (Under the number, one part alone would only say it twice.)
         if !counted || parts.len() > 1 {
             way = endcard::flight(ui, id, solo.scene.moves());
-            let neon = hands_natural(table);
+            let neon = hands_natural(table) && head.tone == Some(Tone::Win);
             let shown = endcard::Card { head: &head, parts: &parts, neon, flight: way };
             side_to = endcard::card(ui, places, &mut solo.scene, id * 2 + 1, at, &shown).1;
         }

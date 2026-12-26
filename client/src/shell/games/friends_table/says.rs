@@ -143,7 +143,7 @@ impl FriendsTable {
             if let Some(words) = bonus.filter(|_| !self.anim.scene.calling()) {
                 head.under = words;
             }
-            let natural = chair.hands.iter().any(|h| h.outcome == Some(Outcome::Blackjack));
+            let natural = head.tone == Some(Tone::Win) && chair.hands.iter().any(|h| h.outcome == Some(Outcome::Blackjack));
             let way = endcard::flight(ui, id, self.anim.scene.moves());
             let card = endcard::Card { head: &head, parts: &parts, neon: natural, flight: way };
             side_to = endcard::card(ui, p, &mut self.anim.scene, id, p.end_card(), &card).1.map(|to| (to, way));

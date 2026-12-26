@@ -207,6 +207,16 @@ impl Scene {
         self.call.is_some()
     }
 
+    /// How far down a rare hand's words reach, in points, from the moment it is
+    /// known: what stands under them leaves them that room.
+    pub(super) fn called_down_to(&self, painter: &Painter, places: &Places) -> Option<f32> {
+        let big = self.count.as_ref().is_some_and(|c| c.count.tier > 0);
+        self.call.as_ref().map(|c| {
+            let laid = c.laid(painter, places, big);
+            laid.under_at.y + laid.under.size().y
+        })
+    }
+
     /// Does the big number stand where the keys are?
     pub fn number_up(&self) -> bool {
         self.count.as_ref().is_some_and(|c| c.count.tier > 0 && c.home.is_none())
@@ -558,22 +568,47 @@ impl Counting {
     }
 }
 
+/// A called hand laid out: its name and the line under it, the middle it turns
+/// about, and where the two stand.
+struct Laid {
+    name: Arc<egui::Galley>,
+    under: Arc<egui::Galley>,
+    at: Pos2,
+    name_at: Pos2,
+    under_at: Pos2,
+}
+
 impl Call {
-    fn paint(&self, ui: &egui::Ui, places: &Places, now: f64, moves: bool, big: bool) {
-        let painter = ui.painter();
-        let size = places.len(places.pick(58.0, 38.0));
-        // Close over the big number, clear of the bet's pile, its line under the
-        // number; without a number the two stand together.
-        let middle = places.at(stands(places));
-        let at = middle - vec2(0.0, if big { places.len(places.pick(82.0, 53.0)) } else { 0.0 });
-        let name = painter.layout_no_wrap(self.name.to_owned(), kit::script(size), Color32::PLACEHOLDER);
+    /// How big the name is written: smaller where a card shares its room.
+    fn size(places: &Places, big: bool) -> f32 {
+        places.len(if big || places.poker.is_some() { places.pick(58.0, 38.0) } else { places.pick(46.0, 34.0) })
+    }
+
+    fn laid(&self, painter: &Painter, places: &Places, big: bool) -> Laid {
+        let name = painter.layout_no_wrap(self.name.to_owned(), kit::script(Call::size(places, big)), Color32::PLACEHOLDER);
         let under_size = places.font(places.pick(14.0, 12.0));
         let under = painter.layout_no_wrap(self.under.clone(), kit::text_medium(under_size), Color32::PLACEHOLDER);
         let gap = places.len(4.0);
+        let middle = places.at(stands(places));
+        // Close over the big number, clear of the bet's pile, its line under the
+        // number. Without a number the two stand together, under your bet: the
+        // card with the total comes below them (`called_down_to`).
         let high = name.size().y + if big { 0.0 } else { gap + under.size().y };
+        let at = match () {
+            _ if big => middle - vec2(0.0, places.len(places.pick(82.0, 53.0))),
+            _ if places.poker.is_some() => middle,
+            _ => places.at(places.end_card()) + vec2(0.0, high / 2.0 - places.len(places.pick(14.0, 4.0))),
+        };
         let name_at = pos2(at.x - name.size().x / 2.0, at.y - high / 2.0);
-        let under_y = if big { middle.y + places.len(places.pick(54.0, 36.0)) } else { name_at.y + name.size().y + gap };
+        let under_y = if big { middle.y + places.len(places.pick(40.0, 26.0)) } else { name_at.y + name.size().y + gap };
         let under_at = pos2(at.x - under.size().x / 2.0, under_y);
+        Laid { name, under, at, name_at, under_at }
+    }
+
+    fn paint(&self, ui: &egui::Ui, places: &Places, now: f64, moves: bool, big: bool) {
+        let painter = ui.painter();
+        let size = Call::size(places, big);
+        let Laid { name, under, at, name_at, under_at } = self.laid(painter, places, big);
         let mut shapes = Vec::new();
         let coral = rgb(0xff6a5c);
         for (far, a) in [(0.34, 0.035), (0.2, 0.05), (0.11, 0.09)] {
@@ -606,7 +641,10 @@ impl Call {
         if t < 1.0 {
             ui.ctx().request_repaint();
         }
-        let area = Rect::from_center_size(at, vec2(name.size().x.max(under.size().x), high));
+        let mut area = Rect::from_min_size(name_at, name.size());
+        if !big {
+            area = area.union(Rect::from_min_size(under_at, under.size()));
+        }
         top::named(ui, area, &format!("{}. {}", self.name, self.under));
     }
 }

@@ -146,7 +146,7 @@ pub(in crate::shell::games) fn card(ui: &egui::Ui, places: &Places, scene: &mut 
     let dot = plain("\u{b7}".to_owned(), part_size, ink::MUTED);
     let space = places.len(places.pick(8.0, 6.0));
     let between = 2.0 * places.len(places.pick(10.0, 7.0)) + dot.size().x;
-    let (pad_x, pad_y) = (places.len(places.pick(28.0, 16.0)), places.len(places.pick(12.0, 8.0)));
+    let (pad_x, mut pad_y) = (places.len(places.pick(28.0, 16.0)), places.len(places.pick(12.0, 8.0)));
     let room = most - 2.0 * pad_x;
     let mut lines: Vec<(f32, Vec<usize>)> = Vec::new();
     for (i, (label, amount)) in words.iter().enumerate() {
@@ -161,13 +161,26 @@ pub(in crate::shell::games) fn card(ui: &egui::Ui, places: &Places, scene: &mut 
     }
     let line_high = words.first().map_or(0.0, |w| w.0.size().y.max(w.1.size().y));
     let line_gap = places.len(places.pick(5.0, 3.0));
-    let lines_high = lines.len() as f32 * (line_high + line_gap);
+    // (The first line needs no gap where nothing is over it.)
+    let first_gap = if title.is_some() || under.is_some() { line_gap } else { 0.0 };
+    let lines_high = lines.len() as f32 * (line_high + line_gap) - (line_gap - first_gap);
 
     let wide = lines.iter().fold(first_wide.max(under.as_ref().map_or(0.0, |u| u.size().x)), |w, l| w.max(l.0)) + 2.0 * pad_x;
-    let high = title_high + under.as_ref().map_or(0.0, |u| u.size().y + line_gap) + lines_high + 2.0 * pad_y;
+    let words_high = title_high + under.as_ref().map_or(0.0, |u| u.size().y + line_gap) + lines_high;
     let mut top_mid = places.at(top_at);
-    // Wholly on the page.
-    top_mid.y = top_mid.y.min(places.rect.bottom() - high - places.len(6.0));
+    // Under a rare hand's name, and it stays there once the name is gone.
+    let below = egui::Id::unique("end-card-below");
+    let kept = ui.data(|d| d.get_temp::<(u64, f32)>(below)).filter(|k| k.0 == id).map(|k| k.1);
+    let called = scene.called_down_to(painter, places).map(|y| (y + places.len(places.pick(5.0, 3.0)) - places.at(Pos2::ZERO).y) / places.len(1.0));
+    if let Some(y) = called.or(kept) {
+        ui.data_mut(|d| d.insert_temp(below, (id, y)));
+        top_mid.y = top_mid.y.max(places.at(pos2(0.0, y)).y);
+    }
+    // Wholly on the page: rather a little less air in it than on the name.
+    let floor = places.rect.bottom() - places.len(5.0);
+    pad_y = pad_y.min(((floor - top_mid.y - words_high) / 2.0).max(places.len(3.0)));
+    let high = words_high + 2.0 * pad_y;
+    top_mid.y = top_mid.y.min(floor - high);
     let area = Rect::from_min_size(top_mid - vec2(wide / 2.0, 0.0), vec2(wide, high));
     let (scale, alpha) = scene.motion.pop(motion::key("end card", id));
     let landed = card.flight >= 1.0;
@@ -215,8 +228,8 @@ pub(in crate::shell::games) fn card(ui: &egui::Ui, places: &Places, scene: &mut 
         y += size.y;
     }
     let mut side_at = None;
-    for (wide, line) in &lines {
-        y += line_gap;
+    for (n, (wide, line)) in lines.iter().enumerate() {
+        y += if n == 0 { first_gap } else { line_gap };
         let mut x = mid.x - wide / 2.0;
         for (n, &i) in line.iter().enumerate() {
             let (label, amount) = &words[i];
@@ -345,7 +358,7 @@ pub(in crate::shell::games) fn plate(ui: &egui::Ui, places: &Places, scene: &mut
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shell::games::full_table::Place;
+    use crate::shell::games::full_table::{Place, Tally};
 
     /// The windows the designs are judged at, less the title bar.
     const SIZES: [(f32, f32); 6] = [(960.0, 624.0), (1280.0, 764.0), (1366.0, 732.0), (1720.0, 1264.0), (1920.0, 1044.0), (3440.0, 1404.0)];
@@ -379,6 +392,46 @@ mod tests {
                 out.textures_delta.clear();
             }
         }
+    }
+
+    /// Holden, December 26: "Cold Snap" was written across the card's parts.
+    #[test]
+    fn a_rare_hands_name_and_the_card_have_each_their_place() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let parts = [part("Hand 1", "+400"), part("Hand 2", "+400"), part("Hand 3", "+400"), part("21+3", "+50"), part("Side bets", "\u{2212}10")];
+        let head = Head { amount: "700".to_owned(), shell: true, ..Head::new("You win", "", Tone::Win) };
+        let mut over = Vec::new();
+        for (w, h) in SIZES {
+            for friends in [false, true] {
+                for (won, top_bet) in [(100, 500), (1240, 200)] {
+                    let mut out = ctx.run_ui(Default::default(), |ui| {
+                        let window = Rect::from_min_size(Pos2::ZERO, vec2(w, h));
+                        let places = if friends { Places::friends(window) } else { Places::long(window) };
+                        let mut scene = Scene::default();
+                        scene.begin(1.0, false, &[5]);
+                        scene.start_count(Tally { from: 0, to: won, top: top_bet, name: String::new(), piles: Vec::new() });
+                        scene.call("Family Reunion", "3 times now".to_owned());
+                        let big = scene.number_up();
+                        assert_eq!(big, won > 1000);
+                        let low = scene.called_down_to(ui.painter(), &places).expect("it is called");
+                        let none = Head::default();
+                        let shown = Card { head: if big { &none } else { &head }, parts: &parts, neon: false, flight: 1.0 };
+                        let at = if big { places.end_parts() } else { places.end_card() };
+                        let area = card(ui, &places, &mut scene, 1, at, &shown).0;
+                        if area.top() < low {
+                            over.push(format!("{w}x{h} {friends} {big}: {area:?} {low}"));
+                        }
+                        assert!(window.contains_rect(area), "{w}x{h} {friends} {big}: off the window: {area:?}");
+                        // The chips are on their way and the name is gone: it stays where it is.
+                        scene.drop_count();
+                        assert_eq!(card(ui, &places, &mut scene, 1, at, &shown).0, area);
+                    });
+                    out.textures_delta.clear();
+                }
+            }
+        }
+        assert!(over.is_empty(), "over the name's words: {over:#?}");
     }
 
     #[test]
