@@ -49,6 +49,12 @@ impl Spring {
 
 /// Seconds of stroking after which it is all given over to it.
 const SOON: f32 = 0.35;
+/// How far it leans into a stroking hand (radians), how far its tail goes
+/// each way, and how often in a second.
+const PRESS: f32 = 0.28;
+const WAG: f32 = 0.5;
+const WAGS: f32 = 2.5;
+
 /// The most it leans over from a poke, or hangs askew.
 const ASKEW: f32 = 0.45;
 /// How far one on all fours tips its nose up in the hand (radians).
@@ -62,6 +68,8 @@ pub(super) struct Felt {
     /// How much it has been stroked of late, and what that does (0 to 1).
     rubbed: f32,
     pub stroke: f32,
+    /// Seconds its tail has been wagging, as a stroke goes on.
+    wagged: f32,
     /// Where on its head the hand is, -1 to 1.
     side: [f32; 2],
     /// How far all of it leans over, to the right as seen.
@@ -106,6 +114,7 @@ impl Felt {
                 self.rubbed += went.min(passed * 4.0) * 0.45;
             }
             self.stroke += ((self.rubbed * 1.6 - 0.25).clamp(0.0, 1.0) - self.stroke) * near(SOON);
+            self.wagged = if self.stroke > 0.05 { self.wagged + passed } else { 0.0 };
             if let Some(off) = off {
                 (0..2).for_each(|i| self.side[i] += (off[i].clamp(-1.0, 1.0) - self.side[i]) * near(0.12));
             }
@@ -143,8 +152,14 @@ impl Felt {
             place.turn = turn_by(turn_of([-0.16 * self.stroke * (0.3 + 0.7 * y), 0.14 * self.stroke * x, -0.36 * self.stroke * x]), place.turn);
             place.at[1] += 0.25 * model.size * self.stroke;
         }
+        // And wags, if it has a tail.
+        if let Some(i) = find("tail").filter(|_| self.stroke > 1e-3) {
+            let by = self.stroke * (self.wagged * WAGS * std::f32::consts::TAU).sin();
+            held.0[i].turn = turn_by(turn_of([0.0, WAG * by, 0.6 * WAG * by]), held.0[i].turn);
+        }
         let (Some(root), Some(neck)) = (find("root"), find("at_neck")) else { return };
-        let lean = ASKEW * (self.lean.now / ASKEW).tanh();
+        // All of it goes over towards the hand that strokes it.
+        let lean = ASKEW * (self.lean.now / ASKEW).tanh() + PRESS * self.stroke * self.side[0];
         // Held by the scruff, one on all fours hangs from it: nose up, its hind end below.
         let droop = if NEW_DANGLE && model.on_all_fours(held) { DROOP * self.hangs } else { 0.0 };
         if lean.abs() < 1e-5 && droop < 1e-4 {
@@ -254,6 +269,28 @@ impl Model {
 
 #[cfg(test)]
 mod tests {
+    /// Thomas's: it leans into a stroke, and it shows: all of it, and its tail.
+    #[test]
+    fn a_stroke_moves_all_of_it() {
+        use banada_core::buddy::{Species, Stage};
+        let fox = crate::model_files::of(Species::Fox, false, Stage::Grown).unwrap();
+        let model = &fox.model;
+        let still = fox.model.hold(&Stance::default());
+        let [x, y] = model.gaze_from(&still, 0.0).unwrap();
+        let (mut felt, mut held) = (Felt::default(), still.clone());
+        for n in 0..88 {
+            held = still.clone();
+            let by = if n % 4 < 2 { 2.0 } else { -2.0 };
+            felt.feel(model, &mut held, &Touch { hand: Some([x + 3.0, y]), stroked: [by, 0.0], ..Touch::default() }, Some(1.0 / 30.0));
+        }
+        let turned = |name: &str| {
+            let i = model.nodes.iter().position(|n| n.name == name).unwrap();
+            held.0[i].turn.iter().zip(still.0[i].turn).map(|(a, b)| (a - b).abs()).sum::<f32>()
+        };
+        assert!(felt.stroke > 0.8, "{}", felt.stroke);
+        assert!(turned("root") > 0.05 && turned("tail") > 0.05, "{} {}", turned("root"), turned("tail"));
+    }
+
     use super::*;
     use crate::model::Stance;
     use crate::model_files::glb;

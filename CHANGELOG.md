@@ -11,6 +11,15 @@ Semantic Versioning.
 - Buddies give a little squash when they come down from a jump or are put down.
 - At a friends' table, the buddies turn to the card being dealt and to whoever just won.
 - One emote no longer twitches on the youngest kraken.
+- Stroking a buddy shows: it leans into your hand and wags its tail.
+
+## [0.141.0] - 2026-12-26
+
+### Added
+- **Playtest link:** somebody without Discord can be invited to try Igloo 21, Hold'em and Plinko on their own.
+
+### Behind the scenes
+- **Banada Admin:** a small page on the owner's own PC opens and closes the playtest and picks the three buddies a friend chooses from.
 
 ## [0.140.1] - 2026-12-26
 

@@ -24,6 +24,7 @@ mod arrivals;
 pub(crate) mod board;
 mod lines;
 mod lobby;
+pub(in crate::shell) use lobby::backdrop;
 #[cfg(test)]
 mod made_up;
 mod pot;
@@ -224,6 +225,15 @@ impl GameRoom {
                 let _ = std::fs::rename(&tmp, dir.join(SOLO_FILE));
             }
         }
+    }
+
+    /// A playtest's room: Igloo 21, Hold'em and Plinko against Mr. Walrus and
+    /// buddies, and no table anybody else could be at.
+    pub(in crate::shell) fn for_guest(&mut self) {
+        self.closed.held = kinds().map(|k| k.game).collect();
+        self.closed.early.clear();
+        self.closed.plinko = true;
+        self.lobby.chosen.get_or_insert(lobby::games::Choice::Page(Page::Igloo21));
     }
 
     /// The player went to another page.
@@ -512,6 +522,7 @@ impl GameRoom {
             let margin = egui::Margin { left: kit::PAGE_MARGIN_X as i8, right: kit::PAGE_MARGIN_X as i8, top: kit::PAGE_MARGIN_TOP as i8, bottom: 0 };
             let mut page = |ui: &mut egui::Ui| egui::Frame::new().inner_margin(margin).show(ui, |ui| nav = lobby::show(self, ui, desk, friends));
             let sheet = fit::Fit::page_whole(&ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect() - margin)));
+            let sheet = lobby::sized(ui.ctx(), sheet);
             if sheet.arrangement == fit::Arrangement::Full && sheet.fit.pos(0.0, sheet.size.y).y > ui.max_rect().bottom() + 1.0 {
                 // Too low a window for the whole page. The bar stands in the
                 // margin, so that the page is as wide as without it.

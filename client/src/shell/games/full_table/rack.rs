@@ -806,7 +806,11 @@ pub(in crate::shell::games) fn ask_button(ui: &mut egui::Ui, places: &Places, ke
 /// Walrus does the same.
 pub(in crate::shell::games) fn tip_button(ui: &mut egui::Ui, places: &Places, amount: &str) -> Response {
     let area = places.area(places.tip());
-    let response = press(ui, id("tip"), area, &format!("Tip Mr. Walrus {amount}"), true);
+    let covered = crate::shell::playtest::covered(ui.ctx());
+    let response = press(ui, id("tip"), area, &format!("Tip Mr. Walrus {amount}"), !covered);
+    if covered {
+        return response;
+    }
     let painter = ui.painter();
     let edge = if response.hovered() { ink::AMBER } else { ink::LINE };
     painter.rect(area, places.len(places.pick(11.0, 9.0)), rgba(0x070b_1fe6), Stroke::new(places.len(1.0).max(1.0), edge), StrokeKind::Inside);
