@@ -269,8 +269,8 @@ impl Table {
             let all = one.union(two);
             tt::named(ui, all, &format!("You\u{2019}re in for {amount}"));
             ui.interact(all, Id::unique("poker-in-for"), Sense::hover()).tip(says::TIP_IN);
+            at.y += places.len(places.pick(21.0, 16.0));
         }
-        at.y += places.len(places.pick(21.0, 16.0));
         if let Some(words) = says::comes(comes, input.view.map_or(0, |v| v.bet)) {
             let color = if comes == Comes::Call { ink::MINT } else { ink::AMBER };
             let r = write(ui.painter(), at, align, &words, &labels::mono(places, places.pick(13.0, 11.5), 0.02, false), color);
