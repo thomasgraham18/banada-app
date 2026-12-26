@@ -26,6 +26,8 @@ Semantic Versioning.
 - The Pick a game page is new: every game lies on Mr. Walrus's own table. Point at one and its cloth, light and buttons are there. Fair games has a key of its own.
 - **Home:** the land, the sea and the sky are made of blocks now, by night, at dawn, by day and at dusk. There are three backgrounds, a polar sunset, block mountains and a frozen waterfall, and everyone has the same one at a time.
 - **Home:** the things by your igloo and in the village stand further apart, so less of them hides behind something else.
+- **Levels:** the first prestige now comes in the first couple of days, and each one after takes longer. No level costs more than before, and nobody loses any progress.
+- **Levels:** they are open from the very start instead of on your fourth day.
 
 ### Fixed
 - Home: light moves inside the skating ice and round the fishing hole again.
@@ -53,11 +55,6 @@ Semantic Versioning.
 
 ### Behind the scenes
 - **Banada Admin:** a small page on the owner's own PC opens and closes the playtest and picks the three buddies a friend chooses from.
-### Changed
-
-- **Levels:** the first prestige now comes in the first couple of days, and each one after takes longer. No level costs
-  more than before, and nobody loses any progress.
-- **Levels:** they open on your second day instead of your fourth.
 
 ## [0.140.1] - 2026-12-26
 
