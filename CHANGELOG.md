@@ -22,6 +22,8 @@ Semantic Versioning.
 - Voices are louder, the buddies' and Mr. Walrus's alike, and Home's wind, fire and footsteps step back while somebody speaks.
 - Fair games is new: deal or drop a hundred and watch them land, with the odds in plain words and what a hot Plinko run can do. The full table of numbers is behind "All the numbers".
 - The Pick a game page is new: every game lies on Mr. Walrus's own table. Point at one and its cloth, light and buttons are there. Fair games has a key of its own.
+- **Home:** the land, the sea and the sky are made of blocks now, by night, at dawn, by day and at dusk. There are three backgrounds, a polar sunset, block mountains and a frozen waterfall, and everyone has the same one at a time.
+- **Home:** the things by your igloo and in the village stand further apart, so less of them hides behind something else.
 
 ### Fixed
 - Home: light moves inside the skating ice and round the fishing hole again.
@@ -38,6 +40,9 @@ Semantic Versioning.
 - Igloo Hold'em: Mr. Walrus explains each new thing once, the first time it happens.
 - Igloo Hold'em: a big win fans your two cards in purple neon, and the number burns.
 - Igloo 21 and Hold'em: the fire under a big win's number no longer ends in a straight line.
+
+### Behind the scenes
+- **Banada Admin:** the small page on the owner's own PC picks Home's background for everyone.
 
 ## [0.141.0] - 2026-12-26
 

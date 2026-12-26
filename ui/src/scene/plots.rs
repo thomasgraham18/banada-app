@@ -3,9 +3,13 @@
 //! Where a plot is depends on the shape of the space: the far hills when it is
 //! wide, the foreground or a corner when it isn't.
 
+use banada_core::village::Goal;
 use eframe::egui::{pos2, vec2, Pos2, Rect};
 
-use super::layout::{depth, lerp, Group, Layout, Place, WIDE_VILLAGE};
+use super::{
+    layout::{depth, lerp, Group, Layout, Place, WIDE_VILLAGE},
+    places::goal,
+};
 
 pub const MOST_PLOTS: usize = 16;
 
@@ -38,8 +42,8 @@ pub struct Plot {
 #[rustfmt::skip]
 const HOMES: [(f32, f32, f32, f32); MOST_PLOTS] = [
     (2080.0, 602.0, IGLOO, 1.0), (1200.0, 700.0, IGLOO, -1.0), (1490.0, 600.0, IGLOO, -1.0), (2490.0, 738.0, IGLOO, -1.0),
-    (2560.0, 1165.0, IGLOO, -1.0), (900.0, 562.0, IGLOO, 1.0), (2230.0, 1392.0, 300.0, 1.0), (430.0, 556.0, IGLOO, 1.0),
-    (2640.0, 902.0, 280.0, -1.0), (1475.0, 1422.0, 280.0, -1.0), (170.0, 560.0, IGLOO, 1.0), (2560.0, 1408.0, 300.0, 1.0),
+    (2550.0, 1214.0, IGLOO, -1.0), (900.0, 562.0, IGLOO, 1.0), (2230.0, 1392.0, 300.0, -1.0), (430.0, 556.0, IGLOO, 1.0),
+    (2605.0, 843.0, 280.0, -1.0), (1475.0, 1422.0, 280.0, -1.0), (170.0, 560.0, IGLOO, 1.0), (2575.0, 1420.0, 300.0, 1.0),
     (670.0, 552.0, IGLOO, 1.0), (1085.0, 574.0, IGLOO, 1.0), (1345.0, 640.0, IGLOO, 1.0), (2850.0, 1290.0, 300.0, -1.0),
 ];
 
@@ -60,11 +64,11 @@ type Front = (usize, [f32; 3], [f32; 3]);
 #[rustfmt::skip]
 const FRONT: [Front; 6] = [
     (SIXTH, [1985.0, 1650.0, 270.0], [1580.0, 1650.0, 270.0]),
-    (FOURTEENTH, [2350.0, 1655.0, 270.0], [1890.0, 1665.0, 265.0]),
-    (SEVENTH, [2170.0, 1440.0, 255.0], [1570.0, 1425.0, 255.0]),
-    (TWELFTH, [2450.0, 1455.0, 255.0], [1860.0, 1440.0, 255.0]),
-    (SIXTEENTH, [2760.0, 1475.0, 255.0], [2150.0, 1425.0, 255.0]),
-    (TENTH, [2705.0, 1680.0, 265.0], [2200.0, 1600.0, 260.0]),
+    (SEVENTH, [2350.0, 1655.0, 270.0], [1890.0, 1665.0, 265.0]),
+    (FOURTEENTH, [2170.0, 1440.0, 255.0], [1520.0, 1425.0, 255.0]),
+    (TWELFTH, [2530.0, 1425.0, 255.0], [1840.0, 1440.0, 255.0]),
+    (SIXTEENTH, [2790.0, 1475.0, 255.0], [2165.0, 1355.0, 255.0]),
+    (TENTH, [2690.0, 1625.0, 265.0], [2190.0, 1540.0, 260.0]),
 ];
 
 /// The bottom right corner of a narrow space: from the picture's right edge and
@@ -134,6 +138,11 @@ fn buddy_room(layout: &Layout, buddy: Place) -> Rect {
     Rect::from_min_max(at - vec2(high * 0.45, high), at + vec2(high * 0.45, 0.0))
 }
 
+/// About where the name over an igloo is, with something on its roof.
+fn name_room(igloo: Rect) -> Rect {
+    Rect::from_min_max(igloo.center_top() - vec2(65.0, 110.0), igloo.center_top() + vec2(65.0, 0.0))
+}
+
 fn shared(a: Rect, b: Rect) -> f32 {
     let both = a.intersect(b);
     both.width().max(0.0) * both.height().max(0.0)
@@ -145,6 +154,8 @@ pub(super) fn lay(layout: &Layout, friends: usize) -> Vec<Plot> {
     let igloos: Vec<Place> = homes.iter().map(|&([x, y, width], _)| Place::new(Group::Village, x, y, width)).collect();
     let rooms: Vec<Rect> = igloos.iter().map(|p| igloo_room(layout.in_map(p.group, p.x, p.y), *p)).collect();
     let reach = if count > 6 { 0.44 } else { 0.56 };
+    let harbour = goal(Goal::Harbour);
+    let pier = igloo_room(layout.in_map(harbour.group, harbour.x, harbour.y), harbour);
     let mut buddies: Vec<Rect> = Vec::new();
     let mut plots = Vec::new();
     for (n, &igloo) in igloos.iter().enumerate() {
@@ -162,7 +173,7 @@ pub(super) fn lay(layout: &Layout, friends: usize) -> Vec<Plot> {
         };
         // Their own side, unless that hides a neighbour: then the side with
         // room, or closer in.
-        let choices = [(liked, reach), (-liked, reach), (liked, 0.36), (-liked, 0.36), (liked, 0.24), (-liked, 0.24), (liked, 0.1)];
+        let choices = [(liked, reach), (-liked, reach), (liked, 0.36), (-liked, 0.36), (liked, 0.24), (-liked, 0.24), (liked, 0.1), (-liked, 0.1)];
         let hidden = |&(side, reach): &(f32, f32)| {
             let room = buddy_room(layout, buddy_at(side, reach));
             // Over a neighbour's igloo counts against that igloo's size;
@@ -177,7 +188,10 @@ pub(super) fn lay(layout: &Layout, friends: usize) -> Vec<Plot> {
                 })
                 .sum();
             let others: f32 = buddies.iter().map(|o| (shared(room, *o) - room.area() * 0.12).max(0.0)).sum();
-            igloos + others + room.area() - shared(room, Rect::from_min_size(Pos2::ZERO, layout.map))
+            // The name over an igloo in front lies on whoever is behind it.
+            let names: f32 = rooms.iter().filter(|o| o.bottom() > room.bottom()).map(|o| shared(room, name_room(*o))).sum();
+            let pier = if room.bottom() < pier.bottom() { shared(room, pier) } else { 0.0 };
+            igloos + others + names * 0.5 + pier + room.area() - shared(room, Rect::from_min_size(Pos2::ZERO, layout.map))
         };
         let (mut best, mut least) = (choices[0], hidden(&choices[0]));
         for choice in &choices[1..] {
@@ -199,6 +213,12 @@ impl Plot {
     /// The little igloo's foot in the village's units.
     pub fn foot(&self) -> Pos2 {
         pos2(self.igloo.x, self.igloo.y)
+    }
+
+    /// The room the igloo and the buddy take together, in map units.
+    pub fn room(&self, layout: &Layout) -> Rect {
+        let igloo = self.igloo;
+        igloo_room(layout.in_map(igloo.group, igloo.x, igloo.y), igloo).union(buddy_room(layout, self.buddy))
     }
 }
 

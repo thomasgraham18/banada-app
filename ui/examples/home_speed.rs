@@ -129,7 +129,7 @@ impl eframe::App for Home {
         let frame = time.map(|t| self.alive.frame(&layout, air, Some(t), None)); // new since 0.100
         if let Some(frame) = frame { // new since 0.100
             self.backdrop.paint_alive(&painter, &layout, built, 1.0, &frame); // new since 0.100
-            stage.alive = frame; // new since 0.100
+            stage.live(frame); // new since 0.100
         } else { // new since 0.100
             self.backdrop.paint(&painter, &layout, built, 1.0);
         } // new since 0.100

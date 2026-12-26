@@ -480,6 +480,9 @@ impl Village {
         if news.built.iter().any(|p| !igloo.get().village.built(*p)) {
             igloo.update(|s| rules::add_built(&mut s.village, &news.built));
         }
+        if let Some(scenery) = news.scenery.filter(|s| *s != igloo.get().village.scenery) {
+            igloo.update(|s| s.village.scenery = scenery);
+        }
         let village = &igloo.get().village;
         let missing = |done: &banada_core::village::Raised| {
             banada_core::village::goal(&done.goal).is_some_and(|g| !village.raised.contains(&g) || (done.mine && !village.keepsakes.contains(&g)))

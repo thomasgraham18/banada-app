@@ -2,7 +2,7 @@
 
 use std::{path::PathBuf, sync::Mutex};
 
-use banada_core::village::{GoalNews, Raised};
+use banada_core::village::{GoalNews, Raised, Scenery};
 
 use super::*;
 
@@ -539,4 +539,16 @@ fn what_stands_and_who_keeps_it_stays_known() {
     rig.restart();
     assert_eq!(rig.save().village.raised, [Goal::Lighthouse, Goal::Harbour]);
     assert_eq!(rig.save().village.keepsakes, [Goal::Lighthouse]);
+}
+
+#[test]
+fn the_scenery_follows_the_site_and_stays_without_it() {
+    let mut rig = Rig::new("scenery");
+    assert_eq!(rig.save().village.scenery, Scenery::Sunset);
+    for (says, has) in [(Some(Scenery::Waterfall), Scenery::Waterfall), (None, Scenery::Waterfall), (Some(Scenery::Mountains), Scenery::Mountains)] {
+        rig.village.site = Site::Open { news: News { scenery: says, ..News::default() }, at: Instant::now() };
+        rig.poll();
+        rig.restart();
+        assert_eq!(rig.save().village.scenery, has, "{says:?}");
+    }
 }

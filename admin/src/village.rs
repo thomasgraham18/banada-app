@@ -581,6 +581,7 @@ impl Village {
             mine: r.of(asker),
         });
         news.raised = data.raised.iter().map(|d| Raised { goal: d.goal.clone(), mine: d.givers.iter().any(|k| k == asker) }).collect();
+        news.scenery = crate::scenery::load(&self.dir);
         news.left = Once::ALL.iter().map(|o| (o.word().to_owned(), left(mine, *o, now))).collect();
         news
     }

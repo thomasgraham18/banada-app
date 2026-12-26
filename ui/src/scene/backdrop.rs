@@ -6,24 +6,21 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 use eframe::egui::{
     epaint::{Mesh, Vertex},
-    pos2, vec2, Color32, ColorImage, Context, Painter, Pos2, Rect, Shape, TextureHandle, TextureId, TextureOptions, TextureWrapMode,
+    pos2, Color32, ColorImage, Context, Painter, Rect, Shape, TextureHandle, TextureId, TextureOptions, TextureWrapMode,
 };
+
+use banada_core::village::Scenery;
 
 use super::{
     alive,
-    ground::{self, Built},
+    ground::{self, aurora, Built},
     layout::Layout,
     palette::Palette,
 };
-use crate::{
-    sprite,
-    tokens::{theme, Theme},
-};
+use crate::tokens::{theme, Theme};
 
 /// The longest side of a picture, in pixels, where the graphics card takes it.
 const MOST: f32 = 3440.0;
-/// The aurora is soft: this many pixels to a unit of the picture.
-const AURORA_PIXELS: f32 = 0.2;
 
 /// What a picture is made of.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -34,30 +31,26 @@ struct Key {
     friends: usize,
     built: Built,
     theme: Theme,
-}
-
-struct Images {
-    ground: ColorImage,
-    aurora: ColorImage,
+    scenery: Scenery,
+    hour: alive::Daytime,
 }
 
 struct Shown {
     key: Key,
     ground: TextureHandle,
-    aurora: TextureHandle,
 }
 
 /// The kept picture, and the one being made.
 #[derive(Default)]
 pub struct Backdrop {
     shown: Option<Shown>,
-    making: Option<(Key, Receiver<Option<Images>>)>,
+    making: Option<(Key, Receiver<Option<ColorImage>>)>,
     asked: Option<Key>,
     /// One that could not be made: not to be tried again and again.
     failed: Option<Key>,
 }
 
-fn key(layout: &Layout, built: Built, ctx: &Context) -> Key {
+fn key(layout: &Layout, built: Built, hour: alive::Daytime, ctx: &Context) -> Key {
     let size = layout.ground().size() * ctx.pixels_per_point();
     let most = MOST.min(ctx.input(|i| i.max_texture_side) as f32);
     let fit = (most / size.max_elem()).min(1.0);
@@ -67,23 +60,14 @@ fn key(layout: &Layout, built: Built, ctx: &Context) -> Key {
         friends: layout.plots.len(),
         built,
         theme: theme(),
+        scenery: super::scenery(),
+        hour,
     }
 }
 
-fn picture(view: Rect, body: &str, pixels: [u32; 2]) -> Option<ColorImage> {
-    let rgba = sprite::render(ground::view_box(view), body, pixels)?;
-    Some(ColorImage::from_rgba_premultiplied(pixels.map(|v| v as usize), &rgba))
-}
-
-fn images(layout: &Layout, key: Key) -> Option<Images> {
-    let palette = Palette::of(key.theme);
-    let body = ground::body(layout, key.built, &palette);
-    let sky = ground::aurora_view(layout);
-    let small = [(sky.x * AURORA_PIXELS).round() as u32, (sky.y * AURORA_PIXELS).round() as u32];
-    Some(Images {
-        ground: picture(ground::view(layout), &body, key.pixels)?,
-        aurora: picture(Rect::from_min_size(Pos2::ZERO, sky), &ground::aurora(&palette), small)?,
-    })
+fn picture(layout: &Layout, key: Key) -> Option<ColorImage> {
+    let rgba = ground::picture(layout, key.built, key.scenery, key.theme, key.hour, key.pixels)?;
+    Some(ColorImage::from_rgba_premultiplied(key.pixels.map(|v| v as usize), &rgba))
 }
 
 /// The ground over `rect`, each height of it sampled as far aside as the view
@@ -123,7 +107,7 @@ impl Backdrop {
     /// that hour's and weather's sky.
     pub fn paint_alive(&mut self, painter: &Painter, layout: &Layout, built: Built, aurora: f32, frame: &alive::Frame) {
         let ctx = painter.ctx();
-        let asked = key(layout, built, ctx);
+        let asked = key(layout, built, frame.air.day, ctx);
         self.asked = Some(asked);
         self.take(ctx);
         if self.making.is_none() && self.failed != Some(asked) && self.shown.as_ref().is_none_or(|s| s.key != asked) {
@@ -131,39 +115,37 @@ impl Backdrop {
         }
         let ground = layout.ground();
         let painter = painter.with_clip_rect(ground.intersect(painter.clip_rect()));
-        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         let Some(shown) = &self.shown else {
-            painter.rect_filled(ground, 0, Palette::of(theme()).sky_mid);
+            painter.rect_filled(ground, 0, Palette::now().sky_mid);
             return;
         };
         picture_moved(&painter, shown.ground.id(), ground, frame);
-        let sky = Rect::from_min_size(layout.scene.min, vec2(layout.map.x, ground::SKY) * layout.scale);
-        // It shows on a clear night only.
+        // The northern lights show over the mountains, on a clear night only.
         let clear = frame.air.day == alive::Daytime::Night && matches!(frame.air.weather, alive::Weather::Clear | alive::Weather::Flurries);
-        let aurora = if clear { aurora.clamp(0.0, 1.0) } else { 0.0 };
-        let by = frame.depth.at(sky.top());
-        painter.image(shown.aurora.id(), sky.translate(by), whole, Color32::WHITE.gamma_multiply(aurora));
+        if clear && shown.key.scenery == Scenery::Mountains && !crate::look().light {
+            let from = layout.scene.min + frame.depth.at(layout.scene.top());
+            aurora::paint(&painter, from, layout.scale, layout.map.x, &Palette::now(), aurora.clamp(0.0, 1.0));
+        }
         alive::grade(&painter, layout, frame.air);
     }
 
     /// Take the picture the thread has finished, if it has.
     fn take(&mut self, ctx: &Context) {
         let Some((key, done)) = &self.making else { return };
-        let images = match done.try_recv() {
-            Ok(images) => images,
+        let image = match done.try_recv() {
+            Ok(image) => image,
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => None,
         };
         let key = *key;
         self.making = None;
-        let Some(images) = images else {
+        let Some(image) = image else {
             self.failed = Some(key);
             return;
         };
         // Mirrored past its edges, for the view to look a little beyond them.
         let options = TextureOptions { wrap_mode: TextureWrapMode::MirroredRepeat, ..TextureOptions::LINEAR };
-        let load = |name, image| ctx.load_texture(name, image, options);
-        self.shown = Some(Shown { key, ground: load("village-ground", images.ground), aurora: load("village-aurora", images.aurora) });
+        self.shown = Some(Shown { key, ground: ctx.load_texture("village-ground", image, options) });
     }
 
     fn make(&mut self, ctx: &Context, layout: Layout, key: Key) {
@@ -171,7 +153,7 @@ impl Backdrop {
         let ctx = ctx.clone();
         let made = std::thread::Builder::new().name("village".to_owned()).spawn(move || {
             // Nobody listens any more: the page was closed.
-            let _ = send.send(images(&layout, key));
+            let _ = send.send(picture(&layout, key));
             ctx.request_repaint();
         });
         if made.is_ok() {

@@ -43,25 +43,25 @@ macro_rules! spots {
 }
 
 spots! {
-    Spruce = 105.0, 880.0, 235.0, Large;
-    FishRack = 150.0, 1055.0, 265.0, Large;
-    Snowman = 1228.0, 1190.0, 190.0, Medium;
-    Stones = 85.0, 1205.0, 150.0, Small;
-    Sled = 240.0, 1262.0, 215.0, Medium;
-    Chair = 425.0, 1240.0, 175.0, Medium;
-    Campfire = 590.0, 1215.0, 195.0, Medium;
-    Snowdrops = 885.0, 1240.0, 130.0, Small;
-    SnowLantern = 1010.0, 1262.0, 175.0, Medium;
-    Mailbox = 1092.0, 1165.0, 135.0, Small;
-    Flag = 1115.0, 905.0, 150.0, Small;
-    Fort = 1172.0, 1404.0, 265.0, Large;
-    IceRink = 430.0, 1428.0, 470.0, Rink;
-    FishingHole = 850.0, 1425.0, 260.0, Large;
+    Spruce = 100.0, 858.0, 235.0, Large;
+    FishRack = 125.0, 1062.0, 230.0, Large;
+    Snowman = 1295.0, 1185.0, 180.0, Medium;
+    Stones = 70.0, 1205.0, 150.0, Small;
+    Sled = 745.0, 1212.0, 190.0, Medium;
+    Chair = 235.0, 1212.0, 175.0, Medium;
+    Campfire = 425.0, 1190.0, 180.0, Medium;
+    Snowdrops = 1000.0, 1230.0, 130.0, Small;
+    SnowLantern = 95.0, 1385.0, 175.0, Medium;
+    Mailbox = 1135.0, 1178.0, 135.0, Small;
+    Flag = 1150.0, 1000.0, 150.0, Small;
+    Fort = 1200.0, 1412.0, 265.0, Large;
+    IceRink = 465.0, 1428.0, 440.0, Rink;
+    FishingHole = 890.0, 1428.0, 250.0, Large;
     // Kept free, for what the owner adds to the Snow Market.
-    Free1 = 1225.0, 985.0, 165.0, Medium;
-    Free2 = 1335.0, 985.0, 150.0, Small;
+    Free1 = 1290.0, 975.0, 165.0, Medium;
+    Free2 = 1415.0, 985.0, 150.0, Small;
     Free3 = 1430.0, 1275.0, 150.0, Small;
-    Free4 = 60.0, 1345.0, 150.0, Small;
+    Free4 = 588.0, 1222.0, 150.0, Small;
     Free5 = 1395.0, 1362.0, 150.0, Small;
     Free6 = 1395.0, 1190.0, 150.0, Small;
 }

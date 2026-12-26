@@ -140,15 +140,13 @@ pub fn place(what: Sticker, origin: Pos2, at: (f32, f32), times: f32, k: f32) ->
 }
 
 /// Where a set of dome lights hangs from the igloo's own foot, and how many
-/// times its width it is.
-pub fn on_the_dome(lights: Item) -> ((f32, f32), f32) {
-    ((-6.0, if lights == Item::IcicleLights { -52.0 } else { -58.0 }), 1.62)
-}
+/// times its width it is: between the igloo's two ears, which it would hide.
+pub const ON_THE_DOME: ((f32, f32), f32) = ((-17.0, -66.0), 1.0);
 
 /// A set of dome lights on the buddy's igloo, whose picture is over `igloo`.
 pub fn paint_dome_lights(painter: &Painter, lights: Item, igloo: Rect) {
     let Some(what) = item(lights).filter(|_| lights.is_dome_light()) else { return };
-    let (at, times) = on_the_dome(lights);
+    let (at, times) = ON_THE_DOME;
     let foot = igloo.min + Sticker::IglooAwake.foot() * igloo.size();
     sticker::paint_in(painter, place(what, foot, at, times, igloo.width() / IGLOO), what, Pose::default());
 }
@@ -171,7 +169,7 @@ fn mounted(thing: Decor, igloo: Rect, lit: bool) -> Option<(Sticker, Rect)> {
     let (what, x, y, wide) = match thing {
         Decor::Chimney => (Sticker::Stovepipe, 0.34, 0.27, 0.16),
         Decor::Vane => (Sticker::Vane, 0.62, 0.20, 0.27),
-        Decor::Window => (if lit { Sticker::IceWindow } else { Sticker::IceWindowDark }, 0.80, 0.80, 0.20),
+        Decor::Window => (if lit { Sticker::IceWindow } else { Sticker::IceWindowDark }, 0.32, 0.55, 0.14),
         _ => return None,
     };
     Some((what, standing(what, igloo.lerp_inside(vec2(x, y)), wide * igloo.width())))

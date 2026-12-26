@@ -1,14 +1,14 @@
-//! The hour and the weather, laid over the still ground: tonight's picture is
-//! the village as it was drawn, and dawn, day, dusk, cloud and rain are washes
-//! of colour over it, strongest in the sky.
+//! The hour and the weather. The hour is in the ground's picture itself
+//! (`ground::tone`); cloud and rain are a wash of colour laid over it,
+//! strongest in the sky.
 
 use eframe::egui::{
     epaint::Mesh,
     layers::ShapeIdx,
-    pos2, vec2, Color32, Painter, Rect, Shape, Vec2,
+    pos2, Color32, Painter, Rect, Shape, Vec2,
 };
 
-use super::super::{layout::Layout, mesh};
+use super::super::layout::Layout;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Daytime {
@@ -91,9 +91,6 @@ impl Air {
 /// A wash down the picture: how far down, the colour and how strong.
 type Wash = [(f32, [u8; 3], f32); 4];
 
-const DAWN: Wash = [(0.0, [84, 96, 170], 0.72), (0.32, [255, 186, 150], 0.66), (0.42, [170, 160, 210], 0.3), (1.0, [120, 150, 215], 0.22)];
-const DAY: Wash = [(0.0, [96, 170, 240], 0.9), (0.31, [196, 232, 255], 0.78), (0.42, [190, 222, 250], 0.55), (1.0, [170, 208, 246], 0.48)];
-const DUSK: Wash = [(0.0, [48, 40, 100], 0.6), (0.32, [255, 140, 96], 0.72), (0.42, [130, 90, 150], 0.28), (1.0, [60, 66, 140], 0.16)];
 const CLOUD: Wash = [(0.0, [44, 52, 82], 0.82), (0.32, [92, 104, 140], 0.6), (0.42, [70, 86, 130], 0.2), (1.0, [48, 62, 110], 0.14)];
 
 fn wash(painter: &Painter, rect: Rect, wash: &Wash, strength: f32) {
@@ -120,27 +117,10 @@ pub(in super::super) fn grade(painter: &Painter, layout: &Layout, air: Air) {
     }
     let ground = layout.ground();
     let painter = painter.with_clip_rect(ground.intersect(painter.clip_rect()));
-    let by_hour = match air.day {
-        Daytime::Night => None,
-        Daytime::Dawn => Some(&DAWN),
-        Daytime::Day => Some(&DAY),
-        Daytime::Dusk => Some(&DUSK),
-    };
-    if let Some(colors) = by_hour {
-        wash(&painter, ground, colors, 1.0);
-    }
     let cloud = air.weather.overcast();
     if cloud > 0.0 {
         // By night it only hides the stars; by day it takes less of the light.
         wash(&painter, ground, &CLOUD, if air.day == Daytime::Night { cloud } else { cloud * 0.6 });
-    }
-    if air.day == Daytime::Day && cloud < 0.5 {
-        let s = layout.scale;
-        let sun = layout.scene.min + vec2(layout.map.x * 0.28, 205.0 + layout.lift) * s;
-        for (size, strength) in [(190.0, 0.12), (120.0, 0.22)] {
-            painter.add(mesh::soft_ellipse(sun, Vec2::splat(size * s), Color32::from_rgb(255, 236, 170).gamma_multiply(strength), 0.2, 1.0));
-        }
-        painter.circle_filled(sun, 70.0 * s, Color32::from_rgb(255, 244, 200));
     }
 }
 

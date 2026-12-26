@@ -675,6 +675,11 @@ impl App {
                 self.test_village(what, first, &mut words)?;
                 self.test_state()
             }
+            "scenery" => {
+                let scenery = first.and_then(banada_core::village::Scenery::of_word).ok_or("Want: scenery sunset|mountains|waterfall.")?;
+                self.games.igloo.update(|s| s.village.scenery = scenery);
+                self.test_state()
+            }
             // Snow Market things, owned and set out: `all`, `none`, or by name.
             "items" => {
                 self.need_buddy()?;
