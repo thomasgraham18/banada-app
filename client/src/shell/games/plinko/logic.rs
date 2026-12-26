@@ -158,8 +158,10 @@ impl Table<'_> {
             if self.over_floor() {
                 self.run.resting = false;
                 self.drop_one();
-            } else if !std::mem::replace(&mut self.run.resting, true) {
-                self.says.push(FLOOR);
+            } else {
+                // Waiting is no loss, and it goes on and waits again as idle
+                // shells come in: Mr. Walrus says nothing while Auto is on.
+                self.run.resting = true;
             }
             self.run.next_auto = self.board.time + AUTO;
         }
@@ -178,7 +180,9 @@ impl Table<'_> {
             self.run.line_at -= 1.0;
             if !self.run.free && !self.over_floor() {
                 self.halt();
-                self.says.push(FLOOR);
+                if !self.run.auto {
+                    self.says.push(FLOOR);
+                }
             } else if self.drop_one() {
                 self.save.plinko.line -= 1;
             } else {

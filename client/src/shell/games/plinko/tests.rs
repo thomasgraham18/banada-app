@@ -282,6 +282,27 @@ fn auto_and_a_line_stop_at_the_floor_as_seen() {
     assert_eq!(save.plinko.line, 0);
 }
 
+/// Auto goes on and waits again as idle shells come in: waiting is no loss,
+/// and Mr. Walrus says nothing about the floor while Auto is on.
+#[test]
+fn nothing_is_said_of_the_floor_while_auto_is_on() {
+    let (mut save, mut board, mut run) = (purse(100_000), Board::default(), Run::default());
+    let floor = Shells::from(100_000u64);
+    table(&mut save, &mut board, &mut run, floor, |t| t.auto_key());
+    let mut says = play(&mut save, &mut board, &mut run, floor, 1.0);
+    for _ in 0..5 {
+        let had = save.plinko.dropped;
+        save.shells = floor + rules::chip(&save, 0, Shells::ZERO);
+        says.append(&mut play(&mut save, &mut board, &mut run, floor, 10.0));
+        assert!(save.plinko.dropped > had && run.resting && run.auto);
+    }
+    // A line that stops there under Auto is quiet too.
+    save.shells = floor + rules::chip(&save, 0, Shells::ZERO);
+    table(&mut save, &mut board, &mut run, floor, |t| t.line_up(50));
+    says.append(&mut play(&mut save, &mut board, &mut run, floor, 10.0));
+    assert!(save.plinko.line == 0 && !says.contains(&logic::FLOOR), "{says:?}");
+}
+
 /// A line left when Banada closed waits for T, and Stop clears it.
 #[test]
 fn a_saved_line_waits() {
