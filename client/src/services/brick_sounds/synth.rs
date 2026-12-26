@@ -5,7 +5,7 @@
 
 use std::{f32::consts::TAU, sync::OnceLock};
 
-use super::{Cue, LOUD};
+use super::{music::in_tune, Cue, LOUD};
 
 pub const RATE: u32 = 44_100;
 const SR: f32 = RATE as f32;
@@ -252,7 +252,11 @@ impl Mix {
     }
 
     fn note(&mut self, how: &Strike, step: i32, v: f32, wet: f32, at: f32) {
-        let d = strike(pitch(step), how, &mut self.dice);
+        self.note_at(how, pitch(step), v, wet, at);
+    }
+
+    fn note_at(&mut self, how: &Strike, f: f32, v: f32, wet: f32, at: f32) {
+        let d = strike(f, how, &mut self.dice);
         self.lay(&d, v, 1.0, wet, at);
     }
 
@@ -315,7 +319,7 @@ const SPAN: usize = 1 << 18;
 type Spectrum = Vec<(f32, f32)>;
 
 /// An in-place FFT of a power of two; `back` undoes it (unscaled).
-fn fft(d: &mut [(f32, f32)], back: bool) {
+pub(super) fn fft(d: &mut [(f32, f32)], back: bool) {
     let n = d.len();
     let mut j = 0;
     for i in 1..n {
@@ -391,6 +395,9 @@ fn through_room(send: &[f32]) -> Vec<f32> {
 pub struct Way {
     pub quick: bool,
     pub sings: bool,
+    /// The chord of the music that plays, which the note is then in tune with
+    /// (0: none, and it is the note it always was).
+    pub chord: u8,
 }
 
 /// `cue` as samples. `step` is the cue's own count, `take` picks between takes;
@@ -415,14 +422,14 @@ pub fn make(cue: Cue, step: u8, take: u8, way: Way, gain: f32) -> Vec<i16> {
             let v = if way.quick { 0.27 } else { 0.62 } * m.dice.between(0.9, 1.08);
             m.thock(v, 2f32.powf(f32::from(step) / 90.0), 1.0, 0.0);
             if way.sings {
-                let s = n - 7;
-                let loud = (300.0 / pitch(s)).powf(0.35).clamp(0.6, 1.25);
-                m.note(&SOFT_NOTE, s, if way.quick { 0.08 } else { 0.22 } * loud, 0.4, 0.0);
+                let f = in_tune(pitch(n - 7), way.chord);
+                let loud = (300.0 / f).powf(0.35).clamp(0.6, 1.25);
+                m.note_at(&SOFT_NOTE, f, if way.quick { 0.08 } else { 0.22 } * loud, 0.4, 0.0);
             }
         }
         Cue::Spot(_) => {
             m.click(0.3, 0.9);
-            m.tone(n.min(11) - 1, 0.2, 0.0);
+            m.note_at(&TONE, in_tune(pitch(n.min(11) - 1), way.chord), 0.2, 0.55, 0.0);
         }
         Cue::Knock => m.click(0.34, 0.72),
         Cue::Clack(_) => {
@@ -433,7 +440,7 @@ pub fn make(cue: Cue, step: u8, take: u8, way: Way, gain: f32) -> Vec<i16> {
         Cue::Lift => m.click(0.34, 1.2),
         Cue::Toss(_) => {
             m.thock(0.46, 1.0 + f32::from(step) * 0.02, 0.85, 0.0);
-            m.tone(n.min(14) - 5, 0.14, 0.0);
+            m.note_at(&TONE, in_tune(pitch(n.min(14) - 5), way.chord), 0.14, 0.55, 0.0);
         }
         Cue::No => m.key(&CLICK, 0.55, 1.0, 0.26, 0.0, 0.0),
         Cue::Burst => {

@@ -32,7 +32,12 @@ use serde::Deserialize;
 use serde_json::json;
 use tiny_http::{Header, Method, Request, Response, Server};
 
-use crate::{accounts::SignInSettings, community::Community, discord, picks};
+use crate::{accounts::SignInSettings, community::Community, discord, picks, playtest};
+
+mod connect;
+mod playtest_data;
+
+pub use connect::{guard, Launch};
 
 pub const DEFAULT_PORT: u16 = 8788;
 /// The most a change may weigh.
@@ -41,7 +46,9 @@ const MAX_BODY: usize = 4096;
 const MEMBERS_FOR: Duration = Duration::from_secs(60);
 const PAGE: &str = include_str!("local_page/page.html");
 /// The changes that belong to the playtest.
-const PLAYTEST: [&str; 7] = ["open", "close", "rename", "remove", "notes-read", "help-connect", "help-no"];
+const PLAYTEST: [&str; 5] = ["open", "close", "rename", "remove", "notes-read"];
+/// Those of "Get help".
+const HELP: [&str; 3] = ["help-connect", "help-no", "help-stop"];
 
 pub struct LocalPage {
     server: Arc<Server>,
@@ -73,9 +80,14 @@ fn secret() -> io::Result<String> {
 /// Open the door for this workspace (the folder holding `site` and `usage`).
 /// Port 0 takes a free one.
 pub fn start(workspace: &Path, port: u16) -> io::Result<LocalPage> {
+    start_with(workspace, port, Box::new(connect::rustdesk))
+}
+
+/// `start`, with something else to do on Connect.
+pub fn start_with(workspace: &Path, port: u16, launch: Launch) -> io::Result<LocalPage> {
     let server = Arc::new(Server::http((Ipv4Addr::LOCALHOST, port)).map_err(|e| io::Error::other(e.to_string()))?);
     let addr = server.server_addr().to_ip().ok_or_else(|| io::Error::other("no address"))?;
-    let mut door = Door { workspace: workspace.to_owned(), key: secret()?, port: addr.port(), members: None };
+    let mut door = Door { workspace: workspace.to_owned(), key: secret()?, port: addr.port(), members: None, launch };
     let incoming = server.clone();
     let thread = thread::Builder::new().name("local-page".into()).spawn(move || {
         for request in incoming.incoming_requests() {
@@ -89,6 +101,10 @@ pub fn start(workspace: &Path, port: u16) -> io::Result<LocalPage> {
 /// say and an older list is shown.
 type Members = (Vec<(String, String)>, Option<String>);
 
+fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
 struct Door {
     workspace: PathBuf,
     key: String,
@@ -96,6 +112,7 @@ struct Door {
     /// The last answer about who is in the server, good or not, and when
     /// (seconds): a bot that doesn't answer isn't asked again at once.
     members: Option<(u64, Members)>,
+    launch: Launch,
 }
 
 #[derive(Deserialize)]
@@ -110,13 +127,13 @@ struct Change {
 struct Reply {
     status: u16,
     kind: &'static str,
-    body: String,
+    body: Vec<u8>,
     /// The page's script nonce, when this is the page.
     nonce: Option<String>,
 }
 
 fn text(status: u16, body: &str) -> Reply {
-    Reply { status, kind: "text/plain; charset=utf-8", body: format!("{body}\n"), nonce: None }
+    Reply { status, kind: "text/plain; charset=utf-8", body: format!("{body}\n").into_bytes(), nonce: None }
 }
 
 fn header<'a>(request: &'a Request, name: &'static str) -> Option<&'a str> {
@@ -148,7 +165,7 @@ impl Door {
             ("Cross-Origin-Resource-Policy", "same-origin"),
             ("Cache-Control", "no-store"),
         ];
-        let mut response = Response::from_string(reply.body).with_status_code(reply.status);
+        let mut response = Response::from_data(reply.body).with_status_code(reply.status);
         for (name, value) in headers {
             if let Ok(header) = Header::from_bytes(name.as_bytes(), value.as_bytes()) {
                 response.add_header(header);
@@ -184,9 +201,8 @@ impl Door {
             return text(403, "refused");
         }
         match path {
-            "/data" => Reply { status: 200, kind: "application/json; charset=utf-8", body: self.data(), nonce: None },
-            // Notes come with the playtest, so there is no picture to give yet.
-            "/picture" => text(404, "not found"),
+            "/data" => Reply { status: 200, kind: "application/json; charset=utf-8", body: self.data().into_bytes(), nonce: None },
+            "/picture" => self.picture(&url),
             _ => {
                 if header(request, "Origin") != Some(format!("http://{host}").as_str()) {
                     return text(403, "refused");
@@ -203,12 +219,24 @@ impl Door {
             .unwrap_or_else(|_| PAGE.to_owned())
             .replace("<script>", &format!("<script nonce=\"{nonce}\">"))
             .replace("__BANADA_KEY__", &self.key);
-        Reply { status: 200, kind: "text/html; charset=utf-8", body, nonce: Some(nonce) }
+        Reply { status: 200, kind: "text/html; charset=utf-8", body: body.into_bytes(), nonce: Some(nonce) }
+    }
+
+    fn playtest(&self) -> playtest::Store {
+        playtest::Store::new(self.workspace.join("usage"))
+    }
+
+    /// `GET /picture?id=`: a note's picture, the site's own JPEG.
+    fn picture(&self, url: &str) -> Reply {
+        match url.split_once("?id=").and_then(|(_, id)| self.playtest().picture(id)) {
+            Some(body) => Reply { status: 200, kind: "image/jpeg", body, nonce: None },
+            None => text(404, "not found"),
+        }
     }
 
     /// The members of the owner's server.
     fn members(&mut self) -> Members {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let now = now_secs();
         if let Some((at, heard)) = &self.members {
             if now.saturating_sub(*at) < MEMBERS_FOR.as_secs() {
                 return heard.clone();
@@ -232,6 +260,25 @@ impl Door {
         (list, trouble)
     }
 
+    /// Connect, Not now and Stop. The page only names the guest: the number
+    /// and the password never come near it.
+    fn help(&self, what: &str, id: Option<&str>) -> Reply {
+        let store = self.playtest();
+        let now = now_secs();
+        let Some(id) = id else { return text(400, "refused") };
+        if what != "help-connect" {
+            return if store.help_end(id, now) { text(200, "saved") } else { text(409, "That's over already.") };
+        }
+        let Some(to) = store.help_to_connect(id, now) else { return text(409, "That's over already.") };
+        match (self.launch)(&self.workspace, &to) {
+            Ok(()) => {
+                store.help_connected(id, &to.session, now);
+                text(200, "saved")
+            }
+            Err(why) => text(409, &why),
+        }
+    }
+
     fn data(&mut self) -> String {
         let usage = self.workspace.join("usage");
         let (members, mut trouble) = self.members();
@@ -244,7 +291,8 @@ impl Door {
             .map(|(id, name)| json!({ "id": id, "name": name, "picks": picks.get(id).cloned().unwrap_or_default() }))
             .collect();
         let role = SignInSettings::load(&self.workspace).friends_role.map(|r| r.name);
-        json!({ "playtest": null, "friends": friends, "role": role, "trouble": trouble }).to_string()
+        let playtest = playtest_data::data(&self.playtest(), now_secs());
+        json!({ "playtest": playtest, "friends": friends, "role": role, "trouble": trouble }).to_string()
     }
 
     fn change(&mut self, request: &mut Request) -> Reply {
@@ -258,12 +306,16 @@ impl Door {
         }
         let Ok(change) = serde_json::from_slice::<Change>(&body) else { return text(400, "refused") };
         let what = change.what.as_str();
-        let playtest = PLAYTEST.contains(&what) || what == "help-stop";
-        if !(playtest || what == "picks") || (change.name.is_some() && what != "rename") || (change.picks.is_some() && what != "picks") {
+        let playtest = PLAYTEST.contains(&what);
+        let help = HELP.contains(&what);
+        if !(playtest || help || what == "picks") || (change.name.is_some() && what != "rename") || (change.picks.is_some() && what != "picks") {
             return text(400, "refused");
         }
+        if help {
+            return self.help(what, change.id.as_deref());
+        }
         if playtest {
-            return text(409, "Playtest isn't running yet.");
+            return playtest_data::change(&self.playtest(), what, change.id.as_deref(), change.name.as_deref(), now_secs());
         }
         let (Some(id), Some(words)) = (change.id, change.picks) else { return text(400, "refused") };
         if !picks::is_choice(&words) {

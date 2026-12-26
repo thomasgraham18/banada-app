@@ -194,6 +194,12 @@ impl Flights {
         }
     }
 
+    /// Everything under way, or still to leave, is `by` seconds further on.
+    pub fn hasten(&mut self, by: f64) {
+        self.flying.iter_mut().for_each(|f| f.start -= by);
+        self.knocks.iter_mut().for_each(|k| k.time -= by);
+    }
+
     /// Is a bet still on its way to its ring or arc, or only just there?
     pub fn betting(&self, now: f64) -> bool {
         self.flying.iter().any(|f| matches!(f.onto, Some(Pile::Bet(_) | Pile::Side(..))) && now < f.lands() + SEEN)

@@ -89,6 +89,8 @@ pub enum Line {
     /// Levels are bought.
     LevelUp,
     Lore,
+    /// Somebody won't stop knocking on his table: one of three.
+    Knocked(u8),
     /// Mr. Walrus's noises over a round of Igloo 21: a laugh after three
     /// losses, at a bad one, a hum at a risky card, at a bust, while the player
     /// thinks, at a blackjack, and a grumble at a big win.
@@ -155,6 +157,9 @@ impl Line {
             Line::NewBuddy => &["20"],
             Line::LevelUp => &["19"],
             Line::Lore => &["1-walrus", "3-walrus"],
+            Line::Knocked(0) => &["25"],
+            Line::Knocked(1) => &["26"],
+            Line::Knocked(_) => &["27"],
             Line::Chuckle => &["react-chuckle"],
             Line::Laugh => &["react-laugh"],
             Line::Hmm => &["react-hmm"],
@@ -193,6 +198,20 @@ const PATIENCE: f64 = 20.0;
 /// How long he waits for a tip once he has asked, in seconds, drawn anew each
 /// time between these.
 const TIP_WAIT: (f64, f64) = (5.0, 10.0);
+/// Knocks closer together than this, in seconds, are one run of knocking. Only
+/// past `KNOCKS_BORNE` of them may he speak, one knock in `REMARKS_ONE_IN` by
+/// chance, so it is never the same count; then not again for a time drawn
+/// between these.
+const KNOCK_RUN: f64 = 3.0;
+const KNOCKS_BORNE: u32 = 6;
+const REMARKS_ONE_IN: u64 = 5;
+const KNOCK_REST: (f64, f64) = (240.0, 600.0);
+/// What he says, as it is recorded and as it is lettered.
+const KNOCK_WORDS: [&str; 3] = [
+    "Knock all you like. I\u{2019}m a walrus, not a door.",
+    "Somebody at the door? Oh. It\u{2019}s only you.",
+    "Wake the penguins and you\u{2019}re explaining it.",
+];
 /// His thanks are "thank you kindly" one time in this many, by chance.
 const KINDLY_ONE_IN: u64 = 4;
 /// A wait with no tip ends in his grumble one time in this many (otherwise in
@@ -264,6 +283,11 @@ struct Cast {
     answer_at: Option<f64>,
     tip: Option<TipWait>,
     grumbled_at: Option<f64>,
+    /// The run of knocks: how many, and the last one's time. Then when he may
+    /// remark on knocking again, and which of the three is next.
+    knocks: (u32, f64),
+    knock_rested: f64,
+    knock_said: u8,
     /// The last word about a win was the ask.
     asked_last: bool,
 }
@@ -290,6 +314,26 @@ impl Cast {
             self.queued = Some((voice, line));
             self.said.insert((voice, line), now);
         }
+    }
+
+    /// A knock on his table. What he says to it, if he does.
+    fn knocked(&mut self, now: f64) -> Option<&'static str> {
+        let (run, last) = self.knocks;
+        let run = if run > 0 && now - last <= KNOCK_RUN { run + 1 } else { 1 };
+        self.knocks = (run, now);
+        // Not while a tip is waited for.
+        let waiting = self.tip.is_some_and(|t| t.due.is_some() && now - t.seen <= GONE);
+        if run <= KNOCKS_BORNE || waiting || now < self.knock_rested || now < self.busy_until || !self.one_in(REMARKS_ONE_IN) {
+            return None;
+        }
+        let line = Line::Knocked(self.knock_said % 3);
+        self.say(WALRUS, line, now);
+        if self.queued != Some((WALRUS, line)) {
+            return None;
+        }
+        self.knock_said = self.knock_said.wrapping_add(1);
+        self.knock_rested = now + KNOCK_REST.0 + (self.roll() % 1001) as f64 / 1000.0 * (KNOCK_REST.1 - KNOCK_REST.0);
+        Some(KNOCK_WORDS[usize::from((self.knock_said.wrapping_sub(1)) % 3)])
     }
 
     /// One of his noises.
@@ -617,6 +661,11 @@ pub fn tipped(now: f64) -> Option<&'static str> {
     Some(if line == Line::TipThanksKindly { "Oh, thank you kindly." } else { "Oh, thank you." })
 }
 
+/// Somebody knocked on his table. The words he says aloud to it, if he does.
+pub fn knocked(now: f64) -> Option<&'static str> {
+    HAVE.then(|| CAST.with_borrow_mut(|c| c.knocked(now))).flatten()
+}
+
 /// Mr. Walrus says it one time in `n`.
 pub fn walrus(line: Line, n: u64, now: f64) {
     cast(|c| {
@@ -822,7 +871,7 @@ mod tests {
     #[test]
     fn every_line_has_its_recording() {
         use Line::*;
-        let walrus = [Deal, YouWin, TipAsk, NoTip, TipThanks, TipThanksKindly, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore];
+        let walrus = [Deal, YouWin, TipAsk, NoTip, TipThanks, TipThanksKindly, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore, Knocked(0), Knocked(1), Knocked(2)];
         // 07 and 14 are words only until a take keeps his accent.
         let tour = ["01", "02", "03", "04", "05", "06", "08", "09", "10", "11", "12", "13", "15", "16", "17", "18", "19"];
         let mut wanted: Vec<(&str, &str)> = walrus.iter().flat_map(|l| l.names().iter().map(|n| (WALRUS, *n))).collect();
@@ -842,7 +891,7 @@ mod tests {
     fn asked() -> Vec<(&'static str, Line)> {
         use Line::*;
         let buddy = [Hello, Packs, Installing, Chatter, Asleep, Broke, FriendIn, Fed];
-        let walrus = [Deal, YouWin, TipAsk, NoTip, TipThanks, TipThanksKindly, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore];
+        let walrus = [Deal, YouWin, TipAsk, NoTip, TipThanks, TipThanksKindly, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore, Knocked(0), Knocked(1), Knocked(2)];
         let noises = [Chuckle, Laugh, Hmm, Ohh, Hum, Ha, Grumble];
         let mut all: Vec<(&str, Line)> = Species::ALL.iter().flat_map(|&s| buddy.map(|l| (of(s), l))).collect();
         all.extend(walrus.into_iter().chain(noises).map(|l| (WALRUS, l)));
@@ -1012,6 +1061,25 @@ mod tests {
         for n in 1..=19 {
             assert!(source.contains(&format!("&[\"{n:02}\"]")), "the tour never says {n:02}");
         }
+    }
+
+    #[test]
+    fn he_remarks_only_on_knocking_that_goes_on_and_then_leaves_it_alone() {
+        let mut counts = std::collections::BTreeSet::new();
+        for seed in 1..60 {
+            let mut cast = Cast { dice: seed * 7919, ..Cast::default() };
+            // Now and then is never remarked on.
+            assert!((0..50).all(|n| cast.knocked(f64::from(n) * 5.0).is_none()));
+            let spoke = (0..200).find(|&n| cast.knocked(1000.0 + f64::from(n) * 0.5).is_some()).expect("in the end");
+            assert!(spoke >= KNOCKS_BORNE, "{spoke}");
+            counts.insert(spoke);
+            cast.queued = None;
+            let rest = 1000.0 + f64::from(spoke) * 0.5;
+            assert!((1..400).all(|n| cast.knocked(rest + f64::from(n) * 0.5).is_none()));
+        }
+        assert!(counts.len() > 5, "not a fixed count: {counts:?}");
+        let mut cast = Cast { tip: Some(TipWait { line: Line::NoTip, due: Some(1e6), seen: 100.0 }), ..Cast::default() };
+        assert!((0..100).all(|n| cast.knocked(100.0 + f64::from(n) * 0.001).is_none()));
     }
 
     #[test]

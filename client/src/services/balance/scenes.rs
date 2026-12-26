@@ -48,6 +48,8 @@ pub enum Under {
     Game(usize, f64),
     /// Home: the music, wind and fire, and steps in the snow.
     Home(usize, f64),
+    /// Brick by Brick: its own music, and the fire.
+    Bricks,
     /// Igloo 21's own band.
     Igloo,
 }
@@ -72,7 +74,7 @@ pub fn play(scene: Scene, notch: u8) -> Page {
     let busy = !plan.is_empty();
     let ctx = egui::Context::default();
     let igloo = under == Under::Igloo;
-    let fire = matches!(under, Under::Game(..));
+    let fire = matches!(under, Under::Game(..) | Under::Bricks);
     let mut band = (igloo || fire).then(igloo_sound::rehearsal).flatten();
     let share = card_sounds::level(notch) / card_sounds::level(card_sounds::USUAL_NOTCH);
     let mut mixed: Frames = Vec::new();
@@ -157,6 +159,12 @@ pub fn play(scene: Scene, notch: u8) -> Page {
     if matches!(under, Under::Home(..)) && place_sounds::HAVE {
         heard.insert("village", place_sounds::heard(&talking, notch).as_chunks::<2>().0.iter().map(|f| f.map(|s| f32::from(s) / 32768.0)).collect());
     }
+    if under == Under::Bricks {
+        // Well into its full part.
+        if let Some(music) = table_music::heard_bricks(40.0, &talking, notch) {
+            heard.insert("music", music.as_chunks::<2>().0.iter().map(|f| f.map(|s| f32::from(s) / 32768.0)).collect());
+        }
+    }
     let long = (secs * f64::from(tape::RATE)) as usize;
     heard.values_mut().for_each(|bus| bus.resize(long, [0.0; 2]));
     heard
@@ -232,7 +240,7 @@ pub fn all() -> Vec<Scene> {
     plan.extend(every(1.0, 0.3, 12, |i| Do::Brick(B::Tap(i as u8 + 1))));
     plan.extend(every(6.0, 0.11, 50, |i| Do::Brick(B::Tap(i as u8 % 20))));
     plan.extend(every(17.5, 0.03, 40, |i| Do::Brick(B::Clack(2.0 + (i % 7) as f32))));
-    scenes.push(Scene { name: "Brick by Brick", secs: 20.0, under: Under::Game(0, LOUD[0]), plan, crowd: 0 });
+    scenes.push(Scene { name: "Brick by Brick", secs: 20.0, under: Under::Bricks, plan, crowd: 0 });
 
     // Plinko: one chip, and then a great many with the best slots among them.
     let chip = |from: f64| {

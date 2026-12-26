@@ -99,6 +99,7 @@ mod night;
 pub mod pack_details;
 pub mod pictures;
 pub mod picks;
+pub mod playtest;
 pub mod previews;
 mod pot;
 pub mod pretend;
