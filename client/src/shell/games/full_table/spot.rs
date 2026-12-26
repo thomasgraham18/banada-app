@@ -391,6 +391,11 @@ pub(in crate::shell::games) fn still_tabs(ui: &egui::Ui, places: &Places, at: Ha
     }
 }
 
+/// The box round a side bet's spot, in units.
+pub(in crate::shell::games) fn tab_box(places: &Places, at: HandAt, i: usize) -> Rect {
+    Rect::from_points(&tab_outline(places, places.hand_ring(at.first()), i))
+}
+
 /// The electric purple glow round a side bet's spot that has won.
 pub(in crate::shell::games) fn won_glow(painter: &egui::Painter, places: &Places, at: HandAt, i: usize) {
     let c = places.hand_ring(at.first());
