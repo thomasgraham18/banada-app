@@ -115,6 +115,8 @@ fn tile(choice: Choice) -> Option<Tile> {
             let color = match page {
                 Page::Igloo21 => kit::pal::mint(),
                 Page::Holdem => kit::pal::violet(),
+                // As the approved table has it.
+                Page::Plinko => kit::pal::amber(),
                 _ => place_color(page),
             };
             Some(Tile { choice, name, color })
