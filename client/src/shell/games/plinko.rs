@@ -187,11 +187,19 @@ impl Plinko {
             Act::NudgeMany(up) => desk.igloo.update(|s| s.plinko.many = logic::many_step(many, up)),
             Act::Floor(n) => self.set_floor(desk, n),
             Act::NudgeFloor(up) => self.set_floor(desk, logic::floor_step(floor, up)),
+            Act::Ceiling(n) => desk.igloo.update(|s| s.plinko.ceiling = logic::ceiling_at(n, floor)),
+            Act::NudgeCeiling(up) => {
+                let purse = logic::shown(desk.igloo.get(), self.board.held());
+                desk.igloo.update(|s| s.plinko.ceiling = logic::ceiling_step(s.plinko.ceiling, floor, purse, up));
+            }
         }
     }
 
     fn set_floor(&mut self, desk: &mut Desk, floor: Shells) {
-        desk.igloo.update(|s| s.plinko.floor = Some(floor));
+        desk.igloo.update(|s| {
+            s.plinko.floor = Some(floor);
+            s.plinko.ceiling = s.plinko.ceiling.map(|at| at.max(floor));
+        });
         self.run.resting = false;
     }
 
@@ -290,8 +298,9 @@ impl Plinko {
         let line_words = if line > 0 { format!("{} left", logic::brief(line)) } else { format!("Drop {}", logic::brief(many)) };
         let auto_words = auto_words(line > 0, self.run.auto, self.run.resting);
         self.rack.keys(ui, &brush, &keys, &line_words, auto_words, self.run.auto, line > 0, self.spaced, &mut acts);
-        let can = [many > 10, many < 1000, !floor.is_zero(), true];
-        self.rack.steps(ui, &brush, &keys, many, floor, can, &mut acts);
+        let ceiling = desk.igloo.get().plinko.ceiling;
+        let can = [many > 10, many < 1000, !floor.is_zero(), true, ceiling.is_some(), true];
+        self.rack.steps(ui, &brush, &keys, [Shells::from(many), floor, ceiling.unwrap_or(Shells::ZERO)], can, &mut acts);
         if let Some((words, until)) = self.says {
             let left = until - self.board.time;
             if left < -0.25 {
@@ -309,7 +318,7 @@ impl Plinko {
         }
 
         for act in acts {
-            let wheel = matches!(act, Act::NudgeChip(_) | Act::NudgeMany(_) | Act::NudgeFloor(_));
+            let wheel = matches!(act, Act::NudgeChip(_) | Act::NudgeMany(_) | Act::NudgeFloor(_) | Act::NudgeCeiling(_));
             let turning = wheel && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { .. })));
             if !turning || !self.rules && self.rack.counts(now) {
                 self.obey(desk, act, off);

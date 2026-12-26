@@ -49,6 +49,8 @@ pub struct PlinkoSave {
     pub chip: u8,
     pub many: u64,
     pub floor: Option<Shells>,
+    /// Auto turns off once the purse is over this. `None`: no ceiling.
+    pub ceiling: Option<Shells>,
 }
 
 /// One chip's fall, settled already.

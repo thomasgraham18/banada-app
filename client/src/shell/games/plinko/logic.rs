@@ -154,6 +154,11 @@ impl Table<'_> {
             }
         }
         self.pour(dt);
+        // Over the ceiling Auto is off until the player starts it again. What
+        // is in the air, and a line, finish.
+        if self.run.auto && self.save.plinko.ceiling.is_some_and(|ceiling| shown(self.save, self.board.held()) > ceiling) {
+            (self.run.auto, self.run.resting) = (false, false);
+        }
         if self.run.auto && !self.run.running && self.board.time >= self.run.next_auto {
             if self.over_floor() {
                 self.run.resting = false;
@@ -270,6 +275,20 @@ pub fn floor_step(from: Shells, up: bool) -> Shells {
         rungs.into_iter().find(|r| *r > from).unwrap_or(from)
     } else {
         std::iter::once(Shells::ZERO).chain(rungs).take_while(|r| *r < from).last().unwrap_or(Shells::ZERO)
+    }
+}
+
+/// A ceiling as picked: never under the floor, and nothing is none.
+pub fn ceiling_at(picked: Shells, floor: Shells) -> Option<Shells> {
+    (!picked.is_zero()).then(|| picked.max(floor))
+}
+
+/// The next ceiling up or down. From none, up is the first step over the
+/// purse; under the floor there is none.
+pub fn ceiling_step(ceiling: Option<Shells>, floor: Shells, purse: Shells, up: bool) -> Option<Shells> {
+    match ceiling {
+        None => up.then(|| floor_step(purse.max(floor), true)),
+        Some(at) => Some(floor_step(at, up)).filter(|next| !next.is_zero() && *next >= floor),
     }
 }
 
