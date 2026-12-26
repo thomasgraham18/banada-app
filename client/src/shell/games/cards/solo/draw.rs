@@ -9,7 +9,7 @@ use super::{kind_at, place_at, press_at, side_pile, side_spot, words, worth, Pre
 use crate::shell::games::full_table::{
     self as ft, ice, spot::At as Part,
     labels::{self, Head, Tone},
-    rack, spot, Cover, Draggable, Dropped, Move, Pile, Places, Spot, Width,
+    endcard, rack, spot, Cover, Draggable, Dropped, HandAt, Move, Pile, Places, Spot, Width,
 };
 use banada_core::blackjack::Table;
 use eframe::egui::{pos2, vec2};
@@ -660,12 +660,23 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         }
     }
 
-    // What is said where the headline goes.
-    let at = places.headline();
+    // What is said of the money.
     // A small win counts up in the headline itself; a bigger one has its number.
     let reads = solo.scene.count_reads();
     let small = reads.filter(|r| r.1 == 0).map(|r| r.0);
     let big = reads.is_some_and(|r| r.1 > 0);
+    // The side wins' plates lie beside their spots until the card takes them.
+    let mut plates = Vec::new();
+    if !swept && !(show.side_head && solo.scene.counting()) && (solo.sides_shown > 0 || show.stage >= At::Result) {
+        plates = side_plates(&show, table, money);
+        for (at, slot, _) in &plates {
+            spot::won_glow(ui.painter(), places, *at, *slot);
+        }
+    }
+    let counted = solo.numbered && show.told && tagged && show.stage < At::Home;
+    let ended = !solo.numbered && (resulted || show.stage == At::Paid && small.is_some());
+    let mut side_to = None;
+    let mut way = 0.0;
     if solo.owned_up {
         // The practice hand's loss was taken back.
     } else if solo.side_up(&show, time) {
@@ -674,16 +685,40 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         }
         if let Some(mut head) = side_head(&show, table, money, small).filter(|_| !big) {
             head.beside_keys = true;
-            labels::headline(ui, places, &mut solo.scene, id * 2, at, &head, true);
+            labels::headline(ui, places, &mut solo.scene, id * 2, places.headline(), &head, true);
         }
-    } else if !solo.numbered && (resulted || show.stage == At::Paid && small.is_some()) {
+    } else if counted || ended {
+        let rounds: Vec<Round> = table.rounds().cloned().collect();
+        let parts = parts_of(&rounds, money);
         let mut head = words::head_of(table, money);
         if let Some(n) = small {
             let won = table.gain();
             let said = if won.halves != 0 && n == super::show::whole_chips(won) { money.change(won) } else { worth(money, n) };
             head.title = format!("You win {said}");
         }
-        labels::headline(ui, places, &mut solo.scene, id * 2 + 1, at, &head, true);
+        let mut head = endcard::carded(head, table.gain().shells != 0 || table.gain().halves != 0);
+        let at = if counted {
+            head = Head::default();
+            places.end_parts()
+        } else {
+            places.end_card()
+        };
+        // (Under the number, one part alone would only say it twice.)
+        if !counted || parts.len() > 1 {
+            way = endcard::flight(ui, id, solo.scene.moves());
+            let neon = hands_natural(table);
+            let shown = endcard::Card { head: &head, parts: &parts, neon, flight: way };
+            side_to = endcard::card(ui, places, &mut solo.scene, id * 2 + 1, at, &shown).1;
+        }
+    }
+    // A plate stands at its place, or is on its way into the card.
+    for (n, (at, slot, lines)) in plates.iter().enumerate() {
+        let fly = side_to.map(|to| (to, way));
+        if side_to.is_some() && way >= 1.0 {
+            continue;
+        }
+        let (corner, along) = endcard::plate_place(places, *at, *slot, of);
+        endcard::plate(ui, places, &mut solo.scene, id * 8 + n as u64, &endcard::Plate { at: corner, along, lines, shell: true }, fly);
     }
     // His recent results stand where "Ask" does while nothing is to be chosen.
     let choosing = playing && !solo.unsaved;
@@ -708,13 +743,53 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     pressed.or(asked.then_some(Pressed::Ask))
 }
 
-/// "Pairs wins": the best side bet the first cards brought, and all they won,
-/// or what of it is counted so far.
+/// "Pairs +200": the side bet the first cards brought, or all of them
+/// together, and what they won or what of it is counted so far.
 fn side_head(show: &Show, table: &Table, money: Money, counted: Option<u64>) -> Option<Head> {
     let pays = |s: &super::show::SideChips| super::show::side_pays(table, s.spot, s.kind, false);
-    let best = show.sides.iter().max_by_key(|s| u64::from(s.bet) * u64::from(pays(s)))?;
-    let all: u64 = show.sides.iter().map(|s| u64::from(s.bet) * u64::from(pays(s))).sum();
-    Some(Head::new(format!("{} wins {}", best.kind.name(), worth(money, counted.unwrap_or(all))), best.kind.called(pays(best)), Tone::Win))
+    let won: Vec<_> = show.sides.iter().filter(|s| pays(s) > 0).collect();
+    let name = match &won[..] {
+        [] => return None,
+        [one, rest @ ..] if rest.iter().all(|s| s.kind == one.kind) => one.kind.name(),
+        _ => "Side bets",
+    };
+    let all: u64 = won.iter().map(|s| u64::from(s.bet) * u64::from(pays(s))).sum();
+    Some(Head { shell: true, ..Head::new(format!("{name} +{}", worth(money, counted.unwrap_or(all))), "", Tone::Win) })
+}
+
+/// A side win's plate: the hand it lies by, the spot, and a line for each win
+/// there ("Any other pair", "+200").
+type SidePlate = (HandAt, usize, Vec<(String, String)>);
+
+/// The plate of each hand's place with a side bet that has won.
+fn side_plates(show: &Show, table: &Table, money: Money) -> Vec<SidePlate> {
+    let mut plates = Vec::new();
+    for spot in 0..3 {
+        let first = show.hands_at(spot).start;
+        if show.hands.get(first).is_none() {
+            continue;
+        }
+        let mut slot = None;
+        let mut lines = Vec::new();
+        for side in show.sides.iter().filter(|s| s.spot == spot && s.settled) {
+            let waits = side.kind == SideKind::Bust && show.stage >= At::Result && !show.told;
+            let pays = super::show::side_pays(table, side.spot, side.kind, show.all_seen(table));
+            if pays == 0 || waits {
+                continue;
+            }
+            slot.get_or_insert(side.kind.slot());
+            lines.push((side.kind.called(pays).to_owned(), format!("+{}", worth(money, u64::from(side.bet) * u64::from(pays)))));
+        }
+        if let Some(slot) = slot {
+            plates.push((show.at(first), slot, lines));
+        }
+    }
+    plates
+}
+
+/// Did a hand of this round come in as a blackjack?
+fn hands_natural(table: &Table) -> bool {
+    table.rounds().flat_map(|r| &r.hands).any(|h| h.outcome == Some(Outcome::Blackjack))
 }
 
 /// Insurance or even money: the two answers, where the upper keys are. He

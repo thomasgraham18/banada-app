@@ -11,7 +11,7 @@ use super::{
     draw::{self, ink, rgb, rgba, Xf},
     motion,
     places::{Fan, Places},
-    shoe, Scene,
+    endcard, shoe, Scene,
 };
 use crate::shell::games::tabletop::{self as top, Type, LEAST_LABEL, LEAST_WORDS};
 
@@ -175,6 +175,8 @@ pub(in crate::shell::games) struct Head {
     pub tone: Option<Tone>,
     /// It may stand while "Ask Mr. Walrus" is out, and makes room for it.
     pub beside_keys: bool,
+    /// The amount is in shells: the shell stands beside it.
+    pub shell: bool,
 }
 
 impl Head {
@@ -224,6 +226,12 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
         let room = clear - places.rect.left() - places.len(places.pick(8.0 + 2.0 * 18.0, 8.0 + 2.0 * 10.0));
         most = most.min(room);
     }
+    // (The shell beside a side bet's amount, and the room before it.)
+    let icon = head.shell.then(|| endcard::shell_size(places.len(places.label(size)) * 1.05));
+    let icon_gap = places.len(7.0);
+    if let Some(icon) = icon {
+        most -= icon.x + icon_gap;
+    }
     // Poker's lines are made smaller rather than broken in two.
     let lay = |words: &str, size: f32, font: &dyn Fn(f32) -> FontId, spacing: f32, color: Color32| {
         let mut job = kit::spaced_job(words, font(size), color, spacing);
@@ -232,6 +240,16 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
             job.wrap.max_rows = 3;
         }
         let galley = painter.layout_job(job);
+        // A side bet's box stays one line where a little smaller does it.
+        if head.beside_keys && !poker {
+            let mut job = kit::spaced_job(words, font(size), color, spacing);
+            job.wrap.max_width = f32::INFINITY;
+            let line = painter.layout_job(job);
+            let part = most / line.size().x;
+            if (0.75..1.0).contains(&part) {
+                return painter.layout_job(kit::spaced_job(words, font(size * part * 0.98), color, spacing));
+            }
+        }
         if !poker || galley.size().x <= most {
             return galley;
         }
@@ -259,7 +277,7 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
         lay(&head.under, size, &|size| kit::text_medium(places.font(size)), 0.0, if quiet { ink::BODY } else { ink::TEXT })
     });
     let gap = places.len(10.0);
-    let first_wide = title.size().x + amount.as_ref().map_or(0.0, |a| gap + a.size().x);
+    let first_wide = title.size().x + amount.as_ref().map_or(0.0, |a| gap + a.size().x) + icon.map_or(0.0, |i| icon_gap + i.x);
     let first_high = title.size().y.max(amount.as_ref().map_or(0.0, |a| a.size().y));
     let under_gap = places.len(if poker { places.pick(3.0, 1.0) } else { places.pick(7.0, 4.0) });
     let (pad_x, pad_y) = match () {
@@ -313,6 +331,7 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     let title_at = pos2(x, y + (first_high - title.size().y) / 2.0);
     x += title.size().x + gap;
     let mut said = head.title.clone();
+    let icon_at = icon.map(|i| Rect::from_min_size(pos2(x - gap + icon_gap, y + (first_high - i.y) / 2.0), i));
     shapes.push(Shape::galley(title_at, title, color));
     if let Some(amount) = amount {
         shapes.push(Shape::galley(pos2(x, y + (first_high - amount.size().y) / 2.0), amount, ink::MUTED));
@@ -323,6 +342,9 @@ pub(in crate::shell::games) fn headline(ui: &egui::Ui, places: &Places, scene: &
     let (scale, alpha) = scene.motion.pop(motion::key("head", id));
     let scale = if tone == Tone::Win { scale } else { 1.0 };
     draw::paint(painter, shapes, Xf { scale: vec2(scale, scale), alpha, ..Xf::about(area.center()) });
+    if let Some(at) = icon_at {
+        endcard::shell(painter, Rect::from_center_size(area.center() + (at.center() - area.center()) * scale, at.size() * scale), alpha);
+    }
     if !head.amount.is_empty() {
         said = format!("{said} {}", head.amount);
     }
@@ -579,7 +601,7 @@ mod tests {
         for (w, h) in [(960.0, 624.0), (1280.0, 684.0), (1366.0, 732.0), (1720.0, 1264.0), (1920.0, 1044.0), (3440.0, 1404.0)] {
             let mut out = ctx.run_ui(Default::default(), |ui| {
                 let places = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
-                for (i, title) in ["Pairs wins 200", "King\u{2019}s Bounty wins 12,500"].into_iter().enumerate() {
+                for (i, title) in ["Pairs +200", "King\u{2019}s Bounty +12,500"].into_iter().enumerate() {
                     let mut scene = Scene::default();
                     scene.begin(1.0, false, &[5]);
                     let head = Head { beside_keys: true, ..Head::new(title.to_owned(), "Any other pair".to_owned(), Tone::Win) };

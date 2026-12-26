@@ -554,3 +554,22 @@ fn space_answers_no_thanks() {
     rig.frames(0.5, true);
     assert!(!rig.igloo.get().table.asking(), "Space did not answer");
 }
+
+/// Thomas: the card breaks the total down. What it lists adds up to it.
+#[test]
+fn the_parts_of_a_round_add_up_to_its_total() {
+    use banada_core::blackjack::{Hand, Side, SideKind};
+    let money = Money { unit: Shells::ZERO, play: false };
+    let hand = |outcome, doubled| Hand { cards: Vec::new(), doubled, done: true, outcome: Some(outcome) };
+    let side = |kind, chips, pays| Side { kind, chips, pays };
+    let round = |hands: Vec<Hand>, sides: Vec<Side>| Round { stake: Stake::Shells(50), dealer: Vec::new(), hands, asks: false, insured: 0, sides, half: false };
+    let said = |rounds: &[Round]| super::parts_of(rounds, money).iter().map(|p| format!("{} {}", p.label, p.amount)).collect::<Vec<_>>().join(", ");
+    let total = |rounds: &[Round]| rounds.iter().map(|r| r.gain().shells).sum::<i64>();
+    let one = [round(vec![hand(Outcome::Win, false)], vec![side(SideKind::Pairs, 25, 8)])];
+    assert_eq!((said(&one).as_str(), total(&one)), ("Main bet +50, Pairs +200", 250));
+    let split = [round(vec![hand(Outcome::Lose, false), hand(Outcome::Win, true)], vec![side(SideKind::Pairs, 10, 3), side(SideKind::Bounty, 15, 0)])];
+    assert_eq!((said(&split).as_str(), total(&split)), ("Hand 1 \u{2212}50, Hand 2 +100, Pairs +30, Side bets \u{2212}15", 65));
+    // The main bet alone needs no second line; a blackjack is named.
+    assert_eq!(said(&[round(vec![hand(Outcome::Win, false)], Vec::new())]), "");
+    assert_eq!(said(&[round(vec![hand(Outcome::Blackjack, false)], Vec::new())]), "Blackjack +75");
+}

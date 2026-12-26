@@ -15,6 +15,7 @@ pub(super) mod solo;
 pub(super) mod tonight;
 
 use banada_core::blackjack::SideKind;
+use super::full_table::{endcard::Part, labels::Tone};
 use super::{
     tabletop::{self, Stage, Top, TopRow},
     *,
@@ -127,7 +128,7 @@ impl Default for Cards {
 
 /// What a chip is worth at this table.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Money {
+pub(in crate::shell::games) struct Money {
     /// Shells a chip.
     pub unit: Shells,
     /// A hand of the day: play chips, never shells.
@@ -180,6 +181,63 @@ impl Money {
         format!("{} {}", self.short(n), self.noun(n))
     }
 
+}
+
+/// What made up a round's total, for the card in the middle: each hand (or the
+/// main bet), insurance, each side bet that won and, together, those that
+/// lost. They add up to the total. Nothing where there is only the one thing to
+/// say, and nothing for a treat.
+pub(in crate::shell::games) fn parts_of(rounds: &[Round], money: Money) -> Vec<Part> {
+    if rounds.iter().any(|r| !matches!(r.stake, Stake::Shells(_))) {
+        return Vec::new();
+    }
+    let part = |label: String, gain: Gain, side: bool| {
+        let (won, by) = gain.at(money.unit);
+        let (sign, tone) = match () {
+            _ if by == Shells::ZERO => ("", Tone::Even),
+            _ if won => ("+", Tone::Win),
+            _ => ("\u{2212}", Tone::Lose),
+        };
+        let amount = if tone == Tone::Even { "0".to_owned() } else { format!("{sign}{}", money.change(gain)) };
+        Part { label, amount, tone, side }
+    };
+    let alone = |r: &Round, hands: Vec<rules::Hand>, insured: u32| Round { hands, insured, sides: Vec::new(), ..r.clone() }.hand_gain();
+    let hands: Vec<(&Round, &rules::Hand)> = rounds.iter().flat_map(|r| r.hands.iter().map(move |h| (r, h))).collect();
+    let mut parts = Vec::new();
+    let gain_of = |(r, h): &(&Round, &rules::Hand)| alone(r, vec![(*h).clone()], 0);
+    match &hands[..] {
+        [one] => {
+            let natural = one.1.outcome == Some(Outcome::Blackjack);
+            parts.push(part(if natural { "Blackjack" } else { "Main bet" }.to_owned(), gain_of(one), false));
+        }
+        // More than a line can name, told together.
+        many if many.len() > 4 => parts.push(part("Hands".to_owned(), many.iter().map(gain_of).sum(), false)),
+        many => parts.extend(many.iter().enumerate().map(|(i, h)| part(format!("Hand {}", i + 1), gain_of(h), false))),
+    }
+    if rounds.iter().any(|r| r.insured > 0) {
+        let gain = rounds.iter().filter(|r| r.insured > 0).map(|r| alone(r, Vec::new(), r.insured)).sum();
+        parts.push(part("Insurance".to_owned(), gain, false));
+    }
+    let mut won: Vec<(SideKind, i64)> = Vec::new();
+    let mut lost = 0;
+    for side in rounds.iter().flat_map(|r| &r.sides) {
+        if side.pays == 0 {
+            lost += side.gain();
+            continue;
+        }
+        match won.iter_mut().find(|w| w.0 == side.kind) {
+            Some(w) => w.1 += side.gain(),
+            None => won.push((side.kind, side.gain())),
+        }
+    }
+    parts.extend(won.into_iter().map(|(kind, chips)| part(kind.name().to_owned(), Gain { shells: chips, ..Gain::default() }, true)));
+    if lost != 0 {
+        parts.push(part("Side bets".to_owned(), Gain { shells: lost, ..Gain::default() }, false));
+    }
+    if parts.len() < 2 && parts.first().is_none_or(|p| p.label != "Blackjack") {
+        parts.clear();
+    }
+    parts
 }
 
 /// What one hand of `stake` brings or costs if it ends so: the rules' own sum.
