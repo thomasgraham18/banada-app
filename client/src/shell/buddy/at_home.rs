@@ -9,7 +9,6 @@
 //! tall and stands at `HOME_X`; `Stand` says where that is on screen.
 
 use crate::services::voices::{self, Line};
-use banada_core::buddy::Species;
 use super::*;
 
 /// Where it stands on screen, and points to a unit of its stage.
@@ -317,6 +316,12 @@ impl BuddyUi {
         if !moving {
             self.carried = None;
         }
+        // Whoever speaks hops, so it shows who it is.
+        let voice = voices::mine(&dressed.buddy, dressed.stage, settings.get().buddy.voice);
+        if moving && reveal.is_none() && self.carried.is_none() && act.dance.is_none() && voices::speaking(voice, time) {
+            act.lift += voices::hop(time) * size / SIZE_AT_HOME;
+            ui.ctx().request_repaint();
+        }
         if reveal.is_some() {
             ui.ctx().request_repaint();
         }
@@ -400,7 +405,7 @@ impl BuddyUi {
         // What it says. Asleep, it says nothing.
         let mut tagged = false;
         // Its pointer ends at the speaker's face, and its box stands clear of
-        // every sign and face, whoever's: `placed_tag`.
+        // every sign and face, whoever's: `placed_noted_tag`.
         let mut off = signs.to_vec();
         let own = drawing(&dressed, pos2(foot.x, feet), drawn);
         off.push(own);
@@ -409,10 +414,9 @@ impl BuddyUi {
         off.extend(self.keeper.seen());
         let bounds = bounds.intersect(ui.clip_rect());
         let mood = moment.mood;
-        let (time, species) = (ui.input(|i| i.time), dressed.buddy.species);
+        let time = ui.input(|i| i.time);
         let voice = voices::mine(&dressed.buddy, dressed.stage, save.voice);
-        let guest_penguin = moment.guest.as_ref().is_some_and(|g| Dressed::from_card(&g.card).buddy.species == Species::Penguin);
-        voices::home(species == Species::Penguin || guest_penguin, crate::services::local_hour(), time);
+        voices::home(crate::services::local_hour(), time);
         let small_talk = moment.small_talk.clone();
         #[cfg(any(test, feature = "ui-testing"))]
         let small_talk = self.test_words.clone().or(small_talk);
@@ -421,8 +425,10 @@ impl BuddyUi {
             tagged = true;
             voices::tag(voices::ELLIE, said.line, Line::Chatter, time);
             let her = self.keeper.seen().unwrap_or(Rect::from_center_size(said.head, Vec2::splat(16.0)));
-            let (area, tip) = placed_tag(ui, bounds, &off, her, said.line, None);
-            speech_tag(ui, area, tip, said.line, None, false);
+            keeper_says(ui, bounds, &off, her, said.line);
+        } else if let Some((words, her)) = voices::ellie_says(time).zip(self.keeper.seen()) {
+            tagged = true;
+            keeper_says(ui, bounds, &off, her, words);
         } else if let Some(words) = &small_talk {
             tagged = true;
             let line = match (std::mem::take(&mut self.greeting), mood) {
@@ -445,7 +451,7 @@ impl BuddyUi {
                 }
                 (true, None) => {}
             }
-            let under = said.and(Some(save.name.as_str())).filter(|n| !n.is_empty());
+            let under = Some(save.name.as_str()).filter(|n| !n.is_empty());
             let words = said.unwrap_or(words.as_str());
             let (area, tip) = placed_noted_tag(ui, bounds, &off, own, words, under, None);
             noted_tag(ui, area, tip, words, under, None, false);
@@ -453,8 +459,9 @@ impl BuddyUi {
             tagged = true;
         } else if self.up == Some(Up::Missing) && !matches!(mood, Mood::Installing(_) | Mood::Broke) {
             tagged = true;
-            let (area, tip) = placed_tag(ui, bounds, &off, own, lines::MISSING, Some("Help it look"));
-            if speech_tag(ui, area, tip, lines::MISSING, Some("Help it look"), true) {
+            let under = Some(save.name.as_str()).filter(|n| !n.is_empty());
+            let (area, tip) = placed_noted_tag(ui, bounds, &off, own, lines::MISSING, under, Some("Help it look"));
+            if noted_tag(ui, area, tip, lines::MISSING, under, Some("Help it look"), true) {
                 self.quiz = Some(Default::default());
             }
         } else if mood != Mood::UpToDate && self.tells() {
@@ -485,7 +492,12 @@ impl BuddyUi {
             }
             // With its own words in the box, what they leave out goes under
             // them: its name, the news, and the button.
-            let under = said.map(|_| noted(&save.name, mood, visitor.0));
+            // Written words already hold the news, so only the name goes under them.
+            let under = Some(match said {
+                Some(_) => noted(&save.name, mood, visitor.0),
+                None => save.name.clone(),
+            })
+            .filter(|u| !u.is_empty());
             let words = said.map_or(words, str::to_owned);
             let link = link.or_else(|| match mood {
                 Mood::Update(n) if said.is_some() => Some(if n == 1 { "Bring it in" } else { "Bring them in" }.to_owned()),
@@ -515,12 +527,15 @@ fn drawing(dressed: &Dressed, foot: Pos2, drawn: f32) -> Rect {
     Rect::from_min_max(pos2(foot.x - half * drawn, foot.y - tall * drawn), pos2(foot.x + half * drawn, foot.y))
 }
 
-/// The room a speech tag takes, and where its pointer ends: beside `speaker`,
-/// inside `bounds` and clear of everything in `off`.
-fn placed_tag(ui: &egui::Ui, bounds: Rect, off: &[Rect], speaker: Rect, words: &str, link: Option<&str>) -> (Rect, Pos2) {
-    placed_noted_tag(ui, bounds, off, speaker, words, None, link)
+/// Ellie's box over her own head, with her name on it.
+fn keeper_says(ui: &mut egui::Ui, bounds: Rect, off: &[Rect], her: Rect, words: &str) {
+    let under = Some("Ellie Mae");
+    let (area, tip) = placed_noted_tag(ui, bounds, off, her, words, under, None);
+    noted_tag(ui, area, tip, words, under, None, false);
 }
 
+/// The room a speech tag takes, and where its pointer ends: beside `speaker`,
+/// inside `bounds` and clear of everything in `off`.
 fn placed_noted_tag(ui: &egui::Ui, bounds: Rect, off: &[Rect], speaker: Rect, words: &str, under: Option<&str>, link: Option<&str>) -> (Rect, Pos2) {
     let size = vec2(TAG_WIDE, tag_height(ui.painter(), TAG_WIDE, words, under, link));
     // Where it last stood beside its speaker: it stays unless that is taken.

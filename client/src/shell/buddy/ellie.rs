@@ -92,7 +92,10 @@ impl Keeper {
         }
         let scale = SCALE * k;
         let foot = pos2(left + (x + aside) * k, ground);
-        igloo_art::paint_keeper(ui.painter(), clip, t, moving, foot, scale, !heads_left);
+        // She hops while she is the one speaking; her box stands still.
+        let now = ui.input(|i| i.time);
+        let hop = if moving && voices::speaking(voices::ELLIE, now) { voices::hop(now) * k } else { 0.0 };
+        igloo_art::paint_keeper(ui.painter(), clip, t, moving, foot - vec2(0.0, hop), scale, !heads_left);
         if moving {
             smooth::next(ui.ctx());
         }

@@ -156,6 +156,8 @@ pub enum Line {
     BigPot,
     Back,
     VeryLate,
+    /// Quiet until Mr. Walrus is drawn where it is said.
+    #[allow(dead_code)]
     Fireside,
     NewBuddy,
     /// Levels are bought.
@@ -175,7 +177,8 @@ pub enum Line {
     Cawfee,
     /// One recording, by the start of its name.
     Said(&'static [&'static str]),
-    /// Ellie and Hunter, to and fro.
+    /// Ellie and Hunter, to and fro. Quiet until Hunter is drawn somewhere.
+    #[allow(dead_code)]
     Exchange(u8),
     // Ellie's own.
     CaughtSinging,
@@ -191,6 +194,8 @@ pub enum Line {
     BackAtTheTable,
     Hatched,
     Gabagool,
+    /// Quiet until Hunter is drawn somewhere.
+    #[allow(dead_code)]
     Penguins,
     Egg,
 }
@@ -316,6 +321,8 @@ struct Cast {
     free_at: f64,
     /// When whoever is speaking has finished.
     busy_until: f64,
+    /// Who that is, and what kind of thing they are saying.
+    speaker: Option<(&'static str, Line)>,
     /// The queued line is the tour's, waiting since then.
     waiting: Option<f64>,
     /// The speech tag that was last heard.
@@ -558,27 +565,17 @@ impl Cast {
         }
     }
 
-    /// Home is on screen at `hour`, with a penguin or without.
-    fn home(&mut self, penguin: bool, hour: u16, now: f64) {
+    /// Home is on screen at `hour`. Only Ellie is drawn there to be seen
+    /// saying something: nobody off screen speaks.
+    fn home(&mut self, hour: u16, now: f64) {
         let arrived = self.home_seen.is_none_or(|at| now - at > 60.0);
         self.home_seen = Some(now);
         if !arrived {
-        } else if penguin && self.one_in(8) {
-            self.say(HUNTER, Line::Penguins, now);
-        } else if self.one_in(100) {
-            self.say(SIBLINGS, Line::Exchange(4), now);
-        } else if self.one_in(15) {
-            // A roll of its own: the one just taken is a multiple of 15, so it
-            // would always pick the first.
-            let which = if self.one_in(3) { 1 } else if self.one_in(2) { 2 } else { 3 };
-            self.say(SIBLINGS, Line::Exchange(which), now);
         } else if self.one_in(10) {
             self.say(ELLIE, Line::CaughtSinging, now);
         // By day she sleeps: springs are for her rounds.
         } else if !(7..18).contains(&hour) && self.one_in(10) {
             self.say(ELLIE, Line::Spring, now);
-        } else if self.one_in(12) {
-            self.say(WALRUS, Line::Fireside, now);
         }
     }
 
@@ -589,8 +586,9 @@ impl Cast {
     }
 
     /// `voice` has begun `line`, over at `until`.
-    fn began(&mut self, voice: &str, line: Line, until: f64) {
+    fn began(&mut self, voice: &'static str, line: Line, until: f64) {
         (self.busy_until, self.free_at) = (until, until + BREATH);
+        self.speaker = Some((voice, line));
         self.answer_at = None;
         if voice == WALRUS && line == Line::TipAsk {
             // Whether this one ends in a grumble, and after how long.
@@ -777,8 +775,8 @@ pub fn card_table(hour: u16, now: f64) {
     cast(|c| c.card_table(hour, now));
 }
 
-pub fn home(penguin: bool, hour: u16, now: f64) {
-    cast(|c| c.home(penguin, hour, now));
+pub fn home(hour: u16, now: f64) {
+    cast(|c| c.home(hour, now));
 }
 
 /// One of Ellie's lines, one time in `n`.
@@ -819,6 +817,31 @@ fn joined(takes: &[&[u8]]) -> Option<Song> {
         }
     }
     all
+}
+
+/// Is `voice` the one being heard? Its owner hops while it is.
+pub fn speaking(voice: &str, now: f64) -> bool {
+    HAVE && CAST.with_borrow(|c| now < c.busy_until && c.speaker.is_some_and(|s| s.0 == voice))
+}
+
+/// How far up a speaker is at `now`, in the points of a 92-point buddy.
+pub fn hop(now: f64) -> f32 {
+    3.0 * (now * 9.0).sin().abs() as f32
+}
+
+/// What Ellie is saying of her own accord on Home, for the box over her head.
+pub fn ellie_says(now: f64) -> Option<&'static str> {
+    let speaker = CAST.with_borrow(|c| c.speaker.filter(|_| now < c.busy_until))?;
+    ellie_words(speaker).filter(|_| HAVE)
+}
+
+/// Word for word as `ellie/1-` and `ellie/4-` were recorded.
+fn ellie_words(speaker: (&str, Line)) -> Option<&'static str> {
+    match speaker {
+        (ELLIE, Line::CaughtSinging) => Some("La, the snow is mine, all mine. Oh, hello. I didn't see you there."),
+        (ELLIE, Line::Spring) => Some("A springle! Get it! Get it! Ahem, ahem. How undignified."),
+        _ => None,
+    }
 }
 
 /// Is somebody speaking? Music gives way until they are done.
@@ -943,13 +966,12 @@ mod tests {
     fn asked() -> Vec<(&'static str, Line)> {
         use Line::*;
         let buddy = [Hello, Packs, Installing, Chatter, Asleep, Broke, FriendIn, Fed];
-        let walrus = [Deal, YouWin, TipAsk, NoTip, TipThanks, TipThanksKindly, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, Fireside, NewBuddy, LevelUp, Lore];
+        let walrus = [Deal, YouWin, TipAsk, NoTip, TipThanks, TipThanksKindly, YouLose, ThreeWins, Streak, Losing, DeepLosing, Folded, AllIn, BigPot, Back, VeryLate, NewBuddy, LevelUp, Lore];
         let noises = [Chuckle, Laugh, Hmm, Ohh, Hum, Ha, Grumble];
         let mut all: Vec<(&str, Line)> = Species::ALL.iter().flat_map(|&s| buddy.map(|l| (of(s), l))).collect();
         all.extend(walrus.into_iter().chain(noises).map(|l| (WALRUS, l)));
         all.extend([Chatter, CaughtSinging, Churu, BellyRubs, Spring, HooahAgain].map(|l| (ELLIE, l)));
-        all.extend([Hooah, Jersey, BackAtTheTable, Hatched, Gabagool, Penguins, Egg].map(|l| (HUNTER, l)));
-        all.extend((1..=4).map(|i| (SIBLINGS, Exchange(i))));
+        all.extend([Hooah, Jersey, BackAtTheTable, Hatched, Gabagool, Egg].map(|l| (HUNTER, l)));
         all.push((NANA, Cawfee));
         all
     }
@@ -957,6 +979,10 @@ mod tests {
     /// Recorded with every voice's set, and asked for by nothing (Mr. Walrus
     /// and Ellie have their own lines: their sets of made-up words stay quiet).
     fn spare(voice: &str, name: &str) -> bool {
+        // Kept for when their speaker is drawn: nobody off screen speaks.
+        if voice == SIBLINGS || (voice == WALRUS && name.starts_with("17-")) || (voice == HUNTER && name.starts_with("penguins")) {
+            return true;
+        }
         let id = name.split('-').next().unwrap_or_default();
         let of_the_set = id.starts_with('a') || id.starts_with('b');
         ["a10", "a17", "a18", "a19", "a20", "a23", "a24", "a25", "a28", "a29"].contains(&id) || (of_the_set && (voice == WALRUS || voice == ELLIE))
@@ -1195,17 +1221,18 @@ mod tests {
     }
 
     #[test]
-    fn all_four_of_the_siblings_exchanges_come_up_at_home() {
-        let mut cast = Cast::default();
-        let mut heard = [false; 4];
-        for n in 0..5000 {
-            cast.queued = None;
-            cast.home(false, 12, f64::from(n) * 200.0);
-            if let Some((SIBLINGS, Line::Exchange(which))) = cast.queued {
-                heard[usize::from(which - 1)] = true;
+    fn only_whoever_is_drawn_on_home_speaks_there() {
+        for hour in [12, 21] {
+            let mut cast = Cast::default();
+            for n in 0..5000 {
+                cast.queued = None;
+                cast.home(hour, f64::from(n) * 200.0);
+                if let Some(speaker) = cast.queued {
+                    assert_eq!(speaker.0, ELLIE);
+                    assert!(ellie_words(speaker).is_some(), "{speaker:?} has no words for her box");
+                }
             }
         }
-        assert_eq!(heard, [true; 4]);
     }
 
     /// Ellie's two that wait for their moment.
@@ -1215,7 +1242,7 @@ mod tests {
             let mut cast = Cast::default();
             (0..2000).any(|n| {
                 cast.queued = None;
-                cast.home(false, hour, f64::from(n) * 200.0);
+                cast.home(hour, f64::from(n) * 200.0);
                 cast.queued == Some((ELLIE, Line::Spring))
             })
         };
