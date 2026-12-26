@@ -81,9 +81,9 @@ pub(super) fn spread<J: Sync, T: Send>(jobs: Vec<J>, one: impl Fn(&J) -> T + Syn
 }
 
 /// What a kind of friend's village works in a day of being opened: the time
-/// Banada is open and the most it works while away.
+/// Banada is open and the most it works while away, at most the whole day.
 pub(super) fn day_minutes(kind: &Kind) -> u64 {
-    bricks::AWAY_CAP / 60 + kind.open
+    (bricks::AWAY_CAP / 60 + kind.open).min(24 * 60)
 }
 
 /// Shells a minute of the village's work.

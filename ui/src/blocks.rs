@@ -2,7 +2,7 @@
 //! with a cube on them. Square corners, sized in the drawings' units like
 //! `pieces`, and coloured only from the running theme.
 
-use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Painter, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo};
+use eframe::egui::{self, pos2, vec2, Color32, Painter, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo};
 
 use crate::{
     feel::bounce,
@@ -137,11 +137,7 @@ pub fn key(ui: &mut Ui, size: Size, words: &str, cap: Cap, small: bool, icon: Op
 }
 
 fn pointer(response: Response, enabled: bool) -> Response {
-    if enabled {
-        response.on_hover_cursor(CursorIcon::PointingHand)
-    } else {
-        response
-    }
+    crate::cursor::over_key(response, enabled)
 }
 
 /// The width the tabs of these names take in one row.

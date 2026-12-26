@@ -8,6 +8,9 @@ mod draw;
 mod options;
 mod parts;
 mod report;
+mod sound;
+
+pub(super) use sound::trying;
 
 pub use report::{ReportForm, WITH_NOTE};
 
@@ -43,6 +46,7 @@ pub enum Tab {
     #[default]
     Look,
     Open,
+    Sound,
     /// Only with a buddy showing.
     Buddy,
     Friends,
@@ -54,13 +58,14 @@ pub enum Tab {
 }
 
 impl Tab {
-    const ALL: [Tab; 8] = [Tab::Look, Tab::Open, Tab::Buddy, Tab::Friends, Tab::Pc, Tab::Updates, Tab::Help, Tab::Credits];
+    const ALL: [Tab; 9] = [Tab::Look, Tab::Open, Tab::Sound, Tab::Buddy, Tab::Friends, Tab::Pc, Tab::Updates, Tab::Help, Tab::Credits];
 
     /// `buddy`: the name of the one showing.
     fn name(self, buddy: &str) -> &str {
         match self {
             Tab::Look => "Look",
             Tab::Open => "Open and close",
+            Tab::Sound => "Sound",
             Tab::Buddy => buddy,
             Tab::Friends => "Friends",
             Tab::Pc => "This PC",
@@ -199,7 +204,7 @@ fn body(ui: &mut egui::Ui, size: Size, desk: &mut Desk, report: &mut ReportForm,
     let list = options::all(settings, &facts(desk));
     let searching = !find.trim().is_empty();
     let shown = *tab;
-    let side = !searching && !matches!(shown, Tab::Pc | Tab::Credits);
+    let side = !searching && !matches!(shown, Tab::Pc | Tab::Credits | Tab::Sound);
     let vast = size.shape == Shape::Vast;
 
     // The sections' column has a width of its own; the others share the rest.
@@ -246,6 +251,8 @@ fn body(ui: &mut egui::Ui, size: Size, desk: &mut Desk, report: &mut ReportForm,
                     if let Some(read) = super::credits::show(ui, size) {
                         *desk.ask = Some(Ask::Licence(read));
                     }
+                } else if shown == Tab::Sound {
+                    sound::page(ui, size, desk, &list);
                 } else {
                     group(ui, size, desk, &list, shown);
                 }
@@ -287,6 +294,7 @@ fn section(ui: &mut egui::Ui, size: Size, desk: &Desk, tab: Tab, name: &str, cho
     match tab {
         Tab::Look => picture(painter, Sticker::IconLook),
         Tab::Open => picture(painter, Sticker::IconOpen),
+        Tab::Sound => picture(painter, Sticker::IconSound),
         Tab::Buddy => kit::buddy3d::paint_head(painter, &buddy::of(desk.cx.settings.get()), egui::Rect::from_center_size(square.center(), vec2(art.y, art.y)), 1.0),
         Tab::Friends => picture(painter, Sticker::IconFriends),
         Tab::Pc => picture(painter, Sticker::IconPc),
@@ -340,12 +348,23 @@ fn group(ui: &mut egui::Ui, size: Size, desk: &mut Desk, list: &[Opt], tab: Tab)
     }
 }
 
+/// The sections with something besides options, and what people would type for it.
+const BESIDE: [(Tab, &str, &str); 2] = [
+    (Tab::Help, "Report a problem", "report a problem bug broken crash feedback help from the owner"),
+    (Tab::Credits, "Credits", "credits licences licenses made by thanks music fonts"),
+];
+
+fn beside(find: &str) -> Vec<(Tab, &'static str, &'static str)> {
+    BESIDE.into_iter().filter(|(.., words)| find.split_whitespace().all(|w| words.contains(w))).collect()
+}
+
 /// Everything that matches, each under its section's name. The section to go
 /// to, if one was pressed.
 fn results(ui: &mut egui::Ui, size: Size, desk: &mut Desk, list: &[Opt], find: &str, buddy: &str) -> Option<Tab> {
     let tools: Vec<&str> = doors::list(desk).iter().filter(|d| d.found(find)).map(|d| d.name).collect();
     let hits: Vec<&Opt> = list.iter().filter(|o| !matches!(o.id, Id::Doors) && o.found(find, o.tab.name(buddy))).collect();
-    let n = tools.len() + hits.len();
+    let beside = beside(find);
+    let n = tools.len() + hits.len() + beside.len();
     if n == 0 {
         pieces::middle(ui, size, "nothing", 520.0, |ui| {
             pieces::nothing(ui, size, Sticker::IconCheck, "Nothing by that name", "Try another word, like \u{201c}sound\u{201d}, \u{201c}friends\u{201d} or \u{201c}size\u{201d}.");
@@ -369,6 +388,14 @@ fn results(ui: &mut egui::Ui, size: Size, desk: &mut Desk, list: &[Opt], find: &
         pieces::focus_ring(ui.painter(), size, rect, &response);
         response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked().then_some(tab)
     };
+    for (tab, title, _) in beside {
+        ui.push_id(("found-beside", title), |ui| {
+            go = go.or(section(ui, tab));
+            if Press::new(title).quiet().show(ui, size) {
+                go = Some(tab);
+            }
+        });
+    }
     for (i, name) in tools.iter().enumerate() {
         ui.push_id(("found-tool", i), |ui| {
             go = go.or(section(ui, Tab::Pc));

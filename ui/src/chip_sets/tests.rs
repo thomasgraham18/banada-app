@@ -48,3 +48,18 @@ fn numbers_fit_every_chip() {
         }
     }
 }
+
+/// Thomas, December 25: the big chip is black in every set, in the set's own
+/// design. More than half of it is dark, its edge all round too.
+#[test]
+fn the_big_chip_is_black_in_every_set() {
+    for set in [None].into_iter().chain(ChipSet::ALL.map(Some)) {
+        let files = files::of(set, BIG);
+        for (webp, wide) in [(Some(files.face), 128), (files.small, 128), (Some(files.side), 1440)] {
+            let Some(picture) = webp.map(|w| open(w, wide).expect("a picture")) else { continue };
+            let seen: Vec<_> = picture.pixels.iter().filter(|p| p.a() == 255).collect();
+            let dark = seen.iter().filter(|p| p.r().max(p.g()).max(p.b()) < 80).count();
+            assert!(dark * 2 > seen.len(), "{set:?}: {dark} of {}", seen.len());
+        }
+    }
+}

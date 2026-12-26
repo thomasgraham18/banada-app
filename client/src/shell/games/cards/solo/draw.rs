@@ -9,7 +9,7 @@ use super::{kind_at, place_at, press_at, side_pile, side_spot, words, worth, Pre
 use crate::shell::games::full_table::{
     self as ft, ice, spot::At as Part,
     labels::{self, Head, Tone},
-    rack, spot, Cover, Draggable, Dropped, Move, Pile, Places, Spot, Width,
+    endcard, rack, sign, spot, Cover, Draggable, Dropped, HandAt, Move, Pile, Places, Spot, Width,
 };
 use banada_core::blackjack::Table;
 use eframe::egui::{pos2, vec2};
@@ -27,6 +27,8 @@ pub(super) enum Pressed {
     Reply(Reply),
     /// "Ask Mr. Walrus".
     Ask,
+    /// The key to Brick by Brick of somebody cleaned out.
+    Bricks,
     /// A tip of this many chips, from the button or from where a chip was let
     /// go.
     Tip(u32, Option<Spot>),
@@ -54,6 +56,23 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     ice::wall(ui.painter(), places);
     solo.scene.walrus(ui.painter(), places);
     ice::table(ui.painter(), places);
+    // The stack stands up the whole left side until a hand or a bet comes there.
+    solo.scene.roomy = {
+        let left = &solo.bets.on[0];
+        let empty = left.main == 0 && left.sides.iter().all(|&n| n == 0);
+        solo.show.as_ref().map_or(empty, |s| {
+            // A split row from another place can reach over there too.
+            let at: Vec<_> = (0..s.hands.len()).map(|h| s.at(h)).collect();
+            // (A bet put there for the next round counts while the last one is
+            // still being cleared away.)
+            let waits = betting && !solo.dealing() || s.stage >= At::Cleared;
+            s.hands.iter().all(|h| h.spot != 0) && (empty || !waits) && places.leaves_the_column(&at)
+        })
+    };
+    solo.scene.row = solo.show.as_ref().filter(|s| s.stage < At::Cleared).and_then(|s| {
+        let at: Vec<_> = (0..s.hands.len()).map(|h| s.at(h)).collect();
+        places.row_by_the_column(&at)
+    });
     full_table::felt_toys(ui, places, &mut solo.scene, false);
     solo.scene.box_look = solo.swap.look(&save.table, betting, time);
     solo.scene.shoe(ui.painter(), places);
@@ -68,19 +87,20 @@ pub(super) fn table(ui: &mut egui::Ui, places: &Places, solo: &mut Solo, desk: &
     // The printed rules fold away while a headline is up, or a hand needs
     // their room.
     let show = solo.show.as_ref().filter(|_| !betting);
-    let head = show.is_some_and(|s| s.side_head || s.stage >= At::Result && s.stage < At::Cleared) && !solo.numbered && !solo.scene.number_up() && !solo.owned_up;
-    let crowded = show.is_some_and(|s| s.hands_at(2).len() > usize::from(!places.small) || s.hands_at(MIDDLE).len() > 2);
-    // In a narrow window a hand at the right reaches the board on its own.
-    let (x, _, wide) = places.board(false);
-    let crowded = crowded || show.is_some_and(|s| {
-        (0..s.hands.len()).any(|h| {
+    let head = show.is_some_and(|s| solo.side_up(s, time) || s.stage >= At::Result && s.stage < At::Cleared) && !solo.numbered && !solo.scene.number_up() && !solo.owned_up;
+    let dealt: Vec<Rect> = show.map_or_else(Vec::new, |s| {
+        let dealt = (0..s.hands.len()).filter(|&h| !s.hands[h].cards.is_empty());
+        dealt.flat_map(|h| {
             let fan = places.hand_fan(s.at(h), s.hands[h].cards.len());
-            !s.hands[h].cards.is_empty() && fan.x0 + fan.all() + places.pick(14.0, 10.0) > x - wide / 2.0
-        })
+            let cards: Vec<_> = s.hands[h].cards.iter().map(|c| c.1).collect();
+            [fan.rect_all(), labels::badge_room(places, &fan, &cards)]
+        }).collect()
     });
-    if !head && !crowded {
-        ice::board(ui, places, false, 1.0);
+    if let Some(stands) = places.board_clear(&dealt).filter(|_| !head) {
+        ice::board_in(ui, places, stands, 1.0);
     }
+    let down = solo.bets.mains() > 0 || solo.dealing() || solo.practice;
+    solo.cleaned = ft::cleaned::look(ui.ctx(), betting, save.total(), MIN_BET, down);
     let says = solo.scene.poked().map_or_else(|| walrus_says(&frame, solo, aside), str::to_owned);
     // The penguin walks where he speaks.
     if !says.is_empty() && solo.scene.box_look.swap.is_none() {
@@ -119,6 +139,10 @@ fn walrus_says(frame: &Frame, solo: &Solo, aside: Option<&str>) -> String {
     }
     let table = &frame.save.table;
     let Some(show) = solo.show.as_ref().filter(|_| !solo.betting()) else {
+        if let Some(cleaned) = solo.cleaned {
+            let earns = !crate::games::bricks::base_rate(frame.save).is_zero();
+            return ft::cleaned::line(cleaned, walrus_would_help(frame.save), earns).to_owned();
+        }
         return if table.untouched() { "Evening. How much are you in for?".into() } else { "Mind the cold ones.".into() };
     };
     if show.stage >= At::Result {
@@ -129,7 +153,8 @@ fn walrus_says(frame: &Frame, solo: &Solo, aside: Option<&str>) -> String {
         return "Let me see...".into();
     }
     if table.current().is_some_and(|r| r.asks) {
-        return "An ace. Care to insure?".into();
+        // Asked for his view, he gives it.
+        return solo.asked.unwrap_or("An ace. Care to insure?").to_owned();
     }
     if let Some(asked) = solo.asked {
         return asked.to_owned();
@@ -230,8 +255,13 @@ fn me(ui: &egui::Ui, frame: &Frame, solo: &mut Solo) {
             pose.play = Some((kit::sprite::Play::Happy, since));
         }
     }
-    let stands = buddy::standing(&d, foot, size);
-    art::paint_buddy(ui.painter(), &d, stands, size, pose);
+    let mut stands = buddy::standing(&d, foot, size);
+    // A click opens your card, and it can be picked up.
+    let (by, lifted) = crate::shell::buddy::lineup::your_buddy(ui, Rect::from_min_size(pos2(stands.x - size / 2.0, stands.y - size), Vec2::splat(size)), frame.desk.moves);
+    banada_ui::buddy3d::paint_contact(ui.painter(), pos2(foot.x + by.x, foot.y), size, -by.y);
+    stands += by;
+    (pose.lifted, pose.up) = (lifted, (-by.y).max(0.0));
+    art::paint_buddy(&crate::shell::buddy::lineup::carried_over(ui, (by, lifted)), &d, stands, size, pose);
     solo.emotes.wheel(ui, &d, frame.time);
 }
 
@@ -242,6 +272,18 @@ fn hint(ui: &egui::Ui, places: &Places, words: &str) {
     let at = places.at(pos2(places.cx, places.title + places.pick(38.0, 27.0)));
     let r = tabletop::words(ui.painter(), at, Align2::CENTER_CENTER, places.len(560.0), words, &style, kit::pal::muted());
     tabletop::named(ui, r, words);
+}
+
+/// How many of your smallest chips `chips` come to: what colours the sign.
+fn riding(chips: u64) -> f32 {
+    chips as f32 / CHIPS[0] as f32
+}
+
+/// The total as the sign writes it: to the shell while that stays short
+/// ("277.5M"), else as the chips say it ("979B").
+fn written(money: Money, chips: u32) -> String {
+    let whole = money.whole(chips);
+    if whole.chars().count() > 7 { money.short(chips) } else { whole }
 }
 
 /// No hand is on: the chips, the places and Deal.
@@ -260,20 +302,39 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
     let mut pressed = None;
 
     labels::title(ui, places, "Place your bet");
+    // What is riding, all hands and side bets together, in neon under it.
+    let total = bets.total();
+    sign::total(ui, places, frame.desk.moves, &written(money, total), riding(total.into()));
     solo.log(ui, places);
     if save.table.untouched() {
         hint(ui, places, FIRST_HAND);
     } else if gift.is_some() && bets.mains() == 0 {
         hint(ui, places, GIFT);
+    } else if bets.mains() > 0 {
+        // Short of a full bet on another hand: say what there is for it.
+        let left = purse.saturating_sub(bets.total());
+        if left < MAX_BET {
+            hint(ui, places, &match left {
+                0 => "Nothing left for another hand".to_owned(),
+                n => format!("{} left for your other hands", money.named(n)),
+            });
+        }
     }
 
     let faces = CHIPS.map(|v| (short(v), format!("{} chip", short(v))));
     let chips: [rack::RackChip; CHIPS.len()] = std::array::from_fn(|i| rack::RackChip { label: &faces[i].0, name: &faces[i].1, near: rack::near(purse.saturating_sub(bets.total()).into(), CHIPS[i]) });
+    solo.scene.timed = solo.cleaned.is_some() && !crate::games::bricks::base_rate(save).is_zero();
     match rack::rack(ui, places, &mut solo.scene, &chips, bets.lit(), open) {
         Some(rack::Racked::Pick(i)) => pressed = Some(Press::Chip(i)),
         Some(rack::Racked::Again(_)) => pressed = Some(Press::Ring(bets.cursor)),
         Some(rack::Racked::Side(chip, side)) => pressed = Some(Press::Quick(bets.cursor, side, chip)),
         None => {}
+    }
+    if solo.cleaned.is_some() {
+        ft::cleaned::times(ui, places, &CHIPS, save.total(), crate::games::bricks::base_rate(save));
+        if open && ft::cleaned::key(ui, places) {
+            return Some(Pressed::Bricks);
+        }
     }
     // The arrows move the glow from hand to hand.
     let arrow = [(egui::Key::ArrowLeft, false), (egui::Key::ArrowRight, true)].into_iter().find(|a| open && rack::typed(ui, a.0));
@@ -312,7 +373,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
         let hand = ["left hand", "middle hand", "right hand"][at];
         if at != MIDDLE && on.main == 0 {
             let closed = (bets.mains() > 0 && free == 0).then_some("no shells");
-            if spot::add_hand(ui, places, place, &format!("Add a hand: {hand}"), open, closed) {
+            if spot::add_hand(ui, places, &solo.scene, place, &format!("Add a hand: {hand}"), open, closed) {
                 pressed = Some(Press::Ring(at));
             }
             continue;
@@ -401,9 +462,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
         }
     }
 
-    // The one button.
-    let total = bets.total();
-    let words = if total == 0 { "Deal".to_owned() } else { format!("Deal {}", money.whole(total)) };
+    // The one button. What it would deal is in the sign.
     let cant = match () {
         _ if bets.mains() == 0 && empty => Some("your purse is empty".to_owned()),
         _ if bets.mains() == 0 => Some(String::new()),
@@ -455,7 +514,7 @@ fn bet_screen(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Press
                 if solo.scene.flights.betting(solo.scene.now()) && rack::space_typed(ui) {
                     solo.scene.compress(0.08);
                 }
-                if rack::go(ui, places, &words, &under, bets.up, open && rested && cant.is_none()) {
+                if rack::go(ui, places, "Deal", &under, bets.up, open && rested && cant.is_none()) {
                     return Some(Pressed::Deal);
                 }
             }
@@ -546,10 +605,17 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
 
     // Once the chips leave for home, the cards are on their way to the pile.
     let swept = show.stage >= At::Home && !solo.practice;
+    // The total powers down into a small line while the hand is played; what
+    // the hand says when it ends takes its place.
+    if show.stage < At::Result && !show.side_head && !first.asks {
+        let cards = places.dealer_fan(show.dealer.max(2)).rect_all();
+        sign::dealt(ui, places, pos2(cards.left() - places.pick(16.0, 10.0), cards.center().y), frame.desk.moves, &written(money, show.taken as u32), riding(show.taken));
+    }
+
     // Mr. Walrus's cards.
     let n = show.dealer.max(2);
     let fan = places.dealer_fan(n);
-    let lift = solo.peek_since.filter(|_| !show.open()).map_or(0.0, |since| crate::shell::games::full_table::lifted(time - since));
+    let lift = solo.peek_since.filter(|_| !show.open()).map_or(0.0, |(since, long)| crate::shell::games::full_table::lifted(time - since, long));
     let mut here = Vec::new();
     for (i, &card) in first.dealer.iter().enumerate().take(if swept { 0 } else { show.dealer }) {
         let face = show.face_up(i).then_some(card);
@@ -584,8 +650,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         let fan = places.hand_fan(at, count);
         let mut here = Vec::new();
         for (i, (serial, card)) in hand.cards.iter().enumerate().filter(|_| !swept) {
-            solo.scene.glow(ui.painter(), places, Spot::Hand(at), places.card(at, count, i));
-            if solo.scene.card_covered(ui.painter(), places, (id, *serial, 9usize), places.card(at, count, i), Some(*card), dim, Cover::of(&fan, i)) {
+            if solo.scene.hand_card(ui.painter(), places, Spot::Hand(at), i, (id, *serial, 9usize), places.card(at, count, i), Some(*card), dim, Cover::of(&fan, i)) {
                 here.push(*card);
             }
         }
@@ -593,7 +658,7 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         if count > 0 && !swept {
             let live = show.stage == At::Play && ends.is_some_and(|h| !h.done);
             let name = if of == 1 { "You have".to_owned() } else { format!("Hand {}", h + 1) };
-            labels::total_badge(ui, places, &fan, &here, live, dim, &name);
+            labels::total_badge(ui, places, &solo.scene.leaning(Spot::Hand(at), &fan), &here, live, dim, &name);
         }
         if let Some(treat) = treat.filter(|_| show.stage < At::Home) {
             let d = places.len(places.width(Width::BET)) * 0.8;
@@ -615,26 +680,68 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
         }
     }
 
-    // What is said where the headline goes.
-    let at = places.headline();
+    // What is said of the money.
     // A small win counts up in the headline itself; a bigger one has its number.
     let reads = solo.scene.count_reads();
     let small = reads.filter(|r| r.1 == 0).map(|r| r.0);
     let big = reads.is_some_and(|r| r.1 > 0);
+    // The side wins' plates lie beside their spots until the card takes them.
+    let mut plates = Vec::new();
+    if !swept && !(show.side_head && solo.scene.counting()) && (solo.sides_shown > 0 || show.stage >= At::Result) {
+        plates = side_plates(&show, table, money);
+        for (at, slot, _) in &plates {
+            spot::won_glow(ui.painter(), places, *at, *slot);
+        }
+    }
+    let counted = solo.numbered && show.told && tagged && show.stage < At::Home;
+    let ended = !solo.numbered && (resulted || show.stage == At::Paid && small.is_some());
+    let mut side_to = None;
+    let mut way = 0.0;
     if solo.owned_up {
         // The practice hand's loss was taken back.
-    } else if show.side_head {
-        if let Some(head) = side_head(&show, table, money, small).filter(|_| !big) {
-            labels::headline(ui, places, &mut solo.scene, id * 2, at, &head, true);
+    } else if solo.side_up(&show, time) {
+        if time < solo.side_stays {
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(solo.side_stays - time));
         }
-    } else if !solo.numbered && (resulted || show.stage == At::Paid && small.is_some()) {
+        if let Some(mut head) = side_head(&show, table, money, small).filter(|_| !big) {
+            head.beside_keys = true;
+            labels::headline(ui, places, &mut solo.scene, id * 2, places.headline(), &head, true);
+        }
+    } else if counted || ended {
+        // Counted from the left, as the hands are called.
+        let mut rounds: Vec<(usize, &Round)> = table.rounds().enumerate().map(|(i, r)| (table.spot(i), r)).collect();
+        rounds.sort_by_key(|r| r.0);
+        let rounds: Vec<Round> = rounds.into_iter().map(|r| r.1.clone()).collect();
+        let parts = parts_of(&rounds, money);
         let mut head = words::head_of(table, money);
         if let Some(n) = small {
             let won = table.gain();
             let said = if won.halves != 0 && n == super::show::whole_chips(won) { money.change(won) } else { worth(money, n) };
             head.title = format!("You win {said}");
         }
-        labels::headline(ui, places, &mut solo.scene, id * 2 + 1, at, &head, true);
+        let mut head = endcard::carded(head, table.gain().shells != 0 || table.gain().halves != 0);
+        let at = if counted {
+            head = Head::default();
+            places.end_parts()
+        } else {
+            places.end_card()
+        };
+        // (Under the number, one part alone would only say it twice.)
+        if !counted || parts.len() > 1 {
+            way = endcard::flight(ui, id, solo.scene.moves());
+            let neon = hands_natural(table) && head.tone == Some(Tone::Win);
+            let shown = endcard::Card { head: &head, parts: &parts, neon, flight: way };
+            side_to = endcard::card(ui, places, &mut solo.scene, id * 2 + 1, at, &shown).1;
+        }
+    }
+    // A plate stands at its place, or is on its way into the card.
+    for (n, (at, slot, lines)) in plates.iter().enumerate() {
+        let fly = side_to.map(|to| (to, way));
+        if side_to.is_some() && way >= 1.0 {
+            continue;
+        }
+        let (corner, along) = endcard::plate_place(places, *at, *slot, of);
+        endcard::plate(ui, places, &mut solo.scene, id * 8 + n as u64, &endcard::Plate { at: corner, along, lines, shell: true }, fly);
     }
     // His recent results stand where "Ask" does while nothing is to be chosen.
     let choosing = playing && !solo.unsaved;
@@ -654,18 +761,58 @@ fn hands(ui: &mut egui::Ui, frame: &Frame, solo: &mut Solo) -> Option<Pressed> {
     let pressed = if round.asks {
         question(ui, frame, round, ready).map(Pressed::Reply)
     } else {
-        moves(ui, frame, round, ready).map(Pressed::Move)
+        moves(ui, frame, round, ready, solo.scene.moves()).map(Pressed::Move)
     };
     pressed.or(asked.then_some(Pressed::Ask))
 }
 
-/// "Pairs wins": the best side bet the first cards brought, and all they won,
-/// or what of it is counted so far.
+/// "Pairs +200": the side bet the first cards brought, or all of them
+/// together, and what they won or what of it is counted so far.
 fn side_head(show: &Show, table: &Table, money: Money, counted: Option<u64>) -> Option<Head> {
     let pays = |s: &super::show::SideChips| super::show::side_pays(table, s.spot, s.kind, false);
-    let best = show.sides.iter().max_by_key(|s| u64::from(s.bet) * u64::from(pays(s)))?;
-    let all: u64 = show.sides.iter().map(|s| u64::from(s.bet) * u64::from(pays(s))).sum();
-    Some(Head::new(format!("{} wins {}", best.kind.name(), worth(money, counted.unwrap_or(all))), best.kind.called(pays(best)), Tone::Win))
+    let won: Vec<_> = show.sides.iter().filter(|s| pays(s) > 0).collect();
+    let name = match &won[..] {
+        [] => return None,
+        [one, rest @ ..] if rest.iter().all(|s| s.kind == one.kind) => one.kind.name(),
+        _ => "Side bets",
+    };
+    let all: u64 = won.iter().map(|s| u64::from(s.bet) * u64::from(pays(s))).sum();
+    Some(Head { shell: true, ..Head::new(format!("{name} +{}", worth(money, counted.unwrap_or(all))), "", Tone::Win) })
+}
+
+/// A side win's plate: the hand it lies by, the spot, and a line for each win
+/// there ("Any other pair", "+200").
+type SidePlate = (HandAt, usize, Vec<(String, String)>);
+
+/// The plate of each hand's place with a side bet that has won.
+fn side_plates(show: &Show, table: &Table, money: Money) -> Vec<SidePlate> {
+    let mut plates = Vec::new();
+    for spot in 0..3 {
+        let first = show.hands_at(spot).start;
+        if show.hands.get(first).is_none() {
+            continue;
+        }
+        let mut slot = None;
+        let mut lines = Vec::new();
+        for side in show.sides.iter().filter(|s| s.spot == spot && s.settled) {
+            let waits = side.kind == SideKind::Bust && show.stage >= At::Result && !show.told;
+            let pays = super::show::side_pays(table, side.spot, side.kind, show.all_seen(table));
+            if pays == 0 || waits {
+                continue;
+            }
+            slot.get_or_insert(side.kind.slot());
+            lines.push((side.kind.called(pays).to_owned(), format!("+{}", worth(money, u64::from(side.bet) * u64::from(pays)))));
+        }
+        if let Some(slot) = slot {
+            plates.push((show.at(first), slot, lines));
+        }
+    }
+    plates
+}
+
+/// Did a hand of this round come in as a blackjack?
+fn hands_natural(table: &Table) -> bool {
+    table.rounds().flat_map(|r| &r.hands).any(|h| h.outcome == Some(Outcome::Blackjack))
 }
 
 /// Insurance or even money: the two answers, where the upper keys are. He
@@ -679,7 +826,8 @@ fn question(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Opt
     kit::guide::mark(ui, crate::shell::tour::CARDS, rack::with_letters(ui, places, no, false), kit::guide::Side::Above);
     rack::resting_keys(ui, places);
     let mut pressed = None;
-    if rack::answer_button(ui, places, no, "No thanks", "", ready, false) {
+    let spaced = rack::space_declines(ui, ready && ui.is_enabled());
+    if rack::answer_button(ui, places, no, "No thanks", "", ready, false) || spaced {
         pressed = Some(Reply::Decline);
     }
     if rack::answer_button(ui, places, offer, q.shows, &q.yes, ready && (even || can_insure), true) {
@@ -689,7 +837,7 @@ fn question(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Opt
 }
 
 /// Hit and Stand where they always are, and what else can be used above them.
-fn moves(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Option<Turn> {
+fn moves(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool, motion: bool) -> Option<Turn> {
     let (places, save) = (frame.places, frame.save);
     round.active()?;
     let mut can: Vec<(Turn, Move, &str)> = Vec::new();
@@ -713,17 +861,17 @@ fn moves(ui: &mut egui::Ui, frame: &Frame, round: &Round, ready: bool) -> Option
     if ready {
         let pair = can.iter().zip(&rects).filter(|(c, _)| matches!(c.0, Turn::Hit | Turn::Stand)).map(|(_, r)| rack::with_letters(ui, places, *r, true));
         if let Some(both) = pair.reduce(Rect::union) {
-            if kinds.len() > 2 {
-                // Other keys stand right over them: no room for a frame there.
-                kit::guide::arrow(ui, crate::shell::tour::CARDS, both, kit::guide::Side::Left);
-            } else {
+            // With other keys right over them there is only room for an arrow
+            // beside Hit, which would read as advice: then none.
+            if kinds.len() <= 2 {
                 kit::guide::mark(ui, crate::shell::tour::CARDS, both, kit::guide::Side::Above);
             }
         }
     }
     let mut pressed = None;
-    for ((turn, which, name), rect) in can.into_iter().zip(places.moves(&kinds)) {
-        if rack::move_button(ui, places, rect, which, name, kinds.contains(&Move::Split), ready) {
+    let slid = rack::slid_moves(ui, places, &kinds, motion);
+    for ((turn, which, name), rect) in can.into_iter().zip(slid) {
+        if rack::move_button(ui, places, rect, which, name, kinds.contains(&Move::Split), ready) && !rack::slid_under(ui, places, which) {
             pressed = Some(turn);
         }
     }

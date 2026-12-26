@@ -6,7 +6,7 @@
 //! `go` is a page's one coral button, `key` a page's key with its word.
 
 use eframe::egui::{
-    self, epaint::Shadow, pos2, vec2, Color32, CursorIcon, Id, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo,
+    self, epaint::Shadow, pos2, vec2, Color32, Id, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo,
 };
 
 use crate::{
@@ -42,7 +42,10 @@ fn flicker(t: f32) -> f32 {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Lit {
     None,
+    /// It comes on, and a light runs round it.
     Comes,
+    /// The same light, with nothing running round it.
+    Glows,
 }
 
 /// One key, in points. Card tables, Brick by Brick and the simple Banada press
@@ -78,7 +81,7 @@ impl Key {
         let sunk = self.depth * p;
         let cap = self.rect.translate(vec2(0.0, sunk));
         let painter = ui.painter();
-        let glowing = self.lit == Lit::Comes && self.enabled && ui.is_enabled();
+        let glowing = self.lit != Lit::None && self.enabled && ui.is_enabled();
         let lively = crate::smooth::lively() && ui.style().animation_time > 0.0;
         let (mut shows, mut since) = (1.0, None);
         if glowing && lively {
@@ -109,7 +112,7 @@ impl Key {
         let fill = self.fill[usize::from(self.enabled && response.hovered())];
         painter.rect_filled(cap, self.round, fill);
         painter.rect_stroke(cap, self.round, Stroke::new(self.edge, color.gamma_multiply(alpha * 0.9)), StrokeKind::Inside);
-        if let Some(since) = since.filter(|s| *s > FLICKER) {
+        if let Some(since) = since.filter(|s| *s > FLICKER && self.lit == Lit::Comes) {
             let fade = (((since - FLICKER) / 0.5) as f32).min(1.0) * BRIGHT;
             let from = (((since - FLICKER) / LAP).fract()) as f32;
             let way = runner(cap.shrink(self.edge / 2.0), self.round, from, RUNNER);
@@ -162,7 +165,7 @@ pub fn go(ui: &mut Ui, size: Size, rect: Rect, words: &str, enabled: bool) -> Re
     let galley = word(ui, size, words, units, ink, (cap.width() - size.px(12.0)).max(1.0));
     ui.painter().galley(cap.center() - galley.size() / 2.0, galley, ink);
     focus_ring(ui.painter(), size, cap, &response);
-    if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response }
+    crate::cursor::over_key(response, enabled)
 }
 
 /// How wide `key` is (points).
@@ -196,7 +199,7 @@ pub fn key(ui: &mut Ui, size: Size, rect: Rect, words: &str, color: Color32, ena
     let galley = word(ui, size, words, 15.0, ink, (cap.width() - size.px(10.0)).max(1.0));
     ui.painter().galley(cap.center() - galley.size() / 2.0, galley, ink);
     focus_ring(ui.painter(), size, cap, &response);
-    if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response }
+    crate::cursor::over_key(response, enabled)
 }
 
 /// The stretch of a rounded box's outline that starts `from` of the way round

@@ -5,7 +5,7 @@ exclude = ["vendor/tiny_http"]
 resolver = "2"
 
 [workspace.package]
-version = "0.130.0"
+version = "0.140.1"
 edition = "2021"
 license = "LicenseRef-All-Rights-Reserved"
 
@@ -42,6 +42,10 @@ opt-level = 2
 [profile.dev.package.vello_common]
 opt-level = 2
 [profile.dev.package.fearless_simd]
+opt-level = 2
+
+# Mr. Walrus's pictures: seconds to unpack otherwise.
+[profile.dev.package.image-webp]
 opt-level = 2
 
 # The falling bricks of Brick by Brick.

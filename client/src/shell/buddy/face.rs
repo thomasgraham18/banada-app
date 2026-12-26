@@ -90,8 +90,10 @@ struct State {
     fresh: bool,
     /// Which of the names are suggested.
     ideas: usize,
-    /// "Buy many" takes most of the shells: asked first.
+    /// A buy, of one level or many, takes most of the shells: asked first.
     asking: bool,
+    /// Its price is too long for the yes key: the line above says it.
+    price_above: bool,
     burst: Option<f64>,
 }
 
@@ -111,6 +113,7 @@ impl State {
             fresh: false,
             ideas: 0,
             asking: false,
+            price_above: false,
             burst: None,
         })
     }
@@ -240,6 +243,9 @@ pub(in crate::shell) struct Stands {
     walls: f32,
     /// From the wall behind it to just before its front edge.
     floor: egui::Rangef,
+    /// How far the mouse has taken it from where it stands, and whether it
+    /// still has it.
+    pub held: (Vec2, bool),
 }
 
 /// How far from the room's sides it stays with all of it: the picture ends at
@@ -286,12 +292,12 @@ impl Stands {
         // Two rows of words.
         let top = line_y + 36.0;
         let at = |up: f32| pos2(size.x / 2.0, size.y - up);
-        Stands { rest: (at(front), own), back: (at(up), own_back), top, keys: keys.then(|| (size.x / 2.0 - KEY_IN - KEY.x, size.y - if lying { KEY_UP_LYING } else { KEY_UP })), walls: size.x / 2.0 - EDGE, floor: egui::Rangef::new(room::WALL * size.y, size.y - 12.0) }
+        Stands { held: (Vec2::ZERO, false), rest: (at(front), own), back: (at(up), own_back), top, keys: keys.then(|| (size.x / 2.0 - KEY_IN - KEY.x, size.y - if lying { KEY_UP_LYING } else { KEY_UP })), walls: size.x / 2.0 - EDGE, floor: egui::Rangef::new(room::WALL * size.y, size.y - 12.0) }
     }
 
     fn on(self, fit: Fit) -> Stands {
         let on = |(foot, own): (Pos2, f32)| (fit.pos(foot.x, foot.y), fit.len(own));
-        Stands { rest: on(self.rest), back: on(self.back), top: fit.pos(0.0, self.top).y, keys: self.keys.map(|(x, y)| (fit.len(x), fit.pos(0.0, y).y)), walls: fit.len(self.walls), floor: egui::Rangef::new(fit.pos(0.0, self.floor.min).y, fit.pos(0.0, self.floor.max).y) }
+        Stands { held: self.held, rest: on(self.rest), back: on(self.back), top: fit.pos(0.0, self.top).y, keys: self.keys.map(|(x, y)| (fit.len(x), fit.pos(0.0, y).y)), walls: fit.len(self.walls), floor: egui::Rangef::new(fit.pos(0.0, self.floor.min).y, fit.pos(0.0, self.floor.max).y) }
     }
 
     pub fn rest(&self) -> (Pos2, f32) {
@@ -436,13 +442,25 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
         (into >= 0.0 && into < buddy3d::length(dressed, state.play)).then_some((state.play, into))
     });
     let asleep = away || data.mine.as_ref().is_some_and(|m| m.asleep);
+    // A pet or a hello on a click; dragged, it is picked up.
+    let clear = if data.mine.is_some() { size.x - 2.0 * 132.0 } else { size.x };
+    let hit = Rect::from_center_size(foot - vec2(0.0, own * 0.45), vec2((own * 0.8).min(fit.len(clear)), own * 0.9));
+    let id = ui.scope_id().with("say-hi");
+    let held_at = ui.data(|d| d.get_temp::<egui::Vec2>(id)).unwrap_or_default();
+    let response = ui.interact(hit.translate(held_at), id, if away { Sense::hover() } else { Sense::click_and_drag() });
+    let walls = Rect::from_min_max((inside.clip_rect().min - foot + vec2(own * 0.4, own)).to_pos2(), (inside.clip_rect().max - foot - vec2(own * 0.4, 0.0)).to_pos2());
+    let (by, lifted) = super::at_home::picked_up(ui, &response, walls, moves);
+    ui.data_mut(|d| d.insert_temp(id, by));
+    let stands = Stands { held: (by, lifted), ..stands };
     match how.buddy.as_mut() {
         Some(paint) => paint(ui, &inside, &stands, play),
         None => {
             // Asleep, it sleeps on: nobody is there to wave back.
             let play = if asleep { Some((Play::Sleep, time.unwrap_or(0.0))) } else { play };
             let (foot, own) = stands.now(ui, reach(ui, dressed, play));
-            art::paint_stage(&inside, dressed, super::standing(dressed, foot, own), own / relative, Pose { play, room: Some(stands.room()), ..Pose::default() }, time);
+            let pose = Pose { play, room: Some(stands.room()), lifted, up: -by.y, ..Pose::default() };
+            banada_ui::buddy3d::paint_contact(&inside, pos2(foot.x + by.x, foot.y), own, -by.y);
+            art::paint_stage(&inside, dressed, super::standing(dressed, foot + by, own), own / relative, pose, time);
         }
     }
     if asleep && play.is_none() || away {
@@ -452,14 +470,13 @@ fn in_the_room(ui: &mut egui::Ui, fit: Fit, size: Vec2, lying: bool, data: &Card
             ui.ctx().request_repaint();
         }
     }
-    // Clear of the buttons beside it.
-    let clear = if data.mine.is_some() { size.x - 2.0 * 132.0 } else { size.x };
-    let hit = Rect::from_center_size(foot - vec2(0.0, own * 0.45), vec2((own * 0.8).min(fit.len(clear)), own * 0.9));
     let say = if data.mine.is_some() { "Pet" } else { "Say hi" };
-    let response = ui.interact(hit, ui.scope_id().with("say-hi"), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, if data.mine.is_some() { "Pet it" } else { "Say hi" }));
     let mut petted = false;
-    if !away && response.on_hover_cursor(CursorIcon::PointingHand).tip_in(kit::pal::mint(), say).clicked() {
+    // In the hand it is being carried, not petted: no tip over it then.
+    let response = if away { response } else { response.on_hover_cursor(CursorIcon::PointingHand) };
+    let response = if lifted { response } else { response.tip_in(kit::pal::mint(), say) };
+    if !away && response.clicked() {
         state.play = MOVES[state.clicks % MOVES.len()];
         state.clicks += 1;
         state.since = ui.input(|i| i.time);
@@ -627,6 +644,18 @@ fn rooms(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, data: &CardData
             if response.tip_titled(color, hat.label(), words).clicked() {
                 *pressed = Some(Pressed::Hat(hat));
             }
+        }
+        // While a buy is asked about, this line says why.
+        if let Some(left_over) = match foot {
+            Foot::Own(own) if state.asking => own.leaves,
+            _ => None,
+        } {
+            let why = match foot {
+                Foot::Own(own) if state.price_above => format!("Costs {}, leaves you {} shells.", own.most_price.words(), left_over.words()),
+                _ => format!("That leaves you {} shells.", left_over.words()),
+            };
+            fit.words(&painter, x + wide / 2.0, words_y, Align::Center, text_strong, 18.0, 0.0, kit::pal::amber(), wide, &why);
+            return;
         }
         let played = data.played.as_ref().map(|p| format!(", {p} played")).unwrap_or_default();
         let together = format!("{}{played}", kit::plural(days as usize, "day"));
@@ -873,23 +902,40 @@ fn call_it(ui: &egui::Ui, state: &mut State, data: &CardData, pressed: &mut Opti
 /// pressed, and its tip (a colour, a title or none, the words).
 type Choice<'a> = (Kind, &'a str, &'a [Part<'a>], bool, Option<(Color32, String, String)>);
 
+const BETWEEN: f32 = 14.0;
+
 /// Buttons side by side in the middle of `wide`: how wide each is by its
 /// words. Returns which was pressed.
 fn row(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, all: &[Choice]) -> Option<usize> {
+    let places = places(ui, fit, x, y, wide, all);
+    draw(ui, fit, &places, all)
+}
+
+/// Where `row` stands each of its buttons.
+fn places(ui: &egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, all: &[Choice]) -> Vec<Rect> {
     let size = |kind: Kind, parts: &[Part]| match kind {
         Kind::Call => vec2(room::parts_wide(ui.painter(), fit, parts, 18.0) + 44.0, 56.0),
         Kind::Key(_) => vec2((room::parts_wide(ui.painter(), fit, parts, 17.0) + 28.0).max(96.0), 52.0),
     };
     let sizes: Vec<Vec2> = all.iter().map(|b| size(b.0, b.2)).collect();
-    const BETWEEN: f32 = 14.0;
     let between = BETWEEN * (all.len() - 1) as f32;
     let used: f32 = sizes.iter().map(|s| s.x).sum();
     // Long words: every button gives a little.
     let share = ((wide - between) / used).min(1.0);
     let mut at = x + (wide - used * share - between) / 2.0;
+    sizes
+        .into_iter()
+        .map(|size| {
+            let place = Rect::from_min_size(pos2(at, y + (56.0 - size.y) / 2.0), vec2(size.x * share, size.y));
+            at += size.x * share + BETWEEN;
+            place
+        })
+        .collect()
+}
+
+fn draw(ui: &mut egui::Ui, fit: Fit, places: &[Rect], all: &[Choice]) -> Option<usize> {
     let mut hit = None;
-    for (i, ((kind, name, parts, enabled, tip), size)) in all.iter().zip(sizes).enumerate() {
-        let place = Rect::from_min_size(pos2(at, y + (56.0 - size.y) / 2.0), vec2(size.x * share, size.y));
+    for (i, ((kind, name, parts, enabled, tip), &place)) in all.iter().zip(places).enumerate() {
         let mut response = room::button(ui, fit, place, *kind, name, parts, *enabled);
         if let Some((color, title, words)) = tip {
             response = match (title.is_empty(), enabled) {
@@ -901,7 +947,6 @@ fn row(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, all: &[Choice]) -
         if response.clicked() {
             hit = Some(i);
         }
-        at += size.x * share + BETWEEN;
     }
     hit
 }
@@ -981,27 +1026,59 @@ fn mine(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, own: &OwnFoot, s
         return;
     }
     let buy = format!("Buy {}", own.most);
+    // Where "Level up" would buy it: only one level can be, so it is the buy.
+    let one = own.most == 1;
+    let price = own.price.map_or_else(String::new, |p| p.words());
+    let up = [Part::Words("Level up"), shell(), Part::Words(&price)];
+    let many = [Part::Words(&buy)];
+    let short = own.short.map(|(n, price)| (format!("Buy {n}"), price.count()));
+    let dimmed = short.as_ref().map(|(words, _)| [Part::Words(words.as_str())]);
+    let mut all: Vec<Choice> = vec![(Kind::Call, "Level up", &up, own.affordable, own.next_rank.clone().map(|r| (amber, String::new(), r)))];
+    // One level to buy is what "Level up" does already.
+    if own.most > 1 {
+        all.push((Kind::Key(amber), "Buy as many as I can", &many, true, Some((amber, String::new(), own.most_price.count()))));
+    } else if let (Some(parts), Some((_, price))) = (&dimmed, &short) {
+        all.push((Kind::Key(amber), "Buy as many as I can", parts, false, Some((amber, String::new(), price.clone()))));
+    }
     if state.asking && own.leaves.is_some() {
         let price = own.most_price.words();
-        let (yes, no) = ([Part::Words(&buy), shell(), Part::Words(&price)], [Part::Words("Not now")]);
-        let leaves = own.leaves.map(|l| (kit::pal::coral(), String::new(), format!("Leaves you {}", l.count())));
-        match row(ui, fit, x, y, wide, &[(Kind::Call, "Buy them all", &yes, true, leaves), (Kind::Key(amber), "Not now", &no, true, None)]) {
-            Some(0) => (*pressed, state.asking) = (Some(Pressed::BuyMost), false),
-            Some(_) => state.asking = false,
+        let (words, name) = if one { ("Buy 1", "Yes, level up") } else { (buy.as_str(), "Buy them all") };
+        let (priced, bare, no) = ([Part::Words(words), shell(), Part::Words(&price)], [Part::Words(words)], [Part::Words("Not now")]);
+        // "Not now" takes the very place that was pressed, so pressed twice
+        // nothing is bought; the yes stands beside it, towards the other key.
+        let pressed_key = places(ui, fit, x, y, wide, &all)[usize::from(!one)];
+        let space = if one { x + wide - pressed_key.right() } else { pressed_key.left() - x } - BETWEEN;
+        let full = room::parts_wide(ui.painter(), fit, &priced, 18.0) + 44.0;
+        state.price_above = full > space;
+        let yes: &[Part] = if state.price_above { &bare } else { &priced };
+        let width = if state.price_above { (room::parts_wide(ui.painter(), fit, yes, 18.0) + 44.0).min(space) } else { full };
+        let (from, to) = if one {
+            let from = pressed_key.right() + BETWEEN;
+            (from, from + width)
+        } else {
+            let to = pressed_key.left() - BETWEEN;
+            (to - width, to)
+        };
+        let beside = Rect::from_min_max(pos2(from, y), pos2(to, y + 56.0));
+        let keys: [Choice; 2] = [(Kind::Key(amber), "Not now", &no, true, None), (Kind::Call, name, yes, true, None)];
+        match draw(ui, fit, &[pressed_key, beside], &keys) {
+            Some(0) => state.asking = false,
+            Some(_) => {
+                state.asking = false;
+                if one {
+                    *pressed = Some(Pressed::LevelUp);
+                    state.cheer(ui.input(|i| i.time));
+                } else {
+                    *pressed = Some(Pressed::BuyMost);
+                }
+            }
             None => {}
         }
         return;
     }
     state.asking = false;
-    let price = own.price.map_or_else(String::new, |p| p.words());
-    let up = [Part::Words("Level up"), shell(), Part::Words(&price)];
-    let many = [Part::Words(&buy)];
-    let mut all: Vec<Choice> = vec![(Kind::Call, "Level up", &up, own.affordable, own.next_rank.clone().map(|r| (amber, String::new(), r)))];
-    // One level to buy is what "Level up" does already.
-    if own.most > 1 {
-        all.push((Kind::Key(amber), "Buy as many as I can", &many, true, Some((amber, String::new(), own.most_price.count()))));
-    }
     match row(ui, fit, x, y, wide, &all) {
+        Some(0) if one && own.leaves.is_some() => state.asking = true,
         Some(0) => {
             *pressed = Some(Pressed::LevelUp);
             state.cheer(ui.input(|i| i.time));

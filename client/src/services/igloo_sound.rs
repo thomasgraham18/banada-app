@@ -113,7 +113,7 @@ impl Table {
         (self.band, self.bed, self.burn) = (None, 1.0, false);
     }
 
-    /// Igloo 21 is left, and the fire goes on: nothing of a win stays with it.
+    /// The table is left, and the fire goes on: nothing of a win stays with it.
     fn stand_up(&mut self) {
         (self.bed, self.burn) = (1.0, false);
         self.say(Word::Cancel);
@@ -202,9 +202,11 @@ pub fn talk(on: bool) {
 pub struct Want {
     pub song: Option<u8>,
     pub room: Option<u8>,
-    /// The sounds of a big win, with the card and chip sounds.
+    /// The count of a big win, with the chips.
     pub hits: Option<u8>,
-    /// Igloo 21 is on screen.
+    /// The card he turns slowly, with the cards.
+    pub cards: Option<u8>,
+    /// Igloo 21 or Hold'em is on screen.
     pub table: bool,
 }
 
@@ -229,12 +231,13 @@ pub fn tick(ctx: &egui::Context, want: Option<Want>) {
             song: song.filter(|_| waits <= 0.0).map(share),
             room: want.room.filter(|_| ROOM.is_some()).map(share),
             hits: want.hits.filter(|_| !IGLOO21.is_empty()).map(share),
+            cards: want.cards.filter(|_| !IGLOO21.is_empty()).map(share),
         };
         if std::mem::replace(&mut t.table, want.table) && !want.table {
             t.stand_up();
         }
         let changed = std::mem::replace(&mut t.levels, levels) != levels;
-        if song.is_none() && levels.room.is_none() && levels.hits.is_none() {
+        if song.is_none() && levels.room.is_none() && levels.hits.is_none() && levels.cards.is_none() {
             t.close();
         } else if t.band.is_none() {
             t.open();
@@ -416,7 +419,7 @@ mod tests {
         for (name, song) in given.try_iter() {
             mixer.give(name, song);
         }
-        mixer.set(Levels { song: Some(1.0), room: Some(1.0), hits: Some(1.0) });
+        mixer.set(Levels { song: Some(1.0), room: Some(1.0), hits: Some(1.0), cards: Some(1.0) });
 
         enum Do {
             Stakes(usize),

@@ -17,7 +17,7 @@
 use std::{f32::consts::TAU, sync::Arc};
 
 use banada_ui::{self as kit, fire};
-use eframe::egui::{self, pos2, vec2, Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, Vec2};
+use eframe::egui::{self, epaint::PathStroke, pos2, vec2, Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
 use super::{draw, Places, Scene};
 use crate::services::igloo_sound::{self, Hit};
@@ -192,6 +192,10 @@ pub(in crate::shell::games) struct Auras {
     number: Arc<[Rect]>,
     /// The money level the song was last told.
     staked: usize,
+    /// Where your bet lay a frame ago, and where one has just left, for how
+    /// long yet.
+    lay: Option<Body>,
+    left: Option<(Body, f32)>,
     calm: bool,
     own: Vec<Body>,
     bets: Vec<(Kind, Body)>,
@@ -233,6 +237,9 @@ pub(in crate::shell::games) struct Auras {
     sparks: Vec<Spark>,
     bolts: Vec<Bolt>,
     rings: Vec<Ring>,
+    /// Where the rings are painted, for a table that wants them on its felt
+    /// and under all that lies on it.
+    under: Option<egui::layers::ShapeIdx>,
     puffs: Vec<Puff>,
     dice: u32,
     now: f64,
@@ -258,6 +265,13 @@ fn light(c: Color32, a: f32) -> Color32 {
     let a = a.clamp(0.0, 1.0);
     let [r, g, b, _] = c.to_array().map(|v| v as f32 * a);
     Color32::from_rgba_premultiplied(r as u8, g as u8, b as u8, ((r + g + b) / 3.0 * 0.6) as u8)
+}
+
+/// How strongly light shows at `at`: it goes out softly before the felt's
+/// edge, so nothing runs onto the rim and nothing is cut off.
+pub(super) fn on_felt(places: &Places, at: Pos2) -> f32 {
+    let deep = (places.on_felt(places.unit(at)) / places.pick(44.0, 30.0)).clamp(0.0, 1.0);
+    deep * deep * (3.0 - 2.0 * deep)
 }
 
 impl Auras {
@@ -314,6 +328,16 @@ impl Auras {
         if !self.calm && self.live {
             self.roar(&RUN[2], places.rect.height(), places.s);
         }
+    }
+
+    /// The rings that have just gone out are not wanted.
+    pub(super) fn drop_rings(&mut self) {
+        self.rings.clear();
+    }
+
+    /// The rings run over the felt here, under what is painted after it.
+    pub fn rings_under(&mut self, at: egui::layers::ShapeIdx) {
+        self.under = Some(at);
     }
 
     /// Do the bets burn?
@@ -530,13 +554,26 @@ impl Auras {
         }
     }
 
+    /// Your bet has left its ring: black fire would stand there without it, a
+    /// dark lump, so for a moment nothing burns there.
+    fn leave(&mut self, black: bool, dt: f32) {
+        let bet = self.bets.iter().find(|b| b.0 == Kind::Main).map(|b| b.1);
+        match (self.lay, bet) {
+            (Some(lay), None) if black => self.left = Some((lay, 0.6)),
+            (_, Some(_)) => self.left = None,
+            _ => {}
+        }
+        self.lay = bet;
+        self.left = self.left.map(|(b, t)| (b, t - dt)).filter(|l| l.1 > 0.0);
+    }
+
     /// The mask, painted anew when anything on it moved.
-    fn mask(&mut self, places: &Places, hot: bool, air: &[Body]) {
+    fn mask(&mut self, places: &Places, hot: bool, air: &[Body], black: bool) {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let cell = places.pick(2.4_f32, 1.7);
         let size = [places.vw, places.vh].map(|v| (v / cell).round().max(1.0) as usize);
         let mut hash = DefaultHasher::new();
-        (size, hot, self.number.len()).hash(&mut hash);
+        (size, hot, black, self.left.is_some(), self.number.len()).hash(&mut hash);
         let whole = |v: f32| (v * 2.0) as i32;
         for b in self.own.iter().chain(air).chain(self.bets.iter().map(|b| &b.1)) {
             [b.at.x, b.at.y, b.d, b.thick].map(whole).hash(&mut hash);
@@ -583,8 +620,11 @@ impl Auras {
         for b in &self.own {
             oval(b.at, vec2(0.49, 0.35) * b.d, b.thick, [255, burns, 0, 0]);
         }
+        // Black fire has a dark body: the heat a chip on its way left behind
+        // stood there as a black lump. It keeps its outline and its light.
+        let trail = if black { 0 } else { 176 };
         for b in air {
-            oval(b.at, vec2(0.49, 0.35) * b.d, b.thick, [255, 176, 0, 0]);
+            oval(b.at, vec2(0.49, 0.35) * b.d, b.thick, [255, trail, 0, 0]);
         }
         for (kind, b) in &self.bets {
             // Yours keep their amounts clear. Fire rolls over the side bets,
@@ -608,6 +648,10 @@ impl Auras {
             for (wide, keeps) in [(1.4, 60), (1.3, 120), (1.2, 185), (1.1, 235), (1.0, 255)] {
                 oval(*at, *half * wide, 0.0, [0, 0, keeps, 0]);
             }
+        }
+        // Where your bet lay the fire goes with it.
+        if let Some((b, _)) = self.left {
+            oval(b.at - vec2(0.0, b.d * 1.6), vec2(1.1, 0.7) * b.d, b.d * 1.8, [0, 0, 0, 255]);
         }
         // How much quicker the heat cools here, by how near the thing is:
         // so quick close by that nothing gets there, however hot it was.
@@ -806,18 +850,25 @@ impl Auras {
     }
 
     /// Sparks, lightning, rings and smoke, a moment older.
-    fn paint_lines(&mut self, painter: &Painter, dt: f32) {
+    fn paint_lines(&mut self, painter: &Painter, places: &Places, dt: f32) {
         self.rings.retain_mut(|r| {
             r.life += dt;
             r.life < r.ends
         });
+        let mut rings = Vec::new();
         for r in &self.rings {
             let u = r.life / r.ends;
             let wide = r.r * (0.25 + 0.75 * (1.0 - (1.0 - u).powi(3)));
             let points = draw::ellipse(r.at, wide, wide * 0.72);
             for (w, a) in [(3.2, 0.16), (1.0, 0.8)] {
-                painter.add(Shape::closed_line(points.clone(), Stroke::new(r.wide * w * (1.0 - u * 0.7), light(r.color, a * (1.0 - u).powf(1.5)))));
+                let (color, strong, table) = (r.color, a * (1.0 - u).powf(1.5), *places);
+                let stroke = PathStroke::new_uv(r.wide * w * (1.0 - u * 0.7), move |_, at| light(color, strong * on_felt(&table, at)));
+                rings.push(Shape::closed_line(points.clone(), stroke));
             }
+        }
+        match self.under.take() {
+            Some(under) => painter.set(under, Shape::Vec(rings)),
+            None => painter.extend(rings),
         }
         self.sparks.retain_mut(|s| {
             s.life += dt;
@@ -831,7 +882,7 @@ impl Auras {
             if clear.iter().any(|(at, half)| ((s.at - *at) / *half).length() < 1.1) {
                 continue;
             }
-            let color = light(s.color, if u < 0.7 { 1.0 } else { (1.0 - u) / 0.3 });
+            let color = light(s.color, on_felt(places, s.at) * if u < 0.7 { 1.0 } else { (1.0 - u) / 0.3 });
             if s.star {
                 let r = s.size * 2.6 * (1.0 - u * 0.5);
                 for i in 0..3 {
@@ -934,12 +985,21 @@ impl Scene {
         let mut air: Vec<Body> = self.flights.airborne(places, self.now).into_iter().map(|(at, d)| Body { at, d, thick: d * 0.1 }).collect();
         air.extend(self.in_hand(places).map(|(at, d)| Body { at, d, thick: d * 0.1 }));
         let hot = self.auras.was.money >= 2 || self.auras.was.run >= 2;
-        self.auras.mask(places, hot, &air);
+        // As it looks, not as the round now stands: once a bet is on its way
+        // back the fire stays dark for a moment longer.
+        let black = self.auras.look.black > 0.04 || self.auras.was.money == 3 && self.auras.was.run < 2;
+        self.auras.leave(black, dt);
+        self.auras.mask(places, hot, &air, black);
         let frame = self.auras.frame(places, dt);
         if fire::works() {
             ui.painter().add(fire::shape(places.rect, frame));
         }
-        self.auras.paint_lines(ui.painter(), dt);
+        // Thomas wants no circles on a blackjack, the fire's own included: it
+        // catches, and rings, well after the number has struck.
+        if self.blackjack() {
+            self.auras.drop_rings();
+        }
+        self.auras.paint_lines(ui.painter(), places, dt);
         if self.auras.hot() {
             super::toys::restack_over(ui.painter(), places, self.heap.walls());
         }

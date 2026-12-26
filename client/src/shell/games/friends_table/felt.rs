@@ -235,6 +235,12 @@ impl Felt<'_> {
     /// this.
     #[allow(clippy::too_many_arguments)]
     pub fn buddy(&self, ui: &egui::Ui, d: &Dressed, seat: usize, chair: &Chair, foot: Pos2, size: f32, flip: bool, won: Option<f64>, own: Option<Own>, hop: Option<(f32, f64)>) {
+        self.buddy_at(ui, d, seat, chair, foot, size, flip, won, own, hop, (Vec2::ZERO, false));
+    }
+
+    /// `held`: how far the mouse has taken it, and whether it still has it.
+    #[allow(clippy::too_many_arguments)]
+    fn buddy_at(&self, ui: &egui::Ui, d: &Dressed, seat: usize, chair: &Chair, foot: Pos2, size: f32, flip: bool, won: Option<f64>, own: Option<Own>, hop: Option<(f32, f64)>, held: (Vec2, bool)) {
         let p = &self.places;
         let foot = p.at(foot);
         let size = p.len(size) * (0.5 + 0.5 * d.relative_size().min(1.0));
@@ -272,7 +278,10 @@ impl Felt<'_> {
             }
         }
         let painter = ui.painter();
-        art::paint_buddy(painter, d, stands, size, pose);
+        banada_ui::buddy3d::paint_contact(painter, pos2(foot.x + held.0.x, foot.y), size, -held.0.y);
+        stands += held.0;
+        (pose.lifted, pose.up) = (held.1, (-held.0.y).max(0.0));
+        art::paint_buddy(&lineup::carried_over(ui, held), d, stands, size, pose);
         let Some(what) = reaction.map(|r| r.what) else { return };
         if what == Emote::Facepalm {
             let (eyes, reach) = art::eyes(d);
@@ -389,12 +398,12 @@ impl Felt<'_> {
             self.buddy(ui, d, i, chair, foot + vec2(0.0, 0.05 * size), 0.76 * size, matches!(slot, Some(0 | 1)), won.flatten(), None, None);
         }
         let fade = |c: Color32| if dim { c.gamma_multiply(0.55) } else { c };
-        // As wide as drawn, or what the page's edge leaves.
-        let room = (2.0 * foot.x.min(p.vw - foot.x) - 8.0).min(110.0);
+        let room = self.label_room(foot.x);
         // Under the paws, which reach a little past the feet.
         let y = foot.y + p.pick(8.0, 4.0);
         let (big, little) = (p.pick(14.0, 12.0), p.pick(13.0, 11.0));
-        self.name(ui, face, pos2(foot.x, y + big * 0.65), room, fade(if playing { kit::pal::mint() } else { kit::pal::warm_white() }), i);
+        let reach = p.name_reach(slot, y + big * 0.65, big * 1.3);
+        self.name(ui, face, pos2(foot.x, y + big * 0.65), reach, fade(if playing { kit::pal::mint() } else { kit::pal::warm_white() }), i);
         // Buddy and name open the friend's card.
         if face.named && answer.me != Some(i) {
             let size = p.len(p.pick(96.0, 62.0));
@@ -423,17 +432,24 @@ impl Felt<'_> {
         // Their turn's clock under them.
         if let Some(part) = self.clock.filter(|_| playing) {
             let size = p.pick(vec2(72.0, 5.0), vec2(52.0, 4.0));
-            let bar = Rect::from_min_size(pos2(foot.x - size.x / 2.0, foot.y + p.pick(44.0, 32.0)), size);
+            let bar = Rect::from_min_size(pos2(foot.x - size.x / 2.0, foot.y + p.pick(45.0, 35.5)), size);
             labels::clock(ui, p, bar, part, &format!("{}'s clock", face.pal));
         }
     }
 
-    /// A friend's name, with today's rank before it where all of it fits.
-    fn name(&self, ui: &egui::Ui, face: &Face, middle: Pos2, room: f32, color: Color32, seat: usize) {
+    /// The words under a friend: as wide as drawn, or what the page's edge
+    /// leaves.
+    fn label_room(&self, x: f32) -> f32 {
+        (2.0 * x.min(self.places.vw - x) - 8.0).min(110.0)
+    }
+
+    /// A friend's name between `reach`, with today's rank before it where all
+    /// of it fits.
+    fn name(&self, ui: &egui::Ui, face: &Face, middle: Pos2, reach: (f32, f32), color: Color32, seat: usize) {
         let p = &self.places;
         let painter = ui.painter();
         let font = text_strong(p.font(p.pick(15.0, 12.5)));
-        let room_at = p.len(room);
+        let room_at = p.len(self.label_room(middle.x).min(reach.1 - reach.0));
         let name = painter.layout_no_wrap(face.pal.clone(), font.clone(), color);
         let tag_high = p.len(p.pick(16.0, 13.0)).max(11.0);
         let rank = face.standing.as_ref().map_or(0.0, |st| levels::rank_tag_width(painter, tag_high, st) + 3.0);
@@ -444,9 +460,8 @@ impl Felt<'_> {
         let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
         let left_of = room_at - rank - before;
         let wide = rank + before + left_of.min(name.size().x);
-        // Never onto the rim: a long name moves in from it.
-        let inside = p.rx - p.pick(20.0, 14.0);
-        let (left, right) = (p.at(pos2(p.cx - inside, middle.y)).x, p.at(pos2(p.cx + inside, middle.y)).x);
+        // Never onto the rim or a ring: a long name moves in from it.
+        let (left, right) = (p.at(pos2(reach.0, middle.y)).x, p.at(pos2(reach.1, middle.y)).x);
         let mut start = p.at(middle) - vec2(wide / 2.0, 0.0);
         start.x = start.x.min(right - wide).max(left);
         if let Some(standing) = face.standing.as_ref().filter(|_| rank > 0.0) {
@@ -469,7 +484,9 @@ impl Felt<'_> {
         let Some((seat, chair)) = answer.me.zip(answer.mine()) else { return };
         let Some(d) = face.and_then(|f| f.buddy.as_ref()) else { return };
         let (foot, size) = p.me(true);
-        self.buddy(ui, d, seat, chair, foot, size, true, won, own, hop);
+        let (at, long) = (p.at(foot), p.len(size));
+        let held = lineup::your_buddy(ui, Rect::from_min_max(at - vec2(long * 0.4, long * 0.8), pos2(at.x + long * 0.4, at.y)), self.moves);
+        self.buddy_at(ui, d, seat, chair, foot, size, true, won, own, hop, held);
     }
 
     /// Your hand, or your hands, the largest thing on the table.
@@ -490,8 +507,7 @@ impl Felt<'_> {
             let fan = p.hand_fan(at, cards.len());
             let mut here = Vec::new();
             for (i, (card, id)) in cards.iter().zip(&self.cloth.ids[seat][h]).enumerate() {
-                show.scene.glow(ui.painter(), p, Spot::Hand(at), p.card(at, cards.len(), i));
-                if show.scene.card_covered(ui.painter(), p, (self.cloth.round, seat, 1, *id as usize), p.card(at, cards.len(), i), Some(*card), dim, Cover::of(&fan, i)) {
+                if show.scene.hand_card(ui.painter(), p, Spot::Hand(at), i, (self.cloth.round, seat, 1, *id as usize), p.card(at, cards.len(), i), Some(*card), dim, Cover::of(&fan, i)) {
                     here.push(*card);
                 }
             }
@@ -500,7 +516,7 @@ impl Felt<'_> {
             }
             let live = dealt && !answer.over && chair.hands.get(h).is_some_and(|h| !h.done);
             let name = if of == 1 { "You have".to_owned() } else { format!("Hand {}", h + 1) };
-            labels::total_badge(ui, p, &fan, &here, live, dim, &name);
+            labels::total_badge(ui, p, &show.scene.leaning(Spot::Hand(at), &fan), &here, live, dim, &name);
         }
     }
 
@@ -541,8 +557,9 @@ impl Felt<'_> {
             let offered = [(Move::Double, "Double", Play::Double), (Move::Hit, "Hit", Play::Hit), (Move::Stand, "Stand", Play::Stand), (Move::Split, "Split", Play::Split), (Move::Surrender, "Surrender", Play::Surrender)];
             let offered: Vec<_> = offered.into_iter().filter(|o| can(o.2)).collect();
             let kinds: Vec<Move> = offered.iter().map(|o| o.0).collect();
-            for ((which, name, what), rect) in offered.iter().zip(p.moves(&kinds)) {
-                if rack::move_button(ui, p, rect, *which, name, kinds.contains(&Move::Split), open) {
+            let slid = rack::slid_moves(ui, p, &kinds, self.moves);
+            for ((which, name, what), rect) in offered.iter().zip(slid) {
+                if rack::move_button(ui, p, rect, *which, name, kinds.contains(&Move::Split), open) && !rack::slid_under(ui, p, *which) {
                     play = Some(*what);
                 }
             }

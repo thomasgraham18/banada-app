@@ -85,6 +85,8 @@ struct Shot {
     clip: Arc<Song>,
     start: u64,
     gain: f32,
+    /// At the volume of the cards.
+    card: bool,
 }
 
 /// A sound that goes round until it has faded away.
@@ -262,7 +264,10 @@ pub fn start_for(due: f64, played: u64, made: u64) -> Option<u64> {
 pub struct Levels {
     pub song: Option<f32>,
     pub room: Option<f32>,
+    /// The count and the last hit of a win, with the chips.
     pub hits: Option<f32>,
+    /// A card turned slowly.
+    pub cards: Option<f32>,
 }
 
 pub struct Mixer {
@@ -275,6 +280,7 @@ pub struct Mixer {
     song_volume: Ease,
     room_volume: Ease,
     hits_volume: Ease,
+    cards_volume: Ease,
     /// The whole, which goes when the page is left.
     out: Ease,
     bands: Vec<Band>,
@@ -302,6 +308,7 @@ impl Mixer {
             song_volume: Ease::at(1.0),
             room_volume: Ease::at(1.0),
             hits_volume: Ease::at(0.0),
+            cards_volume: Ease::at(0.0),
             out: Ease::at(1.0),
             bands: Vec::new(),
             top_bets: 0,
@@ -343,7 +350,7 @@ impl Mixer {
 
     pub fn set(&mut self, levels: Levels) {
         self.levels = levels;
-        self.highest = highest([levels.song, levels.room, levels.hits].into_iter().flatten().fold(1.0, f32::max));
+        self.highest = highest([levels.song, levels.room, levels.hits, levels.cards].into_iter().flatten().fold(1.0, f32::max));
         self.follow();
     }
 
@@ -353,6 +360,7 @@ impl Mixer {
         let tau = if self.now == 0 { 0.0 } else { 0.05 };
         let now = self.now;
         self.hits_volume.to(self.levels.hits.unwrap_or(0.0), tau);
+        self.cards_volume.to(self.levels.cards.unwrap_or(0.0), tau);
 
         if let Some(volume) = self.levels.song {
             self.song_volume.to(volume, tau);
@@ -400,6 +408,7 @@ impl Mixer {
 
     /// Play `hit` from frame `start`. A sound not decoded yet is left out.
     pub fn hit(&mut self, hit: Hit, start: u64) {
+        let card = matches!(hit, Hit::Lift | Hit::Snap | Hit::QuickSnap | Hit::Turn);
         let (name, gain) = match hit {
             Hit::Tick { step, of } => {
                 let gain = 0.34 + 0.16 * f32::from(step.saturating_sub(1)) / f32::from(of.max(1));
@@ -419,7 +428,7 @@ impl Mixer {
             Hit::Thump(strength) => ("thump".to_owned(), 0.85 * strength.clamp(0.0, 1.0)),
         };
         if let Some(clip) = self.clips.get(name.as_str()).filter(|_| self.shots.len() < MOST) {
-            self.shots.push(Shot { clip: clip.clone(), start: start.max(self.now), gain });
+            self.shots.push(Shot { clip: clip.clone(), start: start.max(self.now), gain, card });
         }
     }
 
@@ -488,18 +497,18 @@ impl Mixer {
             }
             let level = self.bed.next().min(self.talk.next());
 
-            let mut hits = [0.0; 2];
+            let (mut hits, mut cards) = ([0.0; 2], [0.0; 2]);
             for shot in &self.shots {
                 if let Some(at) = now.checked_sub(shot.start) {
-                    add(&mut hits, frame_of(&shot.clip, at), shot.gain);
+                    add(if shot.card { &mut cards } else { &mut hits }, frame_of(&shot.clip, at), shot.gain);
                 }
             }
             for burn in &mut self.burns {
                 add(&mut hits, burn.frame(now), 1.0);
             }
-            let volume = self.hits_volume.next();
+            let (chips, turned) = (self.hits_volume.next(), self.cards_volume.next());
 
-            let mix = [bed[0] * level + hits[0] * volume, bed[1] * level + hits[1] * volume];
+            let mix = [0, 1].map(|i| bed[i] * level + hits[i] * chips + cards[i] * turned);
             let [l, r] = self.ceiling.next(self.limiter.next(mix), self.highest);
             let whole = self.out.next();
             (pair[0], pair[1]) = (l * whole, r * whole);

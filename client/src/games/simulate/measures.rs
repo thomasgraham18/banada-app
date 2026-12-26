@@ -93,7 +93,7 @@ fn who(year: &Year) -> Section {
     Section {
         id: "players",
         title: "The players and their year".into(),
-        lead: format!("{} kinds of friend play a year as the app is: Brick by Brick from day 1, Levels, Polar Pulse and solo Hold'em from day {GAMES_DAY}. Everybody takes Mr. Walrus's tour on day 1. Held back games open one at a time, every two weeks from day 10 (Cold Bluff first).", PROFILES.len()),
+        lead: format!("{} kinds of friend play a year as the app is: Brick by Brick and solo Hold'em from day 1, Levels and Polar Pulse from day {GAMES_DAY}. Everybody takes Mr. Walrus's tour on day 1. Held back games open one at a time, every two weeks from day 10 (Cold Bluff first).", PROFILES.len()),
         findings,
         charts: vec![
             chart("Shells in the purse", "Each step up is ten times more.", Shape::Line, "Day", "Shells", true, main_series(year, |d| log10(d.purse))),

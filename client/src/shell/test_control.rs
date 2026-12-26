@@ -529,7 +529,7 @@ impl App {
             // The crown of the hands of the day on the player and a friend.
             "solo" => {
                 self.need_buddy()?;
-                let words = ["hand", "lost", "pushed", "bust", "blackjack", "split", "both", "four", "insurance", "even", "surrendered", "sides", "beside", "pair", "places", "places-over", "bets", "reshuffle", "win-good", "win-big", "win-huge", "win-flip", "win-blackjack", "win-side", "win-rare"];
+                let words = ["hand", "lost", "pushed", "bust", "blackjack", "split", "both", "four", "six", "crowd", "insurance", "even", "surrendered", "sides", "beside", "pair", "places", "places-over", "bets", "reshuffle", "win-good", "win-big", "win-huge", "win-flip", "win-blackjack", "win-side", "win-rare", "win-cold"];
                 let word = one_of(first, &words, str::to_owned, "state")?;
                 self.games.test_solo(word, &mut self.settings, &mut self.friends);
                 self.go(Page::Igloo21);
@@ -555,6 +555,13 @@ impl App {
                     s.chip_sets.extend(set);
                     s.chip_set = set;
                 });
+                self.test_state()
+            }
+            // A card deck in use; `plain` for the ordinary one.
+            "deck" => {
+                self.need_buddy()?;
+                let deck = first.and_then(banada_ui::decks::Deck::from_word);
+                self.games.igloo.update(|s| s.deck = deck);
                 self.test_state()
             }
             // What rides (0 to 3 top bets), the run (0 to 3), and `beat`; no

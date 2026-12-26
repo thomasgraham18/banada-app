@@ -10,7 +10,7 @@ use crate::tip::Tip as _;
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, emath::GuiRounding as _, pos2, text::LayoutJob, vec2, Align, Align2, Color32, CursorIcon, FontId, Galley, Id, Layout, Margin, Painter, Pos2, Rect, Response,
+    self, emath::GuiRounding as _, pos2, text::LayoutJob, vec2, Align, Align2, Color32, FontId, Galley, Id, Layout, Margin, Painter, Pos2, Rect, Response,
     Role, ScrollArea, Sense, Shape as Paint, Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 
@@ -456,11 +456,7 @@ pub fn shine(painter: &Painter, size: Size, rect: Rect, radius: f32, color: Colo
 }
 
 fn pointer(response: Response, enabled: bool) -> Response {
-    if enabled {
-        response.on_hover_cursor(CursorIcon::PointingHand)
-    } else {
-        response
-    }
+    crate::cursor::over_key(response, enabled)
 }
 
 /// An outline button.
@@ -661,7 +657,9 @@ impl Go<'_> {
         painter.galley(pos2(x, middle - words.size().y / 2.0), words.clone(), ink);
         if let Some(amount) = amount {
             x += words.size().x + between / 2.0;
-            sticker::paint(painter, Rect::from_min_size(pos2(x, middle - shell.y / 2.0), shell), Sticker::Shell);
+            let picture = Rect::from_min_size(pos2(x, middle - shell.y / 2.0), shell);
+            sticker::on_coral(painter, sticker::fitted(picture, Sticker::Shell, 0.5), Sticker::Shell, 1.0);
+            sticker::paint(painter, picture, Sticker::Shell);
             x += shell.x + between / 2.0;
             painter.galley(pos2(x, middle - amount.size().y / 2.0), amount, ink);
         }

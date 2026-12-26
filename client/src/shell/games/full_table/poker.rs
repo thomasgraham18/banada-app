@@ -139,10 +139,10 @@ impl Places {
         let print = if tall {
             pos2(cx + 50.0, 592.0 + row(0.0, 0.0, 0.45))
         } else {
-            pos2(cx + (rx - p(112.0, 90.0)).min(p(540.0, 330.0)), p(682.0, 440.0) + row(0.42, 0.42, 0.0))
+            pos2(cx + (rx - p(112.0, 90.0)).min(p(540.0, 330.0)), p(675.0, 440.0) + row(0.42, 0.42, 0.0))
         };
         let pot = q(424.0, 273.0, 350.0) + row(0.38, 0.38, 0.22);
-        let me = if tall { pos2(cx + 218.0, 660.0 + row(0.0, 0.0, 0.55)) } else { pos2(print.x, p(856.0, 584.0) + row(0.8, 0.8, 0.0)) };
+        let me = if tall { pos2(cx + 218.0, 660.0 + row(0.0, 0.0, 0.55)) } else { pos2(print.x, p(841.0, 574.0) + row(0.8, 0.8, 0.0)) };
         let left = cx - rx + 8.0;
         let top = q(522.0, 352.0, 516.0) + row(0.3, 0.3, 0.28);
         // A tall table's top row is full once Leave game is in it, so the key
@@ -224,6 +224,7 @@ impl Places {
             long: true,
             crowd: false,
             poker: Some(own),
+            longest: 5,
         }
     }
 
@@ -328,9 +329,81 @@ impl Places {
         (pos2(right, y), (left, right))
     }
 
+    /// What no buddy's words may lie on, whoever has the dealer button and
+    /// whether hands are open or not.
+    fn chat_shuns(&self) -> Vec<Rect> {
+        let p = |big: f32, little: f32| self.pick(big, little);
+        let mut all: Vec<Rect> = (0..5).flat_map(|i| {
+            let tag = Rect::from_center_size(self.seat_tag(i, false, true), vec2(p(104.0, 72.0), p(24.0, 17.0)));
+            let [a, b] = self.seat_cards(i, true);
+            let [c, d] = self.seat_cards(i, false);
+            [self.seat_picture(i).shrink(p(6.0, 4.0)), self.seat_name(i), self.seat_ring_box(i), tag, a, b, c, d]
+        }).collect();
+        all.extend((0..5).map(Some).chain([None]).map(|k| self.puck(k).expand(2.0)));
+        all.extend((0..5).map(|k| self.board_card(k)));
+        all.extend((0..2).map(|c| self.my_card(c)));
+        all.extend(self.small_keys());
+        all.extend(self.move_keys());
+        let (chips, words) = self.pot_row(p(100.0, 70.0), true);
+        all.push(Rect::from_min_max(chips - Vec2::splat(self.own().pot_d / 2.0), pos2(words + p(100.0, 70.0), chips.y + self.own().pot_d / 2.0)));
+        all.extend([self.your_ring_box(), self.print_box(), self.hands_key(), self.my_picture().shrink2(vec2(self.my_picture().width() * 0.12, 0.0))]);
+        all
+    }
+
+    /// Where the words of the buddy at `at` (`None`: yours) go, at their
+    /// usual place, or where that is taken the nearest free one. `sizes`: how
+    /// large they are as usual, and over more lines.
+    /// `said`: what others are saying just now.
+    pub fn chat_box(&self, at: Option<usize>, sizes: &[Vec2], said: &[Rect]) -> Rect {
+        let (mid, above, (left, right)) = match at {
+            Some(at) => (self.poker_seat(at).chat, self.poker_seat(at).above, self.chat_sides(at)),
+            None => (self.my_words().0, false, self.my_words().1),
+        };
+        let size = sizes[0];
+        let y = if above { mid.y - size.y } else { mid.y };
+        let usual = Rect::from_min_size(pos2((mid.x - size.x / 2.0).min(right - size.x).max(left), y), size);
+        let Some(at) = at.filter(|&at| at < 5) else { return usual };
+        let mut taken = self.chat_shuns();
+        taken.extend_from_slice(said);
+        let free = |r: Rect, air: f32| {
+            let r = r.expand(air);
+            !taken.iter().any(|t| { let both = t.intersect(r); both.width() > 0.0 && both.height() > 0.0 })
+        };
+        if free(usual, -1.0) {
+            return usual;
+        }
+        // The result stands here when most of them speak.
+        let p = |big: f32, little: f32| self.pick(big, little);
+        let head = Rect::from_center_size(self.headline() + vec2(0.0, p(36.0, 24.0)), 2.0 * vec2(p(230.0, 135.0), p(44.0, 30.0)));
+        let far = |a: Rect, b: Rect| vec2((a.left() - b.right()).max(b.left() - a.right()).max(0.0), (a.top() - b.bottom()).max(b.top() - a.bottom()).max(0.0)).length();
+        let mine = self.seat_picture(at).union(self.seat_name(at).with_min_x(self.seat_picture(at).left()).with_max_x(self.seat_picture(at).right()));
+        let (step, air) = (4.0, self.pick(6.0, 4.0));
+        let mut best = (f32::INFINITY, usual);
+        for (more, &size) in sizes.iter().enumerate() {
+            let sides = (self.cx - self.rx + EDGE, self.cx + self.rx - EDGE - size.x);
+            let mut y = (mine.top() - 130.0).max(self.yb + EDGE);
+            while y < mine.bottom() + 130.0 {
+                let mut x = sides.0.max(mine.left() - size.x - 110.0);
+                while x <= sides.1.min(mine.right() + 110.0) {
+                    let r = Rect::from_min_size(pos2(x, y), size);
+                    let away = far(r, mine);
+                    // Nearer to somebody else, they would seem to say it.
+                    let theirs = (0..5).any(|k| k != at && far(r, self.seat_picture(k)) < away + 4.0);
+                    let cost = 25.0 * more as f32 + 3.0 * away + 0.5 * (r.center() - usual.center()).length() + if theirs { 200.0 } else { 0.0 };
+                    if cost < best.0 && free(r, air) && !head.intersects(r) {
+                        best = (cost, r);
+                    }
+                    x += step;
+                }
+                y += step;
+            }
+        }
+        best.1
+    }
+
     /// Your own buddy's picture (it looks to the left).
     pub fn my_picture(&self) -> Rect {
-        picture(self.own().me, self.pick(104.0, 68.0))
+        picture(self.own().me, self.pick(96.0, 68.0))
     }
 
     /// Where `paint_buddy` stands the buddy of a picture's box, and its size.
@@ -523,6 +596,18 @@ impl Places {
         Rect::from_min_size(pos2(self.cx - w / 2.0, self.act), vec2(w, self.own().lo_h))
     }
 
+    /// A key that stands alone in the choices' place: "Leave seat".
+    pub fn lone_key(&self) -> Rect {
+        let all = self.choice_key(0, 1);
+        all.expand2(vec2(self.pick(20.0, 17.0), 0.0))
+    }
+
+    /// How wide the words before a game may be: between the bet rings of the
+    /// two nearest seats.
+    pub fn lobby_wide(&self) -> f32 {
+        self.pick(560.0, if self.own().tall { 330.0 } else { 440.0 })
+    }
+
     /// "Skip ahead", once you have folded.
     pub fn skip_key(&self) -> Rect {
         let w = self.pick(200.0, 148.0);
@@ -530,10 +615,20 @@ impl Places {
         Rect::from_min_size(min, vec2(w, self.pick(40.0, 30.0)))
     }
 
-    /// The lobby's "3 buddies" to "5 buddies", 0 to 2.
-    pub fn choice_key(&self, k: usize) -> Rect {
-        let (w, g) = (self.pick(150.0, 112.0), self.pick(12.0, 8.0));
-        let x = self.cx - (3.0 * w + 2.0 * g) / 2.0 + k as f32 * (w + g);
+    /// Where the first chips of an empty stack come to lie: the near left corner
+    /// of your felt.
+    pub(super) fn first_chips(&self) -> Pos2 {
+        let own = self.own();
+        let felt = own.felt.into_iter().flatten().last().unwrap_or(self.print_box());
+        felt.left_bottom() + vec2(own.felt_d, -own.felt_d)
+    }
+
+    /// Before a game: key `k` of the `all` side by side ("3 buddies").
+    pub fn choice_key(&self, k: usize, all: usize) -> Rect {
+        // Four have to pass between your chips and the print.
+        let (w, g) = (self.pick(150.0, if all > 3 { 103.0 } else { 130.0 }), self.pick(12.0, 8.0));
+        let n = all as f32;
+        let x = self.cx - (n * w + (n - 1.0) * g) / 2.0 + k as f32 * (w + g);
         Rect::from_min_size(pos2(x, self.rack - self.pick(24.0, 18.0)), vec2(w, self.pick(48.0, 36.0)))
     }
 }

@@ -25,8 +25,6 @@ pub const PER_DAY: u32 = 2;
 
 /// Said whenever.
 pub const ANYTIME: &[&str] = &[
-    // Thomas's own.
-    "Man, I miss Big Yahu.",
     // Seeded.
     "In my iceberg, we marry the fish. Is nice. Very slippery wedding.",
     "I ate a whole seagull today. Feathers and all. Zero regrets. Some regrets.",
@@ -34,7 +32,7 @@ pub const ANYTIME: &[&str] = &[
     "Fun fact: I have never once washed my ass. It's called being natural.",
     "You smell like a fish market that lost a fight. I mean that with love.",
     "Humans pay to sit in a box of hot water? Disgusting. Sign me up.",
-    "{owner} built this whole app and still can't beat me at Snow Run. Pathetic.",
+    "{owner} built this whole app and still can't beat me at Brick by Brick. Pathetic.",
     "Back home we throw the slowest penguin in first. To check for sharks.",
     "I'm not saying I bit a tourist. I'm saying the tourist had it coming.",
     "Some days I choose violence. Today I chose snacks. Tomorrow, violence.",

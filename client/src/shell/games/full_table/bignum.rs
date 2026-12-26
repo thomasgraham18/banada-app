@@ -17,6 +17,8 @@ use crate::shell::games::tabletop as top;
 
 /// The number shrinks this long on its way to where the chips go.
 const HOME: f64 = 0.48;
+/// The fire round it burns on this much longer.
+const COOLS: f64 = 0.25;
 /// A called hand comes this long after the hit (a small win's: sooner), and
 /// stamps in this long.
 const CALLED: f64 = 0.42;
@@ -41,7 +43,8 @@ pub(in crate::shell::games) struct Tally {
     pub from: u64,
     pub to: u64,
     pub top: u32,
-    /// Over the number: "You win", "Pairs wins · Mixed pair".
+    /// Over the number: "You win", "Pairs wins · Mixed pair". Empty where the
+    /// table says it elsewhere.
     pub name: String,
     pub piles: Vec<Paid>,
 }
@@ -65,6 +68,18 @@ pub(super) struct Counting {
     /// The digits' shapes for the fire, in points, and what they were made for.
     cells: Arc<[Rect]>,
     cells_of: (String, u32, [i32; 2]),
+}
+
+/// A table that goes away under a count takes the count's sound with it.
+impl Drop for Counting {
+    fn drop(&mut self) {
+        if self.burning {
+            igloo_sound::burn(false);
+            if !self.struck {
+                igloo_sound::bed(1.0, 1.6);
+            }
+        }
+    }
 }
 
 /// A rare hand called out.
@@ -92,7 +107,9 @@ fn roll(seed: u64) -> f32 {
 
 /// Where the number's middle stands, in units.
 fn stands(places: &Places) -> Pos2 {
-    pos2(places.cx, places.yb + places.pick(768.0 - 228.0, 520.0 - 146.0))
+    // At poker the rack makes way for it: your cards and their name are over it.
+    let y = if places.poker.is_some() { places.rack + places.pick(10.0, 7.0) } else { places.yb + places.pick(768.0 - 228.0, 520.0 - 146.0) };
+    pos2(places.cx, y)
 }
 
 impl Quake {
@@ -116,13 +133,19 @@ impl Scene {
     /// Count a win up, from now. Its chips and its sounds are sent ahead, each
     /// to arrive on its note. Returns when the last hit comes.
     pub fn start_count(&mut self, tally: Tally) -> f64 {
+        self.count_from(tally, Spot::Pay, 0.5, f64::INFINITY)
+    }
+
+    /// The same with the chips coming from `out`, where they are `small` of
+    /// their width, and in at most `secs`.
+    pub fn count_from(&mut self, tally: Tally, out: Spot, small: f32, secs: f64) -> f64 {
         let chips: Vec<u64> = tally.piles.iter().map(|p| p.chips).collect();
         let now = self.real;
-        let count = Count::new(tally.from, tally.to, &chips, tally.top, now, self.moves);
+        let count = Count::new(tally.from, tally.to, &chips, tally.top, now, self.moves).within(secs);
         let lands = count.lands;
         let fly = |scene: &mut Scene, paid: &Paid, chips: u64, start: f64, secs: f64, knock: Knock| {
             if chips > 0 {
-                let flight = Flight::new(chips, Spot::Pay, paid.at, start).widths(paid.width.times(0.5), paid.width.times(0.9));
+                let flight = Flight::new(chips, out, paid.at, start).widths(paid.width.times(small), paid.width.times(0.9));
                 scene.flights.fly(flight.onto(paid.pile).knock(knock).quiet().ms(secs as f32 * 1000.0));
             }
         };
@@ -184,6 +207,16 @@ impl Scene {
         self.call.is_some()
     }
 
+    /// How far down a rare hand's words reach, in points, from the moment it is
+    /// known: what stands under them leaves them that room.
+    pub(super) fn called_down_to(&self, painter: &Painter, places: &Places) -> Option<f32> {
+        let big = self.count.as_ref().is_some_and(|c| c.count.tier > 0);
+        self.call.as_ref().map(|c| {
+            let laid = c.laid(painter, places, big);
+            laid.under_at.y + laid.under.size().y
+        })
+    }
+
     /// Does the big number stand where the keys are?
     pub fn number_up(&self) -> bool {
         self.count.as_ref().is_some_and(|c| c.count.tier > 0 && c.home.is_none())
@@ -192,6 +225,12 @@ impl Scene {
     /// What the count reads now, and how big it is.
     pub fn count_reads(&self) -> Option<(u64, u8)> {
         self.count.as_ref().map(|c| (c.count.shown(self.real), c.count.tier))
+    }
+
+    /// Of the chips a count pays: how many haven't left yet, and how many are
+    /// there.
+    pub fn count_pays(&self) -> (u64, u64) {
+        self.count.as_ref().map_or((0, 0), |c| (c.count.to_leave(self.real), c.count.arrived(self.real)))
     }
 
     /// End the count: the final number, every chip there, the hit.
@@ -213,6 +252,15 @@ impl Scene {
         }
     }
 
+    /// Seconds until nothing of the big number is left, its fire included, once
+    /// it is sent home now.
+    pub fn number_leaves(&self) -> f64 {
+        match &self.count {
+            Some(c) if self.moves && self.number_up() => HOME + if c.burning { COOLS } else { 0.0 },
+            _ => 0.0,
+        }
+    }
+
     /// The number goes home with the chips, to `to`.
     pub fn home_count(&mut self, to: Spot) {
         let (now, moves) = (self.real, self.moves);
@@ -228,6 +276,16 @@ impl Scene {
     pub fn drop_count(&mut self) {
         self.unburn();
         (self.count, self.call, self.quake) = (None, None, None);
+    }
+
+    /// The page turns to another table: what was being counted lies there
+    /// finished when this one is opened again, and is heard no more.
+    pub fn put_aside(&mut self) {
+        if self.counting() {
+            igloo_sound::cancel();
+            igloo_sound::bed(1.0, 1.6);
+        }
+        self.drop_count();
     }
 
     fn unburn(&mut self) {
@@ -273,6 +331,11 @@ impl Scene {
             2 => self.auras.hit(0.6, places),
             _ => {}
         }
+    }
+
+    /// Is a blackjack being counted or lit?
+    pub(super) fn blackjack(&self) -> bool {
+        !self.naturals.is_empty() || self.count.as_ref().is_some_and(|c| c.name == "Blackjack")
     }
 
     /// Is the number, its shake or a called hand moving?
@@ -345,14 +408,17 @@ impl Counting {
         let heat = count.heat(now);
         let size = places.len(places.pick(88.0, 58.0) * (0.56 + 0.44 * heat));
         let burns = count.burning(shown);
+        let blackjack = self.name == "Blackjack";
         let color = match () {
+            _ if blackjack => ink::NEON,
             _ if burns => rgb(0xfff3d0),
             _ if shown as f64 >= top_bet => rgb(0xffd27a),
             _ => ink::MINT,
         };
         // The name, then the digits: the two together stand in the middle.
         let name_size = places.label(places.pick(17.0, 12.0));
-        let under_name = if called { 0.0 } else { name_size + places.len(places.pick(9.0, 6.0)) };
+        let named = !self.name.is_empty();
+        let under_name = if called || !named { 0.0 } else { name_size + places.len(places.pick(9.0, 6.0)) };
         let home = places.at(stands(places));
         let middle = home + vec2(0.0, under_name / 2.0);
 
@@ -443,7 +509,7 @@ impl Counting {
         }
 
         // What it is, over it. Burning, it needs no name.
-        if !called && !burns && self.home.is_none() {
+        if named && !called && !burns && self.home.is_none() {
             let style = top::Type { font: kit::mono_bold(name_size), spacing: 0.08, floor: top::LEAST_LABEL, glow: false, caps: true };
             let at = pos2(middle.x, middle.y - size / 2.0 - under_name + name_size / 2.0) + shake;
             for off in [vec2(-1.5, 0.0), vec2(1.5, 0.0), vec2(0.0, -1.5), vec2(0.0, 1.5)] {
@@ -453,7 +519,7 @@ impl Counting {
         }
         if self.home.is_none() {
             let area = Rect::from_center_size(middle, vec2(wide, size));
-            top::named(ui, area, &format!("{} {}", self.name, self.text));
+            top::named(ui, area, format!("{} {}", self.name, self.text).trim_start());
         }
         if self.burning {
             self.shapes_for_fire(painter, places, size, middle);
@@ -502,22 +568,47 @@ impl Counting {
     }
 }
 
+/// A called hand laid out: its name and the line under it, the middle it turns
+/// about, and where the two stand.
+struct Laid {
+    name: Arc<egui::Galley>,
+    under: Arc<egui::Galley>,
+    at: Pos2,
+    name_at: Pos2,
+    under_at: Pos2,
+}
+
 impl Call {
-    fn paint(&self, ui: &egui::Ui, places: &Places, now: f64, moves: bool, big: bool) {
-        let painter = ui.painter();
-        let size = places.len(places.pick(58.0, 38.0));
-        // Close over the big number, clear of the bet's pile, its line under the
-        // number; without a number the two stand together.
-        let middle = places.at(stands(places));
-        let at = middle - vec2(0.0, if big { places.len(places.pick(82.0, 53.0)) } else { 0.0 });
-        let name = painter.layout_no_wrap(self.name.to_owned(), kit::script(size), Color32::PLACEHOLDER);
+    /// How big the name is written: smaller where a card shares its room.
+    fn size(places: &Places, big: bool) -> f32 {
+        places.len(if big || places.poker.is_some() { places.pick(58.0, 38.0) } else { places.pick(46.0, 34.0) })
+    }
+
+    fn laid(&self, painter: &Painter, places: &Places, big: bool) -> Laid {
+        let name = painter.layout_no_wrap(self.name.to_owned(), kit::script(Call::size(places, big)), Color32::PLACEHOLDER);
         let under_size = places.font(places.pick(14.0, 12.0));
         let under = painter.layout_no_wrap(self.under.clone(), kit::text_medium(under_size), Color32::PLACEHOLDER);
         let gap = places.len(4.0);
+        let middle = places.at(stands(places));
+        // Close over the big number, clear of the bet's pile, its line under the
+        // number. Without a number the two stand together, under your bet: the
+        // card with the total comes below them (`called_down_to`).
         let high = name.size().y + if big { 0.0 } else { gap + under.size().y };
+        let at = match () {
+            _ if big => middle - vec2(0.0, places.len(places.pick(82.0, 53.0))),
+            _ if places.poker.is_some() => middle,
+            _ => places.at(places.end_card()) + vec2(0.0, high / 2.0 - places.len(places.pick(14.0, 4.0))),
+        };
         let name_at = pos2(at.x - name.size().x / 2.0, at.y - high / 2.0);
-        let under_y = if big { middle.y + places.len(places.pick(54.0, 36.0)) } else { name_at.y + name.size().y + gap };
+        let under_y = if big { middle.y + places.len(places.pick(40.0, 26.0)) } else { name_at.y + name.size().y + gap };
         let under_at = pos2(at.x - under.size().x / 2.0, under_y);
+        Laid { name, under, at, name_at, under_at }
+    }
+
+    fn paint(&self, ui: &egui::Ui, places: &Places, now: f64, moves: bool, big: bool) {
+        let painter = ui.painter();
+        let size = Call::size(places, big);
+        let Laid { name, under, at, name_at, under_at } = self.laid(painter, places, big);
         let mut shapes = Vec::new();
         let coral = rgb(0xff6a5c);
         for (far, a) in [(0.34, 0.035), (0.2, 0.05), (0.11, 0.09)] {
@@ -550,7 +641,10 @@ impl Call {
         if t < 1.0 {
             ui.ctx().request_repaint();
         }
-        let area = Rect::from_center_size(at, vec2(name.size().x.max(under.size().x), high));
+        let mut area = Rect::from_min_size(name_at, name.size());
+        if !big {
+            area = area.union(Rect::from_min_size(under_at, under.size()));
+        }
         top::named(ui, area, &format!("{}. {}", self.name, self.under));
     }
 }

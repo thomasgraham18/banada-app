@@ -4,7 +4,7 @@
 use crate::shell::games::cards::solo::show::exact_pile;
 use super::*;
 use crate::shell::games::full_table::{
-    self as ft, pile_at, rack,
+    self as ft, pile_at, rack, sign,
     spot::{self, At, PlaceLook, TabLook},
     Draggable, Dropped, Nudge, Pile, Place as Ring, Spot, Width,
 };
@@ -239,10 +239,13 @@ impl FriendsTable {
             labels::tag(ui, p, pos2(p.hand_x(at), low), &format!("insured {}", insured_words(chair, answer)), labels::Tone::Even);
         }
         let now = self.anim.now();
-        if let Some((until, title, line)) = self.anim.called.clone().filter(|c| !ended && now < c.0) {
-            let head = labels::Head::new(title, line, labels::Tone::Win);
+        let numbered = self.anim.scene.number_up();
+        if let Some((until, title, line)) = self.anim.called.clone().filter(|c| !ended && !numbered && now < c.0) {
+            let head = labels::Head { shell: !chair.fun, ..labels::Head::new(title, line, labels::Tone::Win) };
             labels::headline(ui, p, &mut self.anim.scene, u64::MAX - answer.round, p.headline(), &head, false);
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(until - now));
+            if until.is_finite() {
+                ui.ctx().request_repaint_after(Duration::from_secs_f64(until - now));
+            }
         }
     }
 
@@ -257,12 +260,12 @@ impl FriendsTable {
         self.ring(ui, &p, answer.side_bets.then(|| third_of(answer)), (chair.bet, sides), false);
         self.ring_chips(ui, &p, (chair.bet, sides), &amount);
         let beside: u32 = sides.iter().sum();
-        let words = match beside {
-            _ if chair.fun => format!("Bet {}", chair.bet),
-            0 => format!("Bet {}", amount(chair.bet.into())),
-            n => format!("Bet {} + {}", amount(chair.bet.into()), amount(n.into())),
-        };
-        rack::coral(ui, &p, &words, if chair.fun { "you're in for fun, no shells move" } else { "you're in" }, false);
+        // A bet for fun is no shells: no sign.
+        if !chair.fun {
+            let all = chair.bet + beside;
+            sign::total(ui, &p, self.anim.scene.moves(), &amount(all.into()), all as f32 / CHIPS[0] as f32);
+        }
+        rack::coral(ui, &p, "Bet", if chair.fun { "you're in for fun, no shells move" } else { "you're in" }, false);
     }
 
     fn betting_clock(&self, ui: &egui::Ui, p: &Places, answer: &Answer) {
@@ -345,6 +348,7 @@ impl FriendsTable {
             ui.ctx().request_repaint();
         } else {
             labels::title(ui, &p, "Place your bet");
+            sign::total(ui, &p, self.anim.scene.moves(), &worth(self.bet.total().into()), self.bet.total() as f32 / CHIPS[0] as f32);
             self.betting_clock(ui, &p, answer);
         }
 
@@ -480,10 +484,6 @@ impl FriendsTable {
             self.place(ui, desk, answer, fun, [0; 3], true);
             return;
         }
-        let words = match n {
-            0 => "Bet".to_owned(),
-            n => format!("Bet {}", worth((n + beside).into())),
-        };
         let limits = format!("bet {} to {}", worth(MIN_BET.into()), worth(MAX_BET.into()));
         let under = match () {
             _ if n == 0 => "",
@@ -508,7 +508,7 @@ impl FriendsTable {
             }
         } else {
             self.bet.again = false;
-            if rack::go(ui, &p, &words, under, self.bet.up, can) {
+            if rack::go(ui, &p, "Bet", under, self.bet.up, can) {
                 let sides = self.bet.sides;
                 self.bet.placed(n);
                 self.on_ring = 0;
@@ -558,7 +558,7 @@ impl FriendsTable {
         let can = |play| answer.can(play, if play == Play::Insure { insuring } else { shells });
         let said = move_words(chair, &round, unit);
         if ready && rack::ask_button(ui, &felt.places, answer.phase != Phase::Asking) {
-            self.ask(answer, &round, can(Play::Double), can(Play::Split), can(Play::Surrender));
+            self.ask(desk, answer, &round, can(Play::Double), can(Play::Split), can(Play::Surrender));
         }
         let play = felt.move_row(ui, &round, answer.phase == Phase::Asking, &said, ready, can);
         let Some(play) = play else { return };
@@ -598,8 +598,9 @@ impl FriendsTable {
         ui.ctx().request_repaint();
     }
 
-    /// Mr. Walrus answers by the book. The hand counts as before.
-    fn ask(&mut self, answer: &Answer, round: &Round, double: bool, split: bool, surrender: bool) {
+    /// Mr. Walrus answers by the book. The hand counts as before, but the
+    /// little pay for playing by the book isn't for one he was asked about.
+    fn ask(&mut self, desk: &mut Desk, answer: &Answer, round: &Round, double: bool, split: bool, surrender: bool) {
         let words = if answer.phase == Phase::Asking {
             "No thanks, if it were me."
         } else {
@@ -614,6 +615,7 @@ impl FriendsTable {
         };
         self.asked = Some((answer.round, answer.beat.into(), words));
         self.anim.scene.play(Clip::Nod);
+        desk.igloo.update(|i| by_book::asked_at_table(i, answer.round));
     }
 
     /// The tip button: between rounds and while the others play.
@@ -656,7 +658,13 @@ impl FriendsTable {
         self.anim.scene.flights.fly(crate::shell::games::full_table::Flight::new(chips.into(), at, to, now).widths(Width::both(d * 0.7), Width::both(d * 0.55)).ms(520.0));
         self.anim.scene.play(Clip::Pleased);
         // A chuckle, a bigger one for a big tip.
-        self.thanks = Some(if chips >= 50 { ("Ho ho ho! Too kind.", time + 2.7) } else { ("Heh heh.", time + 1.9) });
+        self.thanks = Some(if let Some(words) = voices::tipped(time) {
+            (words, time + 2.7)
+        } else if chips >= 50 {
+            ("Ho ho ho! Too kind.", time + 2.7)
+        } else {
+            ("Heh heh.", time + 1.9)
+        });
         ui.ctx().request_repaint();
     }
 
@@ -670,6 +678,29 @@ impl FriendsTable {
         // friend.
         let rect = p.react();
         let (w, h) = (rect.width(), rect.height());
+        // One column straight up from the button: beside it lie Undo and Clear.
+        // A narrow, tall table has a friend up there, and room at its right.
+        let (gap, across) = (p.pick(4.0, 3.0), p.narrow() && p.tall());
+        let choice = |i: usize| {
+            let by = if across { vec2((w + gap) * (i % 2) as f32 + w + gap * 5.0, (h + gap) * ((i / 2) as f32 - 1.0)) } else { vec2(0.0, (i as f32 - 4.0) * (h + gap)) };
+            rect.translate(by)
+        };
+        if self.reacting {
+            // They stand over what lies there, on a panel of their own.
+            let all = choice(0).union(choice(3));
+            let mut around = if across { all } else { all.union(rect) }.expand(p.pick(9.0, 7.0));
+            // A key's edge hangs under its place.
+            around.max.y += rack::KEY_EDGE;
+            let panel = p.area(around);
+            ui.interact(panel, ui.scope_id().with("reactions"), Sense::click());
+            ui.painter().rect(panel, p.len(12.0), egui::Color32::from_rgb(0x07, 0x0b, 0x1f), egui::Stroke::new(p.len(1.5), kit::pal::muted()), egui::StrokeKind::Inside);
+            let ours = panel.union(p.area(rect));
+            let beside = ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|at| !ours.contains(at)));
+            if beside || rack::typed(ui, egui::Key::Escape) {
+                self.reacting = false;
+                ui.ctx().request_repaint();
+            }
+        }
         if rack::out_button(ui, p, rect, "React", "React", wait <= 0.0) {
             self.reacting = !self.reacting;
             ui.ctx().request_repaint();
@@ -679,11 +710,7 @@ impl FriendsTable {
         }
         let whats = [("Cheer", "Cheer", Emote::Cheer), ("Gasp", "Gasp", Emote::Gasp), ("Laugh", "Laugh", Emote::Laugh), ("Facepalm", "Oh no", Emote::Facepalm)];
         for (i, (name, face, what)) in whats.into_iter().enumerate() {
-            let (col, row) = ((i % 2) as f32, (i / 2) as f32);
-            let step = vec2(w + p.pick(4.0, 4.0), h + p.pick(4.0, 3.0));
-            let top = pos2(rect.left(), rect.top() - 2.0 * step.y);
-            let choice = Rect::from_min_size(top + vec2(col * step.x, row * step.y), vec2(w, h));
-            if rack::out_button(ui, p, choice, face, name, wait <= 0.0) {
+            if rack::out_button(ui, p, choice(i), face, name, wait <= 0.0) {
                 self.service.send(Ask::React { what });
                 (self.reacted, self.reacting) = (time, false);
                 ui.ctx().request_repaint();
@@ -703,8 +730,9 @@ impl FriendsTable {
             labels::title(ui, &p, "Bets are open");
             self.betting_clock(ui, &p, answer);
         } else if !answer.over {
-            if let Some((said, part, _)) = self.clock(answer) {
+            if let Some((said, part, secs)) = self.clock(answer) {
                 move_clock(ui, &p, part, &said);
+                labels::clock_secs(ui, &p, p.move_clock(), secs);
             }
         }
         let free = answer.seats.iter().any(|c| c.key.is_empty() || c.show || c.gone);

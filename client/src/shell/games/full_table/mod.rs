@@ -14,8 +14,10 @@ mod auras;
 mod bignum;
 mod cards;
 pub(super) mod chips;
+pub(super) mod cleaned;
 pub(super) mod count;
 mod draw;
+pub(super) mod endcard;
 pub(super) mod emotes;
 pub(super) mod drag;
 pub(super) mod flights;
@@ -24,7 +26,9 @@ pub(in crate::shell) mod keys;
 pub(super) mod labels;
 mod lock;
 mod motion;
+pub(in crate::shell::games) mod neon;
 pub(super) mod poker;
+pub(super) mod sign;
 mod toys;
 pub(super) mod places;
 pub(super) mod rack;
@@ -53,6 +57,9 @@ pub(crate) use auras::PREVIEW as AURA;
 pub(super) use drag::{pile_at, Draggable, Dropped};
 pub(super) use draw::{ink, Xf};
 pub(super) use bignum::{Paid, Tally};
+pub(super) use count::Count;
+#[cfg(test)]
+pub(super) use count::tier;
 pub(super) use flights::{Flight, Flights, Knock, Pile};
 pub(super) use why::Why;
 pub(super) use places::{Fan, HandAt, Move, Place, Places, Spot, Width};
@@ -93,9 +100,20 @@ pub(super) enum Clip {
 const GATHER: f64 = 0.55;
 const GATHERS: (f64, f64) = (1.29, 0.5);
 
-/// How high his hidden card's lifted corner is, `since` seconds into the look.
-pub(in crate::shell::games) fn lifted(since: f64) -> f32 {
-    let t = (since / 1.1) as f32;
+/// Showing an ace or a ten, Mr. Walrus sometimes looks under his hidden
+/// card: a habit of his, about every other such time, at random, so never on a
+/// count and never telling what is there. `roll` is any random number. When he
+/// does: how long he waits first, and how long the corner stays up (seconds).
+pub(in crate::shell::games) fn habit(roll: u64) -> Option<(f64, f64)> {
+    let wait = ((roll >> 8) % 70) as f64 / 100.0;
+    let long = 0.95 + ((roll >> 24) % 45) as f64 / 100.0;
+    roll.is_multiple_of(2).then_some((wait, long))
+}
+
+/// How high his hidden card's lifted corner is, `since` seconds into a look
+/// `long` seconds long.
+pub(in crate::shell::games) fn lifted(since: f64, long: f64) -> f32 {
+    let t = (since / long) as f32;
     (4.0 * t.min(1.0 - t)).clamp(0.0, 1.0)
 }
 
@@ -147,12 +165,24 @@ pub(super) struct Scene {
     drag: Option<drag::Drag>,
     /// Your own stack, to play with.
     heap: toys::Heap,
+    /// Nothing lies on the left place: the stack has the whole column.
+    pub roomy: bool,
+    /// The outermost bet of a row of split hands, where it comes near the
+    /// stack: no pile, lit edge and all, stands against it.
+    pub row: Option<Rect>,
+    /// Empty chips say how long until they are back, so their inner dashes
+    /// make way.
+    pub timed: bool,
     /// The chips of poker's piles, as they were laid.
     poker_laid: poker::Laid,
     /// Your bets in play, tossed.
     juggles: toys::Juggles,
-    /// Blackjacks bursting into chips: where, and since when.
+    /// Blackjacks having their moment (`neon`): where, and since when.
+    naturals: Vec<(Spot, f64)>,
+    /// Hold'em's big pot wins, in the air.
     bursts: Vec<(Spot, f64)>,
+    /// How the card about to be painted leans.
+    lean: Option<neon::Lean>,
     /// Knocks on the felt, pokes, a card's corner held, and when a chip was
     /// last in the air.
     knocks: toys::Knocks,
@@ -264,13 +294,20 @@ impl Scene {
 
     /// Is anything on its way? (Mr. Walrus's breathing aside.)
     pub fn moving(&self) -> bool {
-        self.motion.moving() || self.flights.moving(self.now) || self.sweep.moving(self.now) || !self.bursts.is_empty() || self.knocks.moving() || self.number_moving()
+        self.motion.moving() || self.flights.moving(self.now) || self.sweep.moving(self.now) || !self.naturals.is_empty() || !self.bursts.is_empty() || self.knocks.moving() || self.number_moving()
     }
 
     /// Mr. Walrus begins a move, from its start even if he is in one.
     pub fn play(&mut self, clip: Clip) {
         if self.moves {
             (self.clip, self.since) = (clip, self.now);
+        }
+    }
+
+    /// Mr. Walrus begins a move `wait` seconds from now.
+    pub fn play_in(&mut self, clip: Clip, wait: f64) {
+        if self.moves {
+            (self.clip, self.since) = (clip, self.now + wait);
         }
     }
 
@@ -380,7 +417,7 @@ impl Scene {
     /// The card box on the table, or the penguin swapping it. Paint it after
     /// the table.
     pub fn shoe(&mut self, painter: &Painter, places: &Places) {
-        shoe::paint(painter, places, self.box_look, self.moves);
+        shoe::paint(painter, places, &self.look, self.box_look, self.moves);
         self.breathes |= self.box_look.swap.is_some();
     }
 
@@ -464,7 +501,12 @@ impl Scene {
             (xf.about, xf.shift, xf.scale) = (places.area(rect).center(), vec2(0.0, -places.len(pose.up)), Vec2::splat(pose.scale));
             (xf.tilt, xf.depth) = (pose.tilt, places.len(motion::PERSPECTIVE));
         }
-        if !cards::themed(painter, places.area(rect), xf, &self.look, face) {
+        // A leaning card turns about the middle of its foot, once it lies there.
+        if let Some(lean) = self.lean.filter(|_| deal.shift.length() < 1.0) {
+            xf.about = places.area(rect).center_bottom();
+            (xf.angle, xf.shift) = (lean.angle, lean.shift * places.s);
+        }
+        if !cards::themed(painter, places.area(rect), xf, &self.look, face, cover) {
             draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face, cover), xf);
         }
         if let (Some(from), Some(grip)) = (before, &self.grip) {
@@ -479,13 +521,14 @@ impl Scene {
     pub fn back(&mut self, painter: &Painter, places: &Places, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, tilt: f32, after: f64) {
         if self.motion.appears(motion::key("back-in", id)) {
             card_sounds::play(Cue::Deal, self.now + after);
+            voices::dealt();
             if !self.hushed {
                 voices::walrus(voices::Line::Deal, 4, self.now);
             }
         }
         let deal = self.motion.deal_after(motion::key("back-in", id), rest.center(), shoe::mouth(places), after);
         let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, angle: deal.angle + tilt, ..deal };
-        if !cards::themed(painter, places.area(rest), xf, &self.look, None) {
+        if !cards::themed(painter, places.area(rest), xf, &self.look, None, Cover::No) {
             draw::paint(painter, cards::shapes(painter, places.area(rest), places.s, None, Cover::No), xf);
         }
     }
@@ -558,20 +601,54 @@ impl Scene {
         self.heap.home().map_or(Spot::Purse, |p| Spot::Stack(p.x.round() as i32, p.y.round() as i32))
     }
 
-    /// A blackjack at `at`: it bursts into chips.
+    /// The same at poker, where the purse has no part in it: chips won with
+    /// everything in the pot come to where your stack will lie.
+    pub fn poker_home(&self, places: &Places) -> Spot {
+        let at = self.heap.home().unwrap_or_else(|| places.first_chips());
+        Spot::Stack(at.x.round() as i32, at.y.round() as i32)
+    }
+
+    /// A blackjack at `at`: its two cards fan open and light up.
     pub fn celebrate(&mut self, at: Spot) {
+        self.naturals.push((at, self.now));
+        if self.moves {
+            card_sounds::play(Cue::Burst, self.real);
+        }
+    }
+
+    /// Hold'em's big pot win: chips spray out of `at`.
+    pub fn celebrate_pot(&mut self, at: Spot) {
         if self.moves {
             self.bursts.push((at, self.now));
             card_sounds::play(Cue::Burst, self.real);
         }
     }
 
-    /// Under each card at `rest` of the hand over `spot`: gold light, while its
-    /// blackjack bursts.
-    pub fn glow(&self, painter: &Painter, places: &Places, spot: Spot, rest: Rect) {
-        for (_, since) in self.bursts.iter().filter(|b| b.0 == spot) {
-            toys::glow(painter, places, rest, self.now - since);
+    /// `card_covered` for card `i` of the hand over `spot`, which leans and
+    /// has a neon edge while its blackjack is having its moment.
+    #[allow(clippy::too_many_arguments)]
+    pub fn hand_card(&mut self, painter: &Painter, places: &Places, spot: Spot, i: usize, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, face: Option<Card>, dim: bool, cover: Cover) -> bool {
+        self.lean = self.lean_of(spot, i, rest);
+        if let Some(lean) = &self.lean {
+            neon::edge(painter, places, rest, lean);
         }
+        let arrived = self.card_covered(painter, places, id, rest, face, dim, cover);
+        self.lean = None;
+        arrived
+    }
+
+    fn lean_of(&self, spot: Spot, i: usize, rest: Rect) -> Option<neon::Lean> {
+        let (_, since) = self.naturals.iter().find(|n| n.0 == spot)?;
+        Some(neon::lean(self.now - since, self.moves, i, rest))
+    }
+
+    /// `fan` moved as its last card leans, so that the total stays on that
+    /// card's corner.
+    pub fn leaning(&self, spot: Spot, fan: &places::Fan) -> places::Fan {
+        let i = fan.n.saturating_sub(1);
+        let rest = fan.rect(i);
+        let shift = self.lean_of(spot, i, rest).map_or(egui::Vec2::ZERO, |l| neon::moved(rest.right_top(), rest, &l) - rest.right_top());
+        places::Fan { x0: fan.x0 + shift.x, top: fan.top + shift.y, ..*fan }
     }
 
     /// The dark round a round that is worth a lot, right after the table.
@@ -590,6 +667,11 @@ impl Scene {
         // At poker what your stack has in the air lies over the cards.
         if places.poker.is_some() {
             toys::loose(ui.painter(), places, self);
+        }
+        self.naturals.retain(|n| self.now < n.1 + neon::LONG);
+        // Without movement nothing else asks for the frames of its fade.
+        if !self.moves && !self.naturals.is_empty() {
+            ui.ctx().request_repaint();
         }
         toys::burst(ui.painter(), places, &mut self.bursts, self.now);
         self.knocks.paint(ui.painter(), places, self.now);

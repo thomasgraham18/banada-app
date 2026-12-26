@@ -24,6 +24,7 @@ mod snow_run;
 pub(crate) mod sizes;
 pub mod tour;
 mod window_size;
+mod sound_panel;
 mod space_page;
 #[cfg(feature = "ui-testing")]
 mod test_control;
@@ -55,6 +56,7 @@ use crate::{
         media::{Command, Media},
         taskbar::{Buttons, Taskbar},
         voice::Voice,
+        volumes::Kind,
         jam::Jam,
         games_running::GameWatch,
         playtime::Playtime,
@@ -910,7 +912,7 @@ impl App {
             Page::Holdem | Page::Plinko => table_music::HAVE,
             _ => false,
         };
-        let playing_cards = !self.hidden && has_music && !settings.skip_table_music;
+        let playing_cards = !self.hidden && has_music && !settings.skip_table_music && !settings.muted(Kind::Music);
         // While sharing a Jam, also to see when the music has stopped.
         let hosting = self.jam.link().is_some();
         // Also for the music on Banada's pages, which steps aside for anything.
@@ -1384,41 +1386,46 @@ impl eframe::App for App {
         self.run_test_command(ctx);
         self.poll(ctx);
         let s = self.settings.get();
-        let notch = (!s.skip_card_sounds).then(|| s.card_volume.unwrap_or(card_sounds::USUAL_NOTCH));
+        let (cards, chips, games) = (s.heard(Kind::Cards), s.heard(Kind::Chips), s.heard(Kind::Games));
         let at_igloo = !self.hidden && self.page == Page::Igloo21;
-        card_sounds::tick(ctx, notch, at_igloo);
-        brick_sounds::tick(ctx, notch);
-        plinko_sounds::tick(ctx, notch);
-        island_sounds::tick(ctx, notch);
-        let card_notch = notch;
+        // A win counts up at both.
+        let at_poker = !self.hidden && self.page == Page::Holdem;
+        card_sounds::tick(ctx, cards, chips, at_igloo);
+        brick_sounds::tick(ctx, games);
+        plinko_sounds::tick(ctx, games);
+        island_sounds::tick(ctx, games);
         let looking = ctx.input(|i| i.focused && i.viewport().minimized != Some(true));
-        let notch = (looking && !s.skip_place_sounds).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
-        place_sounds::tick(ctx, notch);
+        let fire = s.heard(Kind::Fire).filter(|_| looking);
+        place_sounds::tick(ctx, fire.filter(|_| !s.skip_place_sounds));
+        // What Settings plays for a moment, to hear a slider that was moved.
+        let trying = settings::trying(ctx);
         // The music steps back for whatever else plays on this PC. Igloo 21
         // has a song of its own, where this build has it.
         let free = looking && self.media.playing().is_none();
-        let volume = s.music_volume.unwrap_or(card_sounds::USUAL_NOTCH);
-        let music = (free && !s.skip_table_music).then_some(volume);
+        let volume = s.heard(Kind::Music).filter(|_| free);
+        let music = volume.filter(|_| !s.skip_table_music);
         let here = music_here(self.page, igloo_sound::has_song());
         let (notch, paused) = match here {
-            Music::Around => ((free && !self.hidden).then_some(volume), s.pause_music),
+            Music::Around => (volume.filter(|_| !self.hidden), s.pause_music && trying != Some(Kind::Music)),
             Music::Table => (music.filter(|_| !self.hidden), false),
             Music::Own => (None, false),
         };
         let talking = voices::talking(ctx.input(|i| i.time));
-        table_music::tick(ctx, notch, paused, talking);
+        let lift = if self.page == Page::Plinko { table_music::AT_PLINKO } else { 1.0 };
+        table_music::tick(ctx, notch, lift, paused, talking);
         igloo_sound::talk(talking);
-        let room = (looking && !s.skip_room_sound).then(|| s.place_volume.unwrap_or(card_sounds::USUAL_NOTCH));
+        let trying = trying == Some(Kind::Fire);
+        let room = fire.filter(|_| trying || !s.skip_room_sound);
         let shown = !self.hidden && ctx.input(|i| i.viewport().minimized != Some(true));
-        let want = (shown && in_the_igloo(self.page)).then(|| igloo_sound::Want {
+        let want = (shown && (trying || in_the_igloo(self.page))).then(|| igloo_sound::Want {
             song: music.filter(|_| at_igloo),
             room,
-            hits: card_notch.filter(|_| at_igloo),
-            table: at_igloo,
+            hits: chips.filter(|_| at_igloo || at_poker),
+            cards: cards.filter(|_| at_igloo || at_poker),
+            table: at_igloo || at_poker,
         });
         igloo_sound::tick(ctx, want);
-        let notch = (looking && !s.skip_voices).then(|| s.voice_volume.unwrap_or(card_sounds::USUAL_NOTCH));
-        voices::tick(ctx, notch, !s.skip_rude_surprise && !s.skip_unhinged);
+        voices::tick(ctx, s.heard(Kind::Voices).filter(|_| looking), !s.skip_rude_surprise && !s.skip_unhinged);
         let asks = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
         for ask in asks {
             match ask {
@@ -1460,15 +1467,14 @@ impl eframe::App for App {
         // drawn again at once, so this sees it before it leaves.)
         let _links = NoLinks(ctx.clone());
         // The tap, once the frame's buttons have been drawn and clicked.
-        let s = self.settings.get();
-        let notch = (!s.skip_clicks).then(|| s.card_volume.unwrap_or(card_sounds::USUAL_NOTCH));
-        let _tap = Tap(ctx.clone(), notch);
+        let _tap = Tap(ctx.clone(), self.settings.get().heard(Kind::Buttons));
         // Only a window that can be seen is drawn. eframe shows one that was
         // started in the tray (`--tray`) at its first frame, whatever we asked.
         if self.hidden {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
         self.screen.look(ctx.input(|i| i.focused));
+        kit::cursor::use_mitten(!self.settings.get().skip_mitten);
         kit::smooth::set(self.settings.get().graphics);
         kit::smooth::set_animations(self.buddy.moves());
         if kit::roll::take_switch(ui.ctx()) {
@@ -1480,6 +1486,7 @@ impl eframe::App for App {
         kit::smooth::rest_when_away(self.settings.get().rest_when_away);
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
+        sound_panel::before(&ctx);
         if self.jam.asking() {
             // Taken out, so no text field gets it too.
             let copied = ctx.input_mut(|i| {
@@ -1536,13 +1543,14 @@ impl eframe::App for App {
             .show(ui, |ui| {
                 // The music's pause key, where the background music is what plays.
                 let around = table_music::HAVE && music_here(self.page, igloo_sound::has_song()) == Music::Around;
-                let paused = self.settings.get().pause_music;
+                let s = self.settings.get();
+                let paused = s.pause_music || s.muted(Kind::Music);
                 let mut pressed = false;
                 kit::window::title_bar_with(ui, kit::window::Mark::Banada, pretend_mark, |ui| {
                     pressed = around && music_key(ui, paused);
                 });
                 if pressed {
-                    self.settings.update(|s| s.pause_music = !paused);
+                    self.settings.update(|s| (s.pause_music, s.mute_music) = (!paused, false));
                     ui.ctx().request_repaint();
                 }
             });
@@ -1626,7 +1634,7 @@ impl eframe::App for App {
         self.close_blocked_banner(ui);
 
         let owner = self.owner();
-        self.help.show(ui, &owner, &mut self.notes);
+        self.help.show(ui, &owner, &mut self.notes, self.games.whole_window(self.page));
 
         if !wrapping {
             if let Some(go) = self.update_banner(ui) {
@@ -1801,6 +1809,8 @@ impl eframe::App for App {
         if self.settings.get().buddy.tour.is_none() {
             self.games.night_slip(&ctx, self.page);
         }
+
+        sound_panel::show(&ctx, &mut self.settings, self.buddy.moves());
 
         // The player card, over whatever page asked for it.
         if !wrapping {

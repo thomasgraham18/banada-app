@@ -2,13 +2,14 @@
 //! pile at this moment, and the times of the drawing. Money is settled by
 //! `poll`; this only shows it.
 
+use crate::shell::games::full_table::habit;
 use banada_core::blackjack::{Side, SideKind, MAX_BET};
 use banada_ui::feel::Blow;
 
 use super::*;
 use crate::services::igloo_sound;
 use crate::shell::games::{
-    cards::{solo::HUGE_STANDS, STANDS as COUNT_STANDS},
+    cards::{solo::HUGE_STANDS, SIDE_LINGERS, STANDS as COUNT_STANDS},
     full_table::{count, Flight, Flights, HandAt, Knock, Paid, Pile, Place as Ring, Places, Scene, Spot, Tally, Width},
 };
 
@@ -18,7 +19,7 @@ const PAY: f64 = 0.35;
 const LANDED: f64 = 0.97;
 const ARRIVES: f64 = 0.52;
 /// How long a side bet's win is called out.
-const CALLED: f64 = 1.7;
+const CALLED: f64 = 1.7 + SIDE_LINGERS;
 /// A side bet's counted number stays for its hit, and no longer: your move may
 /// be next.
 const HIT: f64 = 0.42;
@@ -40,7 +41,7 @@ pub(super) fn chip_spot(slot: Option<usize>) -> Spot {
 /// Where hand `h` of your `of` stands: you have the middle place.
 pub(super) fn my_hand(h: usize, of: usize) -> HandAt {
     let of = of.max(1) as u8;
-    HandAt { place: Ring::Middle, h: h as u8, k: of, places: 1, count: of }
+    HandAt { place: Ring::Middle, h: h as u8, k: of, places: 1, count: of, i: h as u8 }
 }
 
 /// The round's end as it was first shown.
@@ -114,7 +115,7 @@ pub(super) struct Show {
     sides: Option<Sides>,
     walrus: (u64, usize, usize),
     /// The round he looked under his card in, and since when.
-    peek: Option<(u64, f64)>,
+    peek: Option<(u64, Option<(f64, f64)>)>,
     /// The round each seat's lost chips have gone in, and since when its
     /// winners are happy.
     lost: [u64; SEATS],
@@ -170,6 +171,11 @@ impl Show {
         self.end.as_ref().filter(|e| e.round == round && e.counted).map(|e| e.numbered)
     }
 
+    /// Have round `round`'s side bets been settled by the first cards?
+    pub fn sides_said(&self, round: u64) -> bool {
+        self.sides_gone == round
+    }
+
     /// A side bet's count is going: any key ends it.
     pub fn counting_sides(&self) -> bool {
         self.sides.as_ref().is_some_and(|s| s.standing) && self.scene.counting()
@@ -201,8 +207,18 @@ impl Show {
         }
         self.scene.flights.hurry(now);
         self.scene.drop_count();
+        if side {
+            self.words_stay(now);
+        }
         if owed {
             self.send_home(now);
+        }
+    }
+
+    /// A counted side bet's number has gone: its words stay a while.
+    pub(super) fn words_stay(&mut self, now: f64) {
+        if let Some(called) = &mut self.called {
+            called.0 = now + SIDE_LINGERS;
         }
     }
 
@@ -226,6 +242,7 @@ impl Show {
                 if now >= until {
                     sides.standing = false;
                     self.scene.drop_count();
+                    self.words_stay(now);
                 }
             }
         }
@@ -249,12 +266,15 @@ impl Show {
 
     /// Mr. Walrus's arm goes out when he deals or draws.
     pub fn walrus_deals(&mut self, cloth: &Cloth, answer: &Answer) {
-        // Showing an ace or a ten, he looks under his hidden card: the same
-        // every time, so it gives nothing away.
+        // Showing an ace or a ten, he sometimes looks under his hidden card:
+        // at random, so it gives nothing away.
         let looks = answer.walrus.first().is_some_and(|&up| matches!(rules::total(&[up]).0, 10 | 11));
         if self.looked && looks && cloth.walrus >= 2 && answer.phase == Phase::Picking && !answer.over && self.peek.is_none_or(|p| p.0 != cloth.round) {
-            self.peek = Some((cloth.round, self.now()));
-            self.scene.play(Clip::Peek);
+            let look = habit(rules::fresh_seed());
+            self.peek = Some((cloth.round, look.map(|(after, long)| (self.now() + after, long))));
+            if let Some((after, _)) = look {
+                self.scene.play_in(Clip::Peek, after);
+            }
         }
         let mine = answer.me.map_or(0, |i| cloth.hands[i].iter().map(Vec::len).sum());
         let now = (cloth.round, cloth.walrus + usize::from(cloth.down), mine);
@@ -273,7 +293,7 @@ impl Show {
 
     /// How high his hidden card's corner is lifted now.
     pub fn peek_lift(&self, round: u64, now: f64) -> f32 {
-        self.peek.filter(|p| p.0 == round).map_or(0.0, |p| crate::shell::games::full_table::lifted(now - p.1))
+        self.peek.filter(|p| p.0 == round).and_then(|p| p.1).map_or(0.0, |(since, long)| crate::shell::games::full_table::lifted(now - since, long))
     }
 
     /// Since when the winners of this round are happy.
@@ -424,7 +444,10 @@ impl Show {
                 }
                 self.called = words::side_head(&chair.sides, ended, amount).map(|(title, line)| (now + CALLED, title, line));
                 if !answer.over && !chair.fun && !to_pick(answer, chair) && self.count_sides(chair, cloth.round) {
-                    self.called = None;
+                    // Its number says it first; the words follow it.
+                    if let Some(called) = &mut self.called {
+                        called.0 = f64::INFINITY;
+                    }
                 }
             }
         }

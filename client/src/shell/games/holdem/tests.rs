@@ -1,7 +1,7 @@
 //! The page frame by frame, without a window.
 
 use super::*;
-use crate::{games::holdem::ME, services::friends::Friends};
+use crate::{games::holdem::ME, services::friends::Friends, shell::buddy::lineup};
 
 struct Rig {
     /// Sent with the next frame.
@@ -123,7 +123,6 @@ fn every_state_says_what_it_should() {
         ("showdown", "You win"),
         ("won", "You win the game"),
         ("lost", "You finish 2nd"),
-        ("locked", "Solo opens in a few days."),
         ("lesson", "Nobody else sees them."),
         ("lesson4", "Press one and see what it does."),
     ] {
@@ -152,6 +151,60 @@ fn the_lesson_goes_step_by_step_and_touches_no_game() {
 }
 
 #[test]
+fn space_and_enter_go_on_in_the_lesson() {
+    let mut rig = Rig::new("lesson");
+    let said = |rig: &mut Rig| rig.frames(3).to_uppercase();
+    let first = rig.frames(30).to_uppercase();
+    assert!(first.contains("NOBODY ELSE SEES THEM."), "{first}");
+    rig.press(egui::Key::Space);
+    assert!(!said(&mut rig).contains("NOBODY ELSE SEES THEM."), "Space");
+    let second = said(&mut rig);
+    rig.press(egui::Key::Enter);
+    assert!(said(&mut rig) != second, "Enter");
+    // Not while the list of hands lies over the table.
+    let third = said(&mut rig);
+    rig.press(egui::Key::H);
+    rig.press(egui::Key::Space);
+    rig.press(egui::Key::Escape);
+    assert_eq!(said(&mut rig), third);
+}
+
+/// The next hand's chips and keys came up under a win's burning number.
+#[test]
+fn the_keys_wait_for_a_wins_number_and_its_fire() {
+    let mut rig = Rig::new("jackpot");
+    let (mut gone, mut read, mut back) = (None, 0, false);
+    for _ in 0..600 {
+        let said = rig.frame().to_uppercase();
+        if let Some(n) = rig.page.solo.number() {
+            (gone, read) = (Some(rig.time), read.max(n));
+        }
+        // Its fire goes out after it.
+        let Some(gone) = gone else { continue };
+        let keys = said.lines().any(|l| l == "RAISE" || l == "UNDO" || l == "NEXT GAME");
+        assert!(!keys || rig.time > gone + 0.15, "{read} at {} and the keys at {}", gone, rig.time);
+        back |= keys;
+    }
+    assert!(read >= 1000 && back, "{read} {back}");
+}
+
+/// "Two pair, you" stood in the list before a shared card lay there.
+#[test]
+fn the_list_of_hands_marks_only_what_the_cards_shown_make() {
+    for (state, name) in [("lesson", "High card"), ("lesson3", "Two pair"), ("lesson5", "Two pair")] {
+        let mut rig = Rig::new(state);
+        rig.frames(30);
+        rig.click("Hands");
+        rig.frames(3);
+        let lines = rig.lines();
+        let row = |words: &str| lines.iter().find(|(w, _)| w.trim().eq_ignore_ascii_case(words)).unwrap_or_else(|| panic!("{state}: no {words}: {lines:?}")).1.center().y;
+        let yours = row("you have this");
+        let nearest = words::HANDS.iter().min_by(|a, b| (row(a) - yours).abs().total_cmp(&(row(b) - yours).abs()));
+        assert_eq!(nearest, Some(&name), "{state}: {lines:?}");
+    }
+}
+
+#[test]
 fn skip_counts_as_read_and_the_list_is_still_there_afterwards() {
     let mut rig = Rig::new("lesson");
     rig.frames(30);
@@ -166,21 +219,17 @@ fn skip_counts_as_read_and_the_list_is_still_there_afterwards() {
 }
 
 #[test]
-fn the_page_is_open_from_the_start_and_solo_from_day_four() {
+fn a_new_friend_can_play_solo_on_day_one() {
     let mut rig = Rig::new("new");
     rig.settings.update(|s| (s.buddy.gradual, s.buddy.days) = (Some(true), 1));
     rig.settings.update(|s| s.sign_in_ready = true);
-    // Before day four the friends' table is what it opens on.
+    // It opens on solo's table, not on a friends' table they can't sit at yet.
     rig.page = Holdem::default();
     let said = rig.frames(3);
-    assert!(said.contains("Sign in with Discord to sit at the friends' table."), "{said}");
-    rig.page.side = Some(Side::Solo);
-    let said = rig.frames(3);
-    assert!(said.contains("Solo opens in a few days.") && !said.to_lowercase().contains("who’s playing?"), "{said}");
-    // A buddy from before has it all.
-    rig.settings.update(|s| s.buddy.gradual = None);
-    let said = rig.frames(3);
     assert!(said.to_lowercase().contains("who’s playing?"), "{said}");
+    rig.page.side = Some(Side::Friends);
+    let said = rig.frames(3);
+    assert!(said.contains("Sign in with Discord to sit at the friends' table."), "{said}");
 }
 
 #[test]
@@ -329,8 +378,8 @@ fn it_all_fits_the_smallest_window_with_long_names() {
 
 #[test]
 fn holdem_fits_every_window() {
-    let solo = [("new", true), ("turn", false), ("showdown", false), ("won", true), ("locked", true), ("lesson", false), ("lesson3", false), ("lesson4", false), ("lesson5", false)];
-    let friends = [("empty", true), ("seated", true), ("turn", false), ("runout", false), ("showdown", false), ("over", true), ("off", true), ("full", false), ("away", false), ("late", false), ("choosing", false), ("shells", true)];
+    let solo = [("new", true), ("turn", false), ("showdown", false), ("won", true), ("lesson", false), ("lesson3", false), ("lesson4", false), ("lesson5", false)];
+    let friends = [("empty", false), ("seated", false), ("turn", false), ("runout", false), ("showdown", false), ("over", false), ("off", false), ("packed", false), ("full", false), ("away", false), ("late", false), ("choosing", false), ("shells", false)];
     let all = solo.iter().map(|&(s, scrolls)| (false, s, scrolls)).chain(friends.iter().map(|&(s, scrolls)| (true, s, scrolls)));
     for (turn, (with_friends, state, scrolls)) in all.enumerate() {
         let mut rig = Rig::new("new");
@@ -489,13 +538,17 @@ fn a_full_friends_table_with_long_names_fits() {
     const NAME: &str = "Bartholomew Featherstonehaugh II";
     let sizes = [vec2(960.0, 660.0), vec2(1366.0, 768.0), vec2(1920.0, 1080.0), vec2(700.0, 1100.0), vec2(1080.0, 1920.0), vec2(3440.0, 1440.0)];
     for size in sizes {
-        for state in ["six", "full", "late", "choosing", "away", "runout"] {
+        for state in ["six", "full", "late", "choosing", "away", "runout", "empty", "seated", "shells", "packed", "over", "off"] {
             let mut rig = among(state);
             rig.friends.rename_all(NAME);
             rig.size = size;
+            if state == "shells" {
+                // With today's limit in play there is a line more.
+                rig.igloo.update(|s| s.today.pot_won = 0u64.into());
+            }
             hear(&mut rig, 80);
             let lines = rig.lines();
-            assert!(lines.iter().any(|(w, _)| w.ends_with('\u{2026}')), "{state} {size}: no name cut: {lines:?}");
+            assert!(state == "off" || lines.iter().any(|(w, _)| w.ends_with('\u{2026}')), "{state} {size}: no name cut: {lines:?}");
             let screen = Rect::from_min_size(Pos2::ZERO, rig.size);
             for (i, (words, at)) in lines.iter().enumerate() {
                 assert!(screen.expand(1.5).contains_rect(*at), "{state} {size}: off the page: {words} {at:?}");
@@ -600,4 +653,55 @@ fn a_chip_in_a_friends_ring_never_bets_by_itself() {
     rig.press(egui::Key::D);
     hear(&mut rig, 30);
     assert_eq!(sent(), 1);
+}
+
+/// Whose card a click on `words` opens (empty: your own), put away again.
+fn card_at(rig: &mut Rig, words: &str) -> Option<String> {
+    rig.click(words);
+    let asked = lineup::asked_card(&rig.ctx);
+    lineup::close_card(&rig.ctx);
+    rig.frames(2);
+    asked
+}
+
+/// A buddy and a winner's name did nothing when clicked.
+#[test]
+fn a_click_on_a_buddy_or_a_winner_opens_their_card() {
+    let mut rig = Rig::new("turn");
+    rig.friends.make_up(5);
+    rig.frames(30);
+    let friends: Vec<(String, String)> = rig.friends.others().iter().map(|f| (f.key.clone(), f.card.name.clone())).collect();
+    let lines = rig.lines();
+    let here: Vec<_> = friends.iter().filter(|f| lines.iter().any(|l| l.0 == f.1)).collect();
+    assert!(!here.is_empty(), "no friend's buddy plays: {lines:?}");
+    for (key, name) in here {
+        assert_eq!(card_at(&mut rig, name).as_ref(), Some(key), "{name}");
+    }
+
+    let (igloo, settings, friends) = (&mut rig.igloo, &mut rig.settings, &mut rig.friends);
+    rig.page.preview_friends("empty", igloo, settings, friends);
+    for _ in 0..200 {
+        rig.frame();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        if rig.lines().iter().any(|l| l.0 == "You") {
+            break;
+        }
+    }
+    assert_eq!(card_at(&mut rig, "You").as_deref(), Some(""));
+    let holder = rig.friends.others()[0].clone();
+    assert_eq!(card_at(&mut rig, lineup::owner(&holder)).as_ref(), Some(&holder.key));
+}
+
+/// A game went on under an open card, and dealt the next hand there.
+#[test]
+fn a_game_waits_while_a_card_is_read() {
+    let mut rig = Rig::new("jackpot");
+    rig.frames(30);
+    lineup::ask_card(&rig.ctx, "");
+    let before = rig.igloo.get().poker.solo.as_ref().map(|s| s.hand_no);
+    rig.frames(300);
+    assert_eq!(rig.igloo.get().poker.solo.as_ref().map(|s| s.hand_no), before);
+    lineup::close_card(&rig.ctx);
+    rig.frames(300);
+    assert_ne!(rig.igloo.get().poker.solo.as_ref().map(|s| s.hand_no), before);
 }

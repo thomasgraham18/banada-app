@@ -103,6 +103,10 @@ const DRAW={
     D.box(.24,.76,.22,.5,.24,.76,C.snow,{f:[.92,.7,.4],fill:'#bfe6ff'});D.box(.36,.64,.5,.64,.36,.64,C.snow,{f:[.92,.7,.4],fill:'#bfe6ff'});D.lamp([.4,.6],[.22,.4],.76,C.gold);
     if(b)for(const [u,y] of [[.2,.8],[.45,.88],[.7,.76],[.85,.6],[.18,.56]])D.quad([u-.025,u+.025],[y,y+.05],.8,C.warm);
     D.glass(.08,.92,.22,.98,.08,.92,C.cyan);},
+  // a loudspeaker: a violet block, the cone in front, two waves out of its side
+  sound(D){const b=D.big,c=C.cyan,bar=(z,w,lo,hi)=>D.poly([[1,lo,z],[1,hi,z],[1,hi,z-w],[1,lo,z-w]],c);D.box(0,1,0,1,0,1,C.violet,{f:[.58,.33,.33],glow:1});
+    if(b){D.quad([.2,.8],[.22,.7],1,C.navy);for(const l of [[[.2,.22,1],[.8,.22,1]],[[.8,.22,1],[.8,.7,1]],[[.8,.7,1],[.2,.7,1]],[[.2,.7,1],[.2,.22,1]]])D.line(l,c,.8,.9);D.quad([.38,.62],[.36,.57],1,c);D.quad([.2,.44],[.79,.91],1,C.amber);bar(.72,.14,.2,.63);bar(.43,.14,.1,.73);}
+    else{D.quad([.18,.82],[.18,.76],1,c);D.quad([.36,.64],[.34,.6],1,C.navy);bar(.76,.18,.2,.62);bar(.4,.18,.1,.74);}},
   // a gate you walk through
   open(D){const c=C.cyan,f={f:[.75,.5,.28],fill:C.ice,glow:1};D.box(-.02,.26,0,.86,.36,.64,c,f);D.box(.74,1.02,0,.86,.36,.64,c,f);D.box(-.1,1.1,.86,1.08,.3,.7,C.snow,{f:[.95,.7,.42],fill:'#bfe6ff'});D.box(.38,.62,.6,.86,.4,.6,C.gold,{lit:1});},
   // the long table, two mugs and a pot on it

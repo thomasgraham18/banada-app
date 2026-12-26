@@ -155,14 +155,6 @@ impl Type {
     fn new(font: FontId, spacing: f32, floor: f32, caps: bool) -> Type {
         Type { font, spacing, floor, glow: false, caps }
     }
-    /// A sentence.
-    pub fn body(stage: &Stage, units: f32) -> Type {
-        Type::new(text(stage.font(units)), 0.0, LEAST_WORDS, false)
-    }
-    /// A name, or words that matter.
-    pub fn strong(stage: &Stage, units: f32) -> Type {
-        Type::new(text_strong(stage.font(units)), 0.0, LEAST_WORDS, false)
-    }
     /// Small mono capitals, spread out.
     pub fn label(stage: &Stage, units: f32) -> Type {
         Type::new(mono(stage.label(units)), 0.12, LEAST_LABEL, true)
@@ -396,7 +388,7 @@ pub(in crate::shell) struct TopRow<'a> {
     pub chosen: usize,
     /// "Rules", "Leave game".
     pub right: Option<&'a str>,
-    /// More of them, left of it: the room's sound (`room_sound`) last.
+    /// More of them, left of it: "Sound" (`SOUND`).
     pub also: &'a [&'a str],
     /// Another, left of them all: "Leave game" at Hold'em.
     pub extra: Option<&'a str>,
@@ -411,19 +403,9 @@ pub(in crate::shell) struct TopRow<'a> {
     pub book: Option<usize>,
 }
 
-/// The key of the igloo's fire and wind, the same one switch at every game that
-/// has them. Nothing in a build without the recording.
-pub(in crate::shell) fn room_sound(settings: &crate::services::settings::SettingsStore) -> &'static [&'static str] {
-    if !crate::services::place_sounds::has_room() {
-        return &[];
-    }
-    if settings.get().skip_room_sound { &["Room sound off"] } else { &["Room sound on"] }
-}
-
-/// It was pressed.
-pub(in crate::shell) fn turn_room_sound(settings: &mut crate::services::settings::SettingsStore) {
-    settings.update(|s| s.skip_room_sound = !s.skip_room_sound);
-}
+/// The key that opens the sound panel (`shell::sound_panel`), the same at every
+/// game with the igloo's room.
+pub(in crate::shell) const SOUND: &[&str] = &[crate::shell::sound_panel::KEY];
 
 /// Where the right-hand button starts and how much room the purse has after
 /// it (points). `drawn` is where the button is drawn when there is room,
@@ -440,9 +422,11 @@ fn purse_sizes(stage: &Stage) -> purse::Sizes {
     let tall = stage.pick(20.0, 16.0);
     purse::Sizes {
         digits: mono(digits),
-        least: LEAST_LABEL + 2.0,
-        label: mono(stage.label(13.0)),
-        spacing: stage.pick(0.12, 0.02),
+        // One small line rather than two.
+        least: LEAST_LABEL,
+        // Never larger than the number under it.
+        label: mono(stage.pick(stage.label(13.0), LEAST_LABEL)),
+        spacing: stage.pick(0.12, 0.06),
         count: mono(tall * 0.62),
         shell: digits * 0.95,
         treat: tall,
@@ -496,6 +480,13 @@ fn switch(ui: &mut egui::Ui, stage: &Stage, at: Pos2, faces: &[&str], names: &[&
 
 /// Where the purse lay in the last top row drawn.
 const PURSE: &str = "tabletop purse";
+const PURSE_TYPE: &str = "tabletop purse type";
+
+/// How it was written: the number's font, the small capitals' and their
+/// spacing.
+pub(super) fn purse_type(ui: &egui::Ui) -> Option<(egui::FontId, egui::FontId, f32)> {
+    ui.data(|d| d.get_temp(egui::Id::unique(PURSE_TYPE)))
+}
 
 /// The little book's key: its words, the count in mint.
 fn book_job(stage: &Stage, words: &str, have: usize) -> LayoutJob {
@@ -504,15 +495,6 @@ fn book_job(stage: &Stage, words: &str, have: usize) -> LayoutJob {
     let count = format!(" {have}/{}", banada_core::rare::Rare::ALL.len());
     both.append(&count, 0.0, job(&count, &style, style.font.size, kit::pal::mint()).sections[0].format.clone());
     both
-}
-
-/// "Room on" for "Room sound on", where two keys must share the row.
-pub(super) fn brief_of(name: &str) -> &str {
-    match name {
-        "Room sound on" => "Room on",
-        "Room sound off" => "Room off",
-        _ => name,
-    }
 }
 
 /// "All games", the title, the switch, the right-hand button and the purse.
@@ -525,12 +507,23 @@ pub(in crate::shell) fn top_row(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, 
 /// The same without the wall behind it: for a table that draws its own room
 /// (`full_table::ice`).
 pub(in crate::shell) fn top_row_bare(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool) -> Option<Top> {
-    top_row_beside(ui, stage, row, moves, f32::INFINITY)
+    top_row_beside(ui, stage, row, moves, NO_DOOR)
 }
 
-/// The same where the table has a doorway in the middle: the switch says its
-/// short names rather than reach `door`, its left side on the screen.
-pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool, door: f32) -> Option<Top> {
+/// No doorway beside the top row: its left and right side.
+const NO_DOOR: [f32; 2] = [f32::INFINITY, f32::NEG_INFINITY];
+
+/// How far down the screen the keys of a top row reach whose place starts at
+/// `top`.
+pub(in crate::shell) fn row_foot(stage: &Stage, top: f32) -> f32 {
+    let stage = stage.raised(top);
+    stage.at(0.0, stage.pick(44.0, 23.0)).y + stage.len(stage.pick(36.0, 30.0)).max(26.0) / 2.0
+}
+
+/// The same where the table has a doorway in the middle, with its left and
+/// right side on the screen: the switch says its short names rather than reach
+/// it, and the purse is written smaller rather than push the keys onto it.
+pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &TopRow, moves: bool, door: [f32; 2]) -> Option<Top> {
     let stage = &stage.raised(ui.max_rect().top());
     let mut pressed = None;
     let margin = stage.len(stage.pick(40.0, 16.0));
@@ -561,15 +554,9 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
     let right = row.right.map_or(0.0, wide);
     let also_wide = |faces: &[&str]| faces.iter().map(|face| wide(face) + gap).sum::<f32>();
     let extra = row.extra.map_or(0.0, |name| wide(name) + gap);
-    // In a narrow window the book's key and the room's sound say less.
-    let brief: Vec<&str> = match row.also {
-        [name] if row.book.is_some() || row.extra.is_some() => vec![name.strip_prefix("Room ").unwrap_or(name)],
-        [_, _, ..] => row.also.iter().map(|name| brief_of(name)).collect(),
-        _ => row.also.to_vec(),
-    };
     let booked = |words: &str| row.book.map_or(0.0, |have| painter.layout_job(book_job(stage, words, have)).size().x + 20.0 + gap);
     let (long, short) = (booked("Rare hands"), booked("Hands"));
-    let button = right + extra + also_wide(&brief);
+    let button = right + extra + also_wide(row.also);
     let button_gap = if row.right.is_some() { gap } else { 0.0 };
 
     // The title is written smaller before anything is crowded out.
@@ -596,7 +583,7 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
     let mut x = title_end + gap;
     let (mut faces, mut switch_wide) = (faces, switch_wide);
     if switch_wide > 0.0 {
-            if x + switch_wide + gap + short + also_wide(&brief) + right + extra + button_gap + wants > edge || x + switch_wide > door {
+        if x + switch_wide + gap + short + also_wide(row.also) + right + extra + button_gap + wants > edge || x + switch_wide > door[0] {
             faces = row.modes.iter().map(|(_, short)| *short).collect();
             switch_wide = switch_widths(&painter, stage, &faces).iter().sum();
         }
@@ -606,20 +593,26 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
         x += switch_wide + gap;
     }
 
+    // In a very small window the purse's own words come before the doorway.
+    // (Each key can give up 8, below.)
+    let give = 8.0 * (row.also.len() + usize::from(row.right.is_some()) + usize::from(row.book.is_some())) as f32;
+    let least = short - give + also_wide(row.also) + right + extra + button_gap + purse::least(ui, &sizes);
+    let door = [door[0], door[1].min(edge - least)];
+    let x = x.max(door[1]);
+    // "Leave" says enough where the whole purse has no room beside it.
+    let leave = row.extra.map(|name| if x + short + also_wide(row.also) + right + extra + button_gap + wants > edge { name.split(' ').next().unwrap_or(name) } else { name });
+    let extra = leave.map_or(0.0, |face| wide(face) + gap);
     // Room for the three keys beside the whole purse.
     let space = edge - x - button_gap - wants - right - extra;
-    // In a small window two keys at their full length would lie on the arch in
-    // the middle of the page.
-    let (book, book_words, face): (f32, &str, &[&str]) = if stage.small && row.also.len() > 1 {
-        (short, "Hands", &brief[..])
-    } else if long + also_wide(row.also) <= space {
-        (long, "Rare hands", row.also)
-    } else if short + also_wide(row.also) <= space {
-        (short, "Hands", row.also)
-    } else {
-        (short, "Hands", &brief[..])
-    };
-    let also = also_wide(face);
+    let (book, book_words) = if long + also_wide(row.also) <= space { (long, "Rare hands") } else { (short, "Hands") };
+    // Beside a doorway the keys first give up some of the room round their
+    // words, then the purse gets smaller.
+    let keys = row.also.len() + usize::from(row.right.is_some()) + usize::from(row.book.is_some());
+    let over = door[1] + book + extra + right + also_wide(row.also) + button_gap + wants - edge;
+    let slim = (over / keys.max(1) as f32).clamp(0.0, 8.0);
+    let also = also_wide(row.also) - slim * row.also.len() as f32;
+    let right = if row.right.is_some() { right - slim } else { 0.0 };
+    let book = if row.book.is_some() { book - slim } else { 0.0 };
     let end = (x + book + extra + right + also + button_gap + wants).clamp(end, edge);
     // The book stands before the other two, which stay where they were.
     let (left, room) = right_side(end, drawn - book - extra, x, book + extra + right + also, button_gap, wants);
@@ -633,18 +626,21 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
         painter.galley(rect.center() - galley.size() / 2.0, galley, kit::pal::text());
     }
     let left = left + book;
-    if let Some(name) = row.extra {
+    if let (Some(name), Some(face)) = (row.extra, leave) {
         let rect = Rect::from_min_size(pos2(left, middle - tall / 2.0), vec2(extra - gap, tall));
-        if action_button(ui, stage, rect, &Action::new(name, "", kit::pal::cyan()).quiet(), moves) {
+        if action_button(ui, stage, rect, &Action::new(name, "", kit::pal::cyan()).quiet().shows(face), moves) {
             pressed = Some(Top::Extra);
         }
     }
     let left = left + extra;
     let mut x = left;
-    for (i, (name, face)) in row.also.iter().zip(face).enumerate() {
-        let rect = Rect::from_min_size(pos2(x, middle - tall / 2.0), vec2(wide(face), tall));
-        x += wide(face) + gap;
-        if action_button(ui, stage, rect, &Action::new(name, "", kit::pal::cyan()).quiet().shows(face), moves) {
+    for (i, name) in row.also.iter().enumerate() {
+        let rect = Rect::from_min_size(pos2(x, middle - tall / 2.0), vec2(wide(name) - slim, tall));
+        x += wide(name) - slim + gap;
+        if *name == crate::shell::sound_panel::KEY {
+            crate::shell::sound_panel::key(ui.ctx(), rect);
+        }
+        if action_button(ui, stage, rect, &Action::new(name, "", kit::pal::cyan()).quiet(), moves) {
             pressed = Some(Top::Also(i));
         }
     }
@@ -656,7 +652,10 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
     }
     let at = pos2(end, stage.at(0.0, stage.pick(14.0, 2.0)).y);
     let purse = purse::paint(ui, purse::Room::Column { at, wide: room, low: stage.small || row.short }, &sizes, row.save, row.note);
-    ui.data_mut(|d| d.insert_temp(egui::Id::unique(PURSE), purse));
+    ui.data_mut(|d| {
+        d.insert_temp(egui::Id::unique(PURSE), purse);
+        d.insert_temp(egui::Id::unique(PURSE_TYPE), (sizes.digits.clone(), sizes.label.clone(), sizes.spacing));
+    });
     pressed
 }
 
@@ -823,14 +822,14 @@ mod tests {
                 let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                 ctx.run_ui(input, |ui| {
                     let s = Stage::new(ui.ctx(), ui.max_rect());
-                    let row = TopRow { title: "Igloo Hold'em", modes: &[("Solo", "Solo"), ("Friends' table", "Friends")], chosen: 0, right: Some("Leave game"), also: &["Room sound off"], extra: None, save: &save, note: Some(("not used here, this table has its own chips", kit::pal::muted())), short: false, book: None };
+                    let row = TopRow { title: "Igloo Hold'em", modes: &[("Solo", "Solo"), ("Friends' table", "Friends")], chosen: 0, right: Some("Leave game"), also: SOUND, extra: None, save: &save, note: Some(("not used here, this table has its own chips", kit::pal::muted())), short: false, book: None };
                     assert_eq!(top_row(ui, &s, &row, true), None);
                     assert!(!action_button(ui, &s, Rect::from_min_size(s.at(200.0, 300.0), vec2(200.0, 80.0)), &Action::new("Hit", "take a card", kit::pal::mint()), true));
                     card(ui.painter(), Rect::from_min_size(s.at(0.0, 0.0), vec2(80.0, 112.0)), Some(("10", 1)), Shade::Dim, &Default::default());
                     let long = "a very long sentence that has no hope of fitting";
-                    let r = words(ui.painter(), pos2(0.0, 0.0), Align2::LEFT_TOP, 90.0, long, &Type::body(&s, 18.0), kit::pal::text());
+                    let r = words(ui.painter(), pos2(0.0, 0.0), Align2::LEFT_TOP, 90.0, long, &Type { font: kit::text(18.0), spacing: 0.0, floor: 10.0, glow: false, caps: false }, kit::pal::text());
                     assert!(r.width() <= 90.5, "{r:?}");
-                    let r = paragraph(ui.painter(), pos2(0.0, 0.0), Align2::LEFT_TOP, 90.0, 2, long, &Type::body(&s, 18.0), kit::pal::text());
+                    let r = paragraph(ui.painter(), pos2(0.0, 0.0), Align2::LEFT_TOP, 90.0, 2, long, &Type { font: kit::text(18.0), spacing: 0.0, floor: 10.0, glow: false, caps: false }, kit::pal::text());
                     assert!(r.width() <= 90.5 && r.height() < 60.0, "{r:?}");
                 })
                 .textures_delta

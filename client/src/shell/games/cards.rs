@@ -15,6 +15,7 @@ pub(super) mod solo;
 pub(super) mod tonight;
 
 use banada_core::blackjack::SideKind;
+use super::full_table::{endcard::Part, labels::Tone};
 use super::{
     tabletop::{self, Stage, Top, TopRow},
     *,
@@ -44,7 +45,7 @@ pub(super) fn side_words_of(kind: SideKind) -> (&'static str, &'static str, &'st
     match kind {
         SideKind::Pairs => ("Pairs", "Your first two cards are a pair.", "8 or 25 to 1"),
         SideKind::Poker => ("21+3", "Your two cards and the Walrus's open one, as a poker hand.", "up to 100 to 1"),
-        SideKind::Bounty => ("King's Bounty", "Your first two cards make 20.", "up to 500 to 1"),
+        SideKind::Bounty => ("King's Bounty", "Your first two cards are both worth 10.", "up to 500 to 1"),
         SideKind::Bust => ("Bust", "The Walrus goes over 21: the more cards it takes him, the more it pays. Decided when the round ends.", "up to 250 to 1"),
         SideKind::Lucky => ("Lucky Three", "Your two cards and the Walrus's open one make 19, 20 or 21.", "up to 500 to 1"),
         SideKind::Match => ("Match the Walrus", "Your cards of the same rank as his open one. Two matches add up.", "up to 28 to 1"),
@@ -65,6 +66,9 @@ pub(super) const REST: f64 = 0.7;
 pub(super) const STANDS: f64 = 2.5;
 pub(super) const SPLIT_STANDS: f64 = 2.5;
 pub(super) const SKIP_AFTER: f64 = 0.35;
+/// A side bet's win stays up this much longer, while the game goes on under it
+/// (Thomas: it was so easy to miss).
+pub(super) const SIDE_LINGERS: f64 = 1.75;
 /// Which Igloo 21 is on screen.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Mode {
@@ -124,7 +128,7 @@ impl Default for Cards {
 
 /// What a chip is worth at this table.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Money {
+pub(in crate::shell::games) struct Money {
     /// Shells a chip.
     pub unit: Shells,
     /// A hand of the day: play chips, never shells.
@@ -177,6 +181,63 @@ impl Money {
         format!("{} {}", self.short(n), self.noun(n))
     }
 
+}
+
+/// What made up a round's total, for the card in the middle: each hand (or the
+/// main bet), insurance, each side bet that won and, together, those that
+/// lost. They add up to the total. Nothing where there is only the one thing to
+/// say, and nothing for a treat.
+pub(in crate::shell::games) fn parts_of(rounds: &[Round], money: Money) -> Vec<Part> {
+    if rounds.iter().any(|r| !matches!(r.stake, Stake::Shells(_))) {
+        return Vec::new();
+    }
+    let part = |label: String, gain: Gain, side: bool| {
+        let (won, by) = gain.at(money.unit);
+        let (sign, tone) = match () {
+            _ if by == Shells::ZERO => ("", Tone::Even),
+            _ if won => ("+", Tone::Win),
+            _ => ("\u{2212}", Tone::Lose),
+        };
+        let amount = if tone == Tone::Even { "0".to_owned() } else { format!("{sign}{}", money.change(gain)) };
+        Part { label, amount, tone, side }
+    };
+    let alone = |r: &Round, hands: Vec<rules::Hand>, insured: u32| Round { hands, insured, sides: Vec::new(), ..r.clone() }.hand_gain();
+    let hands: Vec<(&Round, &rules::Hand)> = rounds.iter().flat_map(|r| r.hands.iter().map(move |h| (r, h))).collect();
+    let mut parts = Vec::new();
+    let gain_of = |(r, h): &(&Round, &rules::Hand)| alone(r, vec![(*h).clone()], 0);
+    match &hands[..] {
+        [one] => {
+            let natural = one.1.outcome == Some(Outcome::Blackjack);
+            parts.push(part(if natural { "Blackjack" } else { "Main bet" }.to_owned(), gain_of(one), false));
+        }
+        // More than a line can name, told together.
+        many if many.len() > 4 => parts.push(part("Hands".to_owned(), many.iter().map(gain_of).sum(), false)),
+        many => parts.extend(many.iter().enumerate().map(|(i, h)| part(format!("Hand {}", i + 1), gain_of(h), false))),
+    }
+    if rounds.iter().any(|r| r.insured > 0) {
+        let gain = rounds.iter().filter(|r| r.insured > 0).map(|r| alone(r, Vec::new(), r.insured)).sum();
+        parts.push(part("Insurance".to_owned(), gain, false));
+    }
+    let mut won: Vec<(SideKind, i64)> = Vec::new();
+    let mut lost = 0;
+    for side in rounds.iter().flat_map(|r| &r.sides) {
+        if side.pays == 0 {
+            lost += side.gain();
+            continue;
+        }
+        match won.iter_mut().find(|w| w.0 == side.kind) {
+            Some(w) => w.1 += side.gain(),
+            None => won.push((side.kind, side.gain())),
+        }
+    }
+    parts.extend(won.into_iter().map(|(kind, chips)| part(kind.name().to_owned(), Gain { shells: chips, ..Gain::default() }, true)));
+    if lost != 0 {
+        parts.push(part("Side bets".to_owned(), Gain { shells: lost, ..Gain::default() }, false));
+    }
+    if parts.len() < 2 && parts.first().is_none_or(|p| p.label != "Blackjack") {
+        parts.clear();
+    }
+    parts
 }
 
 /// What one hand of `stake` brings or costs if it ends so: the rules' own sum.
@@ -270,12 +331,14 @@ impl Cards {
             match seen {
                 friends_table::Seen::Pick(key, judged) => self.tonight.pick(key, judged),
                 friends_table::Seen::Hands(hands) => self.tonight.hands(&hands),
+                friends_table::Seen::Money(before, after) => self.tonight.money(before, after),
             }
         }
     }
 
     /// Debug builds: `hand`, `lost`, `pushed`, `bust`, `blackjack`, `split` or
-    /// `both` (split, and over), `four` (hands), `insurance`, `even` or
+    /// `both` (split, and over), `four` (hands), `six` and `crowd`
+    /// (every place, split), `insurance`, `even` or
     /// `surrendered` on the table; with several places `places` (mid hand),
     /// `places-over`, `bets` (not dealt yet).
     #[cfg(debug_assertions)]
@@ -328,6 +391,20 @@ impl Cards {
                     rules::stand(s);
                 }
                 "four" => rules::set_up(s, Stake::Shells(25), &[5, 24], &[&[7, 28, 14, 16], &[20, 2, 40], &[33, 0], &[7, 17]]),
+                // Three places with every side bet on: two hands each, or four
+                // in the middle and one on either side.
+                "six" | "crowd" => {
+                    let hands: &[&[u8]] = if *word == "six" { &[&[7, 28, 14, 16], &[20, 2, 40]] } else { &[&[7, 28, 14, 16], &[20, 2, 40, 14], &[33, 0, 16], &[7, 17, 1]] };
+                    let mut place = |hands: &[&[u8]]| {
+                        rules::set_up(s, Stake::Shells(25), &[5, 24], hands);
+                        rules::set_sides(s, [5, 10, 25], third_now());
+                        s.table.round.clone()
+                    };
+                    let side = place(if *word == "six" { hands } else { &[&[9, 29, 15]] });
+                    let _ = place(hands);
+                    s.table.beside = side.iter().chain(&side).cloned().collect();
+                    s.table.spots = vec![1, 2, 0];
+                }
                 "insurance" | "even" => {
                     let mine: &[u8] = if *word == "even" { &[13, 11] } else { &[9, 33] };
                     rules::set_up(s, Stake::Shells(25), &[0, 24], &[mine]);
@@ -546,7 +623,7 @@ impl Cards {
             chosen: modes.iter().position(|m| *m == mode).unwrap_or(0),
             right: Some("Rules"),
             // The room's sound, where the build has it.
-            also: tabletop::room_sound(desk.settings),
+            also: tabletop::SOUND,
             extra: None,
             save: &shown,
             note: note.as_ref().map(|(words, color)| (words.as_str(), *color)),
@@ -557,12 +634,20 @@ impl Cards {
         // The full tables draw their own room, and the row goes over them: a
         // wall drawn now would lie across their felt.
         let line = stage.raised(ui.max_rect().top()).at(0.0, stage.pick(44.0, 23.0)).y;
-        let door = crate::shell::games::full_table::ice::door_reach(&crate::shell::games::full_table::Places::long(ui.max_rect()), line);
+        let door = crate::shell::games::full_table::ice::door_sides(&crate::shell::games::full_table::Places::long(ui.max_rect()), line, tabletop::row_foot(stage, ui.max_rect().top()));
         let pressed = match mode {
             Mode::Solo | Mode::Friends => tabletop::top_row_beside(ui, stage, &row, desk.moves, door),
             Mode::Today if self.daily.on_ice(desk.settings.get()) => tabletop::top_row_beside(ui, stage, &row, desk.moves, door),
             _ => tabletop::top_row(ui, stage, &row, desk.moves),
         };
+        // This sitting's running total, level with what Mr. Walrus says.
+        if mode != Mode::Today && !self.solo.practice {
+            let settled = shown.shells == desk.igloo.get().shells;
+            if let Some((put, back)) = self.tonight.running(settled) {
+                let places = crate::shell::games::full_table::Places::long(ui.max_rect());
+                crate::shell::games::full_table::labels::running(ui, &places, put, back);
+            }
+        }
         match pressed {
             Some(Top::AllGames) => return Some(Nav::Go(Page::GameNight)),
             Some(Top::Mode(i)) => {
@@ -574,8 +659,7 @@ impl Cards {
                 ui.ctx().request_repaint();
             }
             Some(Top::Also(_)) => {
-                tabletop::turn_room_sound(desk.settings);
-                ui.ctx().request_repaint();
+                crate::shell::sound_panel::pressed(ui.ctx());
             }
             Some(Top::Extra) => {}
             Some(Top::Book) => {
@@ -610,7 +694,8 @@ impl Cards {
         let asked = desk.igloo.get().table.asking();
         let line = story.lines.get(story.at)?;
         if story.lines.len() == 1 {
-            let greeting = !self.solo.played && !self.solo.helped && !busy && !desk.igloo.get().table.playing();
+            // Cleaned out, what he says about that comes first.
+            let greeting = !self.solo.played && !self.solo.helped && self.solo.cleaned.is_none() && !busy && !desk.igloo.get().table.playing();
             return greeting.then(|| line.clone());
         }
         // His name: it goes on by itself, also over a hand being played.
@@ -664,7 +749,7 @@ fn key_lines(mode: Mode, third: &str) -> [(String, String); 3] {
     let hands = if mode == Mode::Solo { " Left and right arrows move between your hands." } else { "" };
     [
         ("Keys".into(), format!("1 to 5 pick up a chip, and the same number again bets it. With Shift, Ctrl or Alt it goes on Pairs, 21+3 or {third}.{hands}")),
-        (String::new(), "Betting: Z undo, C clear, X ×2, F max, R repeat, Space to go.".into()),
+        (String::new(), "Betting: Z undo, C clear, X ×2, F max, R repeat, Space or Enter to go. B goes to Brick by Brick when you are out of shells.".into()),
         (String::new(), "Playing: W hit, S or Space stand, D double, A split, X surrender, E insurance or Ask Mr. Walrus, S no thanks.".into()),
     ]
 }

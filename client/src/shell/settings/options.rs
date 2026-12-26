@@ -6,6 +6,7 @@ use crate::services::{
     optins::{self, OptIn, Seen},
     igloo_sound, place_sounds, table_music, voices,
     settings::Settings,
+    volumes::Kind,
 };
 
 use super::super::{buddy, sign_in};
@@ -29,17 +30,12 @@ pub(super) enum Id {
     Useful,
     Dance,
     Rude,
-    CardSounds,
-    CardVolume,
-    Clicks,
+    AppVolume,
+    SoundOf(Kind),
+    Mitten,
     RoomSound,
     TableMusic,
     Music,
-    MusicVolume,
-    PlaceSounds,
-    PlaceVolume,
-    Voices,
-    VoiceVolume,
     RudeSurprise,
     Visits,
     Desk,
@@ -72,7 +68,7 @@ pub(super) struct Opt {
     /// What the pointer is told on top of that.
     pub tip: String,
     /// What else a player might type when looking for it.
-    keys: &'static str,
+    keys: String,
 }
 
 impl Opt {
@@ -111,13 +107,14 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
     let has = buddy::has_buddy(s);
     let friends = sign_in::offered(s);
     let owner = facts.owner.clone().unwrap_or_else(|| "the person who runs the server".to_owned());
-    let mut add = |id, tab, group, title: &str, words: &str, tip: &str, keys| {
-        list.push(Opt { id, tab, group, title: title.to_owned(), words: words.to_owned(), tip: tip.to_owned(), keys });
+    let mut add = |id, tab, group, title: &str, words: &str, tip: &str, keys: &str| {
+        list.push(Opt { id, tab, group, title: title.to_owned(), words: words.to_owned(), tip: tip.to_owned(), keys: keys.to_owned() });
     };
 
     use Id::*;
     add(Theme, Tab::Look, "Colours", "Theme", "", "", "dark light mode color colour colours white");
     add(Size, Tab::Look, "Size", "How big everything is", "Also Ctrl and + or -, or Ctrl and the scroll wheel.", "", "zoom scale text font bigger smaller");
+    add(Mitten, Tab::Look, "The mouse", "Mitten mouse", "Points, opens over a chip and closes when you hold one.", "Off: the mouse Windows has. It keeps its own size, also if you made the Windows one bigger.", "cursor pointer arrow hand mitten");
     add(Graphics, Tab::Look, "Movement", "Graphics", "", "", "fps frames slow performance potato lag");
     add(Rest, Tab::Look, "Movement", "Pause animations when I click away", "Everything stands still while another window is in front.", "", "motion");
     add(Fire, Tab::Look, "Movement", "Fire on your chips", "Igloo 21: your chips light up on big bets and winning streaks.", "Turn it off if the table stutters.", "igloo chips flames aura");
@@ -147,25 +144,6 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
     }
     let voice = if cut(Cut::PlayInVoice) { "" } else { ", unless you press Play in voice" };
     let player = format!("At the bottom of Banada and on the taskbar. What you listen to stays on this PC{voice}.");
-    if has {
-        add(CardSounds, Tab::Open, "Sound", "Card and chip sounds", "Cards dealt and chips put down at Mr. Walrus's tables.", "", "sound audio mute effects casino poker holdem igloo 21");
-        add(CardVolume, Tab::Open, "Sound", "Card sound volume", "", "", "sound audio loud quiet louder effects");
-    }
-    if place_sounds::HAVE_ROOM {
-        add(RoomSound, Tab::Open, "Sound", "Igloo room sound", "Faint wind and a crackling fire in the game room, at Igloo 21, Hold'em and Brick by Brick, at the village sound volume.", "", "sound audio mute ambience fire wind igloo 21 room");
-    }
-    if table_music::HAVE || igloo_sound::has_song() {
-        let tables = if table_music::HAVE { "Igloo 21 and Hold'em" } else { "Igloo 21" };
-        let words = format!("Quiet music at {tables}. It stops while anything else plays on this PC.");
-        add(TableMusic, Tab::Open, "Sound", "Table music", &words, "", "sound audio mute music background casino poker holdem igloo 21");
-    }
-    if table_music::HAVE {
-        add(Music, Tab::Open, "Sound", "Background music", "Quiet music on Banada's pages, the same as the Music key at the top. It stops while anything else plays on this PC.", "", "sound audio mute pause music background");
-    }
-    if table_music::HAVE || igloo_sound::has_song() {
-        add(MusicVolume, Tab::Open, "Sound", "Music volume", "", "", "sound audio loud quiet louder music");
-    }
-    add(Clicks, Tab::Open, "Sound", "Button clicks", "A soft keyboard tap, at the card sound volume.", "", "sound audio mute effects keyboard key tap click thock buttons");
     add(
         Player,
         Tab::Open,
@@ -182,14 +160,34 @@ pub(super) fn all(s: &Settings, facts: &Facts) -> Vec<Opt> {
     } else if s.just_useful && !name.is_empty() {
         add(Useful, Tab::Open, "How much Banada", &super::super::simple::words::bring_back(&name), &format!("{name} and the games, as you left them."), "", "simple buddy games back");
     }
-    if has && place_sounds::HAVE {
-        add(PlaceSounds, Tab::Open, "Sound", "Village sounds", "Wind, the campfire and steps in the snow on Home.", "", "sound audio mute ambience campfire wind footsteps");
-        add(PlaceVolume, Tab::Open, "Sound", "Village sound volume", "", "", "sound audio loud quiet louder ambience");
+    add(AppVolume, Tab::Sound, "All of Banada", "All of Banada", "", "", "sound audio volume loud quiet louder mute silent master whole app");
+    for kind in Kind::ALL {
+        let (there, tip, keys) = match kind {
+            Kind::Music => (table_music::HAVE || igloo_sound::has_song(), "At the tables and on Banada's pages. It stops while anything else plays on this PC.", "background table song"),
+            Kind::Voices => (voices::HAVE, "A few made-up words when your buddy, Ellie or Mr. Walrus speaks.", "buddy talk speak hunter"),
+            Kind::Cards => (has, "Dealing, turning and shuffling at Mr. Walrus's tables.", "effects casino poker holdem igloo 21"),
+            Kind::Chips => (has, "Chips put down, swept up and won.", "effects casino poker holdem igloo 21 shells win"),
+            Kind::Fire => (place_sounds::HAVE || place_sounds::HAVE_ROOM, "The village on Home and the igloo: wind, fire, and steps in the snow.", "village ambience campfire footsteps room"),
+            Kind::Games => (has, "Plinko, Brick by Brick, and the blocks of your island.", "effects brick by brick island blocks"),
+            Kind::Buttons => (true, "The soft tap of Banada's buttons.", "clicks effects keyboard key tap thock"),
+            Kind::Popups => (cfg!(windows) || cfg!(feature = "ui-testing") || cfg!(test), "The sound Windows makes when Banada tells you something.", "notifications toast"),
+        };
+        if there {
+            add(SoundOf(kind), Tab::Sound, "All of Banada", kind.name(), "", tip, &format!("sound audio volume loud quiet louder mute {keys}"));
+        }
+    }
+    if table_music::HAVE || igloo_sound::has_song() {
+        let tables = if table_music::HAVE { "Quiet music at Igloo 21, Hold'em and Plinko." } else { "Quiet music at Igloo 21." };
+        add(TableMusic, Tab::Sound, "More", "Music at the tables", "", tables, "sound audio mute music background casino poker holdem igloo 21");
+    }
+    if table_music::HAVE {
+        add(Music, Tab::Sound, "More", "Music on Banada's pages", "", "The same as the Music key at the top.", "sound audio mute pause music background");
+    }
+    if place_sounds::HAVE_ROOM {
+        add(RoomSound, Tab::Sound, "More", "Room sound in the igloo", "", "The wind and the fire in the game room and at every game played there.", "sound audio mute ambience fire wind igloo 21 plinko room");
     }
     if voices::HAVE {
-        add(Voices, Tab::Open, "Sound", "Buddy voices", "A few made-up words when your buddy, Ellie or Mr. Walrus speaks.", "", "sound audio mute talk speak voice hunter");
-        add(VoiceVolume, Tab::Open, "Sound", "Voice volume", "", "", "sound audio loud quiet louder talk");
-        add(RudeSurprise, Tab::Open, "Sound", "Hunter's rude surprise", "Very rarely, in real and crude English. Off too while rude lines are off.", "", "easter egg swear crude voice");
+        add(RudeSurprise, Tab::Sound, "More", "Hunter's rude surprise", "", "Very rarely, in real and crude English. Off too while rude lines are off.", "sound easter egg swear crude voice");
     }
 
     if has {

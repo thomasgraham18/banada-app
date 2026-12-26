@@ -210,9 +210,14 @@ fn the_walrus_answers_only_when_asked_and_by_the_book() {
         assert!(!words.iter().any(|w| w.starts_with("By the book")), "{state}: {words:?}");
         assert_eq!(words.iter().any(|w| w == "Ask Mr. Walrus"), answer.is_some(), "{state}: {words:?}");
         assert_eq!(cards.solo.asked, None, "{state}");
-        let desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: false, village: &mut Default::default() };
-        cards.ask(&desk);
+        let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: false, village: &mut Default::default() };
+        cards.ask(&mut desk);
         assert_eq!(cards.solo.asked, answer, "{state}");
+        // His view is what he says, during the insurance question too (#67).
+        if let Some(said) = answer {
+            let words = painted(&mut cards, &mut igloo, &mut settings);
+            assert!(words.iter().any(|w| w == said), "{state}: {words:?}");
+        }
     }
 }
 
@@ -274,9 +279,11 @@ fn a_counted_round_tells_nothing_early_and_ends_on_exactly_what_is_paid() {
         (random >> 33) % n
     };
     let (mut won, mut lost, mut sided, mut slow, mut skipped, mut tiers) = (0, 0, 0, 0, 0, [0; 4]);
-    for seed in 1..=260u64 {
+    for seed in 1..=420u64 {
         let skipping = seed % 2 == 0;
         let mut table = Played::new(true);
+        // (Half are turned slowly, so that both ways are tried.)
+        table.cards.solo.reveal.sure = seed % 2 == 0;
         let spots: &[u8] = [&[1u8][..], &[2, 1], &[2, 1, 0], &[0]][roll(4) as usize];
         // (All sizes of bet, so that every tier comes.)
         let size = [5, 25, 80, 200, 200, 200][roll(6) as usize];
@@ -730,7 +737,56 @@ fn a_pile_with_a_half_chip_says_it_on_the_way_home_too() {
     let mut solo = super::Solo::default();
     solo.scene.begin(1.0, true, &[1, 2, 5]);
     super::fly::send(&mut solo.scene, super::Step::Home, &before, &after, &save.table, unit);
-    // 25 and three halves of it, 62 and a half chips of 5.
-    assert_eq!(solo.scene.flights.said(), [(62, Some(312u32.into()))]);
+    // 25 and three halves of it, 62 and a half chips of 5: the half shell
+    // rounds up.
+    assert_eq!(solo.scene.flights.said(), [(62, Some(313u32.into()))]);
 }
 
+
+/// #3: between rounds the chips on the left place send the stack out of their
+/// way. A hand not yet dealt once counted as one playing elsewhere.
+#[test]
+fn bets_on_the_left_move_the_stack_out_of_their_way() {
+    let mut igloo = Igloo::open(None, "x");
+    igloo.update(|s| (s.shells, s.table_unit) = (Shells::pow10(9), 1u32.into()));
+    let mut settings = super::super::super::tests::settings();
+    let mut cards = Cards::default();
+    painted(&mut cards, &mut igloo, &mut settings);
+    assert!(cards.solo.scene.roomy, "nothing is bet");
+    cards.preview_places("bets", &mut igloo);
+    painted(&mut cards, &mut igloo, &mut settings);
+    assert!(!cards.solo.scene.roomy);
+}
+
+/// Thomas, December 25: a side bet's win was "so easy to miss". It stays up
+/// longer, and your keys wait no longer for it.
+#[test]
+fn a_side_bets_win_stays_up_without_holding_up_the_hand() {
+    let mut table = Played::new(true);
+    // A ten and a three against a nine of the same suit: its flush wins 21+3.
+    table.act(|s| {
+        rules::set_up(s, Stake::Shells(50), &[8, 24], &[&[9, 3]]);
+        rules::set_sides(s, [5, 10, 5], SideKind::Bounty);
+    });
+    let mut moved_on = None;
+    for _ in 0..600 {
+        table.frame();
+        let show = table.show();
+        if moved_on.is_none() && show.started && !show.side_head && table.cards.solo.side_stays > f64::MIN {
+            moved_on = Some(table.time);
+        }
+        if moved_on.is_some() {
+            break;
+        }
+    }
+    let moved_on = moved_on.expect("the side bet was said");
+    let stays = table.cards.solo.side_stays - moved_on;
+    assert!((1.5..=2.0).contains(&stays), "stays {stays}");
+    // Still said, with the hand yours; gone after its time.
+    table.frame();
+    let solo = &table.cards.solo;
+    assert!(!table.show().side_head && table.igloo.get().table.playing());
+    assert!(solo.side_up(table.show(), table.time));
+    assert!(solo.side_up(table.show(), solo.side_stays - 0.02));
+    assert!(!solo.side_up(table.show(), solo.side_stays));
+}

@@ -81,3 +81,9 @@ pub fn said(temper: Temper, event: Event, dice: &mut Rng) -> &'static str {
     };
     ways[temper as usize][dice.below(2) as usize]
 }
+
+/// Everything a buddy can say at solo's table.
+#[cfg(test)]
+pub fn all() -> impl Iterator<Item = &'static str> {
+    [FOLD, CHECK, CALL, RAISE, ALL_IN, WIN, OUT].into_iter().flatten().flatten()
+}

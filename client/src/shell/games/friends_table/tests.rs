@@ -76,6 +76,21 @@ fn read(shape: &egui::Shape, words: &mut String) {
 }
 
 #[test]
+fn escape_or_a_click_beside_it_puts_the_reactions_away() {
+    let mut rig = Rig::new("picking");
+    rig.settle();
+    let key = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    let press = egui::Event::PointerButton { pos: pos2(500.0, 300.0), button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() };
+    for shut in [key, press] {
+        rig.table.reacting = true;
+        assert!(rig.frames(2).to_uppercase().contains("OH NO"));
+        rig.send(vec![egui::Event::PointerMoved(pos2(500.0, 300.0)), shut]);
+        assert!(!rig.table.reacting);
+        assert!(!rig.frames(2).to_uppercase().contains("OH NO"));
+    }
+}
+
+#[test]
 fn someone_new_at_the_table_is_asked_about_once() {
     let mut rig = Rig::new("picking");
     rig.settle();
@@ -227,6 +242,39 @@ fn friends_cards_keep_clear_of_your_split_hands() {
     }
 }
 
+/// Of all four friends, their names with a badge and at their longest.
+#[test]
+fn no_buddy_or_name_lies_on_a_bet_ring() {
+    let mut wrong = Vec::new();
+    for w in (960..=3440).step_by(40) {
+        for h in (660..=1920).step_by(40) {
+            let p = Places::friends(Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32 - 36.0)));
+            let rings = [0, 1, 2, 3].map(|i| Rect::from_center_size(p.seat(i).chip, p.friend_ring() * 2.0));
+            for slot in 0..4 {
+                let (foot, size) = p.seat_buddy(slot);
+                // With the coloured line round them, and a gap.
+                let wide = size * crate::shell::games::full_table::places::BUDDY_WIDE + 4.0;
+                let buddy = Rect::from_min_max(foot - vec2(wide, size), foot + vec2(wide, 0.0));
+                let foot = p.seat(slot).buddy;
+                let (top, high) = (foot.y + p.pick(8.0, 4.0), p.pick(18.2, 15.6));
+                let (left, right) = p.name_reach(Some(slot), top + high / 2.0, high);
+                let half = (right - left).min(110.0) / 2.0;
+                if half < 32.0 {
+                    wrong.push(format!("{w}x{h}: name {slot} has only {}", half * 2.0));
+                }
+                let x = foot.x.clamp(left + half, right - half);
+                let name = Rect::from_min_max(pos2(x - half, top), pos2(x + half, top + high));
+                for (what, area) in [("buddy", buddy), ("name", name)] {
+                    if rings.iter().any(|r| r.intersects(area)) {
+                        wrong.push(format!("{w}x{h}: {what} {slot} {area:?} on {rings:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} sizes:\n{}", wrong.len(), wrong.iter().step_by(wrong.len().div_ceil(14)).cloned().collect::<Vec<_>>().join("\n"));
+}
+
 #[test]
 fn long_names_are_cut_short_inside_their_seat() {
     let long = "Bartholomew Snowdrift the Very Long";
@@ -281,7 +329,7 @@ fn a_bet_is_held_before_it_goes_and_comes_back_paid() {
     assert!(rig.igloo.update(|i| economy::table_bet(i, desk_round, 30, false)));
     rig.table.pending = Some(Pending { ask: Ask::Bet { round: desk_round, amount: 30, fun: false, salt: 0, unit: Default::default(), sides: [0; 3], third: None, halves: false }, more: 30, halves: 0 });
     let said = rig.settle();
-    assert!(said.contains("BET 30\n") && said.contains("you're in") && said.contains("WAITING FOR THE OTHERS"), "{said}");
+    assert!(said.contains("\nBET\n") && said.contains("TOTAL BET\n") && said.contains("you're in") && said.contains("WAITING FOR THE OTHERS"), "{said}");
     // The bet stays lying in your ring.
     assert!(said.lines().any(|line| line == "30"), "{said}");
     assert_eq!((rig.igloo.get().shells, rig.igloo.get().held.map(|h| h.shells)), (70u32.into(), Some(30)));
@@ -625,6 +673,8 @@ fn a_win_counts_to_the_sites_gain_whatever_comes_between() {
         let dealt = deal(&mut roll);
         let site = Arc::new(Mutex::new(dealt.played.clone()));
         let mut rig = Rig::new("seated");
+        // (Every round turned slowly, so that all of these are tried on one.)
+        rig.table.big.reveal.sure = true;
         rig.table.service = Service::fake(held_site(site.clone()));
         rig.igloo.update(|s| {
             (s.shells, s.held, s.counted.table) = (1000u32.into(), Some(Held { round: 99, shells: dealt.staked, unit: 1u32.into(), halves: 0 }), 0);
@@ -843,4 +893,15 @@ fn your_buddy_answers_the_result_at_the_friends_table_as_at_solos() {
         answered += usize::from(seen.is_some());
     }
     assert!(wins > 0 && losses > 0 && answered >= wins, "{wins} wins, {losses} losses, {answered} answered");
+}
+
+/// A side bet's words stay 1.5 to 2 seconds longer than the 1.7 they had, and
+/// after a counted number has gone they still have that long.
+#[test]
+fn a_side_bets_words_stay_longer_at_the_friends_table() {
+    let mut anim = super::show::Show::default();
+    anim.called = Some((f64::INFINITY, "Pairs wins".into(), String::new()));
+    anim.words_stay(20.0);
+    let until = anim.called.as_ref().map_or(0.0, |c| c.0);
+    assert!((21.5..=22.0).contains(&until), "{until}");
 }

@@ -172,6 +172,7 @@ pub(in crate::shell::games) fn place(ui: &mut egui::Ui, places: &Places, scene: 
         let Some(response) = &responses[i] else { continue };
         let on_it = |p: Option<Pos2>| p.is_none_or(|p| inside(&shapes[i], p));
         let hot = look.enabled && (response.hovered() && on_it(response.hover_pos()) || response.has_focus());
+        let mut said = false;
         match part {
             At::Tab(t) => {
                 let Some(tab) = look.tabs.map(|tabs| tabs[usize::from(*t)]) else { continue };
@@ -182,9 +183,10 @@ pub(in crate::shell::games) fn place(ui: &mut egui::Ui, places: &Places, scene: 
             At::Ring => {
                 let shake = scene.motion.shake(Nudge::Ring(at).key());
                 let c = places.at(places.ring(at) + vec2(shake, 0.0));
-                let words = look.empty.then_some(if at == Place::Middle { "Your bet" } else { "+ hand" });
                 let warm = warmth(scene, motion::key("ring", at), hot);
-                ring(ui.painter(), places, c, 1.0, words, warm);
+                let held = look.empty.then(|| if at == Place::Middle { Vacant::Words("Your bet") } else { Vacant::Plus(plus_light(scene, places, at, warm)) });
+                said = hot && look.empty && at != Place::Middle;
+                ring(ui.painter(), places, c, 1.0, held, warm);
                 if response.has_focus() {
                     let off = places.len(4.0);
                     ui.painter().add(draw::closed(draw::ellipse(c, places.len(places.r) + off, places.len(places.r * 0.87) + off), places.len(2.0), FOCUS));
@@ -193,6 +195,9 @@ pub(in crate::shell::games) fn place(ui: &mut egui::Ui, places: &Places, scene: 
         }
         if response.clicked() && look.enabled && on_it(response.interact_pointer_pos()) {
             clicked = Some(*part);
+        }
+        if said {
+            let _ = response.clone().tip_in(ink::NEON, ANOTHER);
         }
     }
     clicked
@@ -206,22 +211,27 @@ pub(in crate::shell::games) fn glow(painter: &Painter, places: &Places, shape: &
 }
 
 /// A bet ring round `c` (points), `grow` of a full one, with `warm` of the
-/// purple. `words`: it is vacant, dashed, and says this.
-fn ring(painter: &Painter, places: &Places, c: Pos2, grow: f32, words: Option<&str>, warm: f32) {
+/// purple. `held`: it is vacant, dashed, and holds this.
+fn ring(painter: &Painter, places: &Places, c: Pos2, grow: f32, held: Option<Vacant>, warm: f32) {
     let k = places.len(places.r) / 50.0 * grow;
     let outer = oval(places, c, grow, 49.0, 42.5);
-    let rest = if words.is_some() { rgb(0x56618c) } else { rgb(0x7482b4) };
+    let rest = if held.is_some() { rgb(0x56618c) } else { rgb(0x7482b4) };
     let edge = mix(rest, ink::VIOLET, warm);
     let width = (2.0 + warm) * k;
-    painter.add(draw::filled(outer.clone(), if words.is_some() { rgba(0x0a14_3380) } else { rgb(0x0a1433) }));
+    painter.add(draw::filled(outer.clone(), if held.is_some() { rgba(0x0a14_3380) } else { rgb(0x0a1433) }));
     if warm > 0.0 {
         glow(painter, places, &outer, warm);
     }
-    match words {
-        Some(words) => {
+    match held {
+        Some(held) => {
             painter.extend(draw::dashed(&outer, 5.0 * k, 6.0 * k, width, edge));
-            let style = mono(places, places.pick(13.0, 10.5), 0.06, true);
-            top::words(painter, c + vec2(0.0, 1.5 * k), Align2::CENTER_CENTER, 98.0 * k, words, &style, ink::MUTED);
+            match held {
+                Vacant::Words(words) => {
+                    let style = mono(places, places.pick(13.0, 10.5), 0.06, true);
+                    top::words(painter, c + vec2(0.0, 1.5 * k), Align2::CENTER_CENTER, 98.0 * k, words, &style, ink::MUTED);
+                }
+                Vacant::Plus(lit) => plus(painter, places, c, lit),
+            }
         }
         None => {
             painter.add(draw::closed(outer, width, edge));
@@ -270,7 +280,7 @@ fn tab_face(painter: &Painter, places: &Places, c: Pos2, i: usize, tab: &TabLook
 
 /// What a side bet won stays free of the fire on the chips.
 pub(in crate::shell::games) fn keep_won(scene: &mut Scene, places: &Places, at: HandAt, tabs: &[TabLook; 3]) {
-    let c = places.hand_ring(HandAt { h: 0, ..at });
+    let c = places.hand_ring(at.first());
     for (i, won) in tabs.iter().enumerate().filter_map(|(i, t)| Some((i, t.won?))) {
         let half = vec2(places.label(places.pick(12.5, 10.5)) * 0.34 * won.chars().count() as f32, places.len(places.r * 0.24));
         let out = [-1.0, 0.0, 1.0][i] * half.x;
@@ -308,15 +318,54 @@ pub(in crate::shell::games) fn name_over(painter: &Painter, places: &Places, sce
     write(Vec2::ZERO, Color32::WHITE);
 }
 
-/// A place not yet taken: a dashed, smaller ring with "+ hand" in it. True:
-/// clicked.
-pub(in crate::shell::games) fn add_hand(ui: &mut egui::Ui, places: &Places, at: Place, name: &str, enabled: bool, closed: Option<&str>) -> bool {
+/// What a vacant ring holds.
+#[derive(Clone, Copy)]
+enum Vacant<'a> {
+    Words(&'a str),
+    /// The neon plus for another hand, `lit` 0 (at rest) to 1 (a chip on it).
+    Plus(f32),
+}
+
+/// What the pointer says on a plus.
+const ANOTHER: &str = "Play another hand";
+
+/// How lit the plus at `at` is: a little more under the pointer, most with a
+/// chip of yours brought near; at rest it breathes.
+fn plus_light(scene: &Scene, places: &Places, at: Place, hot: f32) -> f32 {
+    let near = scene.heap.held.as_ref().map_or(0.0, |h| (1.5 - h.at.distance(places.ring(at)) / (2.0 * places.r)).clamp(0.0, 1.0));
+    let breath = if scene.moves() { 0.06 * (scene.now() * 2.2).sin() as f32 } else { 0.0 };
+    (0.55 * hot).max(near) + breath
+}
+
+/// A plus of bent neon tube round `c`: a soft halo, the tube and its bright
+/// middle.
+fn plus(painter: &Painter, places: &Places, c: Pos2, lit: f32) {
+    let k = places.len(places.r) / 50.0;
+    let glow = 0.6 + 0.4 * lit.clamp(0.0, 1.0);
+    let bar = |wide: f32, color: Color32| {
+        for size in [vec2(26.0 + wide, wide), vec2(wide, 26.0 + wide)] {
+            painter.rect_filled(Rect::from_center_size(c, size * k), wide * k / 2.0, color);
+        }
+    };
+    for (wide, a) in [(15.0, 0.05), (11.0, 0.08), (8.0, 0.14)] {
+        bar(wide, ink::NEON.gamma_multiply(a * (0.5 + lit.max(0.0))));
+    }
+    bar(5.0, ink::NEON.gamma_multiply(glow));
+    bar(2.2, ink::NEON_CORE.gamma_multiply(glow));
+}
+
+/// A place not yet taken: a dashed, smaller ring with a neon plus in it, or
+/// why it is `closed`. True: clicked.
+pub(in crate::shell::games) fn add_hand(ui: &mut egui::Ui, places: &Places, scene: &Scene, at: Place, name: &str, enabled: bool, closed: Option<&str>) -> bool {
     let c = places.at(places.ring(at));
     let points = oval(places, c, 0.82, 49.0, 42.5);
     let response = press(ui, motion::key("add-hand", at), Rect::from_points(&points), name, enabled);
     let on_it = |p: Option<Pos2>| p.is_none_or(|p| inside(&points, p));
     let hot = enabled && closed.is_none() && (response.has_focus() || response.hovered() && on_it(response.hover_pos()));
-    ring(ui.painter(), places, c, 0.82, Some(closed.unwrap_or("+ hand")), f32::from(u8::from(hot)));
+    let warm = f32::from(u8::from(hot));
+    let held = closed.map_or_else(|| Vacant::Plus(plus_light(scene, places, at, warm)), Vacant::Words);
+    ring(ui.painter(), places, c, 0.82, Some(held), warm);
+    let response = if hot && closed.is_none() { response.tip_in(ink::NEON, ANOTHER) } else { response };
     if response.has_focus() {
         ui.painter().add(draw::closed(oval(places, c, 0.82, 53.0, 46.0), places.len(2.0), FOCUS));
     }
@@ -334,11 +383,25 @@ pub(in crate::shell::games) fn hand_ring(ui: &egui::Ui, places: &Places, at: Han
 /// The arcs that have side bets, round the first hand of a place, once the
 /// cards are out.
 pub(in crate::shell::games) fn still_tabs(ui: &egui::Ui, places: &Places, at: HandAt, tabs: &[TabLook; 3]) {
-    let c = places.hand_ring(HandAt { h: 0, ..at });
+    let c = places.hand_ring(at.first());
     for (i, tab) in tabs.iter().enumerate().filter(|(_, t)| t.full()) {
         tab_face(ui.painter(), places, c, i, tab, 0.0);
         let shape: Vec<Pos2> = tab_outline(places, c, i).into_iter().map(|p| places.at(p)).collect();
         top::named(ui, Rect::from_points(&shape), tab.says);
+    }
+}
+
+/// The box round a side bet's spot, in units.
+pub(in crate::shell::games) fn tab_box(places: &Places, at: HandAt, i: usize) -> Rect {
+    Rect::from_points(&tab_outline(places, places.hand_ring(at.first()), i))
+}
+
+/// The electric purple glow round a side bet's spot that has won.
+pub(in crate::shell::games) fn won_glow(painter: &egui::Painter, places: &Places, at: HandAt, i: usize) {
+    let c = places.hand_ring(at.first());
+    let shape: Vec<Pos2> = tab_outline(places, c, i).into_iter().map(|p| places.at(p)).collect();
+    for (wide, strong) in [(14.0, 0.14), (8.0, 0.3), (3.0, 1.0)] {
+        painter.add(egui::Shape::closed_line(shape.clone(), egui::Stroke::new(places.len(wide).max(1.0), ink::NEON.gamma_multiply(strong))));
     }
 }
 
@@ -464,8 +527,8 @@ pub(in crate::shell::games) fn seat_ring(painter: &Painter, places: &Places, at:
 
 /// The quiet ring round a friend's bet at `c` (units).
 pub(in crate::shell::games) fn friend_ring(painter: &Painter, places: &Places, c: Pos2) {
-    let (rx, ry) = places.pick((29.4, 25.4), (25.5, 18.6));
-    let points = draw::ellipse(places.at(c), places.len(rx), places.len(ry));
+    let half = places.friend_ring();
+    let points = draw::ellipse(places.at(c), places.len(half.x), places.len(half.y));
     let fade = |c: Color32| c.gamma_multiply(0.55);
     painter.add(draw::filled(points.clone(), fade(rgb(0x0a1433))));
     painter.add(draw::closed(points, places.len(places.pick(1.2, 1.0)), fade(rgb(0x7482b4))));

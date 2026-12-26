@@ -195,8 +195,9 @@ fn a_round_of_two_from_the_bets_to_the_money() {
     assert_eq!(owed(&a), [(20, 40, true)]);
     assert!(night.ask("a", Ask::Got { round: before.round }).owed.is_empty());
     assert_eq!(owed(&night.look("b")).len(), 1, "mine only");
-    // The next clock waits for the Walrus's two cards to be laid.
-    assert_eq!(night.bet("a", 5).left_ms, BET_SECS * 1000 + 2 * WALRUS_MS);
+    // The next clock waits for the Walrus's two cards to be laid and the
+    // result to be seen, however quick the first bet.
+    assert_eq!(night.bet("a", 5).left_ms, BET_SECS * 1000 + 2 * WALRUS_MS + RESULT_MS);
 }
 
 #[test]
@@ -267,7 +268,7 @@ fn no_answer_in_time_takes_the_default_and_three_rounds_without_a_bet_the_seat()
     for round in 2..=3 {
         assert_eq!(night.look("b").me, Some(1), "{round}");
         night.bet("a", 10);
-        night.wait(BET_SECS * 1000 + 2 * WALRUS_MS + 1000, &["a", "b", "c"]);
+        night.wait(BET_SECS * 1000 + 2 * WALRUS_MS + RESULT_MS + 1000, &["a", "b", "c"]);
         night.finish(&["a"]);
     }
     assert_eq!((night.look("b").me, night.look("c").me), (None, None));
@@ -980,8 +981,12 @@ fn insurance_and_surrender_on_an_odd_bet_are_exact_too() {
     assert_eq!(exactly(&night.look("b")), (74, 72));
     assert_eq!((done.seats[0].gain, done.seats[0].gain_chips, done.seats[0].gain_halves), (Some(0), Some(-1), 2));
     assert_eq!((done.seats[1].gain, done.seats[1].gain_halves), (Some(-1), 0));
-    // Shown as the purse moves: with chips of 11 shells each half is 5.
-    assert_eq!(done.seats[0].came().unwrap().at(11u32.into()), (false, 1u32.into()));
+    // With chips of 11 shells each half paid for is 5, and what was paid comes
+    // back: even, as said and as the purse moves.
+    let seat = &done.seats[0];
+    assert_eq!(seat.came().unwrap().at(11u32.into()), (true, Default::default()));
+    let owed = &night.look("a").owed[0];
+    assert_eq!(owed.staked_in(11u32.into()), owed.back_in(11u32.into()));
 
     let mut night = Night::seated(&["a", "b"]);
     rig(&[10, 7]);

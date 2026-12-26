@@ -72,7 +72,7 @@ pub(in crate::shell) fn sweep(ctx: &egui::Context, what: &str, turn: usize, scro
         let mut frame = || {
             // Long enough between frames for anything said to be over.
             time += 5.0;
-            let mut out = draw(egui::RawInput { screen_rect: Some(page), time: Some(time), ..Default::default() });
+            let mut out = draw(egui::RawInput { max_texture_side: Some(8192), screen_rect: Some(page), time: Some(time), ..Default::default() });
             out.textures_delta.clear();
             out
         };

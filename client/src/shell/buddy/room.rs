@@ -233,7 +233,7 @@ pub(super) fn button(ui: &mut egui::Ui, fit: Fit, at: Rect, kind: Kind, name: &s
         }
     };
     let units = if kind == Kind::Call { 18.0 } else { 17.0 };
-    put(ui.painter(), fit, cap, parts, units, ink, enabled);
+    put(ui.painter(), fit, cap, parts, units, ink, enabled, kind == Kind::Call);
     if response.has_focus() {
         ui.painter().rect_stroke(rect.expand(fit.len(3.0)), fit.len(14.0), Stroke::new(fit.len(2.0).max(1.5), look.accent_hover), StrokeKind::Outside);
     }
@@ -256,7 +256,9 @@ pub(super) fn parts_wide(painter: &Painter, fit: Fit, parts: &[Part], units: f32
     each.sum::<f32>() + PART_GAP * parts.len().saturating_sub(1) as f32
 }
 
-fn put(painter: &Painter, fit: Fit, cap: Rect, parts: &[Part], units: f32, ink: Color32, enabled: bool) {
+/// `coral`: the words sit on the filled coral key.
+#[allow(clippy::too_many_arguments)]
+fn put(painter: &Painter, fit: Fit, cap: Rect, parts: &[Part], units: f32, ink: Color32, enabled: bool, coral: bool) {
     // Words too wide for the cap are written smaller.
     let room = cap.width() / fit.k - 20.0;
     let units = units * (room / parts_wide(painter, fit, parts, units)).min(1.0);
@@ -272,7 +274,11 @@ fn put(painter: &Painter, fit: Fit, cap: Rect, parts: &[Part], units: f32, ink: 
             Part::Picture(what, tall) => {
                 let size = vec2(what.size().x / what.size().y, 1.0) * fit.len(*tall);
                 let rect = Rect::from_min_size(pos2(x, cap.center().y - size.y / 2.0), size);
-                sticker::paint_in(painter, rect, *what, kit::sprite::Pose { alpha: if enabled { 1.0 } else { 0.4 }, ..Default::default() });
+                let alpha = if enabled { 1.0 } else { 0.4 };
+                if coral {
+                    sticker::on_coral(painter, rect, *what, alpha);
+                }
+                sticker::paint_in(painter, rect, *what, kit::sprite::Pose { alpha, ..Default::default() });
                 size.x
             }
         };

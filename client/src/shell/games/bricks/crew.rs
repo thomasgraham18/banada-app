@@ -77,16 +77,6 @@ pub(super) fn key_middle(lay: &Layout, crew: Crew) -> egui::Pos2 {
     lay.fit.pos(col.right() - 68.0, col.top() + 44.0 + row * (crew as usize as f32 + 0.5))
 }
 
-/// Hunter's paw, beside what he would hire.
-fn paw(painter: &egui::Painter, rect: Rect) {
-    let (c, r) = (rect.center(), rect.width() / 2.0);
-    let color = kit::pal::amber();
-    painter.add(egui::Shape::ellipse_filled(c + vec2(0.0, 0.38 * r), vec2(0.52, 0.42) * r, color));
-    for (x, y) in [(-0.72, -0.05), (-0.27, -0.5), (0.27, -0.5), (0.72, -0.05)] {
-        painter.add(egui::Shape::ellipse_filled(c + vec2(x, y) * r, vec2(0.19, 0.26) * r, color));
-    }
-}
-
 /// The head of the column and the six rows in `lay.crew`.
 pub(super) fn show(ui: &mut egui::Ui, lay: &Layout, view: &View, moments: &Moments, out: &mut Vec<Press>) {
     let fit = lay.fit;
@@ -108,8 +98,8 @@ pub(super) fn show(ui: &mut egui::Ui, lay: &Layout, view: &View, moments: &Momen
         }
         one(ui, fit, pos2(x, top + row / 2.0), w, view, moments, crew, out);
         if hunter == Some(crew) {
-            let seat = fit.rect(x + w - 172.0, top + row / 2.0 - 13.0, 24.0, 24.0);
-            paw(ui.painter(), seat);
+            let seat = fit.rect(x + w - 178.0, top + row / 2.0 - 20.0, 38.0, 38.0);
+            kit::igloo_art::paint_hunter_face(ui.painter(), seat);
             let tip = ui.interact(seat, ui.scope_id().with("hunter"), Sense::hover());
             tips::show(tip, "Hunter\u{2019}s pick".to_owned(), "Pays for itself fastest.".to_owned(), Vec::new());
         }
@@ -139,7 +129,7 @@ fn one(ui: &mut egui::Ui, fit: Fit, at: egui::Pos2, w: f32, view: &View, moments
         painter.galley(pos2(name.right() + fit.len(7.0), name.center().y - galley.size().y / 2.0), galley, kit::accent());
     }
     // "adds 1,344 a min", the number standing out of the words.
-    let gain = words::gain(rules::gain_of(save, crew, k, view.visitors));
+    let gain = words::brief(rules::gain_of(save, crew, k, view.visitors));
     let muted = kit::pal::muted();
     let mut line = fit.words(ui.painter(), mid, cy + 5.5, Align::Min, text_medium, 14.0, 0.0, muted, room, "adds");
     let after = |line: Rect| (line.right() - fit.origin.x) / fit.k + 6.0;

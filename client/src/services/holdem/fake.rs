@@ -16,7 +16,7 @@ use super::{live, Problem};
 
 /// The states there is a picture of.
 #[cfg(any(test, feature = "ui-testing"))]
-pub const STATES: [&str; 15] = ["empty", "seated", "shells", "turn", "raise", "waiting", "runout", "choosing", "showdown", "over", "late", "full", "away", "off", "six"];
+pub const STATES: [&str; 16] = ["packed", "empty", "seated", "shells", "turn", "raise", "waiting", "runout", "choosing", "showdown", "over", "late", "full", "away", "off", "six"];
 
 /// The player's seat where a state has one.
 pub const ME: usize = 2;
@@ -122,6 +122,14 @@ fn table(state: &str, friends: &[String], my_key: &str) -> Answer {
             chairs[ME] = me(my_key);
             answer.kind = Some(if state == "shells" { Kind::Shells(50) } else { Kind::Chips });
             answer.ticket = Some(TICKET);
+            answer.left_ms = 23_000;
+        }
+        "packed" => {
+            chairs = (0..SEATS).map(|i| chair(friends, i, true)).collect();
+            for (i, c) in chairs.iter_mut().enumerate().filter(|(_, c)| c.key.is_empty()) {
+                c.key = format!("regular:{i}");
+            }
+            answer.kind = Some(Kind::Shells(100));
             answer.left_ms = 23_000;
         }
         "over" => {

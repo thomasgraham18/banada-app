@@ -3,6 +3,8 @@
 //! table.
 
 use super::*;
+use crate::shell::games::cards::Money;
+use crate::shell::games::full_table::{endcard, spot};
 use crate::shell::games::full_table::labels::{Head, Tone};
 
 impl FriendsTable {
@@ -95,8 +97,9 @@ impl FriendsTable {
         top::named(ui, r, words);
     }
 
-    /// How it ended: your headline, and what the whole table did.
-    pub(super) fn result(&mut self, ui: &egui::Ui, felt: &Felt, desk: &Desk, answer: &Answer) {
+    /// How it ended: your card in the middle, and what the whole table did.
+    /// Says where the card takes the side win's plate, and how far it has come.
+    pub(super) fn result(&mut self, ui: &egui::Ui, felt: &Felt, desk: &Desk, answer: &Answer) -> Option<(Pos2, f32)> {
         let p = &felt.places;
         let mine = answer.mine().filter(|c| !c.hands.is_empty());
         let reads = self.anim.scene.count_reads().filter(|_| self.anim.counted(answer.round).is_some());
@@ -116,22 +119,73 @@ impl FriendsTable {
             let bonus = economy::worth(desk.igloo.get(), economy::TABLE_BONUS_MINUTES, BONUS_SHELLS);
             format!("The whole table beat the Walrus: +{} for you.{extra}", bonus.words())
         });
-        // A bigger one has its number instead, where the keys are: the bonus
-        // is told up here then, once the number has landed.
+        // A bigger one has its number instead, where the keys are: what made it
+        // up stands under it, and the bonus is told at the top, once it has
+        // landed.
         let numbered = self.anim.counted(answer.round) == Some(true);
-        let head = if numbered {
-            bonus.as_ref().filter(|_| !self.anim.scene.counting()).map(|words| Head::new("All ahead", words.clone(), Tone::Win))
-        } else {
-            head.or_else(|| bonus.as_ref().map(|_| Head::new("All ahead", "", Tone::Win)))
-        };
-        if let Some(head) = head {
-            labels::headline(ui, p, &mut self.anim.scene, answer.round, p.headline(), &head, false);
+        let parts = mine.map_or_else(Vec::new, |chair| parts_of(answer, chair));
+        let id = answer.round;
+        let mut side_to = None;
+        if numbered {
+            if let Some(words) = bonus.as_ref().filter(|_| !self.anim.scene.counting()) {
+                labels::headline(ui, p, &mut self.anim.scene, id, p.headline(), &Head::new("All ahead", words.clone(), Tone::Win), false);
+            }
+            // (One part alone would only say the number twice.)
+            if parts.len() > 1 && self.anim.scene.number_up() && !self.anim.scene.counting() {
+                let way = endcard::flight(ui, id, self.anim.scene.moves());
+                let card = endcard::Card { head: &Head::default(), parts: &parts, neon: false, flight: way };
+                side_to = endcard::card(ui, p, &mut self.anim.scene, id, p.end_parts(), &card).1.map(|to| (to, way));
+            }
+        } else if let (Some(head), Some(chair)) = (head, mine) {
+            let shells = !chair.fun && chair.came().is_some_and(|g| g.shells != 0 || g.halves != 0);
+            let mut head = endcard::carded(head, shells);
+            // What the whole table did goes on your card.
+            if let Some(words) = bonus.filter(|_| !self.anim.scene.calling()) {
+                head.under = words;
+            }
+            let natural = head.tone == Some(Tone::Win) && chair.hands.iter().any(|h| h.outcome == Some(Outcome::Blackjack));
+            let way = endcard::flight(ui, id, self.anim.scene.moves());
+            let card = endcard::Card { head: &head, parts: &parts, neon: natural, flight: way };
+            side_to = endcard::card(ui, p, &mut self.anim.scene, id, p.end_card(), &card).1.map(|to| (to, way));
+        } else if let Some(words) = bonus {
+            labels::headline(ui, p, &mut self.anim.scene, id, p.headline(), &Head::new("All ahead", "", Tone::Win), false);
+            // (A rare hand's name stands where these words do, without a number.)
+            if !self.anim.scene.calling() && !self.anim.scene.counting() {
+                felt.waiting(ui, &words);
+            }
         }
-        // (A rare hand's name stands where these words do, without a number.)
-        if let Some(words) = bonus.filter(|_| !numbered && !self.anim.scene.calling() && !self.anim.scene.counting()) {
-            felt.waiting(ui, &words);
-        }
+        side_to
     }
+
+    /// Your side bet's win on its plate: by its spot while the hand goes on,
+    /// then on its way into the card (`into`: where, and how far).
+    pub(super) fn plate(&mut self, ui: &egui::Ui, felt: &Felt, answer: &Answer, into: Option<(Pos2, f32)>) {
+        let Some(chair) = answer.mine().filter(|c| !c.hands.is_empty()) else { return };
+        if !self.anim.sides_said(answer.round) || self.anim.counting_sides() || into.is_some_and(|i| i.1 >= 1.0) {
+            return;
+        }
+        let amount = felt::amounts(chair, false);
+        let chips = |n: u32| amount(n.into());
+        let Some((slot, lines)) = words::side_plate(&chair.sides, answer.over, &chips) else { return };
+        let p = &felt.places;
+        let (of, at) = (chair.hands.len(), show::my_hand(0, chair.hands.len()));
+        spot::won_glow(ui.painter(), p, at, slot);
+        let (corner, along) = endcard::plate_place(p, at, slot, of);
+        let plate = endcard::Plate { at: corner, along, lines: &lines, shell: !chair.fun };
+        endcard::plate(ui, p, &mut self.anim.scene, answer.round, &plate, into);
+    }
+}
+
+/// What made up your total, as the card lists it.
+pub(super) fn parts_of(answer: &Answer, chair: &Chair) -> Vec<endcard::Part> {
+    if chair.fun {
+        return Vec::new();
+    }
+    let mut round = words::round_of(chair, answer);
+    // The side bets as they were paid.
+    round.sides = chair.sides.clone();
+    let money = Money { unit: round_unit(answer, chair), play: false };
+    crate::shell::games::cards::parts_of(&[round], money)
 }
 
 /// Your headline: what you are up or down, and one short line only where the

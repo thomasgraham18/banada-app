@@ -78,7 +78,7 @@ pub fn play(scene: Scene, notch: u8) -> Page {
     let mut mixed: Frames = Vec::new();
     if let Some(band) = &mut band {
         let own = igloo.then_some(share);
-        band.set(mixer::Levels { song: own, room: Some(share), hits: own });
+        band.set(mixer::Levels { song: own, room: Some(share), hits: own, cards: own });
         // The song's loudest stretch comes some way in.
         band.render(&mut vec![0.0; 2 * mixer::frames(9.0) as usize]);
     }
@@ -96,7 +96,7 @@ pub fn play(scene: Scene, notch: u8) -> Page {
                 match what {
                     Do::Card(cue) => card_sounds::play(cue, now),
                     Do::Chips(what, count, force) => chip_sounds::handled(what, count, force),
-                    Do::Knock => card_sounds::knock(110.0, 0.35),
+                    Do::Knock => card_sounds::knock(2, true, 1.0),
                     Do::Click => buttons(ctx),
                     Do::Say(who, line) => voices::say(who, line, now),
                     Do::Brick(cue) => brick_sounds::play(cue),
@@ -117,7 +117,7 @@ pub fn play(scene: Scene, notch: u8) -> Page {
             tape::at(now, "clicks");
             clicks::heard(ctx, notch);
             tape::at(now, "cards");
-            card_sounds::tick(ctx, notch, igloo);
+            card_sounds::tick(ctx, notch, notch, igloo);
             tape::at(now, "bricks");
             brick_sounds::tick(ctx, notch);
             tape::at(now, "island");
@@ -148,7 +148,8 @@ pub fn play(scene: Scene, notch: u8) -> Page {
         heard.insert(if igloo { "igloo" } else { "fire" }, mixed);
     }
     if let Under::Music(n, from) | Under::Home(n, from) | Under::Game(n, from) = under {
-        if let Some(music) = table_music::heard(n, from, &talking, notch) {
+        let lift = if crowd > 0 { table_music::AT_PLINKO } else { 1.0 };
+        if let Some(music) = table_music::heard(n, from, &talking, notch, lift) {
             heard.insert("music", music.as_chunks::<2>().0.iter().map(|f| f.map(|s| f32::from(s) / 32768.0)).collect());
         }
     }
@@ -207,7 +208,7 @@ pub fn all() -> Vec<Scene> {
     scenes.push(Scene { name: "Hold'em", secs: 16.0, under: Under::Game(0, LOUD[0]), plan, crowd: 0 });
 
     // Igloo 21, a calm round: betting, dealing, chips to play with, his voice.
-    let mut plan = vec![(8.0, Do::Say(voices::WALRUS, Line::YouWin)), (7.6, Do::Card(Cue::Win)), (7.8, Do::Card(Cue::Land)), (12.0, Do::Chips(Handling::Spill, 20, 1.0)), (13.5, Do::Knock)];
+    let mut plan = vec![(8.0, Do::Say(voices::WALRUS, Line::TipAsk)), (7.6, Do::Card(Cue::Win)), (7.8, Do::Card(Cue::Land)), (12.0, Do::Chips(Handling::Spill, 20, 1.0)), (13.5, Do::Knock)];
     plan.extend(every(0.5, 0.25, 6, |_| Do::Card(Cue::Bet)));
     plan.extend(every(2.5, 0.25, 6, |_| Do::Card(Cue::Deal)));
     plan.extend(every(5.0, 0.7, 3, |_| Do::Card(Cue::Turn)));

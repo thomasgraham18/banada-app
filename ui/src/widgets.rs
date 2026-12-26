@@ -186,7 +186,28 @@ const PRIMARY_HEIGHT: f32 = 42.0;
 /// How round a filled call to action is.
 const FILLED_RADIUS: u8 = 10;
 
+/// A button's hotkey: a small badge over its top left corner. A hotkey is
+/// never written in the label, which stays in the middle of its button.
+pub fn hotkey_badge(painter: &egui::Painter, corner: egui::Pos2, key: &str, ink: Color32, fill: Color32, by: f32) {
+    let galley = painter.layout_no_wrap(key.to_uppercase(), mono_bold(9.0 * by), ink);
+    let tall = (14.0 * by).max(galley.size().y);
+    let area = Rect::from_center_size(corner + vec2(1.0, 1.0) * by, vec2(tall.max(galley.size().x + 6.0 * by), tall));
+    painter.rect(area, 4.0 * by, fill, Stroke::new(1.0, ink), StrokeKind::Inside);
+    painter.galley(area.center() - galley.size() / 2.0, galley, ink);
+}
+
+/// `small_button` that also answers to a key, shown on its corner. The caller
+/// reads the key: what it does depends on the page.
+pub fn small_button_keyed(ui: &mut Ui, label: &str, key: &str, enabled: bool) -> bool {
+    button_keyed(ui, label, enabled, ButtonKind::Small, None, 1.0, Some(key))
+}
+
 fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Option<f32>, by: f32) -> bool {
+    button_keyed(ui, label, enabled, kind, wide, by, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn button_keyed(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Option<f32>, by: f32, key: Option<&str>) -> bool {
     let enabled = enabled && ui.is_enabled();
     let (font, spacing, height, pad, min_width, color, line) = match kind {
         ButtonKind::Primary => (mono_bold(14.0), 0.25, PRIMARY_HEIGHT, 24.0, 120.0, crate::pal::coral(), 1.5),
@@ -266,6 +287,9 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Optio
             paint::glow_galley(painter, pos, &galley, crate::pal::coral_glow());
         }
         painter.galley(pos, galley, ink);
+        if let Some(key) = key {
+            hotkey_badge(painter, rect.left_top(), key, color, look().ground, by);
+        }
     }
     if enabled {
         response.on_hover_cursor(CursorIcon::PointingHand).clicked()
@@ -279,6 +303,11 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Optio
 /// `small_button` for the rest.
 pub fn primary_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     button(ui, label, enabled, ButtonKind::Primary, None, 1.0)
+}
+
+/// `primary_button`, `by` times its usual size.
+pub fn primary_button_scaled(ui: &mut Ui, label: &str, enabled: bool, by: f32) -> bool {
+    button(ui, label, enabled, ButtonKind::Primary, None, by)
 }
 
 /// Any other action: outlined in cyan, glowing under the mouse.
@@ -570,8 +599,13 @@ pub fn badge(ui: &mut Ui, label: &str, tone: Tone) -> Response {
 
 /// A badge in any of the design's colours.
 pub fn tag(ui: &mut Ui, label: &str, color: Color32) -> Response {
-    let galley = ui.painter().layout_job(spaced_job(&tag_case(label), mono(11.0), color, 0.12));
-    let size = galley.size() + vec2(16.0, 6.0);
+    tag_scaled(ui, label, color, 1.0)
+}
+
+/// `tag`, `by` times its usual size.
+pub fn tag_scaled(ui: &mut Ui, label: &str, color: Color32, by: f32) -> Response {
+    let galley = ui.painter().layout_job(spaced_job(&tag_case(label), mono(11.0 * by), color, 0.12));
+    let size = galley.size() + vec2(16.0, 6.0) * by;
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     if crate::neon::on() {
         crate::neon::small_outline(ui.painter(), rect, 6, 1.0, color, 0.35);
@@ -1032,5 +1066,37 @@ mod split_tests {
         assert!(!stacks(640.0, 233.0));
         // No buttons, or not measured yet: side by side.
         assert!(!stacks(200.0, 0.0));
+    }
+}
+
+#[cfg(test)]
+mod hotkey_tests {
+    /// No button's words carry its hotkey ("Remove (X)", "Esc · Close"): the
+    /// key goes on the corner (`small_button_keyed`, the card tables' `badge`).
+    #[test]
+    fn no_label_has_its_hotkey_written_in_it() {
+        fn carries(line: &str) -> bool {
+            let keys = ["Esc", "ESC", "Enter", "ENTER", "Space", "SPACE"];
+            let bracketed = ('A'..='Z').map(|c| c.to_string()).chain(keys.map(String::from)).any(|k| line.contains(&format!("({k})\"")));
+            let led = keys.iter().any(|k| ["\\u{b7}", "\\u{2192}", "·", "→"].iter().any(|mark| line.contains(&format!("\"{k} {mark}"))));
+            bracketed || led
+        }
+        fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, found);
+                } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("widgets.rs") {
+                    let code = std::fs::read_to_string(&path).unwrap();
+                    found.extend(code.lines().enumerate().filter(|(_, l)| carries(l)).map(|(n, l)| format!("{}:{}: {}", path.display(), n + 1, l.trim())));
+                }
+            }
+        }
+        assert!(carries("small_button(\"Remove (X)\")") && carries("\"Esc \\u{b7} Close\""));
+        let mut found = Vec::new();
+        for dir in ["src", "../client/src", "../admin/src"] {
+            walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(dir), &mut found);
+        }
+        assert!(found.is_empty(), "a hotkey in a label:\n{}", found.join("\n"));
     }
 }

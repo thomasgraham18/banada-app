@@ -113,7 +113,7 @@ impl View<'_> {
         if price == Shells::MAX {
             return Deal::word("Too many", false);
         }
-        Deal { face: words::on_key(price), shell: true, can: self.save.shells >= price, under: self.soon(price) }
+        Deal { face: words::brief(price), shell: true, can: self.save.shells >= price, under: self.soon(price) }
     }
 
     /// The tower stands: what is built next is a new Winter.
@@ -140,7 +140,7 @@ impl View<'_> {
             Some(minutes) => Some(minutes.max(left)),
             None => None,
         };
-        Deal { face: words::on_key(price), shell: true, can, under: under.map(|m| format!("in {}", words::wait(m))) }
+        Deal { face: words::brief(price), shell: true, can, under: under.map(|m| format!("in {}", words::wait(m))) }
     }
 
     /// `None`: there is no key.
@@ -166,7 +166,7 @@ impl View<'_> {
     }
 
     /// The kind that pays for itself soonest, of those the purse can pay now:
-    /// Hunter's paw is on its row.
+    /// Hunter's head is on its row.
     pub fn hunters(&self) -> Option<Crew> {
         Crew::ALL
             .into_iter()

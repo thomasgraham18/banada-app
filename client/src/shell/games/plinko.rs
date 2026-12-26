@@ -69,6 +69,8 @@ pub struct Plinko {
     /// The arch as it shows, in blocks, and how many are lit.
     level: f32,
     lit: u32,
+    /// Mr. Walrus has said what the arch is for.
+    told: bool,
     /// What Mr. Walrus says, and until when.
     says: Option<(&'static str, f64)>,
     /// Since when the board shakes.
@@ -83,8 +85,9 @@ impl Plinko {
     /// What is in the air is paid already.
     pub fn left(&mut self, igloo: &mut Igloo) {
         self.board.clear();
-        (self.run, self.open, self.rules, self.says, self.shake) = (Run::default(), false, false, None, None);
-        (self.rack.arcs, self.rack.heat, self.lights) = (Vec::new(), [0.0; 5], Lights::default());
+        (self.run, self.open, self.rules, self.told, self.says, self.shake) = (Run::default(), false, false, false, None, None);
+        self.rack.rest();
+        self.lights = Lights::default();
         igloo.write_now();
     }
 
@@ -184,11 +187,19 @@ impl Plinko {
             Act::NudgeMany(up) => desk.igloo.update(|s| s.plinko.many = logic::many_step(many, up)),
             Act::Floor(n) => self.set_floor(desk, n),
             Act::NudgeFloor(up) => self.set_floor(desk, logic::floor_step(floor, up)),
+            Act::Ceiling(n) => desk.igloo.update(|s| s.plinko.ceiling = logic::ceiling_at(n, floor)),
+            Act::NudgeCeiling(up) => {
+                let purse = logic::shown(desk.igloo.get(), self.board.held());
+                desk.igloo.update(|s| s.plinko.ceiling = logic::ceiling_step(s.plinko.ceiling, floor, purse, up));
+            }
         }
     }
 
     fn set_floor(&mut self, desk: &mut Desk, floor: Shells) {
-        desk.igloo.update(|s| s.plinko.floor = Some(floor));
+        desk.igloo.update(|s| {
+            s.plinko.floor = Some(floor);
+            s.plinko.ceiling = s.plinko.ceiling.map(|at| at.max(floor));
+        });
         self.run.resting = false;
     }
 
@@ -281,14 +292,15 @@ impl Plinko {
         self.rack.stats(ui, &brush, plinko.dropped, self.board.best, self.board.won, self.board.lost, 1.0 - 0.4 * d);
 
         let (line, many, floor) = (plinko.line, many_of(desk.igloo.get()), self.floor(desk));
-        let many_words = logic::commas(Shells::from(many));
+        let many_words = logic::field_words(Shells::from(many));
         let wide = painter.layout_no_wrap(many_words, brush::mono(brush.font(18.0)), egui::Color32::WHITE).size().x / lay.u + 14.0;
         let keys = over.keys(wide.clamp(58.0, 124.0));
         let line_words = if line > 0 { format!("{} left", logic::brief(line)) } else { format!("Drop {}", logic::brief(many)) };
         let auto_words = auto_words(line > 0, self.run.auto, self.run.resting);
         self.rack.keys(ui, &brush, &keys, &line_words, auto_words, self.run.auto, line > 0, self.spaced, &mut acts);
-        let can = [many > 10, many < 1000, !floor.is_zero(), true];
-        self.rack.steps(ui, &brush, &keys, many, floor, can, &mut acts);
+        let ceiling = desk.igloo.get().plinko.ceiling;
+        let can = [many > 10, many < 1000, !floor.is_zero(), true, ceiling.is_some(), true];
+        self.rack.steps(ui, &brush, &keys, [Shells::from(many), floor, ceiling.unwrap_or(Shells::ZERO)], can, &mut acts);
         if let Some((words, until)) = self.says {
             let left = until - self.board.time;
             if left < -0.25 {
@@ -306,7 +318,7 @@ impl Plinko {
         }
 
         for act in acts {
-            let wheel = matches!(act, Act::NudgeChip(_) | Act::NudgeMany(_) | Act::NudgeFloor(_));
+            let wheel = matches!(act, Act::NudgeChip(_) | Act::NudgeMany(_) | Act::NudgeFloor(_) | Act::NudgeCeiling(_));
             let turning = wheel && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { .. })));
             if !turning || !self.rules && self.rack.counts(now) {
                 self.obey(desk, act, off);
@@ -323,14 +335,12 @@ impl Plinko {
         let mut seen = desk.igloo.get().clone();
         seen.shells = logic::shown(&seen, self.board.held());
         let stage = Stage::new(ui.ctx(), area);
-        let mut also = vec![if desk.settings.get().skip_card_sounds { "Sound off" } else { "Sound on" }];
-        also.extend(tabletop::room_sound(desk.settings));
         let row = TopRow {
             title: "Plinko",
             modes: &[],
             chosen: 0,
             right: Some("Rules"),
-            also: &also,
+            also: tabletop::SOUND,
             save: &seen,
             note: None,
             short: false,
@@ -341,11 +351,15 @@ impl Plinko {
         let mut over = ui.new_child(egui::UiBuilder::new().id_salt("plinko-top").max_rect(shaken));
         over.set_clip_rect(area);
         over.multiply_opacity(alpha);
-        match tabletop::top_row_bare(&mut over, &stage, &row, desk.moves) {
+        // The arch, as wide as it is where the keys end.
+        let arch = lay.rect(lay.arch());
+        let (round, up) = (arch.width() / 2.0, arch.bottom() - tabletop::row_foot(&stage, shaken.top()));
+        let half = if up < round { (round * round - up.max(0.0).powi(2)).sqrt() + 5.0 } else { f32::NEG_INFINITY };
+        let door = [arch.center().x - half, arch.center().x + half];
+        match tabletop::top_row_beside(&mut over, &stage, &row, desk.moves, door) {
             Some(Top::AllGames) => return Some(Nav::Go(Page::GameNight)),
             Some(Top::Right) => self.rules = !self.rules,
-            Some(Top::Also(1)) => tabletop::turn_room_sound(desk.settings),
-            Some(Top::Also(_)) => desk.settings.update(|s| s.skip_card_sounds = !s.skip_card_sounds),
+            Some(Top::Also(_)) => crate::shell::sound_panel::pressed(ui.ctx()),
             _ => return None,
         }
         ui.ctx().request_repaint();

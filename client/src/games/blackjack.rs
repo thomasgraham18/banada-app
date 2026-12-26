@@ -65,7 +65,7 @@ impl Bank for IglooSave {
     }
 
     fn give_halves(&mut self, n: u32) {
-        self.shells += half_chip(self.table_unit).times(n.into());
+        self.shells += halves_paid(n, self.table_unit);
     }
 
     fn take_halves(&mut self, n: u32) {
@@ -151,11 +151,11 @@ mod tests {
     }
 
     #[test]
-    fn three_to_two_surrender_and_insurance_pay_the_half_chip() {
+    fn three_to_two_surrender_and_insurance_round_the_players_way() {
         const HAD: u32 = 1_000_000;
         // unit, then what 25 chips bring back on a blackjack and on giving up,
         // and what insurance takes.
-        for (unit, blackjack, surrender, insurance) in [(1000, 62_500, 12_500, 12_500), (2, 125, 25, 25), (7, 437, 88, 87), (1, 62, 13, 12)] {
+        for (unit, blackjack, surrender, insurance) in [(1000, 62_500, 12_500, 12_500), (2, 125, 25, 25), (7, 438, 88, 87), (1, 63, 13, 12)] {
             // Ace and ten against seventeen.
             let mut s = laid(unit, 25, true, &[8, 7], &[0, 9]);
             stand(&mut s);
@@ -169,17 +169,31 @@ mod tests {
 
             // The Walrus shows an ace: insured, he has it (2 to 1 and the
             // insurance back) or he hasn't.
-            for (dealer, back) in [([0u8, 9], 3 * insurance), ([0, 5], 0)] {
+            // Insurance wins exactly the bet: what was paid comes back with it.
+            for (dealer, won) in [([0u8, 9], 25 * i64::from(unit)), ([0, 5], -insurance)] {
                 let mut s = laid(unit, 25, true, &dealer, &[9, 8]);
                 s.table.round.as_mut().unwrap().asks = true;
                 insure(&mut s);
-                if dealer[1] != 9 {
-                    assert_eq!(moved(HAD, &s), -insurance, "insurance taken at {unit}");
-                    continue;
+                assert_eq!(moved(HAD, &s), won, "insurance at {unit}, dealer {dealer:?}");
+                if dealer[1] == 9 {
+                    let (up, net) = s.table.gain().at(s.table_unit);
+                    // Even: the hand lost what insurance won.
+                    assert_eq!((up, net), (true, blackjack_shells(0)), "insured gain at {unit}");
                 }
-                assert_eq!(moved(HAD, &s), back - insurance, "insurance paid at {unit}");
             }
         }
+    }
+
+    /// Each place rounds its own half shell, and the sum said is what was paid.
+    #[test]
+    fn three_blackjacks_are_said_as_they_were_paid() {
+        let mut s = IglooSave { shells: 1_000u32.into(), table_unit: 1u32.into(), ..Default::default() };
+        let places = [(25, [0; 3]); 3];
+        deal_places(&mut s, &places, &[0, 1, 2], SideKind::Bounty, || 1).unwrap();
+        let round = s.table.round.clone().unwrap();
+        let naturals: Vec<Round> = (0..3).map(|_| Round { hands: vec![Hand { cards: vec![Card(0), Card(9)], doubled: false, done: true, outcome: Some(Outcome::Blackjack) }], dealer: vec![Card(8), Card(7)], asks: false, ..round.clone() }).collect();
+        let said: Gain = naturals.iter().map(Round::gain).sum();
+        assert_eq!(said.at(1u32.into()), (true, blackjack_shells(3 * 38)));
     }
 
     fn blackjack_shells(n: i64) -> banada_core::shells::Shells {

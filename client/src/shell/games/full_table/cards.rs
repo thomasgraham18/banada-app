@@ -95,7 +95,8 @@ pub(super) fn shapes(painter: &Painter, rect: Rect, s: f32, face: Option<Card>, 
 /// A card of a deck (or the bought back), which keeps its own drawing, moved
 /// as `xf` says (its sprite turns round the middle of its foot). `false`: the
 /// plain card, which `shapes` draws.
-pub(super) fn themed(painter: &Painter, rect: Rect, xf: draw::Xf, look: &Look, face: Option<Card>) -> bool {
+pub(super) fn themed(painter: &Painter, rect: Rect, xf: draw::Xf, look: &Look, face: Option<Card>, cover: Cover) -> bool {
+    let covered = cover != Cover::No;
     if look.deck.is_none() && (face.is_some() || !look.aurora) {
         return false;
     }
@@ -106,7 +107,7 @@ pub(super) fn themed(painter: &Painter, rect: Rect, xf: draw::Xf, look: &Look, f
         let from = next();
         let pose = kit::sprite::Pose { alpha: xf.alpha, ..Default::default() };
         match face {
-            Some(card) => decks::paint_face(painter, rect, look, card.face(), card.suit(), pose),
+            Some(card) => decks::paint_face_covered(painter, rect, look, card.face(), card.suit(), covered, pose),
             None => decks::paint_back(painter, rect, look, pose),
         };
         let to = next();
@@ -125,13 +126,20 @@ pub(super) fn themed(painter: &Painter, rect: Rect, xf: draw::Xf, look: &Look, f
     // of its turning over.
     let scale = xf.scale.abs();
     let middle = xf.point(rect.center());
-    let foot = pos2(middle.x, middle.y + rect.height() * scale.y / 2.0);
+    // (The same as under its middle, unless it leans.)
+    let foot = xf.point(rect.center_bottom());
     let at = Rect::from_min_size(foot - vec2(rect.width() / 2.0, rect.height()), rect.size());
-    let pose = kit::sprite::Pose { angle: xf.angle, scale, alpha: xf.alpha * if xf.light < 1.0 { 0.5 } else { 1.0 }, ..Default::default() };
+    let pose = kit::sprite::Pose { angle: xf.angle, scale, alpha: xf.alpha, ..Default::default() };
     match face {
-        Some(card) => decks::paint_face(painter, at, look, card.face(), card.suit(), pose),
+        Some(card) => decks::paint_face_covered(painter, at, look, card.face(), card.suit(), covered, pose),
         None => decks::paint_back(painter, at, look, pose),
+    };
+    // A hand out of play is darkened and stays solid: nothing shows through.
+    if xf.light < 1.0 {
+        let shade = eframe::egui::Color32::from_rgba_unmultiplied(7, 11, 31, (130.0 * xf.alpha) as u8);
+        painter.rect_filled(Rect::from_center_size(middle, rect.size() * scale), rect.width() * scale.x * 0.09, shade);
     }
+    true
 }
 
 /// A suit in a box `side` points across from `at`.

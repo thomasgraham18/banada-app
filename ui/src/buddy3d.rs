@@ -313,6 +313,39 @@ pub(crate) struct Picture {
     pub held: Held,
 }
 
+/// The soft shadow under card and table buddies, not yet approved by Thomas:
+/// `false` takes it away.
+const SOFT_UNDER: bool = true;
+
+/// The soft shadow a buddy stands on where no scene lays one (the card, a
+/// table): its feet at `ground`, `size` its square's side, `up` how far off the
+/// ground it is held. The higher, the smaller and fainter.
+pub fn paint_contact(painter: &Painter, ground: Pos2, size: f32, up: f32) {
+    if !SOFT_UNDER || smooth::graphics() == Graphics::Potato {
+        return;
+    }
+    let near = 1.0 / (1.0 + up.max(0.0) / size.max(1.0) * 1.5);
+    let half = vec2(0.44, 0.095) * size * (0.6 + 0.4 * near);
+    let dark = |share: f32| Color32::from_black_alpha((share * near * 255.0) as u8);
+    const ROUND: u32 = 32;
+    let mut mesh = eframe::egui::Mesh::default();
+    mesh.colored_vertex(ground, dark(0.8));
+    for (ring, (out, share)) in [(0.6, 0.6), (1.0, 0.0)].into_iter().enumerate() {
+        for i in 0..ROUND {
+            let (sin, cos) = (i as f32 / ROUND as f32 * std::f32::consts::TAU).sin_cos();
+            mesh.colored_vertex(ground + vec2(cos * half.x, sin * half.y) * out, dark(share));
+            let (a, b) = (1 + i, 1 + (i + 1) % ROUND);
+            if ring == 0 {
+                mesh.add_triangle(0, a, b);
+            } else {
+                mesh.add_triangle(a, a + ROUND, b + ROUND);
+                mesh.add_triangle(a, b + ROUND, b);
+            }
+        }
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
 /// For `lit`, which lays it out in a scene itself.
 pub(crate) fn picture_of(ctx: &Context, who: crate::lit::Who, f: &Figure, held: &Held, yaw: f32) -> Picture {
     let (paint, w) = match who {
@@ -386,6 +419,19 @@ fn move_room(pad: f32, wide: f32, ppp: f32) -> f32 {
     pad + ((wide * DANCE_ROOM - pad).max(0.0) * ppp).ceil() / ppp
 }
 
+fn solid_id() -> Id {
+    Id::unique("banada-buddy-solid-edge")
+}
+
+/// Draw what `draw` draws with the solid outline round its buddies, also in an
+/// aura (whose light otherwise runs along the outline). The rest of the aura
+/// stays.
+pub fn solid_edge(ctx: &eframe::egui::Context, draw: impl FnOnce()) {
+    ctx.data_mut(|d| d.insert_temp(solid_id(), true));
+    draw();
+    ctx.data_mut(|d| d.insert_temp(solid_id(), false));
+}
+
 /// Draw it in the square `rect`. False: it has no model. `aura`: in its aura
 /// too, that many seconds in (`None`: it keeps still).
 pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura: Option<Option<f64>>) -> bool {
@@ -418,7 +464,8 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
         let time = aura_moment(painter, &who, rect.width(), time);
         aura::lights(a, at, time, since, pose.alpha, crate::look().light)
     });
-    let edge = aura.map(|(time, a)| aura::Edge::of(a, time.and_then(|_| aura::since(painter.ctx(), a))));
+    let solid = painter.ctx().data(|d| d.get_temp::<bool>(solid_id())).unwrap_or(false);
+    let edge = aura.filter(|_| !solid).map(|(time, a)| aura::Edge::of(a, time.and_then(|_| aura::since(painter.ctx(), a))));
     let (behind, front) = lights.map_or_else(Default::default, |l| (l.behind, l.front));
     let glow = painter.add(Shape::Noop);
     let key = &who;
@@ -1084,8 +1131,10 @@ fn round_off(pixels: &mut [u8], side: u32, edge: Rgb) {
 /// Leaves of `all`, `wide` across, a round piece that ends `reach` from the
 /// middle in an edge of colour `edge`, and over that all of its `head`: under
 /// its middle that ends in such an edge too, a wider one, so an ear may hang
-/// beside it but no trunk below.
+/// beside it but no trunk below. What of the rest shows between its ears,
+/// over its head, goes: the end of a tail there reads as a hat.
 fn medallion(all: &mut [u8], head: &[u8], wide: usize, reach: f32, edge: Rgb) {
+    let between = between_ears(head, wide);
     let middle = wide as f32 / 2.0;
     let edge = [edge[0], edge[1], edge[2], 255].map(f32::from);
     let cut = |p: [f32; 4], far: f32| {
@@ -1098,12 +1147,39 @@ fn medallion(all: &mut [u8], head: &[u8], wide: usize, reach: f32, edge: Rgb) {
         let (whole, head) = (p.map(f32::from), head.map(f32::from));
         let (far, over) = (x.hypot(y), head[3] / 255.0);
         // Where both are, the whole one's: there its border isn't in the way.
-        let inside = (reach + 0.5 - far).clamp(0.0, 1.0);
+        let inside = if between[i] { 0.0 } else { (reach + 0.5 - far).clamp(0.0, 1.0) };
         let head = std::array::from_fn(|i| head[i] * (1.0 - inside) + whole[i] * inside * over);
         let head = if y > 0.0 { cut(head, (x * 0.6).hypot(y)) } else { head };
-        let round = cut(whole, far);
+        let round = if between[i] { [0.0; 4] } else { cut(whole, far) };
         *p = std::array::from_fn(|i| (head[i] + round[i] * (1.0 - head[3] / 255.0)) as u8);
     }
+}
+
+/// Which pixels of the upper half lie between two parts of `head` with none of
+/// it over them, and a border's width around those.
+fn between_ears(head: &[u8], wide: usize) -> Vec<bool> {
+    let solid = |i: usize| head[i * 4 + 3] > 8;
+    let mut covered = vec![false; wide];
+    let mut open = vec![false; head.len() / 4];
+    for row in 0..head.len() / 4 / wide / 2 {
+        let at = |x: usize| row * wide + x;
+        (0..wide).for_each(|x| covered[x] |= solid(at(x)));
+        if let (Some(left), Some(right)) = ((0..wide).find(|&x| solid(at(x))), (0..wide).rfind(|&x| solid(at(x)))) {
+            (left..right).for_each(|x| open[at(x)] = !covered[x]);
+        }
+    }
+    let border = (wide / 48).max(1);
+    // Sideways, then up and down.
+    for (step, len) in [(1, wide), (wide, head.len() / 4 / wide)] {
+        let was = open.clone();
+        for i in (0..open.len()).filter(|&i| was[i]) {
+            let along = i / step % len;
+            for by in along.saturating_sub(border)..=(along + border).min(len - 1) {
+                open[i - along * step + by * step] = true;
+            }
+        }
+    }
+    open
 }
 
 /// Leaves only what hangs together with the middle of the picture: the tip of a

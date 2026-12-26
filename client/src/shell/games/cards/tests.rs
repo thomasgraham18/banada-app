@@ -359,6 +359,50 @@ fn solo_fits_every_window() {
     }
 }
 
+/// The keys and the switch of the top row stand beside Mr. Walrus's doorway,
+/// however long the purse is.
+#[test]
+fn no_key_lies_on_the_doorway() {
+    use crate::shell::games::full_table::{ice, Places};
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    ctx.enable_accesskit();
+    let mut time = 0.0;
+    for state in ["hand", "table-betting"] {
+        for shells in [250_000u64.into(), 92_600_004u64.into(), 999_999_999_999u64.into(), banada_core::shells::Shells::pow10(40).times(888)] {
+            let (mut settings, mut notes) = (super::super::tests::settings(), Notifications::default());
+            let mut igloo = Igloo::open(None, "x");
+            let mut cards = Cards::default();
+            cards.preview(&[state], &mut igloo, &mut settings, &mut crate::services::friends::Friends::default());
+            igloo.update(|s| s.shells = shells);
+            for (w, h) in [(960.0, 660.0), (1280.0, 800.0), (1366.0, 768.0), (1720.0, 1300.0), (1920.0, 1080.0), (3440.0, 1440.0)] {
+                let mut keys = Vec::new();
+                let mut door = [0.0; 2];
+                for _ in 0..3 {
+                    time += 1.0;
+                    let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(w, h - 36.0))), time: Some(time), focused: true, ..Default::default() };
+                    let mut out = ctx.run_ui(input, |ui| {
+                        let stage = tabletop::Stage::new(ui.ctx(), ui.max_rect());
+                        let line = stage.raised(ui.max_rect().top()).at(0.0, stage.pick(44.0, 23.0)).y;
+                        door = ice::door_sides(&Places::long(ui.max_rect()), line, tabletop::row_foot(&stage, ui.max_rect().top()));
+                        let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: false, village: &mut Default::default() };
+                        cards.show(ui, &mut desk, &[], true);
+                    });
+                    out.textures_delta.clear();
+                    let nodes = out.platform_output.accesskit_update.expect("it is on").nodes;
+                    keys = nodes.into_iter().filter_map(|(_, n)| Some((n.label()?.to_owned(), n.bounds()?))).filter(|(l, _)| l.starts_with("Rare hands") || ["Sound", "Rules", "Hands of the day"].contains(&l.as_str())).collect();
+                }
+                assert!(keys.len() >= 3, "{state} {w}x{h}: {keys:?}");
+                for (name, key) in keys {
+                    let what = format!("{state} {w}x{h}, {} shells: {name} at {} to {}, the doorway {door:?}", shells.words(), key.x0, key.x1);
+                    assert!(key.x1 as f32 <= door[0] + 6.0 || key.x0 as f32 >= door[1] - 1.0, "{what}");
+                    assert!((key.x1 as f32) < w, "{what}");
+                }
+            }
+        }
+    }
+}
+
 /// R puts the last bet back, also when it is pressed while the last hand
 /// still lies there.
 #[test]
@@ -478,4 +522,54 @@ fn a_rare_hand_goes_into_the_book_with_the_round_that_made_it() {
     let again = Igloo::open(Some(dir.clone()), "x");
     assert_eq!(again.get().found(banada_core::rare::Rare::GoodCatch), 1);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// #65 (it came back once): at the insurance question Space says No thanks,
+/// the key the approved drawing shows there.
+#[test]
+fn space_answers_no_thanks() {
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let mut igloo = Igloo::open(None, "x");
+    igloo.update(|s| {
+        s.shells = 975u32.into();
+        rules::set_up(s, Stake::Shells(25), &[0, 8], &[&[9, 33]]);
+        s.table.round.iter_mut().for_each(|r| r.asks = true);
+    });
+    assert!(igloo.get().table.asking());
+    let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
+    let words = rig.frames(3.0, true);
+    assert!(words.contains("NO THANKS"), "{words}");
+    rig.time += 0.05;
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1500.0, 900.0))),
+        time: Some(rig.time),
+        events: vec![egui::Event::Key { key: egui::Key::Space, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }],
+        ..Default::default()
+    };
+    let mut desk = Desk { igloo: &mut rig.igloo, settings: &mut rig.settings, notes: &mut rig.notes, moves: true, village: &mut Default::default() };
+    let cards = &mut rig.cards;
+    let mut out = rig.ctx.run_ui(input, |ui| drop(cards.show(ui, &mut desk, &[], false)));
+    out.textures_delta.clear();
+    rig.frames(0.5, true);
+    assert!(!rig.igloo.get().table.asking(), "Space did not answer");
+}
+
+/// Thomas: the card breaks the total down. What it lists adds up to it.
+#[test]
+fn the_parts_of_a_round_add_up_to_its_total() {
+    use banada_core::blackjack::{Hand, Side, SideKind};
+    let money = Money { unit: Shells::ZERO, play: false };
+    let hand = |outcome, doubled| Hand { cards: Vec::new(), doubled, done: true, outcome: Some(outcome) };
+    let side = |kind, chips, pays| Side { kind, chips, pays };
+    let round = |hands: Vec<Hand>, sides: Vec<Side>| Round { stake: Stake::Shells(50), dealer: Vec::new(), hands, asks: false, insured: 0, sides, half: false };
+    let said = |rounds: &[Round]| super::parts_of(rounds, money).iter().map(|p| format!("{} {}", p.label, p.amount)).collect::<Vec<_>>().join(", ");
+    let total = |rounds: &[Round]| rounds.iter().map(|r| r.gain().shells).sum::<i64>();
+    let one = [round(vec![hand(Outcome::Win, false)], vec![side(SideKind::Pairs, 25, 8)])];
+    assert_eq!((said(&one).as_str(), total(&one)), ("Main bet +50, Pairs +200", 250));
+    let split = [round(vec![hand(Outcome::Lose, false), hand(Outcome::Win, true)], vec![side(SideKind::Pairs, 10, 3), side(SideKind::Bounty, 15, 0)])];
+    assert_eq!((said(&split).as_str(), total(&split)), ("Hand 1 \u{2212}50, Hand 2 +100, Pairs +30, Side bets \u{2212}15", 65));
+    // The main bet alone needs no second line; a blackjack is named.
+    assert_eq!(said(&[round(vec![hand(Outcome::Win, false)], Vec::new())]), "");
+    assert_eq!(said(&[round(vec![hand(Outcome::Blackjack, false)], Vec::new())]), "Blackjack +75");
 }

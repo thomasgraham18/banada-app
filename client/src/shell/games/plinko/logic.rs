@@ -20,7 +20,8 @@ pub const HOUSE: &str = "On the house.";
 pub const SMALLER: &str = "Try a smaller chip.";
 pub const EMPTY: &str = "Your purse is empty.";
 pub const FLOOR: &str = "That is your floor.";
-pub const HEADS_UP: &str = "Heads up!";
+pub const FILLS: &str = "Free chips when full.";
+pub const POURS: &str = "Full! 90 free chips.";
 pub const NEVER: &str = "Well. I never.";
 
 /// Who is dropping, between frames.
@@ -100,7 +101,7 @@ impl Table<'_> {
         if !drop.pour.is_empty() {
             self.board.rain(&drop.pour);
             self.poured = true;
-            self.says.push(HEADS_UP);
+            self.says.push(POURS);
         }
         true
     }
@@ -153,12 +154,19 @@ impl Table<'_> {
             }
         }
         self.pour(dt);
+        // Over the ceiling Auto is off until the player starts it again. What
+        // is in the air, and a line, finish.
+        if self.run.auto && self.save.plinko.ceiling.is_some_and(|ceiling| shown(self.save, self.board.held()) > ceiling) {
+            (self.run.auto, self.run.resting) = (false, false);
+        }
         if self.run.auto && !self.run.running && self.board.time >= self.run.next_auto {
             if self.over_floor() {
                 self.run.resting = false;
                 self.drop_one();
-            } else if !std::mem::replace(&mut self.run.resting, true) {
-                self.says.push(FLOOR);
+            } else {
+                // Waiting is no loss, and it goes on and waits again as idle
+                // shells come in: Mr. Walrus says nothing while Auto is on.
+                self.run.resting = true;
             }
             self.run.next_auto = self.board.time + AUTO;
         }
@@ -177,7 +185,9 @@ impl Table<'_> {
             self.run.line_at -= 1.0;
             if !self.run.free && !self.over_floor() {
                 self.halt();
-                self.says.push(FLOOR);
+                if !self.run.auto {
+                    self.says.push(FLOOR);
+                }
             } else if self.drop_one() {
                 self.save.plinko.line -= 1;
             } else {
@@ -188,7 +198,7 @@ impl Table<'_> {
     }
 }
 
-/// A count in a few letters: "4,035", "12K", "1.2M".
+/// A count in a few letters: "4,035", "12K", "1.2M", "18.4Qi".
 pub fn brief(n: u64) -> String {
     let tenth = |of: u64| (n / (of / 10)) as f64 / 10.0;
     match n {
@@ -196,8 +206,14 @@ pub fn brief(n: u64) -> String {
         10_000..1_000_000 => format!("{}K", n / 1000),
         1_000_000..1_000_000_000 => format!("{}M", tenth(1_000_000)),
         1_000_000_000..1_000_000_000_000 => format!("{}B", tenth(1_000_000_000)),
-        _ => format!("{}T", brief(n / 1_000_000_000_000)),
+        _ => Shells::from(n).short(),
     }
+}
+
+/// A key's words in capitals. A number keeps its letters: "DROP 18.4Qi".
+pub fn capitals(words: &str) -> String {
+    let word = |word: &str| if word.starts_with(|c: char| c.is_ascii_digit()) { word.to_owned() } else { word.to_uppercase() };
+    words.split(' ').map(word).collect::<Vec<_>>().join(" ")
 }
 
 /// Every digit, with commas.
@@ -213,18 +229,21 @@ pub fn commas(amount: Shells) -> String {
     out
 }
 
-/// The floor as its field shows it: exact, a huge one by its name.
+/// The floor as its field shows it.
 pub fn floor_words(floor: Shells) -> String {
-    if floor.is_zero() {
-        return "None".into();
-    }
-    let all = commas(floor);
+    if floor.is_zero() { "None".into() } else { field_words(floor) }
+}
+
+/// An amount as its field shows it, never wider than the field: every digit,
+/// a large round one by its name, any other large one in three digits.
+pub fn field_words(n: Shells) -> String {
+    let all = commas(n);
     if all.len() <= 11 {
         return all;
     }
-    let (number, step) = floor.as_typed();
-    let named = Shells::step_names().nth(step).filter(|_| step > 0);
-    named.map_or(all.clone(), |name| format!("{number} {name}")).chars().collect()
+    let (number, step) = n.as_typed();
+    let named = Shells::step_names().nth(step).filter(|_| step > 0).map(|name| format!("{number} {name}"));
+    named.filter(|words| words.len() <= 14).unwrap_or_else(|| n.short())
 }
 
 /// "250000", "250k", "1.5m", "3q", "3 quadrillion". Exact however large.
@@ -256,6 +275,20 @@ pub fn floor_step(from: Shells, up: bool) -> Shells {
         rungs.into_iter().find(|r| *r > from).unwrap_or(from)
     } else {
         std::iter::once(Shells::ZERO).chain(rungs).take_while(|r| *r < from).last().unwrap_or(Shells::ZERO)
+    }
+}
+
+/// A ceiling as picked: never under the floor, and nothing is none.
+pub fn ceiling_at(picked: Shells, floor: Shells) -> Option<Shells> {
+    (!picked.is_zero()).then(|| picked.max(floor))
+}
+
+/// The next ceiling up or down. From none, up is the first step over the
+/// purse; under the floor there is none.
+pub fn ceiling_step(ceiling: Option<Shells>, floor: Shells, purse: Shells, up: bool) -> Option<Shells> {
+    match ceiling {
+        None => up.then(|| floor_step(purse.max(floor), true)),
+        Some(at) => Some(floor_step(at, up)).filter(|next| !next.is_zero() && *next >= floor),
     }
 }
 

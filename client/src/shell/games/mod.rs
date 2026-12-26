@@ -276,8 +276,8 @@ impl Games {
     }
 
     /// Brick by Brick's haul that hasn't been looked at.
-    pub fn haul(&self) -> Option<Shells> {
-        self.bricks.haul()
+    pub fn haul(&self) -> Option<crate::games::bricks::Haul> {
+        self.bricks.haul(self.igloo.get())
     }
 
     pub fn collect_haul(&mut self) {
@@ -361,7 +361,13 @@ impl Games {
             Page::Igloo21 => self.cards.show(ui, &mut desk, friends, self.crown),
             Page::Bricks => self.bricks.show(ui, &mut desk, friends),
             Page::Plinko => self.plinko.show(ui, &mut desk),
-            Page::Holdem => self.holdem.show(ui, &mut desk, friends),
+            Page::Holdem => {
+                let nav = self.holdem.show(ui, &mut desk, friends);
+                if matches!(nav, Some(Nav::Go(Page::Fair))) {
+                    self.fair.about_holdem();
+                }
+                nav
+            }
             Page::Levels => self.levels.show(ui, &mut desk),
             Page::GameNight => {
                 // Igloo 21's row says the same of the hands of the day as Home does.
@@ -527,7 +533,7 @@ impl Games {
 
     /// The states `do poker` knows.
     #[cfg(feature = "ui-testing")]
-    pub const HOLDEM_STATES: [&'static str; 10] = holdem::STATES;
+    pub const HOLDEM_STATES: [&'static str; 12] = holdem::STATES;
 
     /// UI testing: `do holdem <state>` (`Holdem::preview_friends`).
     #[cfg(feature = "ui-testing")]
@@ -611,7 +617,7 @@ fn put_on(settings: &mut SettingsStore, item: Item) {
 /// What this buddy likes best: the same on every PC it is on.
 fn favourite(settings: &Settings) -> Treat {
     let b = buddy::of(settings).buddy;
-    economy::favourite(&[b.species.label(), b.glow.label(), b.accent.label(), b.temper.label()].join(" "))
+    economy::favourite(&[&b.species.taste(), b.glow.label(), b.accent.label(), b.temper.label()].join(" "))
 }
 
 fn food(treat: Treat) -> Food {
@@ -856,8 +862,8 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
             })
             .collect();
         let wide = spots.iter().map(|s: &Spot| s.wide(fit.len(room.gap))).sum::<f32>();
-        // The line between the games and the shops, with its room, and the two ends.
-        (wide + fit.len(13.5) + 2.0 * fit.len(1.5), spots)
+        // And the two ends.
+        (wide + 2.0 * fit.len(1.5), spots)
     };
     // What the purse takes with its treats, and at the least without them.
     let sizes = purse_sizes(fit, small);
@@ -871,7 +877,6 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
     let at = Fit::new(fit.origin, fit.k * squeeze);
     let (bar_wide, spots) = measure(at, room);
     let gap = at.len(room.gap);
-    let divider = at.len(13.5);
     let border = at.len(1.5);
     let bar = Rect::from_min_size(fit.origin, vec2(bar_wide, fit.len(height)));
     ui.painter().rect_stroke(bar, fit.len(18.0), Stroke::new(border.max(1.0), kit::look().line), egui::StrokeKind::Inside);
@@ -880,14 +885,6 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
     let mut x = bar.left() + border;
     for (i, spot) in spots.iter().enumerate() {
         let (page, name) = (spot.page, spot.name);
-        if page == Page::Pantry {
-            let line = Rect::from_min_max(pos2(x + fit.len(6.0), bar.top() + fit.len(15.5)), pos2(x + fit.len(7.5), bar.bottom() - fit.len(15.5)));
-            // Beside a lit place its frame parts them already.
-            if !lit(Page::GameNight) && !lit(Page::Pantry) {
-                ui.painter().rect_filled(line, 0.0, kit::look().line);
-            }
-            x += divider;
-        }
         let rect = Rect::from_min_max(pos2(x, bar.top() + border), pos2(x + spot.wide(gap), bar.bottom() - border));
         x = rect.right();
         let open = who.opened.has(page);
@@ -1046,7 +1043,7 @@ fn odds_link(ui: &mut egui::Ui, settings: &Settings) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::shell) mod tests {
     #[test]
     fn a_friends_cards_are_their_deck_or_plain() {
         let mine = Look { deck: Some(Deck::Kraken), aurora: true, court: None, chips: None };

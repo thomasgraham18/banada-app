@@ -84,7 +84,7 @@ enum Press {
     Tab(Tab),
     Records,
     /// The igloo's fire and wind, on or off.
-    RoomSound,
+    Sound,
     Leave,
 }
 
@@ -221,8 +221,8 @@ impl Bricks {
     }
 
     /// The haul still waiting to be looked at, for Home: not for a short gap.
-    pub fn haul(&self) -> Option<Shells> {
-        self.card.as_ref().filter(|c| !c.start && c.away.seconds >= HOME_HAUL).map(|c| c.away.gain.made)
+    pub fn haul(&self, save: &IglooSave) -> Option<rules::Haul> {
+        self.card.as_ref().filter(|c| !c.start && c.away.seconds >= HOME_HAUL).map(|c| rules::haul_of(&save.bricks, c.away.gain))
     }
 
     /// UI testing: `do haul <shells>`, as after a night away.
@@ -282,7 +282,7 @@ impl Bricks {
             ui.set_opacity(if view.moves { (1.0 - passed / 0.6).max(0.0) as f32 } else { 0.0 });
         }
         let mut presses = Vec::new();
-        head::show(ui, &lay, &view, super::tabletop::room_sound(desk.settings), &mut presses);
+        head::show(ui, &lay, &view, &mut presses);
         self.income(ui, &lay, &view);
         village::tabs(ui, &lay, self.tab, view.lit().is_some(), &mut presses);
         if lay.both() || self.tab == Tab::Crew {
@@ -304,7 +304,7 @@ impl Bricks {
                 Press::Buy(buy) => self.buy(buy, desk, &lay, &view, time),
                 Press::Many(many) => self.many = many,
                 Press::Tab(tab) => self.tab = tab,
-                Press::RoomSound => super::tabletop::turn_room_sound(desk.settings),
+                Press::Sound => crate::shell::sound_panel::pressed(ui.ctx()),
                 Press::Records => self.showing = Showing::Records,
                 Press::Leave => nav = Some(Nav::Go(Page::GameNight)),
             }

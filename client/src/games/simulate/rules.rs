@@ -252,7 +252,7 @@ impl World {
             && t.sardines <= economy::SARDINES_A_DAY
             && s.hut_sardines <= economy::HUT_SARDINES_A_WEEK
             && t.table_bonuses <= banada_core::table::BONUS_A_DAY
-            && t.away <= bricks::AWAY_A_DAY;
+            && t.away <= bricks::AWAY_A_DAY + bricks::away_cap(&s.bricks);
         let words = format!("{t:?}, hut {}", s.hut_sardines);
         self.check(LIMITS, fine, || words);
     }

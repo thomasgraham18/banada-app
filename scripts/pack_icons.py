@@ -34,9 +34,11 @@ def main(folder):
             save(pathlib.Path(folder) / png)
         # As wide in units as the picture it takes the place of.
         old = re.search(r"size: \[([\d.]+), .*unit: ([\d.]+)", rows.get(v, ""))
-        unit = round(256 / (float(old[1]) / float(old[2])), 3) if old else 15.0
+        # Square for the blocks; the shell is wider than it is tall.
+        wide, tall = Image.open(pathlib.Path(folder) / f"{name}.png").size
+        unit = round(wide / (float(old[1]) / float(old[2])), 3) if old else 15.0
         enum.add(v)
-        rows[v] = f'Made {{ png: include_bytes!("../../../assets/places/{name}.png"), size: [256.0, 256.0], foot: [128.0, 246.0], unit: {unit} }}'
+        rows[v] = f'Made {{ png: include_bytes!("../../../assets/places/{name}.png"), size: [{wide}.0, {tall}.0], foot: [{wide / 2:.1f}, {tall - 10}.0], unit: {unit} }}'
         if not lone:
             small += f'        Sticker::{v} => include_bytes!("../../../assets/places/{name}.small.png"),\n'
     all_ = sorted(enum)

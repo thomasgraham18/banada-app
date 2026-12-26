@@ -8,7 +8,7 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, vec2, CursorIcon, Rect, Sense};
 
-use super::{below, greeting, news, sign, Do, Home, Section};
+use super::{below, greeting, haul, news, sign, Do, Home, Section};
 use crate::shell::{buddy, hosts, page_frame, sign_in, Nav};
 
 /// The chevron that says there is more below.
@@ -46,6 +46,12 @@ pub(super) fn show(ui: &mut egui::Ui, beside: f32, home: &mut Home) -> Option<Na
             over.set_clip_rect(Rect::from_min_max(seen.min - vec2(beside, 0.0), seen.max));
             let top = first_screen(&mut over, home, &plots, &layout);
             nav = top.nav;
+            // What the crew brought, counted into the purse. It waits for the
+            // welcome back and for Arrange.
+            let waits = home.buddy.arranging.is_some() || home.buddy.welcome || home.cx.settings.get().buddy.tour.is_some();
+            if haul::show(ui.ctx(), home.haul.as_ref(), home.igloo.shown(), waits) {
+                nav = Some(Nav::CollectHaul);
+            }
             // Nothing below can be reached while arranging.
             if home.buddy.arranging.is_some() {
                 return;
@@ -121,7 +127,7 @@ fn greeting_and_sign(ui: &mut egui::Ui, home: &mut Home, layout: &Layout, seen: 
     let name = settings.buddy.name.clone();
     let me = buddy::key(settings);
     let sign_in = sign_in::offered(settings) && settings.account.is_none();
-    let made = home.haul.map(|made| made.long());
+    let made = home.haul.as_ref().map(|h| h.total.long());
     let ruling = home.buddy.talk.home.as_ref().map(|r| r.words.clone());
     let updates: Vec<_> = home.features.iter().enumerate().flat_map(|(i, f)| f.updates().into_iter().map(move |u| (i, u))).collect();
     // What an update being fetched says already isn't said twice.

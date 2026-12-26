@@ -7,7 +7,7 @@
 //! their models.
 
 use banada_core::buddy::{Buddy, Glow, Species, Stage, Temper};
-use eframe::egui::{Painter, Rect};
+use eframe::egui::{epaint::Vertex, pos2, Color32, Context, Mesh, Painter, Pos2, Rect, Shape};
 use resvg::tiny_skia::{IntSize, Pixmap, PixmapPaint, Transform};
 
 use crate::{
@@ -281,7 +281,11 @@ fn of(species: Species, glow: Glow, accent: Glow) -> Buddy {
 }
 
 /// The face's two layers in card units, with the figure between them.
-fn face_svg(deck: Deck, rank: &str, s: usize, figure: bool) -> (String, String) {
+/// Where a covered card's suit goes, under its rank: the card after it lies
+/// over the corner the deck's own suit is in.
+const COVERED_SUIT: [f32; 3] = [8.0, 48.0, 25.0];
+
+fn face_svg(deck: Deck, rank: &str, s: usize, figure: bool, covered: bool) -> (String, String) {
     let ink = ink(deck);
     let color = ink.suits[s];
     let mut under = ground_of(deck, s);
@@ -295,19 +299,21 @@ fn face_svg(deck: Deck, rank: &str, s: usize, figure: bool) -> (String, String) 
         over += &suit(s, [4.0, 37.0, 21.0], color, ink.ground, None);
         return (under, over);
     }
-    let at = [38.0, 70.0, 38.0];
+    let at = if covered { COVERED_SUIT } else { [38.0, 70.0, 38.0] };
     match deck {
         Deck::EightBit => {
             let ten = written(rank) == "10";
             over += &pixels(&pixel_rank(rank), 9.0, 10.0, if ten { 3.7 } else { 4.6 }, ink.rank);
-            over += &pixels(&PIXEL_SUITS[s], 40.0, 72.0, 5.0, color);
+            let (x, y, dot) = if covered { (9.0, 50.0, 3.0) } else { (40.0, 72.0, 5.0) };
+            over += &pixels(&PIXEL_SUITS[s], x, y, dot, color);
         }
         Deck::NightDrive => {
             over += &rank_text(rank, 8.5, 38.5, 36.0, "#ff4fb0");
             over += &rank_text(rank, 7.0, 37.0, 36.0, ink.rank);
             // The glow: the same line wide and faint under it.
-            over += &format!(r#"<g opacity=".28">{}</g>"#, suit(s, [38.0, 68.0, 38.0], color, ink.ground, Some(6.0)));
-            over += &suit(s, [38.0, 68.0, 38.0], color, ink.ground, Some(2.6));
+            let at = if covered { COVERED_SUIT } else { [38.0, 68.0, 38.0] };
+            over += &format!(r#"<g opacity=".28">{}</g>"#, suit(s, at, color, ink.ground, Some(6.0)));
+            over += &suit(s, at, color, ink.ground, Some(2.6));
         }
         Deck::Tactical => {
             over += &rank_text(rank, 8.0, 37.0, 36.0, ink.rank).replace("DM Sans", "DM Mono").replace(r#"font-weight="700""#, r#"font-weight="500""#);
@@ -315,7 +321,7 @@ fn face_svg(deck: Deck, rank: &str, s: usize, figure: bool) -> (String, String) 
         }
         Deck::HighRoller => {
             over += &rank_text(rank, 11.0, 41.0, 36.0, ink.rank);
-            over += &suit(s, [36.0, 68.0, 38.0], color, ink.ground, None);
+            over += &suit(s, if covered { COVERED_SUIT } else { [36.0, 68.0, 38.0] }, color, ink.ground, None);
         }
         _ => {
             if deck == Deck::DragonKeep {
@@ -497,10 +503,10 @@ fn edge(color: &str) -> String {
     format!(r#"<rect x=".8" y=".8" width="82.4" height="116.4" rx="7" fill="none" stroke="{color}" stroke-width="1.6"/>"#)
 }
 
-fn face_pixels(look: &Look, rank: &str, s: usize, size: [u32; 2]) -> Option<Vec<u8>> {
+fn face_pixels(look: &Look, rank: &str, s: usize, covered: bool, size: [u32; 2]) -> Option<Vec<u8>> {
     let deck = look.deck?;
     let who = court(look, rank);
-    let (under, over) = face_svg(deck, rank, s, who.is_some());
+    let (under, over) = face_svg(deck, rank, s, who.is_some(), covered);
     let spot = match who {
         // Mr. Walrus is as wide as he is tall.
         Some(Who::Walrus) => [19.0, 34.0, 66.0, 73.0],
@@ -518,15 +524,39 @@ fn back_pixels(deck: Deck, size: [u32; 2]) -> Option<Vec<u8>> {
 /// and suit (snowflake 0, fish 1, moon 2, star 3). `false` when the plain deck
 /// is in use, which the caller then draws.
 pub fn paint_face(painter: &Painter, rect: Rect, look: &Look, rank: &str, suit: u8, pose: Pose) -> bool {
+    paint_face_covered(painter, rect, look, rank, suit, false, pose)
+}
+
+/// [`paint_face`] for a card another may lie over (`covered`), whose suit
+/// then moves under its rank.
+pub fn paint_face_covered(painter: &Painter, rect: Rect, look: &Look, rank: &str, suit: u8, covered: bool, pose: Pose) -> bool {
     let Some(deck) = look.deck else { return false };
     let s = usize::from(suit.min(3));
     let who = match court(look, rank) {
         Some(Who::Buddy(d)) => buddy3d::who(&d),
         _ => String::new(),
     };
-    let key = format!("deck/{}/{rank}/{s}/{who}", deck.word());
-    sprite::paint_pixels(painter, &key, 0.0, rect, pose, |size| face_pixels(look, rank, s, size));
+    let under = if covered { "/covered" } else { "" };
+    let key = format!("deck/{}/{rank}/{s}/{who}{under}", deck.word());
+    sprite::paint_pixels(painter, &key, 0.0, rect, pose, |size| face_pixels(look, rank, s, covered, size));
     true
+}
+
+/// The bought deck's back laid flat on a slant: the card's top left, top right
+/// and bottom left corners as they are seen. `None` for the plain deck.
+pub fn back_on(ctx: &Context, look: &Look, [tl, tr, bl]: [Pos2; 3]) -> Option<Shape> {
+    let deck = look.deck?;
+    // As many pixels as it covers, in steps: a large picture on a small card is all specks.
+    let across = ((tr - tl).length() * (bl - tl).length() * VIEW[2] / VIEW[3]).sqrt() * ctx.pixels_per_point();
+    let wide = ((across / 8.0).ceil() as u32 * 8).clamp(16, 336);
+    let size = [wide, (wide as f32 * VIEW[3] / VIEW[2]).round() as u32];
+    let texture = sprite::pixels_texture(ctx, &format!("deck/{}/back-on/{wide}", deck.word()), size, |size| back_pixels(deck, size))?;
+    let mut mesh = Mesh::with_texture(texture.id());
+    for (pos, uv) in [(tl, pos2(0.0, 0.0)), (tr, pos2(1.0, 0.0)), (tr + (bl - tl), pos2(1.0, 1.0)), (bl, pos2(0.0, 1.0))] {
+        mesh.vertices.push(Vertex { pos, uv, color: Color32::WHITE });
+    }
+    mesh.indices = vec![0, 1, 2, 0, 2, 3];
+    Some(Shape::mesh(mesh))
 }
 
 /// A card face down in `rect`. `false` when it is the plain back, which the

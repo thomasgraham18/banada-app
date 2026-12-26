@@ -12,7 +12,7 @@ use banada_ui::{
 
 use banada_core::{gamenight_result::NightGame, rooms::GameKind};
 use banada_ui::{self as kit, fit::Fit, text, text_strong};
-use eframe::egui::{self, emath::Rot2, vec2, Align, Color32, CursorIcon, Painter, Rect, Response, Sense, Shape, Stroke};
+use eframe::egui::{self, emath::Rot2, vec2, Align, Color32, CursorIcon, Painter, Rect, Response, Sense, Shape};
 
 use super::super::{kind_of, kinds, look_of};
 use crate::shell::{
@@ -245,8 +245,6 @@ fn block(choice: Choice) -> Option<Sticker> {
 /// What the board needs to know of each game.
 pub struct Marks<'a> {
     pub opened: Opened,
-    /// Hold'em has no table for this player yet (`no_holdem`).
-    pub no_holdem: bool,
     /// The buddy's name, for when a closed one opens.
     pub buddy: &'a str,
     /// The game on the table.
@@ -266,7 +264,7 @@ pub struct Pointed {
 pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, how: &Shelf, tiles: &[Tile], marks: &Marks) -> Pointed {
     let mut pointed = Pointed::default();
     let painter = ui.painter().clone();
-    let opened = |choice: Choice| !matches!(choice, Choice::Page(page) if !marks.opened.has(page) || page == Page::Holdem && marks.no_holdem);
+    let opened = |choice: Choice| !matches!(choice, Choice::Page(page) if !marks.opened.has(page));
     for (i, one) in tiles.iter().enumerate() {
         let top = y + i as f32 * how.row;
         let open = opened(one.choice);
@@ -283,7 +281,6 @@ pub fn draw(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, how: &Shelf, tiles:
         if over || on {
             lit(&painter, cell, fit.len(5.0), one.color);
         }
-        painter.hline(cell.x_range(), fit.pos(0.0, top + how.row - 2.0).y, Stroke::new(fit.len(1.0).max(1.0), kit::look().line));
 
         // Since when it has been pointed at.
         let now = ui.input(|i| i.time);

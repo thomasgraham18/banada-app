@@ -80,13 +80,44 @@ fn the_mask_marks_what_burns_and_what_stays_clear() {
         let m = &a.mask;
         m.cells[(600.0 / 900.0 * m.size[1] as f32) as usize * m.size[0] + (x / 1240.0 * m.size[0] as f32) as usize]
     };
-    a.mask(&p, true, &[]);
+    a.mask(&p, true, &[], false);
     assert_eq!([200.0, 620.0, 720.0, 900.0, 400.0].map(|x| at(&a, x)), [[255, 255, 0, 0], [255, 235, 255, 0], [255, 130, 160, 0], [0, 0, 255, 0], [0; 4]]);
     let first = a.mask.number;
-    a.mask(&p, true, &[]);
+    a.mask(&p, true, &[], false);
     assert_eq!(a.mask.number, first, "nothing moved");
-    a.mask(&p, false, &[]);
+    a.mask(&p, false, &[], false);
     assert_eq!(at(&a, 620.0), [0, 0, 255, 0]);
+}
+
+/// Release check of 0.99: after an all-in the chips flying home left black
+/// lumps behind. Only the fire with the dark body leaves no trail.
+#[test]
+fn black_fire_leaves_nothing_behind_a_chip_on_its_way() {
+    let (mut a, p) = (Auras::default(), places());
+    a.chip(pos2(200.0, 600.0), 60.0, 5.0);
+    let air = [Body { at: pos2(500.0, 600.0), d: 50.0, thick: 5.0 }];
+    let at = |a: &Auras, x: f32| {
+        let m = &a.mask;
+        m.cells[(600.0 / 900.0 * m.size[1] as f32) as usize * m.size[0] + (x / 1240.0 * m.size[0] as f32) as usize]
+    };
+    a.mask(&p, true, &air, true);
+    // Outlined, but it feeds no heat; what lies on the table burns on.
+    assert_eq!([500.0, 200.0].map(|x| at(&a, x)), [[255, 0, 0, 0], [255, 255, 0, 0]]);
+    a.mask(&p, true, &air, false);
+    assert_eq!(at(&a, 500.0), [255, 176, 0, 0]);
+    // A bet that leaves its ring takes the black fire with it.
+    let bet = (Kind::Main, Body { at: pos2(800.0, 600.0), d: 60.0, thick: 5.0 });
+    a.bets.push(bet);
+    a.leave(true, 0.02);
+    a.mask(&p, true, &[], true);
+    assert_eq!(at(&a, 800.0)[3], 0);
+    a.bets.clear();
+    a.leave(true, 0.02);
+    a.mask(&p, true, &[], true);
+    assert_eq!(at(&a, 800.0), [0, 0, 0, 255]);
+    (0..40).for_each(|_| a.leave(true, 0.02));
+    a.mask(&p, true, &[], true);
+    assert_eq!(at(&a, 800.0), [0; 4]);
 }
 
 /// Flames cool quicker the nearer they come to what they may not reach, and
@@ -99,7 +130,7 @@ fn flames_end_before_what_they_may_not_reach() {
     a.shy_of(Rect::from_min_max(pos2(150.0, 400.0), pos2(250.0, 480.0)));
     // Nowhere near your chips: no work, and no colder.
     a.shy_of(Rect::from_min_max(pos2(900.0, 400.0), pos2(950.0, 480.0)));
-    a.mask(&p, true, &[]);
+    a.mask(&p, true, &[], false);
     let m = &a.mask;
     let k = [m.size[0] as f32 / 1240.0, m.size[1] as f32 / 900.0];
     let cold = |x: f32, y: f32| m.cells[(y * k[1]) as usize * m.size[0] + (x * k[0]) as usize][3];
@@ -115,7 +146,7 @@ fn flames_end_before_what_they_may_not_reach() {
     a.chip(pos2(200.0, 600.0), 60.0, 5.0);
     a.bet(Kind::Main, pos2(925.0, 540.0), 60.0, 5.0);
     a.shy_of(Rect::from_min_max(pos2(900.0, 400.0), pos2(950.0, 480.0)));
-    a.mask(&p, true, &[]);
+    a.mask(&p, true, &[], false);
     let m = &a.mask;
     assert!(m.cells[(440.0 * k[1]) as usize * m.size[0] + (925.0 * k[0]) as usize][3] > 240);
 }
@@ -134,8 +165,24 @@ fn the_time_it_takes() {
         a.bet(Kind::Main, pos2(620.0, 600.0), 50.0, 5.0);
         a.survey();
         a.step(&read(Phase::Walrus, 600, 8, 0), &p, 1.0 / 60.0, false);
-        a.mask(&p, true, &[]);
+        a.mask(&p, true, &[], false);
         a.frame(&p, 1.0 / 60.0);
     }
     println!("{:.2} ms a frame", start.elapsed().as_secs_f64() / 600.0 * 1000.0);
+}
+
+/// A win's rings ran over the rim and off the table.
+#[test]
+fn a_rings_light_is_gone_before_the_felts_edge() {
+    for size in [vec2(960.0, 626.0), vec2(1240.0, 900.0), vec2(1920.0, 1045.0), vec2(1080.0, 1500.0), vec2(3440.0, 1405.0)] {
+        let whole = egui::Rect::from_min_size(pos2(0.0, 35.0), size);
+        for p in [Places::long(whole), Places::new(whole)] {
+            let edge = if p.long { super::super::ice::long_outline(&p, 0.0, 0.0) } else { super::super::ice::outline(&p, 0.0, 0.0) };
+            let middle = edge.iter().fold(Vec2::ZERO, |a, at| a + at.to_vec2()) / edge.len() as f32;
+            for at in edge {
+                assert!(on_felt(&p, p.at(at)) < 0.05, "{size:?} {}: {at:?} is {} in", p.long, p.on_felt(at));
+            }
+            assert!(on_felt(&p, p.at(middle.to_pos2())) > 0.99, "{size:?} {}", p.long);
+        }
+    }
 }

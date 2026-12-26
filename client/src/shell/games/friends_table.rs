@@ -5,6 +5,7 @@
 //! the cards laid one by one, seat 4 first, the Walrus last.
 
 use banada_ui::decks::Look;
+use crate::services::voices;
 use banada_core::shells::Shells;
 use std::{
     collections::BTreeSet,
@@ -18,7 +19,7 @@ use banada_core::{
     table::{Answer, Ask, Chair, Emote, Phase, ASK_SECS, BET_SECS, BONUS_A_DAY, BONUS_SHELLS, MAX_BET, MIN_BET, PICK_SECS, REACT_EVERY_MS, REACT_SHOW_MS, SEATS},
 };
 
-use super::{cards::{rare, tonight::{Did, Judged}}, full_table::Clip, *};
+use super::{cards::{rare, tonight::{self, Did, Judged}}, full_table::Clip, *};
 mod bets;
 mod big;
 mod cloth;
@@ -82,6 +83,8 @@ pub(super) enum Seen {
     Pick((u64, u32), Judged),
     /// Your hands at the end of a round.
     Hands(Vec<Hand>),
+    /// A round's shells were counted: the save's money before and after.
+    Money((Shells, Shells), (Shells, Shells)),
 }
 
 /// Something put down that waits for the save.
@@ -189,6 +192,24 @@ fn repaint(ctx: &egui::Context) -> impl Fn() + Clone + Send + 'static {
     move || ctx.request_repaint()
 }
 
+/// The noises Mr. Walrus makes over your own round, as when you play alone
+/// (#138). `told`: its end has been said.
+fn walrus_noises(answer: &Answer, told: bool, time: f64) {
+    let chair = answer.mine();
+    let hands = chair.map_or(&[][..], |c| c.hands.as_slice());
+    let came = chair.and_then(Chair::came).filter(|_| told).map(|g| 2 * g.shells + g.halves);
+    let won = came.filter(|&n| n != 0).map(|n| n > 0);
+    let blackjack = won == Some(true) && hands.iter().any(|h| h.outcome == Some(Outcome::Blackjack));
+    let bust = won == Some(false) && hands.iter().all(|h| h.outcome == Some(Outcome::Bust));
+    let big = hands.len() > 1 || hands.iter().any(|h| h.doubled);
+    voices::round(came.is_some(), won, voices::Ended { blackjack, bust, big }, time);
+    let turn = chair.filter(|_| !answer.over && answer.phase == Phase::Picking).and_then(|c| {
+        let h = c.active()?;
+        Some((h, c.hands[h].cards.len(), rules::total(&c.hands[h].cards).0))
+    });
+    voices::hand(turn, time);
+}
+
 /// What a round given up on did to the player's shells, once the site told it.
 fn said_late(late: Late) -> String {
     match (late.won > Shells::ZERO, late.lost > Shells::ZERO) {
@@ -263,6 +284,7 @@ impl FriendsTable {
                 let (promise, verdict) = (&mut self.promise, &mut self.verdict);
                 let round = igloo.get().counted.table;
                 let mut found = Vec::new();
+                let money = tonight::money_of(igloo.get());
                 self.tell.extend(igloo.update(|i| {
                     let held = i.held;
                     let got = economy::table_heard(i, answer, sure);
@@ -283,6 +305,10 @@ impl FriendsTable {
                 }));
                 if self.open && !found.is_empty() {
                     self.big.unsaid = found;
+                }
+                let now = tonight::money_of(igloo.get());
+                if self.open && now != money {
+                    self.seen.push(Seen::Money(money, now));
                 }
                 // A round just counted, with you at the table: its hands.
                 if self.open && igloo.get().counted.table != round {
@@ -520,8 +546,9 @@ impl FriendsTable {
             nav = self.watching(ui, &felt, &answer, &faces).or(nav);
         }
         let ended = answer.over && !busy && !bare;
-        if ended {
-            self.result(ui, &felt, desk, &answer);
+        let into = if ended { self.result(ui, &felt, desk, &answer) } else { None };
+        if !busy && !bare {
+            self.plate(ui, &felt, &answer, into);
         }
         if !busy {
             self.fair(ui, &felt, &answer);
@@ -541,6 +568,7 @@ impl FriendsTable {
         }
         self.cloth = cloth;
         self.after_hush(ended || bare || !answer.over);
+        walrus_noises(&answer, ended && told, time);
         self.presses(ui, &places, rect, &answer, ended, time);
         if answer.left_ms > 0 {
             ui.ctx().request_repaint_after(Duration::from_millis(200));

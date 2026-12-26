@@ -95,14 +95,107 @@ fn hands_of_one_to_six_keep_apart_and_on_the_page() {
     }
 }
 
+/// Splits beside other places: up to six hands, no card or bet on another's,
+/// none off the table (#4, #7, #9, #13).
 #[test]
-fn hit_and_stand_stay_put_and_the_others_are_centred_over_them() {
+fn split_hands_beside_other_places_keep_apart_and_on_the_table() {
+    let tables: [&[usize]; 8] = [&[1, 1, 0], &[2, 1, 1], &[1, 1, 1, 0], &[2, 1, 1, 1, 0], &[1, 1, 1, 1, 0, 0], &[2, 1, 1, 1, 1, 0], &[2, 2, 2, 2, 1, 0], &[2, 1, 0, 0, 0, 0]];
     for p in rooms() {
-        let all = p.moves(&[Move::Double, Move::Hit, Move::Stand, Move::Split, Move::Surrender]);
-        let two = p.moves(&[Move::Hit, Move::Stand, Move::Surrender]);
-        assert_eq!((all[1], all[2]), (two[0], two[1]));
-        assert!((two[2].center().x - p.cx).abs() < 0.01 && two[2].bottom() <= two[0].top());
-        assert!((all[0].union(all[4]).center().x - p.cx).abs() < 0.01);
+        for spots in tables {
+            for cards in [2, 3, 6] {
+                let mut things = Vec::new();
+                for hand in 0..spots.len() {
+                    let at = HandAt::of(spots, hand);
+                    let fan = (0..cards).map(|i| p.card(at, cards, i)).reduce(|a, b| a.union(b)).unwrap();
+                    assert!(fan.left() >= p.cx - p.rx && fan.right() <= p.cx + p.rx, "{spots:?} {cards}: {fan:?}");
+                    let chips = chips_at(&p, p.spot_at(Spot::Hand(at)), Width::BET);
+                    assert!(chips.left() >= p.cx - p.rx + p.rim && chips.right() <= p.cx + p.rx - p.rim, "{spots:?}: {chips:?}");
+                    things.push((format!("hand {hand} cards"), fan));
+                    things.push((format!("hand {hand} chips"), chips));
+                }
+                apart(&format!("{spots:?} {cards}"), &p, &things);
+            }
+        }
+    }
+}
+
+/// In a packed row every hand's cards are one size, and up to five of them
+/// each show their number whole.
+#[test]
+fn a_packed_row_has_one_card_size_and_shows_every_number() {
+    for p in rooms() {
+        for spots in [&[2, 1, 1, 0][..], &[2, 1, 1, 1, 1, 0]] {
+            let fans: Vec<_> = (0..spots.len()).flat_map(|h| (2..=5).map(move |n| (h, n))).map(|(h, n)| p.hand_fan(HandAt::of(spots, h), n)).collect();
+            for fan in &fans {
+                assert!((fan.w - fans[0].w).abs() < 0.01, "{spots:?}: {} and {}", fan.w, fans[0].w);
+                assert!(fan.step >= fan.w * 0.55, "{spots:?}: {} of {}", fan.step, fan.w);
+            }
+        }
+        // Shorter hands are given bigger cards, still whole and still apart.
+        for spots in [&[2, 1, 1, 0][..], &[2, 2, 1, 1, 0, 0]] {
+            let size = |longest: u8| {
+                let p = Places { longest, ..p };
+                let fans: Vec<_> = (0..spots.len()).map(|h| p.hand_fan(HandAt::of(spots, h), usize::from(longest))).collect();
+                for pair in fans.windows(2) {
+                    assert!(pair[0].rect(usize::from(longest) - 1).right() < pair[1].rect(0).left(), "{spots:?}, {longest} cards");
+                }
+                assert!(fans.iter().all(|fan| fan.step >= fan.w * 0.55), "{spots:?}, {longest} cards");
+                fans[0].w
+            };
+            assert!(size(3) > size(4) && size(4) > size(5), "{spots:?}");
+            assert!((Places { longest: 2, ..p }.hand_fan(HandAt::of(spots, 0), 2).w - size(3)).abs() < 0.01);
+        }
+    }
+}
+
+/// The tall stack stays beside hands that keep clear of it and falls back
+/// when a split row reaches it, at any size.
+#[test]
+fn a_split_row_that_reaches_the_stack_moves_it() {
+    for p in rooms() {
+        let row = |spots: &[usize]| (0..spots.len()).map(|i| HandAt::of(spots, i)).collect::<Vec<_>>();
+        assert!(p.leaves_the_column(&row(&[1])), "{:?}", p.hand_fan(HandAt::ALONE, 6).x0);
+        assert!(!p.leaves_the_column(&row(&[1, 1, 1, 1, 1])), "five from the middle reach it");
+        // What it says is clear is clear.
+        for spots in [&[1][..], &[1, 1], &[1, 1, 1], &[1, 1, 1, 1], &[2, 1], &[2, 2, 1]] {
+            let at = row(spots);
+            if p.leaves_the_column(&at) {
+                let edge = p.tall_stack().1 + 12.0;
+                assert!(at.iter().all(|&a| (0..6).all(|i| p.card(a, 6, i).left() > edge)), "{spots:?}");
+            }
+        }
+    }
+}
+
+/// The box a held chip lights for a tip lies beside his window, not over him.
+#[test]
+fn the_tip_box_is_not_over_the_walrus() {
+    for p in rooms() {
+        assert!(p.tip().right() + 8.0 < p.cx - p.arch * 0.6, "{:?}", p.tip());
+    }
+}
+
+/// Whatever can be used, the keys over Hit and Stand stand joined in the
+/// middle: no hole where one that can't be used would be.
+#[test]
+fn the_keys_that_are_shown_touch_and_are_centred() {
+    for p in rooms() {
+        let can = [Move::Double, Move::Hit, Move::Stand, Move::Split, Move::Surrender];
+        let gap = p.pick(11.0, 9.0);
+        for pick in 0..32_u32 {
+            let some: Vec<Move> = can.iter().enumerate().filter(|(i, _)| pick & (1 << i) != 0).map(|(_, &m)| m).collect();
+            let at = p.moves(&some);
+            let (big, small): (Vec<_>, Vec<_>) = some.iter().zip(&at).partition(|(m, _)| m.big());
+            for (m, r) in big {
+                assert_eq!(*r, p.moves(&[*m])[0], "{m:?} moved among {some:?}");
+            }
+            let Some(all) = small.iter().map(|(_, r)| **r).reduce(Rect::union) else { continue };
+            assert!((all.center().x - p.cx).abs() < 0.01, "{some:?} is off the middle");
+            for pair in small.windows(2) {
+                assert!((pair[1].1.left() - pair[0].1.right() - gap).abs() < 0.01, "a hole among {some:?}");
+            }
+            assert!(all.bottom() <= p.moves(&[Move::Hit])[0].top(), "{some:?}");
+        }
     }
 }
 
@@ -300,6 +393,54 @@ fn the_tip_button_keeps_clear_of_the_arch() {
                 assert!(p.tip().right() <= frame - 4.0, "{w}x{h}: {:?} against {frame}", p.tip());
                 assert!(p.tip().left() >= p.cx - p.rx, "{w}x{h}: {:?} off the table", p.tip());
             }
+        }
+    }
+}
+
+/// Six split hands: no pile, lit edge and all, stands against the outermost bet.
+#[test]
+fn no_pile_stands_against_a_split_rows_first_bet() {
+    for (w, h) in [(960.0, 625.0), (1280.0, 765.0), (1720.0, 1265.0), (1920.0, 1045.0)] {
+        let p = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
+        for count in 4..=8u8 {
+            let k = count.div_ceil(3);
+            let at = HandAt { place: Place::Left, h: 0, k, places: 3, count, i: 0 };
+            let ring = p.hand_ring(at);
+            let near = ring.x - p.r - p.tall_stack().0;
+            let kept = p.row_by_the_column(&[at]);
+            assert!(near > 8.0 || kept.is_some_and(|r| r.contains(ring) && r.left() < ring.x - p.r - 8.0), "{w}x{h}, {count}: {near}");
+        }
+    }
+}
+
+/// #8 (Thomas; it came back once): three dealt hands, or even three cards in
+/// each, don't put the printed rules away, and no hand's number touches them.
+#[test]
+fn three_ordinary_hands_leave_the_rules_board_up() {
+    for (w, h) in [(960.0, 625.0), (960.0, 1265.0), (1280.0, 765.0), (1366.0, 733.0), (1720.0, 1265.0), (1920.0, 1045.0), (3440.0, 1405.0)] {
+        let p = Places::long(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
+        for n in [2, 3] {
+            // With the number on each: a ten and more.
+            let cards = [crate::games::blackjack::Card(9), crate::games::blackjack::Card(3), crate::games::blackjack::Card(2)];
+            let hands: Vec<Rect> = (0..3)
+                .flat_map(|i| {
+                    let fan = p.hand_fan(HandAt::of(&[2, 1, 0], i), n);
+                    [fan.rect_all(), crate::shell::games::full_table::labels::badge_room(&p, &fan, &cards[..n])]
+                })
+                .collect();
+            let stands = p.board_clear(&hands);
+            let board = stands.unwrap_or_else(|| panic!("{w}x{h}, {n} cards: no rules, {:?} beside {:?}, card box {:?}, felt from {} to {}", p.board_rect(false), &hands[..2], crate::shell::games::full_table::shoe::bounds(&p), p.yb, p.cx + p.rx));
+            assert!(hands.iter().all(|h| !h.expand(7.0).intersects(board)), "{w}x{h}: {board:?} by {hands:?}");
+            let (foot, size) = p.me(false);
+            let me = Rect::from_min_max(foot - vec2(0.5 * size, size), foot + vec2(0.5 * size, 0.0));
+            let keys = p.moves(&[Move::Double, Move::Split, Move::Surrender, Move::Hit, Move::Stand]);
+            assert!(!me.intersects(board) && !keys.iter().any(|k| k.intersects(board)), "{w}x{h}: {board:?} on {me:?} or {keys:?}");
+            for i in 0..3 {
+                let ring = p.ring([Place::Left, Place::Middle, Place::Right][i]);
+                assert!(!Rect::from_center_size(ring, Vec2::splat(2.0 * p.r)).intersects(board), "{w}x{h}: {board:?} on a bet");
+            }
+            assert!(board.width() >= 125.0 && board.right() <= p.cx + p.rx, "{w}x{h}: {board:?}");
+            assert!(board.top() >= p.yb + 7.5, "{w}x{h}: {board:?} on the table's edge at {}", p.yb);
         }
     }
 }

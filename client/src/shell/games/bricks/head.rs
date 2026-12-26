@@ -1,5 +1,5 @@
 //! The head of the page, as at the card tables: "All games", the script title,
-//! the room's sound, Records and the purse.
+//! "Sound", Records and the purse.
 
 use banada_ui::{
     self as kit,
@@ -8,6 +8,8 @@ use banada_ui::{
     sticker::{self, Sticker},
 };
 use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Rect, Sense, Stroke, StrokeKind};
+
+use crate::shell::sound_panel;
 
 use super::{
     deals::View,
@@ -30,7 +32,7 @@ fn out(ui: &mut egui::Ui, fit: Fit, x: f32, align: Align, face: &str, name: &str
     (area, response.on_hover_cursor(CursorIcon::PointingHand).clicked())
 }
 
-pub(super) fn show(ui: &mut egui::Ui, lay: &Layout, view: &View, room: &[&str], out_presses: &mut Vec<Press>) {
+pub(super) fn show(ui: &mut egui::Ui, lay: &Layout, view: &View, out_presses: &mut Vec<Press>) {
     let fit = lay.fit;
     let tall = lay.arr == Arr::Tall;
     let gap = if tall { 14.0 } else { 20.0 };
@@ -42,17 +44,17 @@ pub(super) fn show(ui: &mut egui::Ui, lay: &Layout, view: &View, room: &[&str], 
     let title = fit.words(ui.painter(), after, 43.0, Align::Min, kit::script, if tall { 30.0 } else { 34.0 }, 0.0, kit::pal::warm_white(), 260.0, "Brick by Brick");
 
     let right = lay.width - 28.0;
-    let from = purse(ui, lay, view, right, title.right() + fit.len(gap + 130.0 + if room.is_empty() { 0.0 } else { gap + if tall { 100.0 } else { 160.0 } }));
+    let from = purse(ui, lay, view, right, title.right() + fit.len(gap + 130.0 + gap + 100.0));
     let records = (from - fit.origin.x) / fit.k - gap;
     let (records, pressed) = out(ui, fit, records, Align::Max, "Records", "Records");
     if pressed {
         out_presses.push(Press::Records);
     }
-    for name in room {
-        let left = (records.left() - fit.origin.x) / fit.k - gap;
-        if out(ui, fit, left, Align::Max, if tall { super::super::tabletop::brief_of(name) } else { name }, name).1 {
-            out_presses.push(Press::RoomSound);
-        }
+    let left = (records.left() - fit.origin.x) / fit.k - gap;
+    let (sound, pressed) = out(ui, fit, left, Align::Max, sound_panel::KEY, sound_panel::KEY);
+    sound_panel::key(ui.ctx(), sound);
+    if pressed {
+        out_presses.push(Press::Sound);
     }
 }
 
@@ -74,6 +76,8 @@ fn purse(ui: &mut egui::Ui, lay: &Layout, view: &View, right: f32, limit: f32) -
         Arr::Tall => 11,
     };
     let long = rolled.text.len() > most;
+    // Room for the longest it is written, so that a click moves nothing.
+    let keep = ui.painter().layout_no_wrap(kit::roll::widest(shown), font.clone(), Color32::WHITE).size().x.min(room);
     let number = if long {
         let words = if lay.arr == Arr::Tall { shown.words() } else { shown.words_steady() };
         let galley = kit::fit::line(ui.painter(), room, LEAST_TEXT, font, 0.0, kit::pal::warm_white(), &words);
@@ -99,6 +103,6 @@ fn purse(ui: &mut egui::Ui, lay: &Layout, view: &View, right: f32, limit: f32) -
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
     let hint = kit::roll::hint(ui.ctx());
     tips::show(response, title, format!("{} shells\n{hint}", rolled.text), Vec::new());
-    all.left()
+    all.left().min(end.x - keep - fit.len(9.0) - shell.x)
 }
 
