@@ -831,8 +831,15 @@ fn walls(painter: &Painter, camera: &Camera, over: Rect, mood: &Mood, clear: Rec
         }
     }
     for (i, (x, y, z, color)) in [(-4.3_f32, 3.4_f32, -4.0_f32, pal::amber()), (4.3, 3.4, -4.0, pal::cards()), (-8.0, 2.8, -1.0, pal::run()), (8.0, 2.8, -1.0, pal::violet())].into_iter().enumerate() {
-        // A lamp the window's edge would cut is left out, and its twin with it.
-        let whole = |side: f32| over.shrink(0.8 * camera.scale([side, y, z])).contains(camera.point([side, y, z]));
+        // A lamp the window's edge would cut, or that would hang into the words,
+        // is left out, and its twin with it.
+        let whole = |side: f32| {
+            let at = camera.point([side, y, z]);
+            // The words have their mirror image on the right.
+            let mirrored = pos2(2.0 * over.center().x - at.x, at.y);
+            let lamp = |at: Pos2| Rect::from_center_size(at, egui::Vec2::splat(0.9 * camera.scale([side, y, z])));
+            over.shrink(0.8 * camera.scale([side, y, z])).contains(at) && !lamp(at).intersects(clear) && !lamp(mirrored).intersects(clear)
+        };
         if !(whole(x.abs()) && whole(-x.abs())) {
             continue;
         }
@@ -840,9 +847,6 @@ fn walls(painter: &Painter, camera: &Camera, over: Rect, mood: &Mood, clear: Rec
         let x = x + swing;
         line(painter, camera, &[[x - swing, y + 6.0, z], [x, y + 0.2, z]], 0.015, blue().gamma_multiply(0.4), false);
         let at = camera.point([x, y, z]);
-        if Rect::from_center_size(at, egui::Vec2::splat(0.9 * camera.scale([x, y, z]))).intersects(clear) {
-            continue;
-        }
         kit::fit::pool(painter, at, egui::Vec2::splat(1.3 * camera.scale([x, y, z])), light(color, 0.28 + 0.02 * (i % 2) as f32));
         block(painter, camera, [x - 0.21, y - 0.21, z - 0.21], [0.42, 0.42, 0.42], 0.14, color);
     }
