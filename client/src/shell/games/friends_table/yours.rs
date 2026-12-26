@@ -558,7 +558,7 @@ impl FriendsTable {
         let can = |play| answer.can(play, if play == Play::Insure { insuring } else { shells });
         let said = move_words(chair, &round, unit);
         if ready && rack::ask_button(ui, &felt.places, answer.phase != Phase::Asking) {
-            self.ask(answer, &round, can(Play::Double), can(Play::Split), can(Play::Surrender));
+            self.ask(desk, answer, &round, can(Play::Double), can(Play::Split), can(Play::Surrender));
         }
         let play = felt.move_row(ui, &round, answer.phase == Phase::Asking, &said, ready, can);
         let Some(play) = play else { return };
@@ -598,8 +598,9 @@ impl FriendsTable {
         ui.ctx().request_repaint();
     }
 
-    /// Mr. Walrus answers by the book. The hand counts as before.
-    fn ask(&mut self, answer: &Answer, round: &Round, double: bool, split: bool, surrender: bool) {
+    /// Mr. Walrus answers by the book. The hand counts as before, but the
+    /// little pay for playing by the book isn't for one he was asked about.
+    fn ask(&mut self, desk: &mut Desk, answer: &Answer, round: &Round, double: bool, split: bool, surrender: bool) {
         let words = if answer.phase == Phase::Asking {
             "No thanks, if it were me."
         } else {
@@ -614,6 +615,7 @@ impl FriendsTable {
         };
         self.asked = Some((answer.round, answer.beat.into(), words));
         self.anim.scene.play(Clip::Nod);
+        desk.igloo.update(|i| by_book::asked_at_table(i, answer.round));
     }
 
     /// The tip button: between rounds and while the others play.

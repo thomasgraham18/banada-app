@@ -480,6 +480,13 @@ fn switch(ui: &mut egui::Ui, stage: &Stage, at: Pos2, faces: &[&str], names: &[&
 
 /// Where the purse lay in the last top row drawn.
 const PURSE: &str = "tabletop purse";
+const PURSE_TYPE: &str = "tabletop purse type";
+
+/// How it was written: the number's font, the small capitals' and their
+/// spacing.
+pub(super) fn purse_type(ui: &egui::Ui) -> Option<(egui::FontId, egui::FontId, f32)> {
+    ui.data(|d| d.get_temp(egui::Id::unique(PURSE_TYPE)))
+}
 
 /// The little book's key: its words, the count in mint.
 fn book_job(stage: &Stage, words: &str, have: usize) -> LayoutJob {
@@ -645,7 +652,10 @@ pub(in crate::shell) fn top_row_beside(ui: &mut egui::Ui, stage: &Stage, row: &T
     }
     let at = pos2(end, stage.at(0.0, stage.pick(14.0, 2.0)).y);
     let purse = purse::paint(ui, purse::Room::Column { at, wide: room, low: stage.small || row.short }, &sizes, row.save, row.note);
-    ui.data_mut(|d| d.insert_temp(egui::Id::unique(PURSE), purse));
+    ui.data_mut(|d| {
+        d.insert_temp(egui::Id::unique(PURSE), purse);
+        d.insert_temp(egui::Id::unique(PURSE_TYPE), (sizes.digits.clone(), sizes.label.clone(), sizes.spacing));
+    });
     pressed
 }
 

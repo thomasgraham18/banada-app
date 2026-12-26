@@ -15,7 +15,7 @@ use banada_core::{
 
 use super::{
     bets::{Bets, Full, PlaceBet, Press, CHIPS, MIDDLE},
-    tonight::{Did, Judged},
+    tonight::{self, Did, Judged},
     *,
 };
 use crate::games::by_book;
@@ -995,8 +995,9 @@ impl Cards {
         }
     }
 
-    /// Mr. Walrus answers by the book. The hand counts as before.
-    fn ask(&mut self, desk: &Desk) {
+    /// Mr. Walrus answers by the book. The hand counts as before, but the
+    /// little pay for playing by the book isn't for one he was asked about.
+    fn ask(&mut self, desk: &mut Desk) {
         let save = desk.igloo.get();
         let Some(round) = save.table.current() else { return };
         let words = if round.asks {
@@ -1011,8 +1012,10 @@ impl Cards {
                 Move::Surrender => "I’d surrender.",
             }
         };
+        let place = save.table.at();
         self.solo.asked = Some(words);
         self.solo.scene.play(ft::Clip::Nod);
+        desk.igloo.update(|i| by_book::asked(i, place));
     }
 
     /// Tip Mr. Walrus `chips`: shells spent, never more than are to be seen.
@@ -1068,6 +1071,7 @@ impl Cards {
     pub(super) fn act(&mut self, desk: &mut Desk, change: impl FnOnce(&mut IglooSave)) {
         let was_playing = desk.igloo.get().table.playing();
         let table = desk.igloo.get().table.clone();
+        let money = tonight::money_of(desk.igloo.get());
         desk.igloo.update(|s| {
             change(s);
             stats::solo21(s, &table);
@@ -1077,6 +1081,7 @@ impl Cards {
         if *now != table {
             if !self.solo.practice && now.over() && !table.rounds().eq(now.rounds()) {
                 now.rounds().filter(|r| !r.asks).for_each(|r| self.tonight.hands(&r.hands));
+                self.tonight.money(money, tonight::money_of(desk.igloo.get()));
             }
             self.solo.changed(was_playing);
         }

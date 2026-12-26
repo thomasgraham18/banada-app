@@ -50,6 +50,20 @@ pub fn chose(save: &mut IglooSave, place: usize, right: bool, moved: bool) {
     }
 }
 
+/// Mr. Walrus was asked about the hand at this place: it isn't paid for,
+/// whatever is played after.
+pub fn asked(save: &mut IglooSave, place: usize) {
+    if let Some(so_far) = save.by_book.places.get_mut(place) {
+        *so_far = Some(false);
+    }
+}
+
+/// The same at the friends' table, for my hand of this round.
+pub fn asked_at_table(save: &mut IglooSave, round: u64) {
+    // A beat no pick has, so that none takes its place.
+    picked(save, round, u32::MAX, false, true);
+}
+
 /// New cards at the solo table.
 pub fn dealt(save: &mut IglooSave) {
     (save.by_book.places, save.by_book.paid) = ([None; 3], Shells::ZERO);
@@ -196,6 +210,17 @@ mod tests {
         assert_eq!(back.by_book, s.by_book);
     }
 
+    #[test]
+    fn a_hand_mr_walrus_was_asked_about_is_not_paid_alone_or_beside_others() {
+        let mut s = save();
+        asked(&mut s, 1);
+        chose(&mut s, 0, true, true);
+        chose(&mut s, 1, true, true);
+        assert_eq!(s.by_book.places, [Some(true), Some(false), None], "only the one asked about");
+        let back: IglooSave = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.by_book, s.by_book, "it holds over closing the app");
+    }
+
     /// The friends' table at the end of round 7, with this many chips held.
     fn friends(s: &mut IglooSave, chips: u32) {
         let held = Held { round: 7, shells: chips, unit: Shells::from(1u32), halves: 0 };
@@ -232,6 +257,15 @@ mod tests {
             friends(&mut s, chips);
             assert_eq!(s.today.book_hands, 0);
         }
+    }
+
+    #[test]
+    fn asking_mr_walrus_at_the_friends_table_leaves_that_round_unpaid() {
+        let mut s = save();
+        asked_at_table(&mut s, 7);
+        picked(&mut s, 7, 1, true, true);
+        friends(&mut s, 10);
+        assert_eq!((s.today.book_hands, s.shells), (0, Shells::pow10(6)));
     }
 
     #[test]

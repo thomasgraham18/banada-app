@@ -136,14 +136,50 @@ pub(in crate::shell::games) const RANK: f32 = 0.6;
 /// a purse that goes up after a lost hand says why.
 pub(in crate::shell::games) fn by_book(ui: &egui::Ui, places: &Places, paid: Shells) {
     let Some(purse) = top::purse_place(ui).filter(|_| paid > Shells::ZERO) else { return };
-    let words = format!("+{} by the book", paid.short());
+    let words = format!("Smart play +{}", paid.short());
     let font = kit::mono_bold(places.label(places.pick(12.0, 11.0)));
     let color = kit::pal::mint().gamma_multiply(0.8);
     let painter = ui.painter();
     let galley = painter.layout_no_wrap(words.clone(), font, color);
-    let area = Rect::from_min_size(pos2(purse.right() - galley.size().x, purse.bottom() + places.len(2.0)), galley.size());
+    // The shell stands after the number, in line with it.
+    let tall = galley.size().y;
+    let shell = kit::sticker::Sticker::Shell.size();
+    let shell = vec2(tall * shell.x / shell.y, tall);
+    let gap = tall * 0.3;
+    let wide = galley.size().x + gap + shell.x;
+    let area = Rect::from_min_size(pos2(purse.right() - wide, purse.bottom() + places.len(2.0)), vec2(wide, tall));
+    let at = pos2(area.right() - shell.x, area.top());
     painter.galley(area.min, galley, color);
+    kit::sticker::paint(painter, Rect::from_min_size(at, shell), kit::sticker::Sticker::Shell);
     top::named(ui, area, &words);
+}
+
+/// The sitting's running total, in the purse's column and level with what Mr.
+/// Walrus says: written as the purse is, green won, red lost, as Plinko's.
+pub(in crate::shell::games) fn running(ui: &egui::Ui, places: &Places, put: Shells, back: Shells) {
+    let (Some(purse), Some((digits, small, spacing))) = (top::purse_place(ui), top::purse_type(ui)) else { return };
+    let (net, color) = match back.cmp(&put) {
+        std::cmp::Ordering::Greater => (format!("+{}", back.saturating_sub(put).words()), rgb(0x5ef2c2)),
+        std::cmp::Ordering::Less => (format!("\u{2212}{}", put.saturating_sub(back).words()), rgb(0xff8a7a)),
+        std::cmp::Ordering::Equal => ("0".to_owned(), rgb(0xfff3e0)),
+    };
+    let painter = ui.painter();
+    let label = painter.layout_job(kit::spaced_job("TONIGHT", small.clone(), kit::pal::muted(), spacing));
+    let number = painter.layout_no_wrap(net.clone(), digits, color);
+    // Level with his words, and always under the "Smart play" line's place.
+    let smart = painter.layout_no_wrap("Smart play +0".to_owned(), kit::mono_bold(places.label(places.pick(12.0, 11.0))), color).size().y;
+    let top_at = places.at(places.bubble().0).y.max(purse.bottom() + places.len(2.0) + smart + places.len(2.0));
+    let wide = label.size().x.max(number.size().x);
+    let area = Rect::from_min_size(pos2(purse.right() - wide, top_at), vec2(wide, label.size().y + number.size().y));
+    // A long story of his has the room for as long as it is up.
+    let frame = ui.ctx().cumulative_frame_nr();
+    let his = ui.data(|d| d.get_temp::<(u64, Rect)>(his_words_id())).filter(|h| h.0 == frame);
+    if his.is_some_and(|(_, words)| words.expand(places.len(4.0)).intersects(area)) {
+        return;
+    }
+    painter.galley(pos2(area.right() - label.size().x, area.top()), label.clone(), kit::pal::muted());
+    painter.galley(pos2(area.right() - number.size().x, area.top() + label.size().y), number, color);
+    top::named(ui, area, &format!("Tonight: {net}"));
 }
 
 /// A small tag under a hand, its middle at `c` (units): "Win", "insured 25".
@@ -353,6 +389,10 @@ fn bubble_fit(painter: &egui::Painter, places: &Places, says: &str, corner: Pos2
     }
     let room = places.len(bottom - under) - 0.5;
     let widest = (most * 2.4).min(places.vw - corner.x - 8.0).max(most);
+    // Igloo 21 leaves the purse's column to the running total, unless a long
+    // story can't be told without it.
+    let column = if places.poker.is_none() { places.pick(150.0, 110.0) } else { 0.0 };
+    let clear = widest.min(places.vw - corner.x - 8.0 - column).max(most);
     let mut wide = most;
     loop {
         let mut job = walrus_job(places, says);
@@ -365,7 +405,7 @@ fn bubble_fit(painter: &egui::Painter, places: &Places, says: &str, corner: Pos2
             // Half a point clear, so rounding never lays it on the box.
             return (pos2(corner.x, corner.y.min(level).min(bottom - (high + 0.5) / places.s)), wide);
         }
-        wide = (wide + 12.0).min(widest);
+        wide = (wide + 12.0).min(if wide < clear { clear } else { widest });
     }
 }
 
@@ -390,7 +430,14 @@ fn walrus_job(places: &Places, says: &str) -> LayoutJob {
 
 /// The same bubble somewhere else: its top left and the most it is wide.
 pub(in crate::shell::games) fn bubble_at(ui: &egui::Ui, places: &Places, scene: &mut Scene, at: (Pos2, f32), says: &str) {
-    boxed_words(ui, places, scene, at, says, walrus_job(places, says), bubble_pad(places));
+    if let Some(rect) = boxed_words(ui, places, scene, at, says, walrus_job(places, says), bubble_pad(places)) {
+        let frame = ui.ctx().cumulative_frame_nr();
+        ui.data_mut(|d| d.insert_temp(his_words_id(), (frame, rect)));
+    }
+}
+
+fn his_words_id() -> egui::Id {
+    egui::Id::unique("full-table-his-words")
 }
 
 /// The same box with a buddy's words in it, in the table's own letters.
@@ -463,7 +510,7 @@ fn balance(painter: &egui::Painter, job: &mut LayoutJob) {
     job.wrap.max_width = high.ceil();
 }
 
-fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str, mut job: LayoutJob, pad: Vec2) {
+fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most): (Pos2, f32), says: &str, mut job: LayoutJob, pad: Vec2) -> Option<Rect> {
     let painter = ui.painter();
     job.wrap.max_width = (places.len(most) - 2.0 * pad.x).max(1.0);
     // As many lines as the words take (the story's are long).
@@ -474,7 +521,7 @@ fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most)
     let galley = painter.layout_job(job);
     let rect = Rect::from_min_size(places.at(corner), galley.size() + 2.0 * pad);
     if crate::shell::sound_panel::covers(ui.ctx(), rect) {
-        return;
+        return None;
     }
     let round = places.len(12.0);
     let shapes = vec![
@@ -485,6 +532,7 @@ fn boxed_words(ui: &egui::Ui, places: &Places, scene: &mut Scene, (corner, most)
     let (scale, alpha) = scene.motion.pop(motion::key("say", says));
     draw::paint(painter, shapes, Xf { scale: vec2(scale, scale), alpha, ..Xf::about(rect.center()) });
     top::named(ui, rect, says);
+    Some(rect)
 }
 
 fn headline_id() -> egui::Id {
