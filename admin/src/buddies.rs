@@ -47,7 +47,7 @@ use banada_core::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{
+use crate::{picks, 
     discord::Face,
     accounts::People,
     dues,
@@ -1470,7 +1470,8 @@ fn taken_by_others(state: &State, people: &People, except: &str) -> Vec<Species>
 impl Lineup {
     /// Three shapes for `key` out of the animals its app can draw (`hatch`).
     /// The same three while they are held, and nobody else is offered them
-    /// meanwhile.
+    /// meanwhile. What the owner picked for a friend of the series (`picks`)
+    /// comes first, whoever else holds it.
     pub fn offer(&self, key: &str, can: &[Species], of_the_ice: bool, people: &People, now: u64) -> Vec<Species> {
         let mut state = self.locked();
         state.offers.retain(|_, (_, until)| *until > now);
@@ -1480,7 +1481,19 @@ impl Lineup {
         // Asked again: what was offered stays, unless it is no longer theirs to have.
         let ice = of_the_ice && can.iter().any(|s| Species::ICE.contains(s));
         let still = !before.is_empty() && before.iter().all(|s| can.contains(s) && Species::ICE.contains(s) == ice);
-        let shapes = if still { before } else { hatch::pick(can, of_the_ice, &held) };
+        // Picks the app can draw; the places left over are filled as usual.
+        let mut picked = if ice { picks::of(&self.dir, key) } else { Vec::new() };
+        picked.retain(|s| can.contains(s));
+        let shapes = if !picked.is_empty() {
+            let rest: Vec<Species> = can.iter().copied().filter(|s| !picked.contains(s)).collect();
+            picked.extend(hatch::pick(&rest, of_the_ice, &held));
+            picked.truncate(hatch::SHAPES);
+            picked
+        } else if still {
+            before
+        } else {
+            hatch::pick(can, of_the_ice, &held)
+        };
         state.offers.insert(key.to_owned(), (shapes.clone(), now + hatch::HOLD_SECS));
         shapes
     }
