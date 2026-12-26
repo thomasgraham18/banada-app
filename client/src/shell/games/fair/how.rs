@@ -103,6 +103,7 @@ impl Fair {
     }
 
     /// The deal in four steps.
+    #[allow(clippy::too_many_arguments)]
     fn steps(&self, ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, room: f32, small: bool) -> f32 {
         let lines: &[&str; 4] = match self.game {
             Game::Twentyone => &[

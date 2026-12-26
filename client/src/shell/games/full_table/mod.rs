@@ -362,7 +362,7 @@ impl Scene {
         self.sweep.hasten(by);
         self.motion.hasten(by);
         self.since -= by;
-        self.naturals.iter_mut().chain(&mut self.bursts).for_each(|n| n.1 -= by);
+        self.naturals.iter_mut().for_each(|n| n.1 -= by);
     }
 
     #[cfg(test)]
