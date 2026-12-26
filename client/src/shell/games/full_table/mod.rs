@@ -441,7 +441,7 @@ impl Scene {
         let rect = places.area(Rect::from_min_size(at, rest.size()));
         let xf = Xf { about: rect.center(), shift: vec2(0.0, -places.len(7.0) * lift), angle: -5f32.to_radians() * lift, ..Xf::about(rect.center()) };
         self.laid.push(sweep::Laid { rest, face: None, cover: Cover::No });
-        let mut shapes = cards::shapes(painter, rect, places.s, None, Cover::No);
+        let mut shapes = cards::shapes(painter, rect, places.s, None, Cover::No, self.look.camo);
         // The corner he turns up.
         let c = rect.width() * 0.62 * lift;
         if c > 0.5 {
@@ -507,7 +507,7 @@ impl Scene {
             (xf.angle, xf.shift) = (lean.angle, lean.shift * places.s);
         }
         if !cards::themed(painter, places.area(rect), xf, &self.look, face, cover) {
-            draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face, cover), xf);
+            draw::paint(painter, cards::shapes(painter, places.area(rect), places.s, face, cover, self.look.camo), xf);
         }
         if let (Some(from), Some(grip)) = (before, &self.grip) {
             grip.fold(painter, places, from);
@@ -529,7 +529,7 @@ impl Scene {
         let deal = self.motion.deal_after(motion::key("back-in", id), rest.center(), shoe::mouth(places), after);
         let xf = Xf { about: places.at(deal.about), shift: deal.shift * places.s, angle: deal.angle + tilt, ..deal };
         if !cards::themed(painter, places.area(rest), xf, &self.look, None, Cover::No) {
-            draw::paint(painter, cards::shapes(painter, places.area(rest), places.s, None, Cover::No), xf);
+            draw::paint(painter, cards::shapes(painter, places.area(rest), places.s, None, Cover::No, self.look.camo), xf);
         }
     }
 

@@ -7,6 +7,10 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **Prestige camos** for cards and chips: ten moving looks, one for each prestige, from the Yeti to Mr. Walrus at Master. They are earned only, never sold. Pick them in the Snow Market's new Camos tab; friends see the one on your cards.
+
 ### Changed
 
 - **Levels:** the first prestige now comes in the first couple of days, and each one after takes longer. No level costs

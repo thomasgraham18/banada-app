@@ -404,6 +404,7 @@ pub fn card(settings: &Settings) -> Option<Card> {
         pulse: Vec::new(),
         // The deck too.
         deck: None,
+        camo: None,
     })
 }
 

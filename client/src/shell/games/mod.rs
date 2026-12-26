@@ -35,6 +35,7 @@ use banada_ui::tip::Tip as _;
 use banada_core::shells::Shells;
 use std::time::Duration;
 
+use banada_ui::camos::Camo;
 use banada_ui::decks::{Deck, Look};
 use banada_ui::format::thousands;
 use banada_core::buddy::{Card, Friend, NightBest, Stage};
@@ -51,6 +52,7 @@ use super::{buddy, buddy::{shelved_page, Opened}, page_frame, Nav, Page};
 use crate::{
     games::{
         bricks::Landmark,
+        camos,
         economy::{self, Treat},
         finishes::{self, Thing},
         save::{Igloo, IglooSave, Loaded},
@@ -91,10 +93,11 @@ pub struct Games {
 /// still says whether the bought backs are on them).
 fn their_look(card: &Card, mine: Look) -> Look {
     let deck = card.deck.as_deref().and_then(Deck::from_word);
+    let camo = card.camo.as_deref().and_then(Camo::from_word);
     let court = (deck == Some(Deck::BuddyCourt)).then(|| Dressed::from_card(card));
     match deck {
-        Some(_) => Look { deck, aurora: false, court, chips: mine.chips },
-        None => Look { deck: None, ..mine },
+        Some(_) => Look { deck, camo, aurora: false, court, chips: mine.chips },
+        None => Look { deck: None, camo, ..mine },
     }
 }
 
@@ -121,7 +124,7 @@ impl Desk<'_> {
     fn card_look(&self) -> Look {
         let save = self.igloo.get();
         let court = (save.deck == Some(Deck::BuddyCourt)).then(|| self.dressed());
-        Look { deck: save.deck, aurora: save.uses(Item::CardBacks), court, chips: save.chip_set }
+        Look { deck: save.deck, camo: camos::cards(save), aurora: save.uses(Item::CardBacks), court, chips: save.chip_set }
     }
 }
 
@@ -349,6 +352,7 @@ impl Games {
         let stall = self.stall.shelf();
         let plinko = self.room.plinko_open();
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(PLINKO_OPEN), plinko));
+        banada_ui::camos::set_chips(ui.ctx(), camos::chips(self.igloo.get()));
         self.fair.plinko = plinko;
         let mut desk = Desk { igloo: &mut self.igloo, settings, notes, moves, village: &mut self.village };
         match page {
@@ -424,7 +428,7 @@ impl Games {
                 "guest" => self.igloo.update(|s| {
                     use banada_core::{buddy::Buddy, visit::{Left, Visit}};
                     (s.guests, s.guestbook, s.visits) = Default::default();
-                    let card = Card { name: "Pixel".into(), buddy: Buddy::of("pixel"), days: 104, hat: Some("toque".into()), best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
+                    let card = Card { name: "Pixel".into(), buddy: Buddy::of("pixel"), days: 104, hat: Some("toque".into()), best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
                     for (i, shells) in [0, 5].into_iter().enumerate() {
                         let visit = Visit { id: format!("v{i}"), from: format!("sam{i}"), left: Left { shells, sardines: 0 }, made: now - 90_000 * (1 - i as u64), ..Visit::default() };
@@ -1046,9 +1050,9 @@ fn odds_link(ui: &mut egui::Ui, settings: &Settings) -> bool {
 pub(in crate::shell) mod tests {
     #[test]
     fn a_friends_cards_are_their_deck_or_plain() {
-        let mine = Look { deck: Some(Deck::Kraken), aurora: true, court: None, chips: None };
-        let mut card = Card { name: "Pixel".into(), buddy: banada_core::buddy::Buddy::of("pixel"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
-        assert_eq!(their_look(&card, mine), Look { deck: None, aurora: true, court: None, chips: None });
+        let mine = Look { deck: Some(Deck::Kraken), camo: None, aurora: true, court: None, chips: None };
+        let mut card = Card { name: "Pixel".into(), buddy: banada_core::buddy::Buddy::of("pixel"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
+        assert_eq!(their_look(&card, mine), Look { deck: None, camo: None, aurora: true, court: None, chips: None });
         card.deck = Some("buddy_court".into());
         let theirs = their_look(&card, mine);
         assert_eq!((theirs.deck, theirs.court.map(|d| d.buddy)), (Some(Deck::BuddyCourt), Some(card.buddy)));

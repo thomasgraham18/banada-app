@@ -1,11 +1,11 @@
 //! What can stand in a slot, and the two rows of each tab.
 
 use banada_core::village::{Decor, Goal, Once, Project};
-use banada_ui::{chip_sets::ChipSet, decks::Deck};
+use banada_ui::{camos::Camo, chip_sets::ChipSet, decks::Deck};
 
 use super::*;
 use crate::{
-    games::{decks, market as items, village},
+    games::{camos, decks, market as items, village},
     services::stall::Entry,
 };
 
@@ -16,6 +16,9 @@ pub(super) enum Pick {
     /// `None`: the plain cards everybody has.
     Deck(Option<Deck>),
     Chips(Option<ChipSet>),
+    /// The camo on the cards or on the chips; `None`: without one.
+    CardCamo(Option<Camo>),
+    ChipCamo(Option<Camo>),
     Once(Once),
     Project(Project),
     Goal(Goal),
@@ -76,6 +79,13 @@ pub(super) fn rows(tab: Tab, desk: &Desk, shelf: &Shelf, now: Now) -> [Row; 2] {
                 row("Chips", "Your chips are used in Igloo 21.", chips.chain(kept([Item::IceChips, Item::FloeColours]))),
             ]
         }
+        Tab::Camos => {
+            let all = || [None].into_iter().chain(Camo::ALL.map(Some));
+            [
+                row("Cards", "A camo takes the back of your cards and the edge of their faces. Each prestige opens one.", all().map(Pick::CardCamo)),
+                row("Chips", "A camo takes the rim and side of your chips, in each value's colour. Never sold.", all().map(Pick::ChipCamo)),
+            ]
+        }
         Tab::Village => [
             row("Your spot", "Friends see the two you put out last.", village::section(true).map(Pick::Decor)),
             row("Sky and path", "", village::section(false).map(Pick::Decor)),
@@ -116,6 +126,8 @@ impl Pick {
             Pick::Decor(thing) => thing.label(),
             Pick::Deck(deck) => deck.map_or("Plain cards", Deck::label),
             Pick::Chips(set) => set.map_or("Plain chips", ChipSet::label),
+            Pick::CardCamo(camo) => camo.map_or("No card camo", Camo::label),
+            Pick::ChipCamo(camo) => camo.map_or("No chip camo", Camo::label),
             Pick::Once(once) => once.label(),
             Pick::Project(project) => project.label(),
             Pick::Goal(goal) => goal.label(),
@@ -129,6 +141,8 @@ impl Pick {
             Pick::Decor(thing) => village::about(*thing),
             Pick::Deck(deck) => deck.map_or("The ones everybody starts with.", Deck::about),
             Pick::Chips(set) => set.map_or("The ones everybody starts with.", ChipSet::about),
+            Pick::CardCamo(camo) => camo.map_or("Your cards as their deck has them.", Camo::about),
+            Pick::ChipCamo(camo) => camo.map_or("Your chips as their set has them.", Camo::about),
             Pick::Once(once) => village::about_once(*once),
             Pick::Project(project) => village::about_project(*project),
             Pick::Goal(goal) => village::about_goal(*goal),
@@ -144,7 +158,7 @@ impl Pick {
             Pick::Deck(deck) => deck.map_or(Shells::ZERO, decks::price),
             Pick::Chips(set) => set.map_or(Shells::ZERO, decks::chips_price),
             Pick::Once(once) => once.price().into(),
-            Pick::Project(_) | Pick::Goal(_) => Shells::ZERO,
+            Pick::Project(_) | Pick::Goal(_) | Pick::CardCamo(_) | Pick::ChipCamo(_) => Shells::ZERO,
             Pick::Stall(_) => self.entry(shelf).map_or(Shells::ZERO, |e| e.thing.price),
         }
     }
@@ -160,6 +174,8 @@ impl Pick {
             Pick::Decor(thing) => (save.village.owned.contains(thing), save.village.uses(*thing), village::on_the_stall(*thing, now.week)),
             Pick::Deck(deck) => (deck.is_none_or(|d| decks::owns(save, d)), save.deck == *deck, true),
             Pick::Chips(set) => (set.is_none_or(|s| decks::owns_chips(save, s)), save.chip_set == *set, true),
+            Pick::CardCamo(camo) => (camo.is_none_or(|c| camos::earned(save, c)), camos::cards(save) == *camo, true),
+            Pick::ChipCamo(camo) => (camo.is_none_or(|c| camos::earned(save, c)), camos::chips(save) == *camo, true),
             Pick::Stall(id) => {
                 let used = crate::games::stall::shown(save, &super::super::stall::on_hand(shelf)).iter().any(|(out, _)| out == id);
                 (crate::games::stall::has(save, id), used, true)
@@ -171,6 +187,22 @@ impl Pick {
             (true, false, _) => Has::Yours,
             (false, _, false) => Has::Rests,
             (false, _, true) => Has::No,
+        }
+    }
+
+    /// The camo this is, on cards or on chips.
+    pub(super) fn camo(&self) -> Option<Camo> {
+        match self {
+            Pick::CardCamo(camo) | Pick::ChipCamo(camo) => *camo,
+            _ => None,
+        }
+    }
+
+    /// What opens a camo, in a slot's few words.
+    pub(super) fn opens(camo: Camo) -> String {
+        match camo.prestige() {
+            n if n >= crate::games::levels::PRESTIGES => "Master".to_owned(),
+            n => format!("Prestige {n}"),
         }
     }
 

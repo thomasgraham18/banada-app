@@ -1,6 +1,7 @@
 //! Decks fanned out and chips in piles, as they lie in a slot and on the stage.
 
 use banada_ui::{
+    camos::{self, Camo},
     chip_sets::ChipSet,
     decks::{self, Deck, Look},
     sprite::Pose,
@@ -9,9 +10,15 @@ use banada_ui::{
 use super::*;
 use crate::shell::games::full_table::chips;
 
-/// The player's cards as they would be with `deck`.
+/// The player's cards as they would be with `deck`, their camo off so that
+/// the deck shows whole.
 pub(super) fn look(desk: &Desk, deck: Option<Deck>) -> Look {
-    Look { deck, court: Some(desk.dressed()), ..desk.card_look() }
+    Look { deck, camo: None, court: Some(desk.dressed()), ..desk.card_look() }
+}
+
+/// The plain cards with `camo` on them.
+pub(super) fn camo_look(desk: &Desk, camo: Option<Camo>) -> Look {
+    Look { deck: None, camo, aurora: false, ..desk.card_look() }
 }
 
 /// `n` cards of `look` in a fan filling the middle of `rect`.
@@ -35,6 +42,9 @@ pub(super) fn fan(painter: &Painter, rect: Rect, look: &Look, faces: &[(&str, u8
                 let (rank, suit) = faces[face];
                 if !decks::paint_face(painter, card, look, rank, suit, pose) {
                     plain_face(painter, card, rank, suit, pose);
+                    if let Some(camo) = look.camo {
+                        camos::paint_band(painter, card, camo, pose);
+                    }
                 }
             }
         }
@@ -57,12 +67,15 @@ fn plain_face(painter: &Painter, card: Rect, rank: &str, suit: u8, pose: Pose) {
 }
 
 /// `n` piles of `set` side by side, filling the middle of `rect`, the big chip
-/// last.
-pub(super) fn piles(painter: &Painter, rect: Rect, set: Option<ChipSet>, colors: &[&[usize]]) {
+/// last. `camo` on them, and not the one they play with.
+pub(super) fn piles(painter: &Painter, rect: Rect, set: Option<ChipSet>, camo: Option<Camo>, colors: &[&[usize]]) {
+    let worn = camos::chips(painter.ctx());
+    camos::set_chips(painter.ctx(), camo);
     let n = colors.len() as f32;
     let d = (rect.width() / (n * 1.12)).min(rect.height() * 0.84);
     for (i, pile) in colors.iter().enumerate() {
         let at = rect.center() + vec2((i as f32 - (n - 1.0) / 2.0) * d * 1.12, d * 0.12);
         painter.extend(chips::pile(painter, set, at, d, false, pile, ""));
     }
+    camos::set_chips(painter.ctx(), worn);
 }

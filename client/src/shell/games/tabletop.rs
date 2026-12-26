@@ -710,6 +710,9 @@ pub(in crate::shell) fn card(painter: &Painter, rect: Rect, face: Option<(&str, 
         clipped.multiply_opacity(0.4);
     }
     igloo_art::paint_suit(&clipped, large, suit);
+    if let Some(camo) = look.camo {
+        banada_ui::camos::paint_band(painter, rect, camo, pose);
+    }
 }
 
 /// A card's back as thin as its front: it doesn't glow.

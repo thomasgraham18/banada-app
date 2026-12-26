@@ -1541,7 +1541,7 @@ mod tests {
 
     fn grown(name: &str, best: u32, days: u32, extra: u32, feats: &[&str]) -> Vec<u8> {
         let feats = feats.iter().map(|f| (*f).to_owned()).collect();
-        let card = Card { name: name.into(), buddy: Buddy::of(name), days, hat: None, best, extra, feats, grown: None, night: None, worn: None, pulse: vec![], deck: None };
+        let card = Card { name: name.into(), buddy: Buddy::of(name), days, hat: None, best, extra, feats, grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
         serde_json::to_vec(&CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap()
     }
 
@@ -1569,7 +1569,7 @@ mod tests {
         assert_eq!(set_worn(&gifts, &[]), None);
         assert_eq!(set_worn(&gifts, &["g1".into()]), Some(worn));
         assert_eq!(set_worn(&gifts, &["g1".into(), "g0".into()]), None, "taken off");
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: Some(worn), pulse: vec![], deck: None };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: Some(worn), pulse: vec![], deck: None, camo: None };
         assert_eq!(tidy(card, NOW).unwrap().worn, None);
     }
 
@@ -1697,6 +1697,7 @@ mod tests {
             night: None, worn: None,
             pulse: vec![NightBest { aurora: true, percent: 100, pearls: 3 }; banada_core::buddy::MAX_NIGHTS],
             deck: Some("_".repeat(16)),
+            camo: None,
         };
         let body = serde_json::to_vec(&CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap();
         assert!(body.len() <= MAX_BYTES, "{} bytes", body.len());
@@ -2323,7 +2324,7 @@ mod tests {
     }
 
     fn posted(species: Species, change: impl FnOnce(&mut CardPost)) -> Vec<u8> {
-        let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
+        let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
         let keep = Keep { name: "Pixel".into(), days: 1, ..Keep::default() };
         let mut post = CardPost { card: Some(card), keep: Some(keep), edits: true, ..CardPost::default() };
         change(&mut post);
@@ -2410,7 +2411,7 @@ mod tests {
         let (dir, _) = setup("one-each");
         let lineup = Lineup::open(&dir);
         let card = |species: Species| {
-            let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
+            let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
             serde_json::to_vec(&CardPost { card: Some(card), ..CardPost::default() }).unwrap()
         };
         const CY: &str = "cccccccccccccccccccccccccccccccc";
@@ -2463,7 +2464,7 @@ mod tests {
         let (_dir, people, lineup) = four("skin-open");
         let day = 86_400;
         let ask = |id: &str, skin: u8, skin_bought: bool, now: u64| {
-            let card = Card { name: id[..1].into(), buddy: Buddy::of(id), days: 200, hat: None, best: 0, extra: 0, feats: vec![], deck: None, grown: None, night: None, worn: None, pulse: vec![] };
+            let card = Card { name: id[..1].into(), buddy: Buddy::of(id), days: 200, hat: None, best: 0, extra: 0, feats: vec![], deck: None, grown: None, night: None, worn: None, pulse: vec![], camo: None };
             let post = CardPost { card: Some(card), skin, skin_bought, edits: true, ..CardPost::default() };
             lineup.post(id, id, true, &serde_json::to_vec(&post).unwrap(), &people, now).unwrap()
         };
@@ -2486,7 +2487,7 @@ mod tests {
     /// Check in as a buddy `past` points past Elder (below it if negative).
     fn check_in(lineup: &Lineup, people: &People, id: &str, past: i32, got: &[String], now: u64) -> String {
         let days = u32::try_from(180 + past.div_euclid(10)).unwrap();
-        let card = Card { name: id[..1].into(), buddy: Buddy::of(id), days, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
+        let card = Card { name: id[..1].into(), buddy: Buddy::of(id), days, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
         let post = CardPost { card: Some(card), got: got.to_vec(), visitors: Some(true), edits: true, ..CardPost::default() };
         lineup.post(id, id, true, &serde_json::to_vec(&post).unwrap(), people, now).unwrap()
     }
@@ -2628,7 +2629,7 @@ mod tests {
     #[test]
     fn an_app_cannot_say_it_but_the_owners_testing_switch_can() {
         let (dir, people, lineup) = four("night-switch");
-        let card = Card { name: "s".into(), buddy: Buddy::of("x"), days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: Some(9), worn: None, pulse: vec![], deck: None };
+        let card = Card { name: "s".into(), buddy: Buddy::of("x"), days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: Some(9), worn: None, pulse: vec![], deck: None, camo: None };
         let cheat = serde_json::to_vec(&CardPost { card: Some(card), ..CardPost::default() }).unwrap();
         for now in [LATE, LATE + 1] {
             let answer = lineup.post(SAM, SAM, true, &cheat, &people, now).unwrap();

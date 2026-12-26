@@ -134,7 +134,7 @@ fn world(pick: &Pick, desk: &Desk) -> Option<(Sticker, World)> {
             let faint = if save.village.raised.contains(goal) { 1.0 } else { 0.6 };
             (what, World::alone(wares::width(what), high(what), faint))
         }
-        Pick::Deck(_) | Pick::Chips(_) | Pick::Stall(_) => return None,
+        Pick::Deck(_) | Pick::Chips(_) | Pick::CardCamo(_) | Pick::ChipCamo(_) | Pick::Stall(_) => return None,
     })
 }
 
@@ -227,8 +227,16 @@ impl Scene<'_> {
             Pick::Chips(set) => {
                 // The five values, and the big chip after them.
                 let (above, below) = around(0.7, 0.7, 0.47).split_top_bottom_at_fraction(0.5);
-                cards::piles(painter, above, *set, &[&[0, 0], &[1, 1, 1], &[2, 2]]);
-                cards::piles(painter, below, *set, &[&[3, 3, 3], &[4, 4], &[banada_ui::chip_sets::BIG]]);
+                cards::piles(painter, above, *set, None, &[&[0, 0], &[1, 1, 1], &[2, 2]]);
+                cards::piles(painter, below, *set, None, &[&[3, 3, 3], &[4, 4], &[banada_ui::chip_sets::BIG]]);
+            }
+            Pick::CardCamo(camo) => cards::fan(painter, around(0.86, 0.5, 0.47), &cards::camo_look(self.desk, *camo), &[("A", 0), ("J", 1), ("Q", 2), ("K", 3)]),
+            Pick::ChipCamo(camo) => {
+                // On the chips they play with.
+                let set = self.desk.igloo.get().chip_set;
+                let (above, below) = around(0.7, 0.7, 0.47).split_top_bottom_at_fraction(0.5);
+                cards::piles(painter, above, set, *camo, &[&[0, 0], &[1, 1, 1], &[2, 2]]);
+                cards::piles(painter, below, set, *camo, &[&[3, 3, 3], &[4, 4], &[banada_ui::chip_sets::BIG]]);
             }
             Pick::Stall(_) => self.stall(pick, shelf),
             _ => match world(pick, self.desk) {

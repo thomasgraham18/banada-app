@@ -564,6 +564,22 @@ impl App {
                 self.games.igloo.update(|s| s.deck = deck);
                 self.test_state()
             }
+            // A prestige camo on the `cards`, the `chips`, or both; a word
+            // that is none takes it off. One `level` hasn't opened stays off.
+            "camo" => {
+                self.need_buddy()?;
+                let camo = first.and_then(banada_ui::camos::Camo::from_word);
+                let on = words.next();
+                self.games.igloo.update(|s| {
+                    if on != Some("chips") {
+                        crate::games::camos::wear_cards(s, camo);
+                    }
+                    if on != Some("cards") {
+                        crate::games::camos::wear_chips(s, camo);
+                    }
+                });
+                self.test_state()
+            }
             // What rides (0 to 3 top bets), the run (0 to 3), and `beat`; no
             // numbers: as the table says.
             "aura" => {
@@ -598,7 +614,7 @@ impl App {
             // `level <n> [prestige]`: how far you are.
             "level" => {
                 let level = number(first, 50u32)?;
-                let prestige = words.next().map(|w| number(Some(w), 9u32)).transpose()?.unwrap_or(0);
+                let prestige = words.next().map(|w| number(Some(w), crate::games::levels::PRESTIGES)).transpose()?.unwrap_or(0);
                 self.need_buddy()?;
                 self.games.igloo.update(|i| (i.rank.level, i.rank.prestige) = (level.max(1), prestige));
                 self.test_state()

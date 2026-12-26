@@ -679,7 +679,7 @@ fn how_long_420_chips_take() {
 fn how_long_the_chip_pictures_take() {
     for side in [48, 72, 144] {
         let start = Instant::now();
-        let picture = atlas::picture(None, side);
+        let picture = atlas::picture(None, None, side);
         println!("{:?} in {:.0} ms", picture.size, start.elapsed().as_secs_f64() * 1000.0);
     }
 }

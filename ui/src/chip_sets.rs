@@ -9,7 +9,11 @@ use std::io::Cursor;
 
 use eframe::egui::{epaint::Mesh, epaint::Vertex, pos2, vec2, Color32, ColorImage, Context, Id, Painter, Pos2, Shape, TextureFilter, TextureHandle, TextureId, TextureOptions};
 
-use crate::{decks::Deck, smooth, sprite};
+use crate::{
+    camos::{self, Camo, Part as CamoPart},
+    decks::Deck,
+    smooth, sprite,
+};
 
 mod files;
 
@@ -242,6 +246,11 @@ pub fn face(painter: &Painter, set: Option<ChipSet>, chip: usize, c: Pos2, rx: f
         return None;
     }
     let chip = chip.min(BIG);
+    // The player's camo: the black chip is all its own, on the others the rim.
+    let camo = camos::chips(ctx);
+    if let Some(camo) = camo.filter(|_| chip == BIG) {
+        return camos::chip_face(ctx, camo, chip, c, rx, ry).map(|face| vec![face]);
+    }
     let files = files::of(set, chip);
     let wide = 2.0 * rx * ctx.pixels_per_point();
     let part = if files.small.is_some() && 2.0 * rx < SMALL { Part::Small } else { Part::Face };
@@ -271,6 +280,7 @@ pub fn face(painter: &Painter, set: Option<ChipSet>, chip: usize, c: Pos2, rx: f
     if let Some(spin) = texture(ctx, set, chip, Part::Spin, wide) {
         out.push(oval(spin, c, rx, ry, turn(0.8), light(0.9)));
     }
+    out.extend(camo.and_then(|camo| camos::chip_face(ctx, camo, chip, c, rx, ry)));
     // A glint crosses one value after another; not on coals, nor on the big chip or a set that is matte black.
     let passes = ((t / 6.0 + chip as f64 * 0.137) % 1.0 * 6.0) as f32;
     if moves && passes < 1.0 && !matches!(set, Some(ChipSet::Campfire | ChipSet::Tactical)) && chip != BIG {
@@ -308,14 +318,32 @@ pub fn side(ctx: &Context, set: Option<ChipSet>, chip: usize, across: f32) -> Op
         return None;
     }
     let chip = chip.min(BIG);
+    if let Some(camo) = camos::chips(ctx) {
+        return camos::chip_side(ctx, camo, chip);
+    }
     texture(ctx, set, chip, Part::Side, 3.0 * across * ctx.pixels_per_point())
 }
 
 /// The face of `chip` and the strip round its side as pixels, the face no
 /// finer than about `wide`: for a table that draws its own tumbling chips.
-pub fn pictures(set: Option<ChipSet>, chip: usize, wide: u32) -> Option<(ColorImage, ColorImage)> {
-    let files = files::of(set, chip.min(BIG));
-    Some((open(files.face, wide)?, open(files.side, 3 * wide)?))
+/// Those pictures don't move, so a `camo` on them is its still frame.
+pub fn pictures(set: Option<ChipSet>, camo: Option<Camo>, chip: usize, wide: u32) -> Option<(ColorImage, ColorImage)> {
+    let chip = chip.min(BIG);
+    let files = files::of(set, chip);
+    let (face, side) = (open(files.face, wide)?, open(files.side, 3 * wide)?);
+    let Some(camo) = camo else { return Some((face, side)) };
+    let across = face.size[0] as u32;
+    if chip == BIG {
+        return Some((camos::still(camo, CamoPart::Black, across)?, camos::still(camo, CamoPart::BlackSide, 0)?));
+    }
+    let rim = camos::still(camo, CamoPart::Rim(chip), across)?;
+    let mut both = face;
+    for (under, over) in both.pixels.iter_mut().zip(&rim.pixels) {
+        let left = 255 - u32::from(over.a());
+        let mix: [u8; 4] = std::array::from_fn(|k| (u32::from(over.to_array()[k]) + u32::from(under.to_array()[k]) * left / 255).min(255) as u8);
+        *under = Color32::from_rgba_premultiplied(mix[0], mix[1], mix[2], mix[3]);
+    }
+    Some((both, camos::still(camo, CamoPart::Side(chip), 0)?))
 }
 
 #[cfg(test)]

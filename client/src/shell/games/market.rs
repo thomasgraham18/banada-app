@@ -1,4 +1,4 @@
-//! The Snow Market: a village at night with six tabs standing on it, two rows
+//! The Snow Market: a village at night with seven tabs standing on it, two rows
 //! of slots under it, and beside the thing looked at one panel with its words
 //! and its button. The empty slots are meant to be seen: more is coming.
 //!
@@ -40,12 +40,14 @@ pub(super) enum Tab {
     Wear,
     Corner,
     Games,
+    /// The prestige camos, earned and never sold.
+    Camos,
     Village,
     Together,
 }
 
 impl Tab {
-    const ALL: [Tab; 6] = [Tab::New, Tab::Wear, Tab::Corner, Tab::Games, Tab::Village, Tab::Together];
+    const ALL: [Tab; 7] = [Tab::New, Tab::Wear, Tab::Corner, Tab::Games, Tab::Camos, Tab::Village, Tab::Together];
 
     fn label(self) -> &'static str {
         match self {
@@ -53,6 +55,7 @@ impl Tab {
             Tab::Wear => "Wear",
             Tab::Corner => "Buddy corner",
             Tab::Games => "Games",
+            Tab::Camos => "Camos",
             Tab::Village => "Village",
             Tab::Together => "Together",
         }
