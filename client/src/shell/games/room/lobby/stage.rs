@@ -398,7 +398,7 @@ fn card(painter: &Painter, camera: &Camera, look: &Look, at: P, wide: f32, stand
     let rect = Rect::from_center_size(middle, size);
     let draw = |painter: &Painter| {
         if !decks::paint_face_covered(painter, rect, look, card.face(), card.suit(), false, sprite::Pose::default()) {
-            painter.extend(cards::shapes(painter, rect, size.x / 84.0, Some(card), cards::Cover::No));
+            painter.extend(cards::shapes(painter, rect, size.x / 84.0, Some(card), cards::Cover::No, look.camo));
         }
     };
     laid(painter, draw, |p| {

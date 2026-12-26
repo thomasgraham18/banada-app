@@ -615,7 +615,7 @@ fn the_buddy_lineup_is_for_approved_apps() {
     opts.addr = "127.0.0.1:0".parse().unwrap();
     let server = start_server(opts, quiet()).unwrap();
     let base = format!("http://{}", server.local_addr());
-    let card = Card { name: "Pixel".into(), buddy: Buddy::of(&sam), days: 1, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
+    let card = Card { name: "Pixel".into(), buddy: Buddy::of(&sam), days: 1, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
     let post = serde_json::to_value(CardPost { card: Some(card.clone()), keep: None, ..CardPost::default() }).unwrap();
     let as_friend = |id: &str, usage: bool| {
         let id = ClientId { install_id: id.into(), usage, version: "0.14.0".into() };
@@ -1309,7 +1309,7 @@ fn signing_in_with_discord() {
         (status, serde_json::from_slice::<SignedIn>(&body).ok())
     };
     let post = |id: &str, name: &str| {
-        let card = Card { name: name.into(), buddy: Buddy::of(id), days: 1, hat: None, best: 5, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
+        let card = Card { name: name.into(), buddy: Buddy::of(id), days: 1, hat: None, best: 5, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
         serde_json::to_value(CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap()
     };
     let buddies = |id: &str, name: &str, token: Option<&str>| site(id, token).post_answer("/buddies", &post(id, name)).unwrap();
@@ -1422,7 +1422,7 @@ fn a_visit_is_for_friends_and_rings_the_doorbell() {
         Server::new(&format!("http://{addr}")).unwrap().identified(&id).unwrap()
     };
     let check_in = |id: &str| {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of(id), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of(id), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
         let post = serde_json::to_value(CardPost { card: Some(card), visitors: Some(true), ..CardPost::default() }).unwrap();
         site(id).post_answer("/buddies", &post).unwrap().1
     };
@@ -1492,7 +1492,7 @@ fn a_whole_run_of_the_hands_of_the_day() {
     assert_eq!(site(&server, &sam).post_status("/hands", &serde_json::json!({ "play": "peek" })).unwrap(), 400);
     // A friend without a buddy to show is told so.
     assert_eq!(ask(&server, &Ask::default()).0.word, Word::NoCard);
-    let card = Card { name: "Pixel".into(), buddy: Buddy::of(&sam), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
+    let card = Card { name: "Pixel".into(), buddy: Buddy::of(&sam), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
     let post = serde_json::to_value(CardPost { card: Some(card), ..CardPost::default() }).unwrap();
     site(&server, &sam).post_answer("/buddies", &post).unwrap();
 
@@ -1602,7 +1602,7 @@ impl Tablers {
         use banada_core::buddy::{parse_lineup, Buddy, Card, CardPost};
         let mut lineup = Vec::new();
         for id in &self.ids {
-            let card = Card { name: "Pixel".into(), buddy: Buddy::of(id), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
+            let card = Card { name: "Pixel".into(), buddy: Buddy::of(id), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
             let post = serde_json::to_value(CardPost { card: Some(card), ..CardPost::default() }).unwrap();
             lineup = parse_lineup(&self.app(id).post_answer("/buddies", &post).unwrap().1).unwrap();
         }
@@ -2225,7 +2225,7 @@ fn an_install_id_alone_does_not_act_for_an_account() {
     };
     assert_eq!((help(None), help(Some("made-up")), help(Some(&token))), (401, 401, 200));
 
-    let card = Card { name: "Pixel".into(), buddy: Buddy::of(&desk), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
+    let card = Card { name: "Pixel".into(), buddy: Buddy::of(&desk), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
     let pc = PcCard { processor: "Fast One".into(), ..PcCard::default() };
     let lineup = |token, pc: Option<PcCard>| {
         let body = CardPost { card: Some(card.clone()), pc, ..CardPost::default() };
@@ -2381,7 +2381,7 @@ fn a_buddy_moves_in_once_the_account_is_approved() {
         raw(server.local_addr(), format!("{head}{body}").as_bytes())
     };
     let buddies = |id: &str, name: &str, token: Option<&str>| {
-        let card = Card { name: name.into(), buddy: Buddy::of(id), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
+        let card = Card { name: name.into(), buddy: Buddy::of(id), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
         let body = CardPost { card: Some(card), ..CardPost::default() };
         post("/buddies", id, token, serde_json::to_string(&body).unwrap()).status
     };
@@ -2435,7 +2435,7 @@ fn the_village_is_for_friends_and_rings_the_doorbell() {
     let base = format!("http://{}", server.local_addr());
     let site = |id: &str| Server::new(&base).unwrap().identified(&ClientId { install_id: id.into(), usage: true, version: "0.31.0".into() }).unwrap();
     let card = |name: &str| {
-        let card = Card { name: name.into(), buddy: Buddy::of(name), days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
+        let card = Card { name: name.into(), buddy: Buddy::of(name), days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
         serde_json::to_value(CardPost { card: Some(card), spot: vec!["flag".into()], ..CardPost::default() }).unwrap()
     };
     let lineup = |id: &str, name: &str| site(id).post_for_answer("/buddies", &card(name)).unwrap();

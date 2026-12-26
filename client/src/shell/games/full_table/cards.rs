@@ -2,6 +2,7 @@
 //! lines, or the violet back with its igloo.
 
 use banada_ui as kit;
+use banada_ui::camos::{self, Camo, Part};
 use banada_ui::decks::{self, Look};
 use banada_core::blackjack::Card;
 use eframe::egui::{self, epaint::Shadow, pos2, vec2, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
@@ -39,7 +40,9 @@ impl Cover {
 }
 
 /// A card filling `rect` (points), `s` points a unit; `None`: face down.
-pub(in crate::shell::games) fn shapes(painter: &Painter, rect: Rect, s: f32, face: Option<Card>, cover: Cover) -> Vec<Shape> {
+/// `camo`: the whole back, or on a face the band round its edge.
+pub(in crate::shell::games) fn shapes(painter: &Painter, rect: Rect, s: f32, face: Option<Card>, cover: Cover, camo: Option<Camo>) -> Vec<Shape> {
+    let corners = [rect.left_top(), rect.right_top(), rect.left_bottom()];
     let w = rect.width() / s;
     // The corners of `border-radius: 9%/6.5%`, which come out round.
     let corner = rect.width() * 0.09;
@@ -54,6 +57,12 @@ pub(in crate::shell::games) fn shapes(painter: &Painter, rect: Rect, s: f32, fac
     let inside = rect.shrink(1.5 * s);
     let (iw, ih) = (inside.width(), inside.height());
     let Some(card) = face else {
+        if let Some(back) = camo.and_then(|c| camos::on(painter.ctx(), c, Part::Back, corners)) {
+            // The camo is the whole back: nothing of the plain one under it.
+            out.truncate(1);
+            out.push(back);
+            return out;
+        }
         let k = iw * 0.72 / 60.0;
         let at = inside.min + vec2(iw * 0.14, ih * 0.28);
         let p = |x: f32, y: f32| at + vec2(x, y) * k;
@@ -89,6 +98,7 @@ pub(in crate::shell::games) fn shapes(painter: &Painter, rect: Rect, s: f32, fac
     } else {
         out.extend(suit(inside.min + vec2(iw * 0.10, ih * 0.41), iw * 0.30, card.suit()));
     }
+    out.extend(camo.and_then(|c| camos::on(painter.ctx(), c, Part::Band, corners)));
     out
 }
 
@@ -97,7 +107,7 @@ pub(in crate::shell::games) fn shapes(painter: &Painter, rect: Rect, s: f32, fac
 /// plain card, which `shapes` draws.
 pub(super) fn themed(painter: &Painter, rect: Rect, xf: draw::Xf, look: &Look, face: Option<Card>, cover: Cover) -> bool {
     let covered = cover != Cover::No;
-    if look.deck.is_none() && (face.is_some() || !look.aurora) {
+    if look.deck.is_none() && (face.is_some() || !look.aurora && look.camo.is_none()) {
         return false;
     }
     // Turned slowly: drawn flat where it lies, then bent.

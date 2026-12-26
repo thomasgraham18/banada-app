@@ -13,6 +13,7 @@ use resvg::tiny_skia::{IntSize, Pixmap, PixmapPaint, Transform};
 use crate::{
     buddy::Dressed,
     buddy3d,
+    camos::{self, Camo},
     sprite::{self, Pose},
 };
 
@@ -87,6 +88,9 @@ pub struct Look {
     pub court: Option<Dressed>,
     /// The chip set their table is laid with.
     pub chips: Option<crate::chip_sets::ChipSet>,
+    /// The prestige camo on their cards: the back is all its own, a face only
+    /// gets its band.
+    pub camo: Option<Camo>,
 }
 
 /// The card in its own units, the plain deck's `igloo_art::CARD`.
@@ -530,6 +534,7 @@ pub fn paint_face(painter: &Painter, rect: Rect, look: &Look, rank: &str, suit: 
 /// [`paint_face`] for a card another may lie over (`covered`), whose suit
 /// then moves under its rank.
 pub fn paint_face_covered(painter: &Painter, rect: Rect, look: &Look, rank: &str, suit: u8, covered: bool, pose: Pose) -> bool {
+    // The plain face is the caller's, and so is the camo's band round it.
     let Some(deck) = look.deck else { return false };
     let s = usize::from(suit.min(3));
     let who = match court(look, rank) {
@@ -539,12 +544,18 @@ pub fn paint_face_covered(painter: &Painter, rect: Rect, look: &Look, rank: &str
     let under = if covered { "/covered" } else { "" };
     let key = format!("deck/{}/{rank}/{s}/{who}{under}", deck.word());
     sprite::paint_pixels(painter, &key, 0.0, rect, pose, |size| face_pixels(look, rank, s, covered, size));
+    if let Some(camo) = look.camo {
+        camos::paint_band(painter, rect, camo, pose);
+    }
     true
 }
 
 /// The bought deck's back laid flat on a slant: the card's top left, top right
 /// and bottom left corners as they are seen. `None` for the plain deck.
 pub fn back_on(ctx: &Context, look: &Look, [tl, tr, bl]: [Pos2; 3]) -> Option<Shape> {
+    if let Some(camo) = look.camo {
+        return camos::on(ctx, camo, camos::Part::Back, [tl, tr, bl]);
+    }
     let deck = look.deck?;
     // As many pixels as it covers, in steps: a large picture on a small card is all specks.
     let across = ((tr - tl).length() * (bl - tl).length() * VIEW[2] / VIEW[3]).sqrt() * ctx.pixels_per_point();
@@ -562,7 +573,9 @@ pub fn back_on(ctx: &Context, look: &Look, [tl, tr, bl]: [Pos2; 3]) -> Option<Sh
 /// A card face down in `rect`. `false` when it is the plain back, which the
 /// caller then draws.
 pub fn paint_back(painter: &Painter, rect: Rect, look: &Look, pose: Pose) -> bool {
-    if let Some(deck) = look.deck {
+    if let Some(camo) = look.camo {
+        camos::paint_back(painter, rect, camo, pose);
+    } else if let Some(deck) = look.deck {
         sprite::paint_pixels(painter, &format!("deck/{}/back", deck.word()), 0.0, rect, pose, |size| back_pixels(deck, size));
     } else if look.aurora {
         crate::igloo_art::paint_card_back(painter, rect, true, pose);

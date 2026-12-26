@@ -5,7 +5,7 @@ use std::sync::mpsc;
 
 use eframe::egui::{self, epaint::Mesh, pos2, vec2, Color32, ColorImage, Pos2, Rect, TextureHandle, TextureOptions};
 
-use banada_ui::chip_sets::{self, ChipSet};
+use banada_ui::{camos::Camo, chip_sets::{self, ChipSet}};
 
 use super::brush::turned;
 
@@ -89,9 +89,9 @@ fn cell(v: usize, n: usize) -> [usize; 2] {
     [i % ACROSS, i / ACROSS]
 }
 
-/// Every turn of every chip of `set`, each `side` pixels. A chip to a
-/// processor.
-pub fn picture(set: Option<ChipSet>, side: usize) -> ColorImage {
+/// Every turn of every chip of `set` with `camo` on it, each `side` pixels. A
+/// chip to a processor.
+pub fn picture(set: Option<ChipSet>, camo: Option<Camo>, side: usize) -> ColorImage {
     let rows = (CHIPS * TURNS).div_ceil(ACROSS);
     let mut out = ColorImage::filled([ACROSS * side, rows * side], Color32::TRANSPARENT);
     let wide = ACROSS * side;
@@ -99,7 +99,7 @@ pub fn picture(set: Option<ChipSet>, side: usize) -> ColorImage {
         // Each chip's turns fill whole rows of their own.
         for (v, part) in out.pixels.chunks_mut(wide * (TURNS / ACROSS) * side).enumerate() {
             scope.spawn(move || {
-                let Some(chip) = chip_sets::pictures(set, v, (side as f32 * 112.0 / BOX).ceil() as u32) else { return };
+                let Some(chip) = chip_sets::pictures(set, camo, v, (side as f32 * 112.0 / BOX).ceil() as u32) else { return };
                 for n in 0..TURNS {
                     let [c, r] = cell(0, n);
                     draw(part, wide, [c * side, r * side], side, &chip, n);
@@ -110,11 +110,14 @@ pub fn picture(set: Option<ChipSet>, side: usize) -> ColorImage {
     out
 }
 
+/// What a picture of the chips was drawn for.
+type Key = (Option<ChipSet>, Option<Camo>, usize);
+
 #[derive(Default)]
 pub struct Atlas {
-    made: Option<(Option<ChipSet>, usize, TextureHandle)>,
+    made: Option<(Key, TextureHandle)>,
     /// Being drawn: up to a second on a slow PC, so never on the page's time.
-    coming: Option<(Option<ChipSet>, usize, mpsc::Receiver<ColorImage>)>,
+    coming: Option<(Key, mpsc::Receiver<ColorImage>)>,
 }
 
 impl Atlas {
@@ -124,21 +127,22 @@ impl Atlas {
         // Few sizes, so that a window being resized doesn't draw them again
         // and again.
         let side = ((across / 24.0).ceil() as usize * 24).clamp(48, 144);
-        if let Some((set, side, image)) = self.coming.as_ref().and_then(|c| Some((c.0, c.1, c.2.try_recv().ok()?))) {
-            self.made = Some((set, side, ctx.load_texture("plinko-chips", image, TextureOptions::LINEAR)));
+        let key = (set, banada_ui::camos::chips(ctx), side);
+        if let Some((key, image)) = self.coming.as_ref().and_then(|c| Some((c.0, c.1.try_recv().ok()?))) {
+            self.made = Some((key, ctx.load_texture("plinko-chips", image, TextureOptions::LINEAR)));
             self.coming = None;
         }
-        let there = self.made.as_ref().is_some_and(|m| (m.0, m.1) == (set, side));
-        if !there && self.coming.as_ref().is_none_or(|c| (c.0, c.1) != (set, side)) {
+        let there = self.made.as_ref().is_some_and(|m| m.0 == key);
+        if !there && self.coming.as_ref().is_none_or(|c| c.0 != key) {
             let (done, coming) = mpsc::channel();
             let ctx = ctx.clone();
             std::thread::spawn(move || {
-                let _ = done.send(picture(set, side));
+                let _ = done.send(picture(key.0, key.1, key.2));
                 ctx.request_repaint();
             });
-            self.coming = Some((set, side, coming));
+            self.coming = Some((key, coming));
         }
-        self.made.as_ref().map(|m| m.2.id())
+        self.made.as_ref().map(|m| m.1.id())
     }
 }
 

@@ -151,7 +151,7 @@ The full rules are in the skill `banada-game-table`.
 | Page | What holds | Since |
 |---|---|---|
 | Pantry | Nana's stall: striped awning, Nana and buddy standing on the counter, no empty space (later). Replaced three designs Thomas refused | 24 |
-| Snow Market | The "hotbar" page: six tabs (New, Wear, Buddy corner, Games, Village, Together) stand on one night scene, two labelled rows of slots under it, one panel with the one coral button. Empty slots stay on purpose, more things come after 1.0. Cards and chips are one Games tab. What you pick stands in the scene before you buy it. The little colour picker for finishes stays | 25 |
+| Snow Market | The "hotbar" page: seven tabs (New, Wear, Buddy corner, Games, Camos, Village, Together) stand on one night scene, two labelled rows of slots under it, one panel with the one coral button. Empty slots stay on purpose, more things come after 1.0. Cards and chips are one Games tab. What you pick stands in the scene before you buy it. The little colour picker for finishes stays | 25 |
 | Files | One page with a switch. The shelves, for any kind of file (later) | 25 |
 | Movies | The whole page redone, also inside a movie (later) | 24 |
 | Mods | A crate into the toolbox, or Install. New layout, same crates (later) | 24 |

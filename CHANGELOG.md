@@ -16,6 +16,7 @@ Semantic Versioning.
 - Igloo 21: "Review" between rounds lists each choice of the last one against the book, green or red.
 - Igloo 21 and poker: Restack stays readable and pressable when chips lie on it.
 - **Build a house on the Minecraft island:** planks, glass, a door and a roof, picked from a row of nine blocks under the island. It saves by itself, and "Start over" makes the island whole again.
+- **Prestige camos** for cards and chips: ten moving looks, one for each prestige. They are earned only, never sold. Pick them in the Snow Market's new Camos tab; friends see the one on your cards.
 
 ### Changed
 - Game Night and the friends' tables hear of a new or closed table within a few seconds, and a table still waiting to start goes a few minutes after its host does.

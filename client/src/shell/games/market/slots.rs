@@ -1,6 +1,6 @@
 //! The six tabs standing on the village, and the two rows of slots under it.
 
-use banada_ui::{paint, pieces, sprite::Pose, tag_frame::Tag, tip::Tip as _, wares};
+use banada_ui::{camos::{self, Camo}, paint, pieces, sprite::Pose, tag_frame::Tag, tip::Tip as _, wares};
 use eframe::egui::{CornerRadius, FontId, StrokeKind};
 
 use super::{
@@ -23,7 +23,8 @@ fn picture(tab: Tab) -> Sticker {
         Tab::New => Sticker::PaperStar,
         Tab::Wear => Sticker::AuroraScarf,
         Tab::Corner => Sticker::IconHome,
-        Tab::Games => Sticker::IconGames,
+        // A card in a camo is painted instead.
+        Tab::Games | Tab::Camos => Sticker::IconGames,
         Tab::Village => Sticker::FlagMint,
         Tab::Together => Sticker::Bandstand,
     }
@@ -87,7 +88,14 @@ pub(super) fn tabs(ui: &mut egui::Ui, size: Size, rect: Rect, chosen: Tab, desk:
         let box_ = art(on);
         let square = Rect::from_min_size(pos2(place.left() + px(before), place.center().y - box_.y / 2.0), box_);
         let what = if tab == Tab::Village { wares::decor(banada_core::village::Decor::Flag, glow) } else { picture(tab) };
-        kit::sticker::paint(ui.painter(), square, what);
+        if tab == Tab::Camos {
+            let tall = square.height();
+            let card = Rect::from_center_size(square.center(), vec2(tall * 84.0 / 118.0, tall));
+            let best = Camo::ALL.into_iter().rfind(|c| crate::games::camos::earned(desk.igloo.get(), *c)).unwrap_or(Camo::Yeti);
+            camos::paint_back(ui.painter(), card, best, Pose::default());
+        } else {
+            kit::sticker::paint(ui.painter(), square, what);
+        }
         if let Some(words) = &words {
             let at = pos2(square.right() + px(between), place.center().y - words.size().y / 2.0);
             ui.painter().galley_with_override_text_color(at, words.clone(), ink);
@@ -222,12 +230,13 @@ fn under(pick: &Pick, desk: &Desk, shelf: &Shelf, now: Now) -> Under {
             percent(desk.village.goal().map(|(_, news)| crate::shell::buddy::goal_bar::fraction(news)))
         }
         _ => match pick.has(desk, shelf, now) {
+            Has::No if pick.camo().is_some() => Under::Quiet(pick.camo().map(Pick::opens).unwrap_or_default()),
             Has::Rests => Under::Quiet("Monday".into()),
             Has::Yours => Under::Quiet("Yours".into()),
             Has::InUse => Under::Good(match pick {
                 Pick::Item(item) if item.is_worn() => "Wearing",
                 Pick::Item(item) if item.is_frame() || rules::tab(*item) == rules::Tab::Games => "In use",
-                Pick::Deck(_) | Pick::Chips(_) => "In use",
+                Pick::Deck(_) | Pick::Chips(_) | Pick::CardCamo(_) | Pick::ChipCamo(_) => "In use",
                 _ => "Out",
             }),
             Has::No => {
@@ -288,7 +297,8 @@ fn slot(ui: &mut egui::Ui, size: Size, rect: Rect, pick: &Pick, on: bool, desk: 
     }
     let art = Rect::from_min_max(rect.min + vec2(rect.width() * 0.09, px(if size.narrow() { 5.0 } else { 9.0 })), pos2(rect.right() - rect.width() * 0.09, foot - words_tall - px(if size.narrow() { 2.0 } else { 4.0 })));
     let mut painter = painter;
-    if rests {
+    // One not reached yet stands back, so the worn and the earned are seen.
+    if rests || pick.camo().is_some() && pick.has(desk, shelf, now) == Has::No {
         painter.multiply_opacity(0.35);
     }
     face(&painter, art, pick, desk, shelf);
@@ -313,7 +323,9 @@ fn face(painter: &Painter, rect: Rect, pick: &Pick, desk: &Desk, shelf: &Shelf) 
         Pick::Goal(goal) => sticker(wares::goal(*goal)),
         // A little over its room, so that the letter can be read in the smallest window.
         Pick::Deck(deck) => cards::fan(painter, rect.expand2(vec2(rect.width() * 0.1, 1.5)), &cards::look(desk, *deck), &[("K", 1)]),
-        Pick::Chips(set) => cards::piles(painter, rect, *set, &[&[0, 0, 0], &[3, 3]]),
+        Pick::Chips(set) => cards::piles(painter, rect, *set, None, &[&[0, 0, 0], &[3, 3]]),
+        Pick::CardCamo(camo) => cards::fan(painter, rect.expand2(vec2(rect.width() * 0.1, 1.5)), &cards::camo_look(desk, *camo), &[("K", 1)]),
+        Pick::ChipCamo(camo) => cards::piles(painter, rect, desk.igloo.get().chip_set, *camo, &[&[1, 1, 1], &[5, 5]]),
         Pick::Stall(_) => {
             if let Some((entry, picture)) = pick.entry(shelf).and_then(|e| Some((e, e.picture.as_deref()?))) {
                 let size = super::super::stall::fitted(picture, rect.height(), rect.width());

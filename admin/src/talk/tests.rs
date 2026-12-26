@@ -255,7 +255,7 @@ fn the_lineup_shows_trophies_and_keeps_quiet_friends_out_of_the_talk() {
     let people = People::load(&dir, access);
     let lineup = Lineup::open(&dir);
     let post = |id: &str, quiet_games: bool| {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of(id), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of(id), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, worn: None, pulse: vec![], deck: None, camo: None };
         let post = CardPost { card: Some(card), quiet_games, ..CardPost::default() };
         lineup.post(id, id, true, &serde_json::to_vec(&post).unwrap(), &people, NOW).unwrap()
     };

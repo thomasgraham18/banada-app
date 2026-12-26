@@ -685,7 +685,7 @@ impl Scene {
         let rect = places.area(from);
         let shift = (to - from.center()) * (t * t) * places.s;
         let xf = Xf { shift, angle: turn * t, scale: Vec2::splat(1.0 - 0.3 * t), alpha: (2.5 * (1.0 - t)).min(1.0), ..Xf::about(rect.center()) };
-        draw::paint(painter, cards::shapes(painter, rect, places.s, None, Cover::No), xf);
+        draw::paint(painter, cards::shapes(painter, rect, places.s, None, Cover::No, self.look.camo), xf);
     }
 }
 
@@ -697,7 +697,7 @@ pub(in crate::shell::games) fn small_card(painter: &Painter, places: &Places, re
         painter.multiply_opacity(0.34);
     }
     let s = rect.width() / 80.0;
-    draw::paint(&painter, cards::shapes(&painter, rect, s.max(places.s * 0.3), Some(card), Cover::No), Xf::about(rect.center()));
+    draw::paint(&painter, cards::shapes(&painter, rect, s.max(places.s * 0.3), Some(card), Cover::No, None), Xf::about(rect.center()));
 }
 
 /// The very chips that were put on a pile: more go on top, and what is taken

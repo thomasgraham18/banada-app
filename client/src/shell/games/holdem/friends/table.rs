@@ -251,7 +251,7 @@ impl FriendsSide {
             standing: friend.and_then(|f| f.card.shown(f.standing)).map(|s| crate::shell::games::levels::words(&s)),
             // A friend's own deck; the buddies who are nobody's play with the
             // plain cards.
-            cards: (!chair.you).then(|| friend.map_or_else(|| Look { deck: None, court: None, ..desk.card_look() }, |f| their_look(&f.card, desk.card_look()))),
+            cards: (!chair.you).then(|| friend.map_or_else(|| Look { deck: None, court: None, camo: None, ..desk.card_look() }, |f| their_look(&f.card, desk.card_look()))),
             away: chair.away,
             note: (face.stands_in && !chair.away && regular(&chair.key).is_none()).then_some("Plays for its owner"),
             gesture: since.tell,

@@ -12,6 +12,7 @@ pub mod badge;
 pub mod blocks;
 pub mod brick_art;
 pub mod burner;
+pub mod camos;
 pub mod boxed;
 pub mod buddy;
 pub mod buddy3d;

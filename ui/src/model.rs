@@ -135,6 +135,10 @@ pub struct Stance<'a> {
     pub snow: f32,
     /// Only its head and what is on it. In `render` alone.
     pub head_only: bool,
+    /// Without the solid border round it (the camos' cards). In `render` alone.
+    pub bare: bool,
+    /// Without the water it swims in. In `render` alone.
+    pub dry: bool,
 }
 
 /// Columns, as in glTF.
@@ -903,7 +907,7 @@ impl Model {
             Some(look) => canvas.finish(wide, high, |x, y| look.border((x as f32 - foot[0]) / scale, (foot[1] - y as f32) / scale), |far| (reach + 0.5 - far).clamp(0.0, 1.0)),
             None => match stance.edge {
                 Some(edge) => canvas.finish(wide, high, |_, y| mix_rgb(edge.high, edge.low, (y as f32 + 0.5) / high as f32), |far| edge.at(far, reach)),
-                None => canvas.finish(wide, high, |_, _| paint.border, |far| (reach + 0.5 - far).clamp(0.0, 1.0)),
+                None => canvas.finish(wide, high, |_, _| paint.border, |far| if stance.bare { 0.0 } else { (reach + 0.5 - far).clamp(0.0, 1.0) }),
             },
         }
     }
@@ -1159,7 +1163,7 @@ impl Model {
         let mut facings: Vec<V3> = Vec::new();
         let mut shades: Vec<f32> = Vec::new();
         for (i, node) in self.nodes.iter().enumerate() {
-            if node.base.as_deref().is_some_and(|b| stance.without.contains(&b)) || stance.head_only && !self.on_head(i) {
+            if node.base.as_deref().is_some_and(|b| stance.without.contains(&b)) || stance.head_only && !self.on_head(i) || stance.dry && (node.name.starts_with("water") || node.name.starts_with("ripple")) {
                 continue;
             }
             let pulled = self.pulled(i, places, view);

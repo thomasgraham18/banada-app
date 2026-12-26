@@ -5,7 +5,7 @@ use banada_core::village::SHARES_EACH;
 use super::{pick::Has, *};
 use crate::{
     games::{
-        decks,
+        camos, decks,
         village::{self, WISHES, WISH_PRICE},
     },
     services::village::Note,
@@ -149,6 +149,11 @@ fn kept(told: &mut Told, pick: &Pick, desk: &Desk, shelf: &Shelf, now: Now, tryi
     let has = pick.has(desk, shelf, now);
     let price = pick.price(shelf);
     let on = has == Has::InUse;
+    // A camo is never for sale: one not reached yet only says what opens it.
+    if let Some(camo) = pick.camo().filter(|_| has == Has::No) {
+        told.under.0 = format!("{} opens it. Earned only, never sold.", Pick::opens(camo));
+        return;
+    }
     match has {
         Has::Rests => {
             told.under.0 = "Back on Monday".into();
@@ -182,7 +187,7 @@ fn kept(told: &mut Told, pick: &Pick, desk: &Desk, shelf: &Shelf, now: Now, tryi
     }
     let arrange = "On Home, Arrange moves it around.";
     let (words, tip) = match pick {
-        Pick::Deck(None) | Pick::Chips(None) if on => {
+        Pick::Deck(None) | Pick::Chips(None) | Pick::CardCamo(None) | Pick::ChipCamo(None) if on => {
             told.under.0 = "In use".into();
             return;
         }
@@ -190,6 +195,10 @@ fn kept(told: &mut Told, pick: &Pick, desk: &Desk, shelf: &Shelf, now: Now, tryi
             told.under.0 = if on { "In use".into() } else { String::new() };
             let plain = if matches!(pick, Pick::Deck(_)) { "Plain cards" } else { "Plain chips" };
             (if on { plain } else { "Use" }, String::new())
+        }
+        Pick::CardCamo(_) | Pick::ChipCamo(_) => {
+            told.under.0 = if on { "In use".into() } else { String::new() };
+            (if on { "Take off" } else { "Use" }, String::new())
         }
         Pick::Item(item) if item.is_worn() => (if on { "Take off" } else { "Wear" }, String::new()),
         Pick::Item(item) if item.is_frame() || rules::tab(*item) == rules::Tab::Games => {
@@ -251,6 +260,8 @@ impl Act {
             }
             (Act::Toggle, Pick::Deck(deck)) => desk.igloo.update(|s| decks::play_with(s, deck.filter(|_| !on))),
             (Act::Toggle, Pick::Chips(set)) => desk.igloo.update(|s| decks::chips_with(s, set.filter(|_| !on))),
+            (Act::Toggle, Pick::CardCamo(camo)) => desk.igloo.update(|s| camos::wear_cards(s, camo.filter(|_| !on))),
+            (Act::Toggle, Pick::ChipCamo(camo)) => desk.igloo.update(|s| camos::wear_chips(s, camo.filter(|_| !on))),
             (Act::Toggle, Pick::Stall(id)) => {
                 desk.igloo.update(|s| if on { crate::games::stall::put_away(s, id) } else { crate::games::stall::put_out(s, id, &things) });
             }

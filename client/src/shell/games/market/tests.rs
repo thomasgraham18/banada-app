@@ -3,7 +3,7 @@ use banada_core::{
     stall::{Picture, Place},
     village::{Goal, Project},
 };
-use banada_ui::{chip_sets::ChipSet, decks::Deck};
+use banada_ui::{camos::Camo, chip_sets::ChipSet, decks::Deck};
 
 use super::{told::{Act, Deed}, *};
 use crate::{
@@ -60,6 +60,9 @@ fn everything(s: &mut IglooSave) {
     (s.decks, s.deck) = (Deck::ALL.to_vec(), Some(Deck::Campfire));
     (s.chip_sets, s.chip_set) = (ChipSet::ALL.to_vec(), Some(ChipSet::Campfire));
     crate::games::village::test_everything(&mut s.village);
+    // Master: every camo is open, one of them on the cards and one on the chips.
+    s.rank.prestige = crate::games::levels::PRESTIGES;
+    (s.card_camo, s.chip_camo) = (Some(Camo::Kraken), Some(Camo::Walrus));
     s.village.built = Project::ALL.to_vec();
     s.village.raised = Goal::ALL.to_vec();
     s.today.wished = true;
@@ -90,6 +93,8 @@ fn what_is_looked_at_fits_every_window() {
         ("a name tag", Tab::Wear, Pick::Item(Item::FrameDragon)),
         ("the floe's colours", Tab::Games, Pick::Item(Item::FloeColours)),
         ("the wish of today", Tab::Together, Pick::Project(Project::Wish)),
+        ("a camo on the cards", Tab::Camos, Pick::CardCamo(Some(Camo::Kraken))),
+        ("a camo on the chips", Tab::Camos, Pick::ChipCamo(Some(Camo::Walrus))),
     ];
     for (what, tab, pick) in owned {
         Rig::new(everything).fits(what, at(tab, Some(pick), "2027-03"));
@@ -100,6 +105,7 @@ fn what_is_looked_at_fits_every_window() {
         ("a set of chips", Tab::Games, Pick::Chips(Some(ChipSet::Tactical))),
         ("a pot", Tab::Together, Pick::Project(Project::GreatSpruce)),
         ("a firework", Tab::Together, Pick::Once(banada_core::village::Once::Firework)),
+        ("a camo not reached", Tab::Camos, Pick::CardCamo(Some(Camo::Walrus))),
     ];
     for (what, tab, pick) in poor {
         Rig::new(|s| s.shells = 3u32.into()).fits(what, at(tab, Some(pick), "2027-03"));
@@ -231,4 +237,26 @@ fn the_button_buys_uses_and_puts_away() {
             assert_eq!(pick.has(&desk, &shelf, now), after, "{pick:?} after {expected:?}");
         }
     }
+}
+
+/// Never for sale: what opens it, then it is used and taken off like a deck.
+#[test]
+fn a_camo_is_earned_and_put_on() {
+    let shelf = Shelf::default();
+    let now = Now { today: "2027-03-10", week: rules::week_of("2027-03-10") };
+    let mut rig = Rig::new(|s| (s.shells, s.rank.prestige) = (Shells::PURSE, 2));
+    let (mut desk, _) = rig.desk();
+    let locked = Pick::ChipCamo(Some(Camo::Minotaur));
+    let told = told::of(&locked, &desk, &shelf, now, None, 0);
+    assert!(matches!(told.deed, Deed::Nothing) && told.under.0.starts_with("Prestige 3 opens it"), "{}", told.under.0);
+    Act::Toggle.go(&locked, &mut desk, &shelf, now);
+    assert_eq!(desk.igloo.get().chip_camo, None);
+    for pick in [Pick::CardCamo(Some(Camo::Yeti)), Pick::ChipCamo(Some(Camo::Mothman))] {
+        Act::Toggle.go(&pick, &mut desk, &shelf, now);
+        assert!(pick.has(&desk, &shelf, now) == pick::Has::InUse, "{pick:?}");
+    }
+    assert_eq!((desk.igloo.get().card_camo, desk.igloo.get().chip_camo), (Some(Camo::Yeti), Some(Camo::Mothman)));
+    Act::Toggle.go(&Pick::CardCamo(Some(Camo::Yeti)), &mut desk, &shelf, now);
+    assert_eq!((desk.igloo.get().card_camo, desk.igloo.get().chip_camo), (None, Some(Camo::Mothman)));
+    assert_eq!(desk.igloo.get().shells, Shells::PURSE, "nothing is paid");
 }
