@@ -9,6 +9,9 @@ Semantic Versioning.
 
 ### Added
 - **Playtest link:** somebody without Discord can be invited to try Igloo 21, Hold'em and Plinko on their own.
+- Keep knocking on Mr. Walrus's table and in the end he has something to say about it.
+- Igloo 21 on your own: knocking on the felt hurries the dealing and the animations along, a little more with each knock, and it eases back when you stop. The cards and results are the same.
+- Mr. Walrus deals in a new way.
 
 ### Behind the scenes
 - **Banada Admin:** a small page on the owner's own PC opens and closes the playtest and picks the three buddies a friend chooses from.

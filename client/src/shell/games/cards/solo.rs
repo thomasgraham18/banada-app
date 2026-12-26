@@ -490,6 +490,28 @@ impl Solo {
         ctx.request_repaint_after(Duration::from_secs_f64((self.ready_at - time).max(0.0)));
     }
 
+    /// Knocking on the felt: the steps still to come and everything on its
+    /// way are brought forward a little each frame, so nothing is cut and no
+    /// card changes. His slow hidden card and a win being counted keep their
+    /// own pace.
+    fn knocked_on(&mut self, ctx: &egui::Context) {
+        let by = self.scene.ahead();
+        if by <= 0.0 {
+            return;
+        }
+        ctx.request_repaint();
+        if self.rushing() {
+            return;
+        }
+        self.ready_at -= by;
+        self.side_stays -= by;
+        if let Some((from, _)) = &mut self.peek_since {
+            *from -= by;
+        }
+        self.scene.hasten(by);
+        crate::services::card_sounds::hasten(by);
+    }
+
     /// Take one step, and send what it moves. Returns how long to look at it.
     fn take(&mut self, step: Step, save: &IglooSave, time: f64) -> f64 {
         let table = &save.table;
@@ -852,6 +874,7 @@ impl Cards {
         self.solo.scene.begin(time, desk.moves, &CHIPS.map(u64::from));
         self.solo.scene.look = desk.card_look();
         self.solo.places = Some(self.solo.sized(places));
+        self.solo.knocked_on(ui.ctx());
         self.solo.advance(ui.ctx(), desk, time);
         let places = self.solo.sized(places);
         self.solo.places = Some(places);

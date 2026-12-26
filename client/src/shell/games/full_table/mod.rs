@@ -347,6 +347,27 @@ impl Scene {
         self.sweep.compress(self.now, within);
     }
 
+    /// The seconds knocking has the table ahead of the clock since the last
+    /// frame (`toys::Knocks`).
+    pub fn ahead(&mut self) -> f64 {
+        self.knocks.ahead(self.real)
+    }
+
+    /// Everything on its way is `by` seconds further on: the chips, the cards
+    /// and Mr. Walrus's move. It only brings things sooner.
+    pub fn hasten(&mut self, by: f64) {
+        self.flights.hasten(by);
+        self.sweep.hasten(by);
+        self.motion.hasten(by);
+        self.since -= by;
+        self.naturals.iter_mut().chain(&mut self.bursts).for_each(|n| n.1 -= by);
+    }
+
+    #[cfg(test)]
+    pub fn knock_at(&mut self, p: eframe::egui::Pos2, now: f64) {
+        self.knocks.knock(p, now);
+    }
+
     /// Shake something: no more goes there.
     pub fn nudge(&mut self, what: Nudge) {
         self.motion.nudge(what.key());

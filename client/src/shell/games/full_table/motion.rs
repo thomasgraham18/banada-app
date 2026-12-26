@@ -126,6 +126,14 @@ impl Motion {
         (self.now, self.moves) = (now, moves);
     }
 
+    /// Everything under way is `by` seconds further on.
+    pub fn hasten(&mut self, by: f64) {
+        for t in self.things.values_mut() {
+            (t.born, t.since, t.turned, t.nudged) = (t.born - by, t.since - by, t.turned - by, t.nudged - by);
+        }
+        self.until -= by;
+    }
+
     /// What appears in the next frame lies there already: a hand found on disk.
     pub fn settle(&mut self) {
         self.settle_next = true;
