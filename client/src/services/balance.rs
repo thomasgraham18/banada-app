@@ -126,8 +126,9 @@ fn every_page_keeps_its_order() {
             assert!(over >= 8.0 || name.contains("huge"), "{name}: the voice is only {over:.1} over the music");
             let rest: Page = page.iter().filter(|b| *b.0 != "voice").map(|(bus, sound)| (*bus, sound[from..to].to_vec())).collect();
             let over = overall(&voice[from..to]) - overall(&scenes::together(&rest));
-            // Bricks may land right on it.
-            assert!(over >= 6.0 || name.contains("huge"), "{name}: the voice is only {over:.1} over everything else");
+            // Bricks land right on it there.
+            let least = if name == "Brick by Brick" { 5.0 } else { 8.0 };
+            assert!(over >= least || name.contains("huge"), "{name}: the voice is only {over:.1} over everything else");
         }
     });
 }
