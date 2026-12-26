@@ -11,6 +11,7 @@ Semantic Versioning.
 - Igloo 21: after three "No thanks" to insurance in a row, Mr. Walrus offers to stop asking. Turn it back on in Rules.
 
 ### Changed
+- Game Night and the friends' tables hear of a new or closed table within a few seconds, and a table still waiting to start goes a few minutes after its host does.
 - The light that runs round a key goes once when the key lights up, then only every 10 seconds.
 
 ## [0.140.1] - 2026-12-26

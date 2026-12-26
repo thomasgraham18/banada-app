@@ -265,9 +265,11 @@ impl GameRoom {
         self.give_up_pot(true, igloo, notes);
         self.send_pots(ctx, igloo, notes);
         // Held while a table is on screen or a buy-in is down; else looked at
-        // once a minute, so that an invitation or a turn is heard of.
+        // every few seconds while Banada is the window in front, and once a
+        // minute when it isn't, so that an invitation or a turn is heard of.
         let watch = self.on_screen || economy::pot::held(igloo.get(), economy::pot::Whose::Room).is_some();
         if let Some(service) = &mut self.service {
+            service.near(ctx.input(|i| i.viewport().focused == Some(true)));
             if let Some(wait) = service.go(watch, true, move_on(ctx)) {
                 ctx.request_repaint_after(wait);
             }

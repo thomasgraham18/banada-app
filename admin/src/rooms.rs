@@ -357,6 +357,11 @@ impl Store {
             changed = true;
         }
         changed |= self.book.tick(now / 1000, fits, local_day, &mut dice);
+        // A host not heard since the site started is given the same few
+        // minutes as one who just left.
+        for host in self.rooms.iter().filter(|r| !r.started()).filter_map(|r| r.host()) {
+            self.seen.entry(host.to_owned()).or_insert(now);
+        }
         let seen = &self.seen;
         self.rooms.retain(|r| {
             let idle = now.saturating_sub(r.touched());
@@ -372,7 +377,10 @@ impl Store {
             } else if r.over() {
                 idle < if r.slow() { DONE_SLOW_MS } else { DONE_MS }
             } else if !r.started() {
-                idle < LOBBY_MS
+                // A table waiting to start goes a few minutes after its host
+                // does (a game played over days waits for them).
+                let hosted = r.host().is_some_and(|h| seen.get(h).is_some_and(|&t| now < t + ALONE_MS));
+                idle < LOBBY_MS && (r.slow() || hosted || idle < ALONE_MS)
             } else if r.slow() {
                 idle < IDLE_SLOW_MS
             } else {
@@ -797,6 +805,24 @@ mod tests {
         assert!(!store(&dir).book_blind);
         let aside = fs::read_dir(&dir).unwrap().filter_map(Result::ok).find(|f| f.file_name().to_string_lossy().starts_with("gamenight.damaged-"));
         assert_eq!(fs::read(aside.unwrap().path()).unwrap(), b"{nonsense");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_waiting_table_goes_a_few_minutes_after_its_host() {
+        let dir = temp("left-waiting");
+        let mut s = store(&dir);
+        s.kinds = rooms::kind;
+        s.seen.insert("site-a".into(), 0);
+        s.act("site-a", Ask::Open { game: NightGame::Chess, invite: Vec::new(), options: json!({"side": "white"}), pot: None }, 0);
+        // Its host still about: it stays past the few minutes.
+        s.seen.insert("site-a".into(), ALONE_MS);
+        s.tick(ALONE_MS + 1000);
+        assert_eq!(s.rooms.len(), 1);
+        s.tick(2 * ALONE_MS - 1);
+        assert_eq!(s.rooms.len(), 1);
+        s.tick(2 * ALONE_MS);
+        assert!(s.rooms.is_empty(), "left standing after its host went");
         let _ = fs::remove_dir_all(&dir);
     }
 
