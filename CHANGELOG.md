@@ -11,6 +11,7 @@ Semantic Versioning.
 - **Playtest link:** somebody without Discord can be invited to try Igloo 21, Hold'em and Plinko on their own.
 
 ### Fixed
+- Home: light moves inside the skating ice and round the fishing hole again.
 - The tour: your first real bet at Igloo 21 has the hopping arrow too, and the arrows keep hopping until you press.
 
 ### Behind the scenes
