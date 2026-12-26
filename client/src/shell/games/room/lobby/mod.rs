@@ -317,14 +317,18 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
     // On a low window the words wait under the pointer, unless they say why
     // no table can be opened.
     let tip = offer.as_ref().filter(|o| low && o.can_open && !o.notes.is_empty()).map(|o| o.notes.join(" "));
-    let notes_tall = notes.as_ref().filter(|_| tip.is_none()).map_or(0.0, |n| n.1);
+    // With the room the chips' glow takes over their top.
+    let notes_tall = notes.as_ref().filter(|n| tip.is_none() && n.1 > 0.0).map_or(0.0, |n| n.1 + 14.0);
     let zoom = if low { 0.6 } else { 1.0 };
     let chips_tall = if offer.as_ref().is_some_and(|o| !o.chips.is_empty()) { 104.0 * zoom + 10.0 } else { 0.0 };
     let options_tall = if kind.is_some() { room.lobby.options_size.y / fit.k } else { 0.0 };
     let why = tile.and_then(|t| seen.why.iter().find(|w| w.0 == t.choice)).map(|w| w.1.clone()).unwrap_or_default();
     let said = why.now.is_some() || why.more.is_some();
-    let name_size = if low { 36.0 } else { 62.0 };
-    let head_tall = name_size * 1.15 + 30.0 + if said { 28.0 } else { 0.0 };
+    let name_size = 62.0;
+    // A low window keeps the name for the lit one under the table, and gives
+    // its height to the table.
+    let name_tall = if low { 0.0 } else { name_size * 1.15 };
+    let head_tall = name_tall + 30.0 + if said { 28.0 } else { 0.0 };
     let options_room = if options_tall > 0.0 { options_tall + 10.0 } else { 0.0 };
     let controls = options_room + notes_tall + chips_tall + play_tall;
     let foot_top = h - EDGE - controls - head_tall - 8.0;
@@ -339,7 +343,7 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
     if stage::falling(since, desk.moves) {
         kit::smooth::next(ui.ctx());
     }
-    let scene = stage::Stage { games: &games, chosen: chosen.unwrap_or(0), dressed: desk.dressed(), cards: desk.card_look(), since, moves: desk.moves };
+    let scene = stage::Stage { games: &games, chosen: chosen.unwrap_or(0), dressed: desk.dressed(), cards: desk.card_look(), since, moves: desk.moves, small: low };
     let hits = stage::draw(ui, &camera, over, &scene);
 
     did.nav = bar(ui, fit, w, desk);
@@ -366,8 +370,10 @@ fn page(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &mut Desk, f
         Some(tile) => {
             // The name in neon, then what it is and why to play it now.
             let ink = (Color32::WHITE.lerp_to_gamma(tile.color, 0.25), tile.color);
-            fit.title_in(ui.painter(), middle, y + name_size * 0.55, Align::Center, name_size, w - 2.0 * EDGE, ink, tile.name);
-            y += name_size * 1.15;
+            if !low {
+                fit.title_in(ui.painter(), middle, y + name_size * 0.55, Align::Center, name_size, w - 2.0 * EDGE, ink, tile.name);
+                y += name_tall;
+            }
             fit.words(ui.painter(), middle, y + 14.0, Align::Center, text, 21.0, 0.0, kit::pal::text(), w - 2.0 * EDGE, tile.choice.about());
             y += 30.0;
             if said {
@@ -433,6 +439,8 @@ fn title(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit) {
     // Nothing to sort by while no game is ridden alone.
     if !games::shown(&Default::default(), room.closed.plinko, Filter::Solo).is_empty() {
         let chosen = Filter::ALL.iter().position(|f| f.0 == room.lobby.filter).unwrap_or(0);
+        // Dark under them: a lamp may hang behind.
+        ui.painter().rect_filled(fit.rect(EDGE, top + 46.0, 280.0, 44.0), fit.len(12.0), kit::look().ground);
         if let Some(i) = fit.segmented(ui, fit.rect(EDGE, top + 46.0, 280.0, 44.0), &Filter::ALL.map(|f| f.1), &kit::fit::tab_colors(), chosen) {
             room.lobby.filter = Filter::ALL[i].0;
             if !games::shown(&Default::default(), room.closed.plinko, room.lobby.filter).iter().any(|t| Some(t.choice) == room.lobby.chosen) {
@@ -550,7 +558,7 @@ fn waiting_corner(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, w: f32, seen
     let top = 92.0;
     match seen.tickets.first() {
         Some(first) => {
-            if waiting::draw(ui, at, top, width, true, true, first).1 {
+            if waiting::corner(ui, at, top, width, seen.tickets.len() - 1, first) {
                 did.ticket = Some(first.room.id);
             }
         }
@@ -572,19 +580,13 @@ fn more(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit, w: f32, h: f32, seen: 
     if room.lobby.panel {
         return;
     }
-    let tables = match seen.tickets.len().saturating_sub(1) {
-        0 => None,
-        1 => Some("1 more table".to_owned()),
-        n => Some(format!("{n} more tables")),
-    };
-    let word = match (tables, &seen.night) {
-        (Some(tables), Some(_)) => Some(format!("{tables}, Night")),
-        (Some(tables), None) => Some(tables),
-        (None, Some(_)) => Some("Game Night".to_owned()),
-        (None, None) => None,
+    let word = match (&seen.night, seen.tickets.len() > 1) {
+        (Some(_), _) => Some("Game Night"),
+        (None, true) => Some("All tables"),
+        (None, false) => None,
     };
     let Some(word) = word else { return };
-    let parts = [Part::Words(&word)];
+    let parts = [Part::Words(word)];
     let button = Button { size: 16.0, ..Button::outline("More tables and Game Night", &parts, kit::accent()) };
     let wide = corner(w);
     if fit.button(ui, fit.rect(EDGE, h - EDGE - 56.0, wide, 56.0), &button).clicked() {

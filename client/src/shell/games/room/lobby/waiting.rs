@@ -185,6 +185,30 @@ pub fn nobody(ui: &egui::Ui, fit: Fit, y: f32, width: f32) -> f32 {
     tall
 }
 
+/// The first table in a corner of the room, said in two lines with its one
+/// button, right of `width` units. Whether it was pressed.
+pub fn corner(ui: &mut egui::Ui, fit: Fit, y: f32, width: f32, more: usize, ticket: &Ticket) -> bool {
+    let painter = ui.painter().clone();
+    // A dark plate, so that the wall and its lamps don't run through the words.
+    let tall = 58.0 + if ticket.notes.is_empty() { 0.0 } else { 26.0 } + if ticket.button.is_some() { 58.0 } else { 6.0 };
+    painter.rect_filled(fit.rect(-6.0, y - 6.0, width + 18.0, tall), fit.len(16.0), kit::look().ground.gamma_multiply(0.82));
+    fit.words(&painter, width, y + 14.0, Align::Max, mono_bold, 17.0, 0.14, kit::pal::mint(), width, &ticket.title.to_uppercase());
+    let mut what = ticket.what.clone();
+    if more > 0 {
+        what += &format!(", and {more} more");
+    }
+    fit.words(&painter, width, y + 40.0, Align::Max, text, 17.0, 0.0, kit::pal::text(), width, &what);
+    let mut y = y + 58.0;
+    if let Some(note) = ticket.notes.first() {
+        fit.words(&painter, width, y + 6.0, Align::Max, text, 15.0, 0.0, kit::pal::muted(), width, note);
+        y += 26.0;
+    }
+    let Some((word, open)) = ticket.button else { return false };
+    let parts = [Part::Words(word)];
+    let button = Button { size: 16.0, enabled: open, ..Button::outline(word, &parts, kit::pal::mint()) };
+    fit.button(ui, fit.rect(width - 120.0, y, 120.0, 46.0), &button).clicked()
+}
+
 /// `d` standing on `ground` in a picture `wide` points square.
 fn stand_buddy(painter: &Painter, d: &Dressed, ground: Pos2, wide: f32, flip: bool) {
     let size = wide * (0.8 + 0.2 * d.relative_size().min(1.0));

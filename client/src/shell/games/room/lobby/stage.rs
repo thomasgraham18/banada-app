@@ -61,6 +61,8 @@ pub struct Stage<'a> {
     /// Seconds since the picked game was laid down.
     pub since: f64,
     pub moves: bool,
+    /// A low window: the games' blocks are drawn larger on their rings.
+    pub small: bool,
 }
 
 /// What must stay in view.
@@ -733,7 +735,7 @@ fn lay<'a>(list: &mut Vec<Thing<'a>>, camera: &'a Camera, look: &'a Look, kind: 
         }
         Kind::Plinko => {
             if let Some(up) = next() {
-                put(list, -0.5, move |painter| plinko(painter, camera, [0.0, HIGH + up, -0.5], 1.5, t, moves));
+                put(list, 0.1, move |painter| plinko(painter, camera, [0.0, HIGH + up, 0.1], 1.1, t, moves));
             }
         }
         Kind::Other => {}
@@ -876,7 +878,7 @@ pub fn draw(ui: &egui::Ui, camera: &Camera, over: Rect, stage: &Stage) -> Vec<Re
         let on = i == stage.chosen;
         let kind = kind(game.choice);
         let lift = if on { 0.16 + if stage.moves { (t as f32 * 2.4).sin() * 0.05 } else { 0.0 } } else { 0.0 };
-        let size = if on { 0.7 } else { 0.63 };
+        let size = if on { 0.7 } else { 0.63 } * if stage.small { 1.25 } else { 1.0 };
         let [x, z] = *spot;
         let low = camera.point([x, HIGH, z + 0.4]);
         let high = camera.point([x, HIGH + 1.3, z]);
