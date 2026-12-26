@@ -7,7 +7,7 @@ use banada_ui::tip::Tip;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Id, Key, Rect, Sense};
 
 use super::{
-    super::{says, show::Stage},
+    super::{raise::Comes, says, show::Stage},
     Input, Phase, Pressed, Table,
 };
 use crate::shell::games::{
@@ -94,16 +94,18 @@ impl Table {
         if key(ui, places, fold, Some(rack::letter::FOLD), "Fold", ink::CORAL, (false, false, legal.is_some_and(|l| !l.check)), &tip) {
             pressed = Some(Pressed::Move(Move::Fold));
         }
+        let comes = legal.map_or(Comes::Nothing, |l| self.raise.comes(&l));
         let face = says::call_face(legal.as_ref(), spot.stack);
         let tip = legal.map_or_else(String::new, |l| says::call_tip(&l));
-        if key(ui, places, call, Some(rack::letter::CALL), &face, ink::MINT, (false, false, turn), &tip) {
+        if key(ui, places, call, Some(rack::letter::CALL), &face, ink::MINT, (comes == Comes::Call, false, turn), &tip) {
             let check = legal.is_some_and(|l| l.check);
             pressed = Some(Pressed::Move(if check { Move::Check } else { Move::Call }));
         }
         let face = says::raise_face(some.as_ref(), to, view.bet);
-        let tip = to.map_or_else(String::new, |to| says::raise_tip(to, spot.bet));
-        let lit = some.is_some() && self.raise.any();
-        if key(ui, places, raise, Some(rack::letter::RAISE), &face, ink::AMBER, (lit, false, some.is_some()), &tip) {
+        // Off while the chips laid are too few for one.
+        let can = some.is_some() && matches!(comes, Comes::Nothing | Comes::Raise);
+        let tip = to.filter(|_| can).map_or_else(String::new, |to| says::raise_tip(to, spot.bet));
+        if key(ui, places, raise, Some(rack::letter::RAISE), &face, ink::AMBER, (comes == Comes::Raise, false, can), &tip) {
             pressed = to.map(|to| Pressed::Move(Move::Raise { to }));
         }
         pressed
@@ -115,9 +117,7 @@ impl Table {
         let worth = self.raise.worth();
         let faces: Vec<(String, String)> = worth.iter().map(|&v| (thousands(v), format!("{} chip", thousands(v)))).collect();
         // What of your stack isn't in the raise yet: a chip over it can't be had.
-        let left = input.mine.zip(input.view).and_then(|(m, v)| Some((m.seat, v.seats.get(m.seat)?.stack))).map_or(u32::MAX, |(me, own)| {
-            own.saturating_sub(legal.map_or(0, |l| self.laid(input, &l, me)))
-        });
+        let left = input.mine.zip(input.view).and_then(|(m, v)| Some(v.seats.get(m.seat)?.stack)).map_or(u32::MAX, |own| own.saturating_sub(self.laid(legal)));
         let chips: Vec<rack::RackChip> = faces.iter().zip(worth).map(|((label, name), v)| rack::RackChip { label, name, near: rack::near(left.into(), v) }).collect();
         let held = self.raise.held();
         let clicked = rack::rack(ui, places, &mut self.scene, &chips, held.unwrap_or(usize::MAX), some.is_some());

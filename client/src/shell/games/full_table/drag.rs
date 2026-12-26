@@ -95,10 +95,15 @@ fn under(places: &Places, spots: &[(Place, At)], p: Pos2) -> Option<(Place, At)>
 }
 
 impl Scene {
+    /// What is picked up at a spot: at poker what isn't bet yet.
+    fn lies(&self, place: Place, at: At) -> (Pile, Spot, Width) {
+        self.unbet.filter(|_| at == At::Ring).map_or_else(|| pile_at(place, at), |(spot, width)| (Pile::Laid, spot, width))
+    }
+
     /// How much of this pile is in hand, and so not on the table.
     pub(super) fn held(&self, pile: Pile) -> Option<u64> {
         match &self.drag {
-            Some(Drag { held: Held::Bet(place, at, n), moving: true, .. }) if pile_at(*place, *at).0 == pile => Some(*n),
+            Some(Drag { held: Held::Bet(place, at, n), moving: true, .. }) if self.lies(*place, *at).0 == pile => Some(*n),
             _ => None,
         }
     }
@@ -197,7 +202,7 @@ impl Scene {
                 under(places, look.spots, p).filter(|_| open).map(|(place, at)| Dropped::Refused { chip, place, at })
             }
             Held::Bet(place, at, amount) => {
-                let (pile, spot, width) = pile_at(place, at);
+                let (pile, spot, width) = self.lies(place, at);
                 // On a spot (its own or another) it goes back where it was.
                 if open && under(places, look.spots, p).is_none() {
                     return Some(Dropped::Off { place, at, from });
@@ -236,7 +241,7 @@ impl Scene {
                 (chips::face(painter, self.look.chips, at, d, i, label.get(i).map_or("", |s| s)), d)
             }
             Held::Bet(place, spot, amount) => {
-                let d = places.len(places.width(pile_at(place, spot).2));
+                let d = places.len(places.width(self.lies(place, spot).2));
                 let shapes = chips::pile(painter, self.look.chips, at, d, places.small, &chips::stack(amount, &self.flights.values), &say(amount));
                 (shapes, d)
             }

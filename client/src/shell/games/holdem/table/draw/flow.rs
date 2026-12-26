@@ -7,7 +7,7 @@ use eframe::egui;
 
 use super::{
     super::{raise::Refusal, says, show::{Tag, What}, Raise},
-    place_of, Input, Table,
+    place_of, Input, Table, MY_CARDS,
 };
 use crate::{
     services::{
@@ -52,7 +52,6 @@ impl Table {
                     self.scene.flights.clear();
                     self.scene.skip_count();
                     self.number_home(places);
-                    self.building.clear();
                     self.ghosts.clear();
                     self.scene.play(Clip::Deal);
                 }
@@ -105,6 +104,9 @@ impl Table {
                     let tally = Tally { from: 0, to: win.net.into(), top: win.top, name: String::new(), piles };
                     let lands = self.scene.count_from(tally, Spot::Pot, 0.9, event.secs);
                     self.show.win_lands(lands);
+                    if self.proud(input, me, win.net.into()) {
+                        self.scene.neon_count();
+                    }
                 }
                 What::Fold(seat) => {
                     if let Some(at) = place_of(me, seat) {
@@ -119,14 +121,25 @@ impl Table {
                     }
                 }
                 What::Knock(_) => card_sounds::play(Cue::Land, now),
-                What::Headline => self.cheer(ui, places, input, me),
+                What::Headline => self.cheer(ui, input, me),
                 What::Card { .. } | What::Turn { .. } | What::Beat => {}
             }
         }
     }
 
+    /// Is it a big win: `net` with a full house or better, or half a starting stack in one
+    /// go? Your two cards light up then.
+    fn proud(&self, input: &Input, me: Option<usize>, net: i64) -> bool {
+        let end = input.view.and_then(|v| v.end.as_ref()).filter(|_| net > 0);
+        let strong = || {
+            let words = me.zip(end).and_then(|(m, e)| e.words.get(m));
+            !self.show.lit().is_empty() && words.and_then(|w| crate::shell::games::holdem::words::category(w)).is_some_and(|k| k <= 2)
+        };
+        end.is_some() && (net >= i64::from(START / 2) || strong())
+    }
+
     /// The end of a hand is said: once, he and the table answer it.
-    fn cheer(&mut self, ui: &egui::Ui, places: &Places, input: &Input, me: Option<usize>) {
+    fn cheer(&mut self, ui: &egui::Ui, input: &Input, me: Option<usize>) {
         let Some(view) = input.view else { return };
         if std::mem::replace(&mut self.cheered, view.hand) == view.hand {
             return;
@@ -146,11 +159,8 @@ impl Table {
             if net >= i64::from(view.blinds.1.max(BLINDS[0].1)) * 30 && !self.scene.number_up() {
                 self.scene.blow(0.0, Blow::BigWin);
             }
-            // A full house or better, or half a starting stack in one go.
-            let strong = showdown && me.and_then(|m| end.words.get(m)).and_then(|w| crate::shell::games::holdem::words::category(w)).is_some_and(|k| k <= 2);
-            if strong || net >= i64::from(START / 2) {
-                let home = self.scene.poker_home(places);
-                self.scene.celebrate_pot(home);
+            if self.proud(input, me, net) {
+                self.scene.celebrate(MY_CARDS);
             }
         } else if showdown {
             self.scene.play(Clip::Nod);
@@ -197,9 +207,9 @@ impl Table {
     /// `from`: where the new ones leave; none: your stack.
     pub(super) fn size(&mut self, places: &Places, input: &Input, legal: &Legal, from: Option<Spot>, change: impl FnOnce(&mut Raise, &Legal) -> Option<Refusal>) {
         let Some(me) = self.seat_of_mine(input) else { return };
-        let before = self.laid(input, legal, me);
+        let before = self.raise.laid();
         let why = change(&mut self.raise, legal);
-        let after = self.laid(input, legal, me);
+        let after = self.raise.laid();
         if let Some(why) = why {
             self.scene.refuse(MINE.1, says::refusal(why));
             if before == after {
@@ -214,27 +224,27 @@ impl Table {
                 Some(spot) => (spot, Width::new(60.0, 40.0)),
                 None => (self.scene.poker_home(places), FROM_STACK),
             };
-            let mut f = Flight::new(by, from, MINE.1, now).widths(width, Width::BET).onto(MINE.0);
+            let (_, (spot, lies)) = self.piles(places, me, after);
+            let mut f = Flight::new(by, from, spot, now).widths(width, lies).onto(Pile::Laid);
             if matches!(from, Spot::Rack(_)) {
                 f = f.via(Spot::UnderCards);
             }
-            let lands = self.scene.flights.fly(f);
-            if lands > now {
-                self.building.push((by, lands));
-            }
+            self.scene.flights.fly(f);
         } else if after < before {
-            self.building.clear();
-            self.scene.flights.take_back(MINE.0, now);
+            self.scene.flights.take_back(Pile::Laid, now);
             let home = self.scene.poker_home(places);
             let back = Flight::new(u64::from(before - after), MINE.1, home, now);
             self.scene.flights.fly(back.widths(Width::BET, FROM_STACK).ms(300.0));
         }
     }
 
-    /// What is still on its way into your ring.
-    pub(super) fn building(&mut self) -> u64 {
-        let now = self.scene.now();
-        self.building.retain(|b| now < b.1);
-        self.building.iter().map(|b| b.0).sum()
+    /// Where your bet lies in the ring, and where what you lay beside it does.
+    pub(super) fn piles(&self, places: &Places, me: usize, laid: u32) -> ((Spot, Width), (Spot, Width)) {
+        if self.show.bet(me) == 0 || laid == 0 {
+            return ((MINE.1, Width::BET), (MINE.1, Width::BET));
+        }
+        let (c, off) = (places.ring(Place::Middle), places.r * 0.4);
+        let at = |x: f32| (Spot::Held((c.x + x).round() as i32, c.y.round() as i32), Width::BET.times(0.66));
+        (at(-off), at(off))
     }
 }

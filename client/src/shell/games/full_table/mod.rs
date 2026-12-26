@@ -176,12 +176,13 @@ pub(super) struct Scene {
     pub timed: bool,
     /// The chips of poker's piles, as they were laid.
     poker_laid: poker::Laid,
+    /// Where your chips that aren't bet yet lie at poker: they are what comes
+    /// off your ring.
+    pub unbet: Option<(Spot, Width)>,
     /// Your bets in play, tossed.
     juggles: toys::Juggles,
-    /// Blackjacks having their moment (`neon`): where, and since when.
+    /// Hands having their moment (`neon`): where, and since when.
     naturals: Vec<(Spot, f64)>,
-    /// Hold'em's big pot wins, in the air.
-    bursts: Vec<(Spot, f64)>,
     /// How the card about to be painted leans.
     lean: Option<neon::Lean>,
     /// Knocks on the felt, pokes, a card's corner held, and when a chip was
@@ -295,7 +296,7 @@ impl Scene {
 
     /// Is anything on its way? (Mr. Walrus's breathing aside.)
     pub fn moving(&self) -> bool {
-        self.motion.moving() || self.flights.moving(self.now) || self.sweep.moving(self.now) || !self.naturals.is_empty() || !self.bursts.is_empty() || self.knocks.moving() || self.number_moving()
+        self.motion.moving() || self.flights.moving(self.now) || self.sweep.moving(self.now) || !self.naturals.is_empty() || self.knocks.moving() || self.number_moving()
     }
 
     /// Mr. Walrus begins a move, from its start even if he is in one.
@@ -596,6 +597,12 @@ impl Scene {
         draw::paint(painter, shapes, Xf { scale: vec2(w, h), shift: vec2(0.0, places.len(down) * h), ..Xf::about(about) });
     }
 
+    /// What you laid in your ring is bet: those very chips lie on your bet.
+    pub fn laid_is_bet(&mut self) {
+        self.flights.take_back(Pile::Laid, self.now);
+        self.poker_laid.join(Pile::Laid, Pile::Bet(Place::Middle));
+    }
+
     /// Where your winnings go: onto your stack, or to the purse if there is
     /// none.
     pub fn home(&self) -> Spot {
@@ -609,7 +616,8 @@ impl Scene {
         Spot::Stack(at.x.round() as i32, at.y.round() as i32)
     }
 
-    /// A blackjack at `at`: its two cards fan open and light up.
+    /// A blackjack at `at`, or a big win at Hold'em: its two cards fan open and
+    /// light up.
     pub fn celebrate(&mut self, at: Spot) {
         self.naturals.push((at, self.now));
         if self.moves {
@@ -617,25 +625,24 @@ impl Scene {
         }
     }
 
-    /// Hold'em's big pot win: chips spray out of `at`.
-    pub fn celebrate_pot(&mut self, at: Spot) {
-        if self.moves {
-            self.bursts.push((at, self.now));
-            card_sounds::play(Cue::Burst, self.real);
-        }
-    }
-
     /// `card_covered` for card `i` of the hand over `spot`, which leans and
-    /// has a neon edge while its blackjack is having its moment.
+    /// has a neon edge while it is having its moment.
     #[allow(clippy::too_many_arguments)]
     pub fn hand_card(&mut self, painter: &Painter, places: &Places, spot: Spot, i: usize, id: impl std::hash::Hash + std::fmt::Debug + Copy, rest: Rect, face: Option<Card>, dim: bool, cover: Cover) -> bool {
-        self.lean = self.lean_of(spot, i, rest);
+        self.lean = self.lean_of(spot, i, rest).map(|l| if places.poker.is_some() { l.snug() } else { l });
         if let Some(lean) = &self.lean {
             neon::edge(painter, places, rest, lean);
         }
         let arrived = self.card_covered(painter, places, id, rest, face, dim, cover);
         self.lean = None;
         arrived
+    }
+
+    /// How the hand over `spot` stands now, its card 0, and the newest ring's
+    /// age (none: no ring).
+    #[cfg(test)]
+    pub fn moment(&self, spot: Spot, rest: Rect) -> (Option<neon::Lean>, Option<f32>) {
+        (self.lean_of(spot, 0, rest), self.auras.newest_ring())
     }
 
     fn lean_of(&self, spot: Spot, i: usize, rest: Rect) -> Option<neon::Lean> {
@@ -674,7 +681,6 @@ impl Scene {
         if !self.moves && !self.naturals.is_empty() {
             ui.ctx().request_repaint();
         }
-        toys::burst(ui.painter(), places, &mut self.bursts, self.now);
         self.knocks.paint(ui.painter(), places, self.now);
         self.paint_count(ui, places, say);
         self.jolt(ui);

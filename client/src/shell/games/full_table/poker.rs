@@ -180,7 +180,8 @@ impl Places {
             side: [q(568.0, 372.0, 392.0) + row(0.3, 0.3, 0.2), 535.0 + row(0.0, 0.0, 0.32)],
             // Clear of the top row, which is a big one in all but the smallest
             // windows.
-            line: p(84.0, if s > 1.1 && !tall { 55.0 } else { 48.0 }) + e,
+            // In a tall window your chips stand over them, under the purse.
+            line: q(84.0, if s > 1.1 { 55.0 } else { 48.0 }, 56.0) + e,
             felt,
             felt_d,
         };
@@ -708,6 +709,17 @@ pub(super) struct Laid(HashMap<Pile, (u64, u64, Vec<usize>)>);
 impl Laid {
     pub fn forget(&mut self, pile: Pile) {
         self.0.remove(&pile);
+    }
+
+    /// The chips of one pile go on top of another.
+    pub fn join(&mut self, from: Pile, to: Pile) {
+        let Some((of, n, list)) = self.0.remove(&from) else { return };
+        let on = self.0.entry(to).or_default();
+        if on.0 != of {
+            *on = (of, 0, Vec::new());
+        }
+        on.1 += n;
+        on.2.extend(list);
     }
 
     /// The chips of `pile`, which holds `amount`, from the bottom up.

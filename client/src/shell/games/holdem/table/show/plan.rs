@@ -3,6 +3,7 @@
 
 use banada_core::holdem::{Card, Mine, Move, Street, TableView, SEATS, START};
 
+use super::super::says::New;
 use super::{blinds_up, Do, Show, Stage, Tag, What, Win};
 use crate::shell::games::holdem::table::says::Line;
 
@@ -194,7 +195,7 @@ impl Show {
         self.queue.clear();
         self.air.clear();
         self.due = self.now;
-        (self.hurried, self.runout, self.stage) = (false, false, Stage::Play);
+        (self.hurried, self.runout, self.reading, self.stage) = (false, false, false, Stage::Play);
         (self.dealt, self.folded, self.put, self.bet) = Default::default();
         (self.open, self.tags) = Default::default();
         (self.pot, self.number, self.raiser, self.sending, self.asked, self.win) = (0, 0, None, 0, None, None);
@@ -212,11 +213,12 @@ impl Show {
         let at = order.iter().position(|&i| i == small).unwrap_or(0);
         let big = order[(at + 1) % order.len()];
         self.line = blinds_up(view).unwrap_or_else(|| match self.me.filter(|&m| !view.seats[m].out) {
-            Some(m) if view.hand <= 2 => {
+            Some(m) => {
                 let owed = if m == small { view.blinds.0 } else if m == big { view.blinds.1 } else { 0 };
-                Line::Blinds(owed.min(start[m]))
+                let what = if owed > 0 { New::Blind } else { New::Blinds };
+                if self.first(what) { Line::Blinds(owed.min(start[m])) } else { Line::None }
             }
-            _ => Line::None,
+            None => Line::None,
         });
         for (k, (seat, blind)) in [(small, view.blinds.0), (big, view.blinds.1)].into_iter().enumerate() {
             let amount = blind.min(start[seat] - before(view, seat));
@@ -229,7 +231,9 @@ impl Show {
         for _ in 0..2 {
             self.queue.extend(order.iter().map(|&i| Do::Deal(i)));
         }
-        self.queue.push_back(Do::Wait(0.3));
+        // Read while they were dealt.
+        self.reading = false;
+        self.queue.extend([Do::Yours, Do::Read, Do::Wait(0.3)]);
         true
     }
 
@@ -403,7 +407,7 @@ impl Show {
             self.queue.push_back(Do::Wait(0.26));
             let secs = if cards.len() > 1 { 0.17 } else { 0.2 };
             self.queue.extend(cards.iter().map(|&c| Do::Board(c, secs)));
-            self.queue.push_back(Do::Wait(if open { 1.1 } else { 0.48 }));
+            self.queue.extend([Do::Read, Do::Wait(if open { 1.1 } else { 0.48 })]);
             self.plan.board += cards.len();
         }
     }

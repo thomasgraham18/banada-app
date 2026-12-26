@@ -4,8 +4,26 @@
 
 use banada_core::holdem::{Legal, Street, TableView, BLINDS, HANDS_A_LEVEL, SEATS, START};
 
-use super::{raise::Refusal, show::Tag};
+use super::{
+    raise::{Comes, Refusal},
+    show::Tag,
+};
 use crate::shell::games::{holdem::words, thousands};
+
+/// What Mr. Walrus explains once, the first time it happens. Each is a bit of
+/// `Save::heard`, so their order stays.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum New {
+    Blind,
+    Blinds,
+    Cards,
+    Check,
+    Price,
+    Fold,
+    Flop,
+    Turn,
+    River,
+}
 
 /// What Mr. Walrus says at the table.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -13,17 +31,22 @@ pub enum Line {
     #[default]
     None,
     BlindsUp { bigger_chips: bool },
-    /// In the first hands: what you pay as a blind (0: two others pay).
+    /// The first time: what you pay as a blind (0: two others pay).
     Blinds(u32),
+    /// The first time your cards come.
+    Yours,
     /// `raiser`: who put the price up on this street, and whether it opened.
-    YourMove { raiser: Option<(usize, bool)>, check: bool, owe: u32 },
+    /// `new`: the first time of its kind.
+    YourMove { raiser: Option<(usize, bool)>, check: bool, owe: u32, new: bool },
+    /// The first time you fold.
+    FoldFine,
     /// You folded with this much in.
     Stays(u32),
     LetMeSee,
     CardsUp,
     Street(Street),
-    /// In the first hands, at the flop.
-    EveryBet,
+    /// The first time it comes.
+    NewStreet(Street),
     WellPlayed,
 }
 
@@ -43,7 +66,6 @@ pub const WON_GAME: &str = "The table is yours.";
 pub const LOST_GAME: &str = "Good game. Another?";
 pub const THANKS: &str = "Heh heh.";
 pub const NO_TIP: &str = "Not enough shells for that tip";
-pub const NOT_BET: &str = "Not bet yet";
 
 pub const TIP_PUCK: &str = "The dealer button. The two seats after it pay the blinds, and it moves on every hand.";
 pub const TIP_BLINDS: &str = "Two seats pay these before the cards come, so there is always something to win.";
@@ -51,6 +73,7 @@ pub const TIP_HALF: &str = "Raise by half of what\u{2019}s in the pot.";
 pub const TIP_POT: &str = "Raise by as much as the pot.";
 pub const TIP_DOUBLE: &str = "Twice the raise you have now.";
 pub const TIP_MAX: &str = "All your chips.";
+pub const TIP_IN: &str = "Everything you have put in this hand. It goes to whoever wins it.";
 pub const TIP_CHIPS: &str = "Your chips for this game. Your shells stay in your purse.";
 
 fn capital(words: &str) -> String {
@@ -72,8 +95,12 @@ pub fn line(line: &Line, name: &dyn Fn(usize) -> String) -> String {
         Line::None => String::new(),
         Line::BlindsUp { bigger_chips: true } => "Blinds go up. Bigger chips, too.".to_owned(),
         Line::BlindsUp { bigger_chips: false } => "Blinds go up.".to_owned(),
-        Line::Blinds(0) => "Two seats pay the blinds first.".to_owned(),
-        Line::Blinds(n) => format!("You pay a blind this hand: {}.", thousands(n)),
+        Line::Blinds(0) => "Two seats start the pot. We take turns.".to_owned(),
+        Line::Blinds(n) => format!("Your turn to start the pot: {}.", thousands(n)),
+        Line::Yours => "These two are yours alone.".to_owned(),
+        Line::FoldFine => "Folding is fine. Most hands aren\u{2019}t worth it.".to_owned(),
+        Line::YourMove { check: true, new: true, .. } => "Nobody has bet. Checking is free.".to_owned(),
+        Line::YourMove { new: true, owe, .. } => format!("{} to stay in. Not sure? Ask me.", thousands(owe)),
         Line::YourMove { check: true, .. } => "Your move. Checking is free.".to_owned(),
         Line::YourMove { raiser, owe, .. } => {
             let who = raiser.map_or_else(|| "Your move.".to_owned(), |(i, bet)| format!("{} {}.", name(i), if bet { "bet" } else { "raised" }));
@@ -86,7 +113,9 @@ pub fn line(line: &Line, name: &dyn Fn(usize) -> String) -> String {
         Line::Street(Street::Flop) => "The flop.".to_owned(),
         Line::Street(Street::Turn) => "The turn.".to_owned(),
         Line::Street(Street::River) => "The river.".to_owned(),
-        Line::EveryBet => "Bets go to the pot. Best hand wins.".to_owned(),
+        Line::NewStreet(Street::Flop) => "These are for everyone. Best five cards win.".to_owned(),
+        Line::NewStreet(Street::Turn) => "One more for everyone.".to_owned(),
+        Line::NewStreet(_) => "The last card. Then we see who wins.".to_owned(),
         Line::WellPlayed => "Well played.".to_owned(),
     }
 }
@@ -261,14 +290,20 @@ pub fn refusal(why: Refusal) -> String {
         Refusal::PickUp => "Pick up a chip first".to_owned(),
         Refusal::CallOrFold => "You can only call or fold now".to_owned(),
         Refusal::AllIn => "That\u{2019}s all your chips".to_owned(),
-        Refusal::Smallest { least, bet } => format!("{} is the smallest {}", thousands(least), if bet { "bet" } else { "raise" }),
     }
 }
 
-/// In your ring while nothing lies in it: what went to the pot, or what the
-/// ring is for.
-pub fn ring(gone: u32) -> (String, &'static str) {
-    if gone > 0 { (thousands(gone), "in pot") } else { ("your".to_owned(), "bet") }
+/// Under your ring while chips are laid in it: what is missing, or what they
+/// make. `bet`: the table's.
+pub fn comes(what: Comes, bet: u32) -> Option<String> {
+    let raise = if bet > 0 { "raise" } else { "bet" };
+    match what {
+        Comes::Nothing => None,
+        Comes::MoreToCall(n) => Some(format!("{} more to call", thousands(n))),
+        Comes::Call => Some("That\u{2019}s a call".to_owned()),
+        Comes::MoreToRaise(n) => Some(format!("{} more to {raise}", thousands(n))),
+        Comes::Raise => Some(format!("That\u{2019}s a {raise}")),
+    }
 }
 
 pub fn ordinal(n: u32) -> &'static str {
