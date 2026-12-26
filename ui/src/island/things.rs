@@ -63,7 +63,6 @@ pub enum Model {
     Spruce,
     Flag,
     Fire,
-    Snowman,
 }
 
 impl Model {
@@ -72,7 +71,7 @@ impl Model {
         match self {
             Model::GreatSpruce | Model::Spruce => Some(Kind::Wood),
             Model::Fire => Some(Kind::Lamp),
-            Model::Flag | Model::Snowman => None,
+            Model::Flag => None,
         }
     }
 }
@@ -88,9 +87,6 @@ pub(super) enum Bit {
     Mint,
     Ember,
     Flame,
-    White,
-    Coal,
-    Hat,
 }
 
 /// A little block, and which of its sides show.
@@ -162,27 +158,6 @@ static FLAG: LazyLock<Voxels> = LazyLock::new(|| {
     voxels(0.2, list)
 });
 
-/// Whoever plays without being known here: a snowman with a hat and a scarf.
-static SNOWMAN: LazyLock<Voxels> = LazyLock::new(|| {
-    let mut list = Vec::new();
-    // Each layer: how wide, whether its corners are off, and of what.
-    let body = [(2, true, Bit::White); 3].into_iter().chain([(1, false, Bit::Mint)]).chain([(1, false, Bit::White); 4]);
-    for (z, (r, round, bit)) in body.chain([(2, true, Bit::Hat), (1, false, Bit::Hat), (1, false, Bit::Hat)]).enumerate() {
-        for x in -r..=r {
-            list.extend((-r..=r).filter(|y| !round || i32::abs(x) + y.abs() < 2 * r).map(|y| (x, y, z as i32, bit)));
-        }
-    }
-    for b in &mut list {
-        match (b.0, b.1, b.2) {
-            (0, 1, 5) | (1, 0, 5) => b.3 = Bit::Coal,
-            (1, 1, 4) => b.3 = Bit::Ember,
-            _ => {}
-        }
-    }
-    list.extend([(-2, 2, 2, Bit::Bark), (-3, 3, 3, Bit::Bark), (2, -2, 2, Bit::Bark), (3, -3, 3, Bit::Bark)]);
-    voxels(0.2, list)
-});
-
 /// Two logs each way, and flames that never stand still: `t` in seconds, or
 /// `None` while nothing moves.
 fn fire(t: Option<f64>) -> Voxels {
@@ -208,6 +183,5 @@ pub(super) fn built<R>(model: Model, t: Option<f64>, f: impl FnOnce(&Voxels) -> 
         Model::Spruce => f(&SPRUCE),
         Model::Flag => f(&FLAG),
         Model::Fire => f(&fire(t)),
-        Model::Snowman => f(&SNOWMAN),
     }
 }

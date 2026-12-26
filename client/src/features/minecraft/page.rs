@@ -338,7 +338,7 @@ pub fn sky(painter: &Painter, place: Rect) {
     for i in 0..70_u32 {
         let (x, y) = (((i * 379) % 1920) as f32, ((i * 197) % 460) as f32);
         // None behind the small words on the right, where they look like dirt.
-        if x > 1400.0 && y > 100.0 {
+        if y > 100.0 && at(x, y).x > place.right() - place.width() * 0.36 {
             continue;
         }
         let color = if i % 4 != 0 { rgb(0xcf_e0ff) } else { rgb(0x7f_f0ff) };
@@ -350,6 +350,10 @@ pub fn sky(painter: &Painter, place: Rect) {
     for i in 0..34_u32 {
         let (x, y) = (((i * 283) % 1900) as f32, (664 + (i * 71) % 400) as f32);
         let wide = (40 + (i * 37) % 90) as f32;
+        // Nor through the words and buttons at the bottom right.
+        if y > 860.0 && at(x + wide, y).x > place.right() - place.width() * 0.36 {
+            continue;
+        }
         painter.line_segment([at(x, y), at(x + wide, y)], Stroke::new(2.5 * k, light.gamma_multiply(0.1 + (i % 4) as f32 * 0.05)));
     }
 }
@@ -664,7 +668,6 @@ fn hotbar(show: &mut Show, ui: &mut egui::Ui, fit: Fit, row: &Row) {
 enum Look {
     /// Made of blocks: the island draws it.
     Blocks,
-    /// Of blocks too, with a name over it.
     Snowman,
     Buddy(Dressed),
 }
@@ -688,7 +691,7 @@ fn isle(show: &mut Show, ui: &mut egui::Ui, place: Rect, fit: Fit, seen: &Seen) 
     let person = |look, who: String, spot| (look, Thing { who, spot, model: None });
     all.extend(seen.crowd.friends.iter().zip(SPOTS).map(|(f, spot)| person(Look::Buddy(Dressed::from_card(&f.card)), lineup::owner(f).to_owned(), spot)));
     if seen.crowd.more > 0 && seen.awake {
-        all.push((Look::Snowman, Thing { who: format!("{} more", seen.crowd.more), spot: SNOWMAN, model: Some(Model::Snowman) }));
+        all.push(person(Look::Snowman, format!("{} more", seen.crowd.more), SNOWMAN));
     }
     all.retain(|t| share + 0.005 >= t.1.spot.from);
     if let Some(me) = seen.me {
@@ -761,7 +764,11 @@ fn isle(show: &mut Show, ui: &mut egui::Ui, place: Rect, fit: Fit, seen: &Seen) 
         let (thing, spot) = (&things[n], things[n].spot);
         let rect = view.rect(Rect::from_min_max(foot - vec2(spot.w / 2.0, spot.h), foot + vec2(spot.w / 2.0, 0.0)));
         match &looks[n] {
-            Look::Blocks | Look::Snowman => {}
+            Look::Blocks => {}
+            // The round one: the market's, of blocks, is dark on snow.
+            Look::Snowman => {
+                sticker::paint_in(&painter, sticker::fitted(rect, Sticker::RoundSnowman, 1.0), Sticker::RoundSnowman, Pose::default());
+            }
             Look::Buddy(d) => {
                 let mine = thing.who.is_empty();
                 let size = rect.height() * 1.12 * (0.8 + 0.2 * d.relative_size().min(1.0));
