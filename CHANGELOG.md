@@ -7,6 +7,8 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.141.0] - 2026-12-26
+
 ### Added
 - Igloo 21: after three "No thanks" to insurance in a row, Mr. Walrus offers to stop asking. Turn it back on in Rules.
 - Igloo 21: "Review" between rounds lists each choice of the last one against the book, green or red.
