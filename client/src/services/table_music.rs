@@ -127,9 +127,34 @@ impl Source {
     }
 }
 
+/// One quiet phrase on the music bus. It follows the same duck, pause and
+/// fade as the page, and cannot stack with another phrase.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phrase {
+    Felt,
+    Strings,
+    Hatch,
+    Maple,
+}
+
+impl Phrase {
+    fn decode(self) -> Option<Arc<Song>> {
+        use super::signatures::*;
+        let bytes = match self {
+            Self::Felt => FELT,
+            Self::Strings => STRINGS,
+            Self::Hatch => HATCH,
+            Self::Maple => MAPLE,
+        };
+        let song = decode(bytes?)?;
+        (u64::from(song.rate) == RATE && song.channels == 2 && frames(&song) > 0).then(|| Arc::new(song))
+    }
+}
+
 /// What plays, how far it got and how loud.
 struct Desk {
     now: Track,
+    phrase: Option<(Arc<Song>, u64)>,
     /// Frames of `now` played, over all its rounds.
     at: u64,
     next: Option<Track>,
@@ -145,7 +170,7 @@ struct Desk {
 
 impl Desk {
     fn new(now: Track, at: u64) -> Desk {
-        Desk { now, at, next: None, cross: 0, fade: 0.0, level: 0.0, to: 0.0, wanted: false }
+        Desk { now, at, phrase: None, next: None, cross: 0, fade: 0.0, level: 0.0, to: 0.0, wanted: false }
     }
 
     /// `level`: how loud (1: the recording), `None` to fade away.
@@ -203,6 +228,14 @@ impl Desk {
                 sound = [0, 1].map(|i| sound[i] * (1.0 - over) + coming[i] * over);
                 self.cross += 1;
             }
+            if let Some((clip, pos)) = &mut self.phrase {
+                let note = frame_of(clip, *pos);
+                sound = [0, 1].map(|i| sound[i] + note[i] * 0.34);
+                *pos += 1;
+                if *pos == frames(clip) {
+                    self.phrase = None;
+                }
+            }
             self.at += 1;
             if self.cross >= CROSS {
                 if let Some(next) = self.next.take() {
@@ -222,9 +255,16 @@ fn track(n: usize) -> Option<Arc<Song>> {
     (u64::from(song.rate) == RATE && song.channels == 2 && song.pcm.len() >= 2).then(|| Arc::new(song))
 }
 
+type Request = (Option<f32>, Option<Phrase>);
+
 /// The music's thread. It holds the output and a track only while there is
 /// something to hear, and remembers where it was.
-fn run(words: Receiver<Option<f32>>, source: Source) {
+fn run(words: Receiver<Request>, source: Source) {
+    // Decode before opening the stream, never on a UI frame or in render.
+    let phrases = [Phrase::Felt, Phrase::Strings, Phrase::Hatch, Phrase::Maple].map(|cue| {
+        if (cue == Phrase::Maple) == matches!(source, Source::Bricks(_)) { cue.decode() } else { None }
+    });
+    let mut pending = None;
     let mut want: Option<f32> = None;
     // Where to go on: which track, and how far into its turn.
     let (mut which, mut from) = (0, 0);
@@ -233,7 +273,10 @@ fn run(words: Receiver<Option<f32>>, source: Source) {
     loop {
         loop {
             match words.try_recv() {
-                Ok(word) => want = word,
+                Ok((level, cue)) => {
+                    want = level;
+                    pending = level.and(cue.or(pending));
+                }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return,
             }
@@ -245,7 +288,7 @@ fn run(words: Receiver<Option<f32>>, source: Source) {
             if on.is_none() {
                 // Nothing to play, or no sound card: wait without spinning.
                 match words.recv_timeout(RETRY) {
-                    Ok(word) => want = word,
+                    Ok((level, cue)) => (want, pending) = (level, cue),
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
@@ -253,6 +296,11 @@ fn run(words: Receiver<Option<f32>>, source: Source) {
             continue;
         };
         desk.set(want);
+        if let Some(phrase) = pending.take() {
+            if desk.phrase.is_none() {
+                desk.phrase = phrases[phrase as usize].clone().map(|song| (song, 0));
+            }
+        }
         if desk.wants_next() && unpacking.is_none() {
             let (give, given) = mpsc::channel();
             let n = source.after(which);
@@ -287,7 +335,10 @@ fn run(words: Receiver<Option<f32>>, source: Source) {
 
 #[derive(Default)]
 struct Band {
-    say: Option<Sender<Option<f32>>>,
+    say: Option<Sender<Request>>,
+    pending: Option<Phrase>,
+    home: bool,
+    last_home: Option<f64>,
     /// Since when it may be heard.
     since: Option<f64>,
     level: Option<f32>,
@@ -306,7 +357,16 @@ impl Band {
         }
         // Pausing isn't leaving: the key starts it again at once.
         let heard = free.filter(|_| !paused && waits <= 0.0).map(|notch| level(notch) * SOFT * lift * if talking { ASIDE } else { 1.0 });
-        if heard == self.level {
+        // A cue on a muted page expires. Do not replay it on unmute.
+        let cue = if waits > 0.0 && !paused && self.home && matches!(self.pending, Some(Phrase::Felt | Phrase::Strings)) {
+            None
+        } else {
+            self.pending.take().filter(|_| heard.is_some())
+        };
+        if matches!(cue, Some(Phrase::Felt | Phrase::Strings)) {
+            self.last_home = Some(now);
+        }
+        if heard == self.level && cue.is_none() {
             return;
         }
         self.level = heard;
@@ -318,7 +378,7 @@ impl Band {
         }
         if let Some(say) = &self.say {
             // A thread that could not be kept is silence.
-            let _ = say.send(heard);
+            let _ = say.send((heard, cue));
         }
     }
 }
@@ -329,6 +389,29 @@ thread_local! {
     static BRICK_BAND: RefCell<Band> = RefCell::default();
     /// This run's: Brick by Brick's songs are new every time Banada starts.
     static SEED: u64 = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
+}
+
+/// A first visit and the occasional return home. Moving between pages
+/// quickly must not keep restarting the signature.
+pub fn home(ctx: &egui::Context, here: bool) {
+    BAND.with_borrow_mut(|band| {
+        let now = ctx.input(|i| i.time);
+        if here && !band.home && band.last_home.is_none_or(|last| now - last > 90.0) {
+            band.pending = Some(if band.last_home.is_none() { Phrase::Felt } else { Phrase::Strings });
+        }
+        if !here && matches!(band.pending, Some(Phrase::Felt | Phrase::Strings)) {
+            band.pending = None;
+        }
+        band.home = here;
+    });
+}
+
+pub fn hatch() {
+    BAND.with_borrow_mut(|band| band.pending = Some(Phrase::Hatch));
+}
+
+pub fn built() {
+    BRICK_BAND.with_borrow_mut(|band| band.pending = Some(Phrase::Maple));
 }
 
 /// Every frame: `notch` is its volume, `None` when it may not be heard here and
@@ -347,23 +430,26 @@ pub fn tick_bricks(ctx: &egui::Context, notch: Option<u8>, paused: bool, talking
 /// Track `n` from `from` seconds in, as it is heard at `notch` once it has come
 /// in, with somebody speaking or not in each 60th of a second: for `balance`.
 #[cfg(test)]
-pub fn heard(n: usize, from: f64, talking: &[bool], notch: u8, lift: f32) -> Option<Vec<i16>> {
-    Some(hear(Track::around(track(n)?), from, talking, notch, lift))
+pub fn heard(n: usize, from: f64, talking: &[bool], notch: u8, lift: f32, home: bool) -> Option<Vec<i16>> {
+    Some(hear(Track::around(track(n)?), from, talking, notch, lift, home.then_some((0, Phrase::Felt))))
 }
 
 /// Brick by Brick's first song, the same way.
 #[cfg(test)]
 pub fn heard_bricks(from: f64, talking: &[bool], notch: u8) -> Option<Vec<i16>> {
-    Some(hear(Source::Bricks(3).get(0)?, from, talking, notch, AT_BRICKS))
+    Some(hear(Source::Bricks(3).get(0)?, from, talking, notch, AT_BRICKS, Some((16 * 60, Phrase::Maple))))
 }
 
 #[cfg(test)]
-fn hear(track: Track, from: f64, talking: &[bool], notch: u8, lift: f32) -> Vec<i16> {
+fn hear(track: Track, from: f64, talking: &[bool], notch: u8, lift: f32, phrase: Option<(usize, Phrase)>) -> Vec<i16> {
     let mut desk = Desk::new(track, (from * RATE as f64) as u64);
     desk.set(Some(level(notch) * SOFT * lift));
     desk.fade = 1.0;
     let mut out = vec![0; talking.len() * RATE as usize / 60 * 2];
-    for (block, &talking) in out.chunks_mut(RATE as usize / 60 * 2).zip(talking) {
+    for (i, (block, &talking)) in out.chunks_mut(RATE as usize / 60 * 2).zip(talking).enumerate() {
+        if let Some((_, cue)) = phrase.filter(|(at, _)| i == *at) {
+            desk.phrase = cue.decode().map(|song| (song, 0));
+        }
         desk.set(Some(level(notch) * SOFT * lift * if talking { ASIDE } else { 1.0 }));
         desk.render(block);
     }
@@ -382,6 +468,30 @@ mod tests {
         let mut out = vec![0; (secs * RATE as f64) as usize * 2];
         let moved = desk.render(&mut out);
         (out, moved)
+    }
+
+    #[test]
+    fn every_packed_signature_is_a_stereo_phrase() {
+        use super::super::signatures::*;
+        for bytes in [FELT, STRINGS, HATCH, MAPLE, RARE_HAND].into_iter().flatten() {
+            let phrase = decode(bytes).unwrap();
+            assert_eq!((phrase.channels, u64::from(phrase.rate)), (2, RATE));
+            assert!((phrase.seconds() - 4.8).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn windowlight_shares_the_music_fader_and_ends_once() {
+        let mut desk = Desk::new(flat(0, 10), 0);
+        desk.phrase = Some((flat(10_000, 1).song, 0));
+        let (silent, _) = run_for(&mut desk, 0.1);
+        assert!(silent.iter().all(|&v| v == 0));
+        desk.set(Some(0.5));
+        desk.fade = 1.0;
+        let (heard, _) = run_for(&mut desk, 1.1);
+        assert_eq!(heard[0], 1700);
+        assert!(heard[(RATE * 2) as usize..].iter().all(|&v| v == 0));
+        assert!(desk.phrase.is_none());
     }
 
     #[test]

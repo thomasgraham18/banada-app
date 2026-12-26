@@ -1417,6 +1417,7 @@ impl eframe::App for App {
             Music::Own | Music::Bricks => (None, false),
         };
         let lift = if self.page == Page::Plinko { table_music::AT_PLINKO } else { 1.0 };
+        table_music::home(ctx, self.page == Page::Home && notch.is_some() && !paused);
         table_music::tick(ctx, notch, lift, paused, talking);
         let bricks = volume.filter(|_| !self.hidden && here == Music::Bricks);
         table_music::tick_bricks(ctx, bricks, s.pause_music && trying != Some(Kind::Music), talking);

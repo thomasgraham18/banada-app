@@ -21,6 +21,13 @@ When Thomas decides something new about sound, change this file the same day. Th
 - **Never the same take twice running** for anything heard often: three takes, picked at random.
 - **Losses are quiet.** No sad sound.
 
+## Snowlight, December 26
+
+- Keep Igloo 21 B's dreamy song and its short piano answers. The brush and piano are in the private base. The two gain curves in the mixer follow the full 48 bars independently of the table state.
+- Classic B uses the real chips, up to 0.8% speed variation and a fraction of a dB. Keep the handling physics. The six replacement materials were rejected.
+- Plinko keeps the low impact centred and the notes spread. Preserve all slot endings. Windowlight follows Music, Doorway follows Fire and wind. Brick decorations follow the live chords.
+- The private build folder has a snowlight subfolder listed in client/sounds.txt. Keep the original assets for comparison. Approval covers the listening studies. The integrated mix needs its own hearing.
+
 ## What Thomas likes and doesn't
 
 - Dreamy, warm, a round low bass, rich sounds. Hypnotizing: a song that never seems to start again.

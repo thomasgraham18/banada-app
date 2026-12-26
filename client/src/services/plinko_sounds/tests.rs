@@ -6,6 +6,27 @@ const PAGE: &str = include_str!("page.txt");
 const BANDS: [f32; 3] = [170.0, 700.0, 2_500.0];
 
 #[test]
+fn a_crowd_leaves_room_between_pegs_but_never_hides_the_slot() {
+    let mut ear = Ear { crowd: 10, ..Ear::default() };
+    let mut taps = Vec::new();
+    let mut notes = Vec::new();
+    for ms in 0..1000 {
+        let now = ms as f64 / 1000.0;
+        for sound in ear.hears(Cue::Block { row: 2, steps: 1, side: -0.75 }, now) {
+            match sound.what {
+                What::Thock(..) => { assert_eq!(sound.how.pan, 0.0); taps.push(ms); }
+                What::Sing(_) => { assert_eq!(sound.how.pan, -0.6); notes.push(ms); }
+                _ => panic!("unexpected slot cue"),
+            }
+        }
+    }
+    assert!((28..=29).contains(&taps.len()) && taps.windows(4).all(|w| w[3] - w[0] >= 105));
+    assert!((14..=15).contains(&notes.len()) && notes.windows(2).all(|w| w[1] - w[0] >= 71));
+    let slot = ear.hears(Cue::Land { tenths: 1000, side: 0.5 }, 1.0);
+    assert_eq!(slot.iter().filter(|s| matches!(s.what, What::Tone(_))).count(), 13);
+}
+
+#[test]
 fn a_tune_goes_up_to_the_right() {
     assert!((-10..15).all(|s| pitch(s) < pitch(s + 1)));
 }
@@ -92,8 +113,8 @@ fn loudness(pcm: &[f32]) -> Vec<[f32; 4]> {
         .collect()
 }
 
-/// Everything the page plays, the app plays: the same notes and thocks at the
-/// same moments, as loud, and as loud in the whole mix.
+/// Keep the original page as a reference for single drops and every payout.
+/// In a crowd only the pegs have new spacing. Check those separately below.
 #[test]
 fn it_is_the_pages_own_sound() {
     for name in ["one", "ten", "sixty", "slots"] {
@@ -103,6 +124,9 @@ fn it_is_the_pages_own_sound() {
         let mut mine: Vec<(i32, String, f32)> = tape.log.iter().map(|(at, what, how)| ((at * 100.0).round() as i32, named(*what), how.gain)).collect();
         let mut page: Vec<(i32, String, f32)> = said.iter().map(|l| (l[0].parse().unwrap(), l[1].to_owned(), l[2].parse().unwrap())).collect();
         for list in [&mut mine, &mut page] {
+            if matches!(name, "ten" | "sixty") {
+                list.retain(|(_, what, _)| !(what.starts_with('n') || what.ends_with("/100")));
+            }
             list.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
         }
         assert_eq!(mine.iter().map(|m| (m.0, &m.1)).collect::<Vec<_>>(), page.iter().map(|m| (m.0, &m.1)).collect::<Vec<_>>(), "{name}");

@@ -572,3 +572,18 @@ voices/walrus-tour/16-downloading.ogg
 voices/walrus-tour/17-practice-twenty.ogg
 voices/walrus-tour/18-practice-blackjack.ogg
 voices/walrus-tour/19-practice-rigged.ogg
+
+# Snowlight private recordings
+snowlight/campfire.ogg
+snowlight/felt.ogg
+snowlight/hatch.ogg
+snowlight/maple.ogg
+snowlight/rare-hand.ogg
+snowlight/room.ogg
+snowlight/song.ogg
+snowlight/step-1.ogg
+snowlight/step-2.ogg
+snowlight/step-3.ogg
+snowlight/step-4.ogg
+snowlight/strings.ogg
+snowlight/wind.ogg

@@ -260,6 +260,9 @@ fn unpack(give: &Sender<(&'static str, Song)>) {
             return;
         }
     }
+    if !send("windowlight", super::signatures::RARE_HAND.and_then(decode)) {
+        return;
+    }
     // The song after its layers, as it starts with those that are there.
     for name in ["layer-pulse", "layer-ice", "song"] {
         let Some(&(name, bytes)) = IGLOO21.iter().find(|s| s.0 == name) else { continue };
@@ -477,8 +480,9 @@ mod tests {
         file[24..28].copy_from_slice(&mixer::RATE.to_le_bytes());
         file[28..32].copy_from_slice(&(mixer::RATE * 4).to_le_bytes());
         file[32..34].copy_from_slice(&4u16.to_le_bytes());
-        std::fs::create_dir_all("/tmp/w").unwrap();
-        std::fs::write("/tmp/w/app-mix.wav", file).unwrap();
+        let folder = std::env::var_os("BANADA_BALANCE").map(std::path::PathBuf::from).unwrap_or_else(|| "/tmp/w".into());
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("app-mix.wav"), file).unwrap();
         assert!(peak <= 1.0);
     }
 }

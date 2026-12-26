@@ -14,9 +14,34 @@ fn pack_sounds() {
     let folder = sounds_folder();
     refuse_old(folder.as_deref());
     pack_places(folder.as_deref());
+    pack_signatures(folder.as_deref());
     pack_voices(folder.as_deref());
     pack_music(folder.as_deref());
     pack_igloo21(folder.as_deref());
+}
+
+// Optional private recordings. Keep the stock files as the fallback for older
+// sound libraries. Release builds also check the required list in sounds.txt.
+fn variant(folder: Option<&Path>, name: &str) -> Option<PathBuf> {
+    let root = folder?;
+    let dir = root.join("snowlight");
+    let path = dir.join(format!("{name}.ogg"));
+    if path.is_file() {
+        println!("cargo:rerun-if-changed={}", path.display());
+        return Some(path);
+    }
+    println!("cargo:rerun-if-changed={}", if dir.exists() { dir } else { root.to_owned() }.display());
+    None
+}
+
+fn pack_signatures(folder: Option<&Path>) {
+    let mut code = String::new();
+    for name in ["felt", "strings", "hatch", "maple", "rare-hand"] {
+        let bytes = variant(folder, name).map_or("None".to_owned(), |p| format!("Some({})", packed(&p)));
+        let id = name.to_uppercase().replace('-', "_");
+        code.push_str(&format!("pub(super) const {id}: Option<&[u8]> = {bytes};\n"));
+    }
+    generated("signatures.rs", code);
 }
 
 /// Stops the build when a recording that was taken out for good
@@ -51,7 +76,8 @@ fn pack_igloo21(folder: Option<&Path>) {
         .iter()
         .map(|path| {
             let name = path.file_stem().and_then(|n| n.to_str()).unwrap_or_default();
-            format!("({name:?}, {})", packed(path))
+            let song = (name == "song").then(|| variant(folder, "song")).flatten();
+            format!("({name:?}, {})", packed(song.as_deref().unwrap_or(path)))
         })
         .collect();
     generated("igloo21.rs", format!("const IGLOO21: &[(&str, &[u8])] = &[{}];\n", sounds.join(", ")));
@@ -118,7 +144,8 @@ fn pack_places(folder: Option<&Path>) {
         println!("cargo:rerun-if-changed={}", places.display());
     }
     let file = |name: &str| {
-        let path = places.as_ref()?.join(format!("{name}.ogg"));
+        let original = places.as_ref()?.join(format!("{name}.ogg"));
+        let path = variant(folder, name).unwrap_or(original);
         path.is_file().then(|| packed(&path))
     };
     let one = |name: &str| file(name).map_or("None".to_owned(), |f| format!("Some({f})"));

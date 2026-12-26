@@ -152,7 +152,7 @@ pub fn play(scene: Scene, notch: u8) -> Page {
     }
     if let Under::Music(n, from) | Under::Home(n, from) | Under::Game(n, from) = under {
         let lift = if crowd > 0 { table_music::AT_PLINKO } else { 1.0 };
-        if let Some(music) = table_music::heard(n, from, &talking, notch, lift) {
+        if let Some(music) = table_music::heard(n, from, &talking, notch, lift, matches!(under, Under::Home(..))) {
             heard.insert("music", music.as_chunks::<2>().0.iter().map(|f| f.map(|s| f32::from(s) / 32768.0)).collect());
         }
     }
