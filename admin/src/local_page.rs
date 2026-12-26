@@ -85,13 +85,17 @@ pub fn start(workspace: &Path, port: u16) -> io::Result<LocalPage> {
     Ok(LocalPage { server, addr, thread: Some(thread) })
 }
 
+/// (Discord id, name) of each member, and what went wrong if the bot couldn't
+/// say and an older list is shown.
+type Members = (Vec<(String, String)>, Option<String>);
+
 struct Door {
     workspace: PathBuf,
     key: String,
     port: u16,
     /// The last answer about who is in the server, good or not, and when
     /// (seconds): a bot that doesn't answer isn't asked again at once.
-    members: Option<(u64, Vec<(String, String)>, Option<String>)>,
+    members: Option<(u64, Members)>,
 }
 
 #[derive(Deserialize)]
@@ -202,13 +206,12 @@ impl Door {
         Reply { status: 200, kind: "text/html; charset=utf-8", body, nonce: Some(nonce) }
     }
 
-    /// The members of the owner's server as (Discord id, name), and what went
-    /// wrong if the bot couldn't say and an older list is shown.
-    fn members(&mut self) -> (Vec<(String, String)>, Option<String>) {
+    /// The members of the owner's server.
+    fn members(&mut self) -> Members {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        if let Some((at, list, trouble)) = &self.members {
+        if let Some((at, heard)) = &self.members {
             if now.saturating_sub(*at) < MEMBERS_FOR.as_secs() {
-                return (list.clone(), trouble.clone());
+                return heard.clone();
             }
         }
         let pairs = |members: Vec<crate::community::Member>| {
@@ -225,7 +228,7 @@ impl Door {
             Ok(members) => (pairs(members), None),
             Err(why) => (pairs(Community::load(&self.workspace.join("usage")).members), Some(why)),
         };
-        self.members = Some((now, list.clone(), trouble.clone()));
+        self.members = Some((now, (list.clone(), trouble.clone())));
         (list, trouble)
     }
 
