@@ -69,8 +69,10 @@ fn closed_removed_and_out_of_reach() {
     // Each says its own words.
     let line = |door| super::screens::words(door, "Nova").1;
     assert_eq!(line(Door::Closed), "Thanks for playing, Nova. Your buddy and your shells are kept for when it opens again.");
-    assert_eq!(line(Door::Ended), "This playtest has ended for you. Thanks for playing.");
-    assert_eq!(line(Door::Offline), "Banada can't reach Thomas right now.");
+    assert_eq!(line(Door::Ended), "Thanks for playing, Nova.");
+    assert_eq!(line(Door::Offline), "Banada tries again by itself.");
+    let title = |door| super::screens::words(door, "Nova").0;
+    assert_eq!([Door::Closed, Door::Ended, Door::Offline].map(title), ["Closed for now", "That\u{2019}s the playtest", "Can\u{2019}t reach Thomas"]);
 }
 
 #[test]
@@ -109,4 +111,46 @@ fn the_screens_fit_every_window() {
         let title = Rect::from_min_size(pos2(ui.max_rect().left() + 40.0, ui.max_rect().top() + 30.0), vec2(180.0, 50.0));
         tell.show(ui.ctx(), title, banada_core::playtest::Place::Room);
     });
+}
+
+#[test]
+fn two_refusals_a_minute_apart_end_it_and_one_good_answer_undoes_it() {
+    let mut kept = seated();
+    gone(&mut kept, 1000);
+    assert!(!kept.removed && door(&kept, 1000, false) == Door::Room);
+    gone(&mut kept, 1030);
+    assert!(!kept.removed, "too soon");
+    gone(&mut kept, 1060);
+    assert_eq!(door(&kept, 1060, false), Door::Ended);
+    // The site was rolled back and is itself again.
+    here(&mut kept, true);
+    assert_eq!(door(&kept, 1120, false), Door::Room);
+    gone(&mut kept, 2000);
+    here(&mut kept, true);
+    gone(&mut kept, 3000);
+    assert!(!kept.removed, "a good answer between them starts over");
+}
+
+#[test]
+fn closed_and_open_again_is_seen_however_it_was_left() {
+    // Closed while they play, then opened.
+    let mut kept = seated();
+    here(&mut kept, false);
+    assert_eq!(door(&kept, 100, false), Door::Closed);
+    // Banada restarted while closed: what was written down, then a check.
+    let mut again: Kept = serde_json::from_slice(&serde_json::to_vec(&kept).unwrap()).unwrap();
+    assert_eq!(door(&again, 100, false), Door::Closed);
+    here(&mut again, true);
+    assert_eq!(door(&again, 200, false), Door::Room);
+}
+
+#[test]
+fn a_code_may_be_typed_loosely_or_as_the_whole_link() {
+    use super::screens::typed_code;
+    for text in ["ABCDEFGHJK", " abcde fghjk ", "ABCDE-FGHJK", "https://thomasg.ca/play#ABCDEFGHJK", "thomasg.ca/play#abcdefghjk\n"] {
+        assert_eq!(typed_code(text).unwrap().as_str(), "ABCDEFGHJK", "{text:?}");
+    }
+    for text in ["", "ABCDEFGHJ", "https://thomasg.ca/play", "ABCDEFGHJK#", "ABCDEFGHJ0", "ABCDE_FGHJK"] {
+        assert!(typed_code(text).is_none(), "{text:?}");
+    }
 }

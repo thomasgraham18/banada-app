@@ -31,6 +31,8 @@ fn up_to_u64(shells: Shells) -> u64 {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Seen {
     hands: u64,
+    hands_won: u64,
+    paid_more: u64,
     poker: u64,
     poker_won: u64,
     dropped: u64,
@@ -42,6 +44,8 @@ impl Seen {
         let poker = &save.stats.holdem.solo;
         Seen {
             hands: save.stats.twentyone.solo.hands,
+            hands_won: save.stats.twentyone.solo.won,
+            paid_more: save.plinko.paid_more,
             poker: poker.hands,
             poker_won: poker.showdowns_won.saturating_add(poker.quiet_won),
             dropped: save.plinko.dropped,
@@ -151,10 +155,16 @@ impl Tracker {
         stats.doubled = stats.doubled.max(twentyone.doubles_won.saturating_add(twentyone.doubles_lost));
         stats.split = stats.split.max(twentyone.splits);
         stats.biggest_win = stats.biggest_win.max(up_to_u64(save.plinko.best));
-        for (game, rounds) in [(Game::Igloo21, twentyone.hands), (Game::Holdem, save.stats.holdem.solo.hands), (Game::Plinko, save.plinko.dropped)] {
+        let poker = &save.stats.holdem.solo;
+        for (game, rounds, won) in [
+            (Game::Igloo21, twentyone.hands, twentyone.won),
+            (Game::Holdem, poker.hands, poker.showdowns_won.saturating_add(poker.quiet_won)),
+            (Game::Plinko, save.plinko.dropped, save.plinko.paid_more),
+        ] {
             if rounds > 0 {
                 let played = stats.games.entry(game).or_default();
                 played.rounds = played.rounds.max(rounds);
+                played.won = played.won.max(won);
             }
         }
         stats.usual_bet = usual(&kept.bets);

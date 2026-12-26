@@ -33,7 +33,8 @@ const FORGET_AFTER: u64 = 90 * DAY;
 const PICTURES_MOST: usize = 200;
 const NOTES_MOST: usize = 2000;
 const NUMBERS_MOST: usize = 1000;
-const STATS_EVERY: u64 = 60;
+/// Closing sends the last numbers right after others may have gone.
+const STATS_EVERY: u64 = 10;
 /// What decoding one picture may set aside.
 const DECODER_ROOM: u64 = 48 * 1024 * 1024;
 

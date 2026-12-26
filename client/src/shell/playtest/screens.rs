@@ -31,6 +31,13 @@ pub struct Form {
     pub said: Option<String>,
 }
 
+/// What was typed or pasted as the code: a whole link counts by what follows
+/// its `#`, and spaces and hyphens are nothing.
+pub(super) fn typed_code(text: &str) -> Option<Code> {
+    let text = text.rsplit('#').next().unwrap_or_default();
+    Code::parse(&text.chars().filter(|c| !c.is_whitespace() && *c != '-').collect::<String>())
+}
+
 /// How large the screens' own things are drawn: 1 at 1600x900.
 fn scale(area: Rect) -> f32 {
     (area.width() / 1600.0).min(area.height() / 850.0).clamp(0.7, 1.35)
@@ -119,7 +126,7 @@ pub(super) fn name(ui: &mut egui::Ui, form: &mut Form, kept: &Kept, dressed: Dre
     let pressed = Fit::new(at.min, k).button(ui, Rect::from_min_size(pos2(left + wide + gap, top - 2.0 * k), vec2(button, 64.0 * k)), &key).clicked();
     if ask_code {
         let at = Rect::from_min_size(pos2(middle - wide / 2.0, top + 76.0 * k), vec2(wide, 62.0 * k));
-        let code = field(ui, at, &mut form.code, "Code from Thomas", 22.0, 40);
+        let code = field(ui, at, &mut form.code, "Code from Thomas", 22.0, 100);
         entered |= code.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         if code.changed() {
             form.said = None;
@@ -138,7 +145,7 @@ pub(super) fn name(ui: &mut egui::Ui, form: &mut Form, kept: &Kept, dressed: Dre
         return None;
     }
     let code = if ask_code {
-        let Some(code) = Code::parse(form.code.trim()) else {
+        let Some(code) = typed_code(&form.code) else {
             form.said = Some(WRONG_CODE.to_owned());
             return None;
         };
@@ -160,8 +167,8 @@ pub(super) fn name(ui: &mut egui::Ui, form: &mut Form, kept: &Kept, dressed: Dre
 pub(super) fn words(door: Door, name: &str) -> (&'static str, String) {
     match door {
         Door::Closed => ("Closed for now", format!("Thanks for playing, {name}. Your buddy and your shells are kept for when it opens again.")),
-        Door::Ended => ("Closed for now", "This playtest has ended for you. Thanks for playing.".to_owned()),
-        _ => ("Closed for now", OFFLINE.to_owned()),
+        Door::Ended => ("That\u{2019}s the playtest", format!("Thanks for playing, {name}.")),
+        _ => ("Can\u{2019}t reach Thomas", "Banada tries again by itself.".to_owned()),
     }
 }
 

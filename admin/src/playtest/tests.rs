@@ -159,7 +159,7 @@ fn a_hundred_guests_and_each_one_is_limited() {
     assert_eq!(s.1.check(&guest, NOW + 59), Err(No::TooMany));
     assert!(s.1.check(&guest, NOW + 60).is_ok());
     s.1.stats(&guest, Stats::default(), NOW).unwrap();
-    assert_eq!(s.1.stats(&guest, Stats::default(), NOW + 59), Err(No::TooMany));
+    assert_eq!(s.1.stats(&guest, Stats::default(), NOW + 9), Err(No::TooMany));
     s.1.stats(&guest, Stats::default(), NOW + 60).unwrap();
     for _ in 0..wire::NOTES_A_DAY {
         s.1.note(&guest, Place::Room, "hi", None, NOW).unwrap();
@@ -214,13 +214,13 @@ fn counts_never_go_down_and_numbers_are_clamped() {
     let (token, _) = s.1.join(&code, "Dex", PC, NOW).unwrap();
     let guest = s.1.guest(PC, &token).unwrap();
     let mut first = Stats { opened: 3, broke: u64::MAX, usual_bet: 50, last: Some(Last { at: Place::Igloo21, what: Happened::Won }), ..Stats::default() };
-    first.games.insert(Game::Plinko, Played { seconds: 100, rounds: 9 });
+    first.games.insert(Game::Plinko, Played { seconds: 100, rounds: 9, won: 4 });
     s.1.stats(&guest, first, NOW).unwrap();
     let later = Stats { opened: 1, usual_bet: 10, ..Stats::default() };
     s.1.stats(&guest, later, NOW + 60).unwrap();
     let kept = &s.1.view(NOW).unwrap().people[0].stats;
     assert_eq!((kept.opened, kept.broke, kept.usual_bet), (3, 1_000_000, 10));
-    assert_eq!(kept.games[&Game::Plinko], Played { seconds: 100, rounds: 9 });
+    assert_eq!(kept.games[&Game::Plinko], Played { seconds: 100, rounds: 9, won: 4 });
     assert!(kept.last.is_some());
 }
 
@@ -240,4 +240,21 @@ fn after_ninety_days_only_the_numbers_stay() {
     }
     assert!(kept.contains(r#""opened":7"#));
     assert_eq!(fs::read_dir(s.0.join("usage").join(PICTURES)).unwrap().count(), 0);
+}
+
+#[test]
+fn the_closing_numbers_count_ten_seconds_after_the_last() {
+    let (s, code) = open();
+    let (token, _) = s.1.join(&code, "Dex", PC, NOW).unwrap();
+    let guest = s.1.guest(PC, &token).unwrap();
+    let with = |rounds, won| Stats { games: [(Game::Igloo21, Played { seconds: 1, rounds, won })].into(), ..Stats::default() };
+    s.1.stats(&guest, with(5, 2), NOW).unwrap();
+    assert_eq!(s.1.stats(&guest, with(6, 3), NOW + 9), Err(No::TooMany));
+    s.1.stats(&guest, with(7, 4), NOW + 10).unwrap();
+    assert_eq!(s.1.view(NOW + 10).unwrap().people[0].stats.games[&Game::Igloo21], Played { seconds: 1, rounds: 7, won: 4 });
+    // Won only goes up, and is never more than were played.
+    s.1.stats(&guest, with(8, 1), NOW + 30).unwrap();
+    assert_eq!(s.1.view(NOW + 30).unwrap().people[0].stats.games[&Game::Igloo21].won, 4);
+    s.1.stats(&guest, with(9, 500), NOW + 50).unwrap();
+    assert_eq!(s.1.view(NOW + 50).unwrap().people[0].stats.games[&Game::Igloo21].won, 9);
 }

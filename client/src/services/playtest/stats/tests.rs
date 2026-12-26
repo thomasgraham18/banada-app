@@ -47,6 +47,14 @@ fn bets_wins_and_hands_come_from_real_play() {
     save.shells += Shells::from(100u32);
     tracker.watch(&mut kept, &save, unit);
     assert_eq!(kept.stats.biggest_win, 400);
+    // Hands won and drops that paid more than their chip.
+    save.stats.twentyone.solo.won = 1;
+    save.plinko.paid_more = 1;
+    tracker.watch(&mut kept, &save, unit);
+    save.plinko.dropped = 1;
+    save.plinko.paid_more = 1;
+    let played = |game| kept.stats.games[&game];
+    assert_eq!((played(Game::Igloo21).won, played(Game::Plinko).won), (1, 1));
     assert_eq!(kept.stats.last, Some(Last { at: Place::Plinko, what: Happened::Won }));
     tracker.broke(&mut kept, Place::Plinko, &save);
     Tracker::opened(&mut kept);

@@ -115,9 +115,21 @@ pub(in crate::shell) fn backdrop(ui: &egui::Ui, top: Pos2, width: f32, dressed: 
     scene::draw(ui, board, &scene);
 }
 
+/// A playtest's room has no side column, so it can be drawn lower than the
+/// whole page, and the smallest window needs no scroll bar.
+const GUEST_LEAST: f32 = 1250.0;
+
+/// `sheet` as this room uses it.
+pub(super) fn sized(ctx: &egui::Context, mut sheet: Sheet) -> Sheet {
+    if matches!(sheet.arrangement, Arrangement::Full) && crate::shell::playtest::guest(ctx) {
+        sheet.size.y = sheet.size.y.min(sheet.shown.max(GUEST_LEAST));
+    }
+    sheet
+}
+
 /// The page under the bar, on a sheet of `sheet`'s size.
 pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) -> Option<Nav> {
-    let sheet = Fit::page_whole(ui);
+    let sheet = sized(ui.ctx(), Fit::page_whole(ui));
     let seen = look(room, ui.ctx(), desk, friends);
     let now = ui.input(|i| i.time);
     if room.lobby.laid.0 != room.lobby.chosen {

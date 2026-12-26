@@ -11,6 +11,27 @@ use crate::{
 
 /// Without the site for this long and the games wait for it.
 pub const OFFLINE_AFTER: u64 = 60 * 60;
+/// A site that says it doesn't know them is asked again this much later (a
+/// check comes every minute) before the playtest is over for them: a site that
+/// was rolled back for a while answers so to everybody.
+const GONE_AFTER: u64 = 55;
+
+/// The site answered a check or took a join.
+pub fn here(kept: &mut Kept, open: bool) {
+    (kept.closed, kept.removed) = (!open, false);
+    (kept.gone_since, kept.unreachable_since) = (0, 0);
+}
+
+/// The site doesn't know them. `now`: seconds since 1970.
+pub fn gone(kept: &mut Kept, now: u64) {
+    kept.unreachable_since = 0;
+    if kept.gone_since == 0 || kept.gone_since > now {
+        kept.gone_since = now;
+    } else if now - kept.gone_since >= GONE_AFTER {
+        kept.removed = true;
+    }
+}
+
 /// What a guest starts with, and is given again.
 pub const START: u32 = 1_000;
 /// Closing waits this long after a hand, so that its end is seen; so does the

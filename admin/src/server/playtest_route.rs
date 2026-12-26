@@ -163,7 +163,7 @@ pub(super) fn post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u6
     let now = now_secs();
     if request.url() == "/playtest/join" {
         let ip = origin(&request).ip.unwrap_or_default();
-        if !within_limits(&shared.join_posts, JOINS_PER_HOUR, JOINS_PER_IP_PER_HOUR, ip, now) {
+        if !within_limits(&shared.join_posts, JOINS_PER_HOUR, JOINS_PER_IP_PER_HOUR, ip.clone(), now) {
             return reply(request, shared, words(No::TooMany));
         }
         let Some(client) = client else { return reply(request, shared, REFUSED) };
@@ -172,7 +172,14 @@ pub(super) fn post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u6
         let Ok(ask) = serde_json::from_slice::<JoinAsk>(&body) else { return reply(request, shared, words(No::Bad)) };
         return match store.join(&ask.code, &ask.name, &client.id, now) {
             Ok((token, name)) => json(request, shared, &JoinAnswer { token, name }),
-            Err(no) => reply(request, shared, words(no)),
+            Err(no) => {
+                // Only a right code hears "closed", and a guest waiting for
+                // it to open asks every minute: that is no guessing.
+                if no == No::Closed {
+                    not_counted(&shared.join_posts, &ip, now);
+                }
+                reply(request, shared, words(no))
+            }
         };
     }
     // The token and the PC it was given to, before a byte of the body.

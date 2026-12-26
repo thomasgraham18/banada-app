@@ -62,6 +62,9 @@ pub struct Kept {
     /// What the site last said.
     pub closed: bool,
     pub removed: bool,
+    /// When the site first said it doesn't know them (seconds since 1970; 0:
+    /// it does). Only a second time a minute later ends it.
+    pub gone_since: u64,
     /// Since when the site hasn't answered (seconds since 1970; 0: it does).
     pub unreachable_since: u64,
     pub stats: Stats,

@@ -15,7 +15,7 @@ use eframe::egui::{self, Align2, Margin, RichText};
 
 use super::{
     gate::{self, Door},
-    guest, may, screens, set_guest, tell, title, PAGES,
+    guest, may, screens, set_guest, spot, tell, title, PAGES,
 };
 use crate::{
     games::{economy, save::IglooSave},
@@ -37,8 +37,10 @@ use crate::{
 
 /// Numbers go to Thomas this often, when they changed.
 const SEND_EVERY: Duration = Duration::from_secs(120);
-/// A join that found the playtest closed is tried again.
+/// A join that found the playtest closed, or didn't know them, is tried again.
 const JOIN_AGAIN: Duration = Duration::from_secs(60);
+/// Once it is over for them, far less often.
+const JOIN_AGAIN_GONE: Duration = Duration::from_secs(10 * 60);
 const TOAST: Duration = Duration::from_secs(5);
 /// Said when their shells come back.
 const AGAIN: &str = "There we are. A few shells and a clean slate. Off you go.";
@@ -74,6 +76,8 @@ pub struct PlaytestApp {
     busy_at: Option<Instant>,
     broke_at: Option<Instant>,
     join_at: Option<Instant>,
+    /// The name of the last join, to try it again.
+    asked_as: String,
     toast: Option<(&'static str, Instant)>,
     #[cfg(feature = "ui-testing")]
     control: crate::shell::test_control::Control,
@@ -103,7 +107,7 @@ impl PlaytestApp {
         let site = Site::start(crate::services::site_url(), id, token, wake.clone());
         let mut form = screens::Form::default();
         // Without a token (it couldn't be kept), the same name joins again.
-        if !joined && kept.begun && !kept.name.is_empty() && !kept.removed {
+        if !joined && kept.begun && !kept.name.is_empty() {
             if let Some(code) = kept.code() {
                 site.say(Say::Join { code: code.as_str().to_owned(), name: kept.name.clone() });
                 form.asking = true;
@@ -136,6 +140,7 @@ impl PlaytestApp {
             busy_at: None,
             broke_at: None,
             join_at: None,
+            asked_as: String::new(),
             toast: None,
             #[cfg(feature = "ui-testing")]
             control: crate::shell::test_control::Control::start(&cc.egui_ctx),
@@ -175,6 +180,8 @@ impl PlaytestApp {
     pub(super) fn join(&mut self, code: &str, name: &str) {
         self.form.asking = true;
         self.form.said = None;
+        self.join_at = None;
+        self.asked_as = name.to_owned();
         self.site.say(Say::Join { code: code.to_owned(), name: name.to_owned() });
     }
 
@@ -184,13 +191,13 @@ impl PlaytestApp {
         if answer != Joined::Unreachable {
             self.kept.unreachable_since = 0;
         }
+        let in_a_minute = Some(Instant::now() + JOIN_AGAIN);
         match answer {
             Joined::Yes { token, name } => {
                 service::keep_token(&self.data, Some(&token));
                 self.joined = true;
                 self.form.said = None;
-                self.kept.closed = false;
-                self.kept.removed = false;
+                gate::here(&mut self.kept, true);
                 self.kept.name = name.clone();
                 // Their 1,000, once.
                 if !self.kept.begun {
@@ -201,7 +208,10 @@ impl PlaytestApp {
                 self.site.say(Say::Check);
             }
             // A guest the site no longer takes was removed.
-            Joined::Refused if again => self.kept.removed = true,
+            Joined::Refused if again => {
+                gate::gone(&mut self.kept, unix());
+                self.join_at = Some(Instant::now() + if self.kept.removed { JOIN_AGAIN_GONE } else { JOIN_AGAIN });
+            }
             Joined::Refused => {
                 self.form.refused = true;
                 self.form.said = Some(screens::WRONG_CODE.to_owned());
@@ -209,12 +219,15 @@ impl PlaytestApp {
             Joined::Closed => {
                 self.form.said = Some(screens::CLOSED_NOW.to_owned());
                 if again {
-                    self.kept.closed = true;
-                    self.join_at = Some(Instant::now() + JOIN_AGAIN);
+                    gate::here(&mut self.kept, false);
                 }
+                self.join_at = in_a_minute;
             }
             Joined::Name(why) => self.form.said = Some(why),
-            Joined::TooMany => self.form.said = Some(screens::TOO_MANY.to_owned()),
+            Joined::TooMany => {
+                self.form.said = Some(screens::TOO_MANY.to_owned());
+                self.join_at = in_a_minute.filter(|_| again);
+            }
             Joined::Unreachable => {
                 // The thread tries again by itself.
                 self.form.asking = true;
@@ -231,18 +244,14 @@ impl PlaytestApp {
             match heard {
                 Heard::Joined(answer) => self.joined_answer(answer),
                 Heard::Checked(Checked::Here { open, name }) => {
-                    self.kept.unreachable_since = 0;
-                    self.kept.closed = !open;
+                    gate::here(&mut self.kept, open);
                     // Thomas can rename somebody.
                     if !name.is_empty() && name != self.kept.name {
                         self.kept.name = name.clone();
                         self.settings.update(|s| s.buddy.name = name);
                     }
                 }
-                Heard::Checked(Checked::Gone) => {
-                    self.kept.removed = true;
-                    self.kept.unreachable_since = 0;
-                }
+                Heard::Checked(Checked::Gone) => gate::gone(&mut self.kept, unix()),
                 Heard::Checked(Checked::Unreachable) => {
                     if self.kept.unreachable_since == 0 {
                         self.kept.unreachable_since = unix();
@@ -259,8 +268,12 @@ impl PlaytestApp {
         }
         if self.join_at.is_some_and(|at| Instant::now() >= at) {
             self.join_at = None;
-            if let Some(code) = self.kept.code().filter(|_| !self.joined) {
-                let name = self.kept.name.clone();
+            // A first join is only tried again while its answer still stands:
+            // not once they type something else.
+            let again = self.kept.begun && !self.kept.name.is_empty();
+            let waiting = again || self.form.said.as_deref() == Some(screens::CLOSED_NOW);
+            if let Some(code) = self.kept.code().filter(|_| !self.joined && waiting) {
+                let name = if again { self.kept.name.clone() } else { self.asked_as.clone() };
                 self.join(code.as_str(), &name);
             }
         }
@@ -386,19 +399,25 @@ impl PlaytestApp {
             return;
         }
         ctx.request_repaint_after(left);
-        let high = ctx.content_rect().height();
+        let screen = ctx.content_rect();
+        // Where the page says it is clear; else in the middle, a little low.
+        let (pivot, at) = match spot(ctx) {
+            Some(at) => (Align2::CENTER_BOTTOM, at),
+            None => (Align2::CENTER_CENTER, screen.center() + egui::vec2(0.0, screen.height() * 0.12)),
+        };
         egui::Area::new(egui::Id::unique("playtest-toast"))
             .order(egui::Order::Foreground)
-            .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, high * 0.12))
+            .pivot(pivot)
+            .fixed_pos(at)
             .interactable(false)
             .show(ctx, |ui| {
                 egui::Frame::new()
                     .fill(kit::look().ground)
                     .stroke(egui::Stroke::new(1.5, kit::pal::mint()))
                     .corner_radius(14)
-                    .inner_margin(Margin::symmetric(20, 12))
+                    .inner_margin(Margin::symmetric(18, 7))
                     .show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(words).size(17.0).color(kit::pal::text())).extend());
+                        ui.add(egui::Label::new(RichText::new(words).size(16.0).color(kit::pal::text())).extend());
                     });
             });
     }
@@ -428,6 +447,10 @@ impl PlaytestApp {
                     }
                     _ => {}
                 }
+                Ok(serde_json::Value::Null)
+            }
+            ["sent"] => {
+                self.toast = Some((SENT, Instant::now()));
                 Ok(serde_json::Value::Null)
             }
             ["shells", n] => n.parse::<u32>().map_err(|e| e.to_string()).map(|n| {

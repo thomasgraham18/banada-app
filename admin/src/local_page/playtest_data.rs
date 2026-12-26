@@ -88,8 +88,12 @@ fn person(p: &Person, now: u64) -> Value {
         .filter(|g| played(&p.stats, *g))
         .map(|g| {
             let played = p.stats.games[&g];
-            let unit = if g == Game::Plinko { "drops" } else { "hands" };
-            json!([g.words(), long(played.seconds), format!("{} {unit}", played.rounds)])
+            let many = |n: u64, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+            let did = match g {
+                Game::Plinko => many(played.rounds, "drop"),
+                _ => format!("{}, won {}", many(played.rounds, "hand"), played.won),
+            };
+            json!([g.words(), long(played.seconds), did])
         })
         .collect();
     let stats = json!({

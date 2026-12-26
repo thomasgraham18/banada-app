@@ -47,3 +47,34 @@ fn the_picture_is_made_to_fit_and_under_the_limit() {
     let small = image::load_from_memory(&bytes).unwrap();
     assert!(small.width() <= 1920 && small.height() <= 1080);
 }
+
+/// A site that answers every post the same way.
+fn answering(status: &'static str, body: &'static str) -> String {
+    use std::io::{Read, Write};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf);
+            let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    url
+}
+
+#[test]
+fn a_kept_token_is_checked_at_once_and_then_every_minute() {
+    let url = answering("200 OK", r#"{"open":false,"name":"Dex"}"#);
+    let site = Site::start(&url, id(), Some("a".repeat(64)), || {});
+    let began = Instant::now();
+    let heard = loop {
+        if let Some(heard) = site.heard() {
+            break heard;
+        }
+        assert!(began.elapsed() < Duration::from_secs(10));
+        thread::sleep(Duration::from_millis(20));
+    };
+    assert!(matches!(heard, Heard::Checked(Checked::Here { open: false, .. })));
+    assert!(CHECK_EVERY <= Duration::from_secs(60));
+}

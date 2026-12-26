@@ -183,6 +183,8 @@ pub struct Last {
 pub struct Played {
     pub seconds: u64,
     pub rounds: u64,
+    /// Hands won; for Plinko, drops that paid more than the bet.
+    pub won: u64,
 }
 
 /// The body of `POST /playtest/stats`: totals since the guest began.
@@ -217,6 +219,7 @@ impl Stats {
         for played in self.games.values_mut() {
             played.seconds = played.seconds.min(MOST_SECONDS);
             played.rounds = played.rounds.min(MOST_COUNT);
+            played.won = played.won.min(played.rounds);
         }
         self
     }
@@ -232,6 +235,7 @@ impl Stats {
             let now = later.games.entry(*game).or_default();
             now.seconds = now.seconds.max(had.seconds);
             now.rounds = now.rounds.max(had.rounds);
+            now.won = now.won.max(had.won);
         }
         later.last = later.last.or(self.last);
         later

@@ -1709,6 +1709,19 @@ fn within_limits(counter: &Mutex<Posts>, per_hour: u32, per_ip: u32, ip: String,
     true
 }
 
+/// Take one post of `ip`'s back out of this hour's count.
+fn not_counted(counter: &Mutex<Posts>, ip: &str, now: u64) {
+    let ip = block::address_key(ip).unwrap_or_else(|| ip.to_owned());
+    let mut posts = lock(counter);
+    if posts.0 != now / 3600 {
+        return;
+    }
+    if let Some(n) = posts.2.get_mut(&ip).filter(|n| **n > 0) {
+        *n -= 1;
+        posts.1 = posts.1.saturating_sub(1);
+    }
+}
+
 /// `POST /auth/discord` and `/auth/signout`. Returns (status, body bytes).
 fn answer_auth(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     use crate::discord_login::{self, LoginError};

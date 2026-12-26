@@ -15,7 +15,7 @@ mod tests;
 
 pub use app::PlaytestApp;
 
-use eframe::egui::{self, Id, Rect};
+use eframe::egui::{self, Id, Pos2, Rect};
 
 use super::Page;
 
@@ -56,4 +56,23 @@ pub(in crate::shell) fn titled(ctx: &egui::Context, rect: Rect) {
 fn title(ctx: &egui::Context) -> Option<Rect> {
     let (frame, rect): (u64, Rect) = ctx.data(|d| d.get_temp(title_id()))?;
     (frame == ctx.cumulative_frame_nr()).then_some(rect)
+}
+
+fn spot_id() -> Id {
+    Id::unique("playtest-spot")
+}
+
+/// A page has clear room this frame for a word that comes and goes ("Sent"),
+/// standing with the middle of its foot at `at`.
+pub(in crate::shell) fn clear_spot(ctx: &egui::Context, at: Pos2) {
+    if guest(ctx) {
+        let frame = ctx.cumulative_frame_nr();
+        ctx.data_mut(|d| d.insert_temp(spot_id(), (frame, at)));
+    }
+}
+
+/// The clear spot of the page drawn this frame.
+fn spot(ctx: &egui::Context) -> Option<Pos2> {
+    let (frame, at): (u64, Pos2) = ctx.data(|d| d.get_temp(spot_id()))?;
+    (frame == ctx.cumulative_frame_nr()).then_some(at)
 }

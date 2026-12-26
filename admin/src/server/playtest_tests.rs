@@ -418,3 +418,15 @@ fn a_new_note_is_sent_to_the_owner_without_its_picture() {
     let body = alert.split_once("\r\n\r\n").unwrap().1;
     assert!(!body.contains('@') && !body.contains(&picture), "{alert}");
 }
+
+#[test]
+fn asking_to_join_a_closed_playtest_every_minute_is_not_counted() {
+    let site = site();
+    let code = site.open();
+    site.store().close().unwrap();
+    for _ in 0..80 {
+        assert_eq!(site.join(&code, "Dex", PC, "203.0.113.1").0, 403);
+    }
+    site.store().open().unwrap();
+    assert_eq!(site.join(&code, "Dex", PC, "203.0.113.1").0, 200, "seen as soon as it opens");
+}
