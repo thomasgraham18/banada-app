@@ -7,6 +7,8 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.140.1] - 2026-12-26
+
 ### Fixed
 - Igloo 21 and poker: bursting a stack of chips while another chip was still coming to rest could close Banada.
 
