@@ -15,7 +15,7 @@ Semantic Versioning.
 
 - **Levels:** the first prestige now comes in the first couple of days, and each one after takes longer. No level costs
   more than before, and nobody loses any progress.
-- **Levels:** they open on your second day instead of your fourth.
+- **Levels:** they are open from the very start instead of on your fourth day.
 
 ## [0.140.1] - 2026-12-26
 
