@@ -281,7 +281,10 @@ pub(super) fn sound_switch(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &O
 fn buddy_voice(ui: &mut egui::Ui, size: Size, desk: &mut Desk, o: &Opt) {
     let dressed = buddy::of(desk.cx.settings.get());
     let chosen = desk.cx.settings.get().buddy.voice.unwrap_or_else(|| Voice::of(dressed.buddy.species));
-    ui.horizontal(|ui| {
+    // As tall as the switches it stands beside, so the two columns line up.
+    let line = vec2(ui.available_width(), size.px(62.0));
+    ui.allocate_ui_with_layout(line, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_min_height(line.y);
         parts::para(ui, size, &o.title, text_strong, 18.0, kit::pal::text());
         let width = size.px(220.0);
         ui.add_space((ui.available_width() - width).max(0.0));
