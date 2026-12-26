@@ -784,10 +784,29 @@ fn playtest_alert(name: &str, place: banada_core::playtest::Place, text: &str) -
     }
 }
 
+/// Messages about playtest notes in one hour, from everybody together. Later
+/// notes are only on the owner's page.
+const PLAYTEST_DMS_AN_HOUR: u32 = 20;
+
+/// May one more message go out? `sent`: (the hour, messages in it).
+fn under_the_hour(sent: &mut (u64, u32), now: u64) -> bool {
+    if sent.0 != now / 3600 {
+        *sent = (now / 3600, 0);
+    }
+    let may = sent.1 < PLAYTEST_DMS_AN_HOUR;
+    sent.1 += u32::from(may);
+    may
+}
+
 /// A new playtest note: DM the owner at once, if he wants alerts.
 pub fn alert_playtest_note(usage: &Path, name: &str, place: banada_core::playtest::Place, text: &str) {
     let link = load(usage.parent().unwrap_or(usage));
     if !link.alerts || !link.is_set_up() {
+        return;
+    }
+    static SENT: std::sync::Mutex<(u64, u32)> = std::sync::Mutex::new((0, 0));
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    if !under_the_hour(&mut SENT.lock().unwrap_or_else(|e| e.into_inner()), now) {
         return;
     }
     let alert = playtest_alert(name, place, text);
@@ -853,6 +872,14 @@ pub struct ServerStatus {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn playtest_notes_send_twenty_messages_an_hour_in_all() {
+        let mut sent = (0, 0);
+        assert!((0..20).all(|_| super::under_the_hour(&mut sent, 7200)));
+        assert!((0..5).all(|_| !super::under_the_hour(&mut sent, 10_799)));
+        assert!(super::under_the_hour(&mut sent, 10_800));
+    }
+
     use super::*;
     use crate::publish::PackReport;
 
