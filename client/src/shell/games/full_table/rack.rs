@@ -739,6 +739,14 @@ pub(in crate::shell::games) fn answer_button(ui: &mut egui::Ui, places: &Places,
     framed(ui, places, rect, ink::WARM, false, lit, name, under, letter, enabled) || typed
 }
 
+/// His offer to stop asking about insurance, small, over the two answers.
+pub(in crate::shell::games) fn stop_button(ui: &mut egui::Ui, places: &Places, enabled: bool) -> bool {
+    let [no, offer] = places.answers();
+    let size = vec2(no.width() * 0.8, no.height() * 0.66);
+    let rect = Rect::from_center_size(pos2((no.center().x + offer.center().x) / 2.0, no.top() - size.y * 0.5 - places.len(12.0)), size);
+    framed(ui, places, rect, ink::WARM, false, keys::Lit::None, "Stop asking me", "", "", enabled)
+}
+
 /// Hit and Stand while a question waits: in their places, not to be pressed.
 pub(in crate::shell::games) fn resting_keys(ui: &mut egui::Ui, places: &Places) {
     let [hit, stand] = [Move::Hit, Move::Stand].map(|m| (m, places.moves(&[m])[0]));
@@ -809,6 +817,20 @@ pub(in crate::shell::games) fn ask_button(ui: &mut egui::Ui, places: &Places, ke
         painter.rect_stroke(area.expand(3.0), places.len(11.0), Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
     }
     response.clicked() || typed
+}
+
+/// A small key on the night itself: "Review".
+pub(in crate::shell::games) fn pill_button(ui: &mut egui::Ui, places: &Places, area: Rect, name: &str) -> bool {
+    let response = press(ui, id(name), area, name, true);
+    let painter = ui.painter();
+    let edge = if response.hovered() { ink::AMBER } else { ink::LINE };
+    painter.rect(area, places.len(11.0), rgba(0x070b_1fe6), Stroke::new(places.len(1.0).max(1.0), edge), StrokeKind::Inside);
+    let style = mono(places, places.pick(12.0, 10.5), 0.07, true);
+    top::words(painter, area.center(), Align2::CENTER_CENTER, area.width() - places.len(8.0), &name.to_uppercase(), &style, ink::WARM);
+    if response.has_focus() {
+        painter.rect_stroke(area.expand(3.0), places.len(11.0), Stroke::new(places.len(2.0), FOCUS), StrokeKind::Outside);
+    }
+    response.clicked()
 }
 
 /// The tip button: "Tip" over what it would give. A drop of a chip on the

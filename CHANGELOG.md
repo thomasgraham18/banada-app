@@ -12,6 +12,13 @@ Semantic Versioning.
 - Keep knocking on Mr. Walrus's table and in the end he has something to say about it.
 - Igloo 21 on your own: knocking on the felt hurries the dealing and the animations along, a little more with each knock, and it eases back when you stop. The cards and results are the same.
 - Mr. Walrus deals in a new way.
+- Igloo 21: after three "No thanks" to insurance in a row, Mr. Walrus offers to stop asking. Turn it back on in Rules.
+- Igloo 21: "Review" between rounds lists each choice of the last one against the book, green or red.
+- Igloo 21 and poker: Restack stays readable and pressable when chips lie on it.
+
+### Changed
+- Game Night and the friends' tables hear of a new or closed table within a few seconds, and a table still waiting to start goes a few minutes after its host does.
+- The light that runs round a key goes once when the key lights up, then only every 10 seconds.
 
 ### Fixed
 - The tour: your first real bet at Igloo 21 has the hopping arrow too, and the arrows keep hopping until you press.
