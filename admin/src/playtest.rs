@@ -23,7 +23,7 @@ use banada_core::playtest::{self as wire, Code, Place, Stats};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{accounts, site_settings::SiteSettings, usage};
+use crate::{accounts, community::Community, site_settings::SiteSettings, usage};
 
 const FILE: &str = "playtest.json";
 const PICTURES: &str = "playtest";
@@ -522,6 +522,10 @@ impl Store {
         }
         if let Some(workspace) = self.usage.parent() {
             names.extend(SiteSettings::load(&workspace.join("mock")).ok().and_then(|s| s.owner));
+        }
+        for member in Community::load(&self.usage).members {
+            names.push(member.name);
+            names.push(member.username);
         }
         names.push("Thomas".to_owned());
         names.iter().map(|n| accounts::plain(n)).filter(|n| !n.is_empty()).collect()

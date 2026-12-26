@@ -765,6 +765,37 @@ pub fn alert_after_post(usage: &Path, post: Post, body: &[u8], install_id: Optio
     });
 }
 
+/// A stranger's words made plain: nothing that can mention anybody, hide a
+/// link or format the message.
+fn unmarked(text: &str) -> String {
+    text.chars()
+        .filter(|c| (!c.is_control() || *c == '\n') && !"*_~`|<>#[]()\\".contains(*c))
+        .collect::<String>()
+        .replace('@', " at ")
+        .replace("://", " : ")
+}
+
+/// What a playtester wrote, as the DM to the owner. Never the picture.
+fn playtest_alert(name: &str, place: banada_core::playtest::Place, text: &str) -> Alert {
+    Alert {
+        title: format!("Playtest: {} ({})", unmarked(name), place.words()),
+        text: unmarked(text),
+        friend: String::new(),
+    }
+}
+
+/// A new playtest note: DM the owner at once, if he wants alerts.
+pub fn alert_playtest_note(usage: &Path, name: &str, place: banada_core::playtest::Place, text: &str) {
+    let link = load(usage.parent().unwrap_or(usage));
+    if !link.alerts || !link.is_set_up() {
+        return;
+    }
+    let alert = playtest_alert(name, place, text);
+    std::thread::spawn(move || {
+        let _ = link.alert(&alert);
+    });
+}
+
 /// A friend linked a Minecraft name: DM the owner, if he wants alerts.
 pub fn alert_minecraft(usage: &Path, account: &str, name: &str) {
     let workspace = usage.parent().unwrap_or(usage);
@@ -830,6 +861,17 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("site")).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_playtest_note_can_mention_nobody() {
+        let a = playtest_alert("Dex", banada_core::playtest::Place::Holdem, "@everyone <@123> [free](https://x.example) **hi**");
+        let said = format!("{} {}", a.title, a.text);
+        assert!(a.title.contains("Dex") && a.title.contains("Hold'em") && a.friend.is_empty());
+        for gone in ['@', '<', '>', '[', '(', '*'] {
+            assert!(!a.text.contains(gone), "{said}");
+        }
+        assert!(!said.contains("://"), "{said}");
     }
 
     #[test]
