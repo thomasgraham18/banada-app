@@ -264,13 +264,39 @@ struct Drawn {
     picture: Option<ColorImage>,
 }
 
+/// The clear pixels left round a card's picture. A card lies tilted, and a
+/// mesh's edge is not smoothed: without them the edge comes out in steps.
+const CLEAR: usize = 2;
+
+fn framed(picture: &ColorImage) -> ColorImage {
+    let [w, h] = picture.size;
+    let mut out = ColorImage::filled([w + 2 * CLEAR, h + 2 * CLEAR], Color32::TRANSPARENT);
+    for (y, row) in picture.pixels.chunks_exact(w).enumerate() {
+        let from = (y + CLEAR) * (w + 2 * CLEAR) + CLEAR;
+        out.pixels[from..from + w].copy_from_slice(row);
+    }
+    out
+}
+
+/// Where a `framed` card's corners go, for the card itself to lie at `tl`, `tr`
+/// and `bl`; `px` wide as it was drawn.
+fn around([tl, tr, bl]: [Pos2; 3], px: u32) -> [Pos2; 3] {
+    let [w, h] = size(Part::Back, px);
+    let across = (tr - tl) * (CLEAR as f32 / w as f32);
+    let down = (bl - tl) * (CLEAR as f32 / h as f32);
+    [tl - across - down, tr + across - down, bl - across + down]
+}
+
 /// Draws one picture with what is already worked out of its camo.
 fn draw(materials: &mut HashMap<Camo, Material>, job: &Job) -> Drawn {
     let (camo, part, px) = job.key;
     let (beast, whole) = if part == Part::Back { beast::ready(camo) } else { (None, true) };
     let material = materials.entry(camo).or_default();
     material.at(camo, job.tick, job.t);
-    let picture = material.draw(camo, part, job.t, px, beast).map(|p| ColorImage::from_rgba_premultiplied([p.width() as usize, p.height() as usize], p.data()));
+    let picture = material.draw(camo, part, job.t, px, beast).map(|p| {
+        let picture = ColorImage::from_rgba_premultiplied([p.width() as usize, p.height() as usize], p.data());
+        if matches!(part, Part::Back | Part::Band) { framed(&picture) } else { picture }
+    });
     Drawn { key: job.key, tick: job.tick, whole, picture }
 }
 
@@ -384,19 +410,22 @@ fn card(painter: &Painter, rect: Rect, camo: Camo, part: Part, pose: Pose) {
     if let Some(texture) = texture(ctx, camo, part, px) {
         // The picture comes in a few sizes, so it is stretched to the card, not
         // laid down at its own size.
-        painter.add(posed(texture.id(), rect, pose));
+        let [w, h] = size(part, px);
+        let out = vec2(rect.width() * CLEAR as f32 / w as f32, rect.height() * CLEAR as f32 / h as f32);
+        // Turned about the card's own foot, not the clear edge's.
+        painter.add(posed(texture.id(), rect, rect.expand2(out), pose));
     }
 }
 
 /// `rect` moved as `pose` says: turned and scaled about the middle of its foot.
-fn posed(texture: TextureId, rect: Rect, pose: Pose) -> Shape {
+fn posed(texture: TextureId, rect: Rect, drawn: Rect, pose: Pose) -> Shape {
     let foot = rect.center_bottom();
     let turn = eframe::egui::emath::Rot2::from_angle(pose.angle);
     let place = |p: Pos2| foot + turn * ((p - foot) * pose.scale);
     let (u0, u1) = if pose.flip { (1.0, 0.0) } else { (0.0, 1.0) };
     let color = Color32::WHITE.gamma_multiply(pose.alpha.min(1.0));
     let mut mesh = Mesh::with_texture(texture);
-    for (at, uv) in [(rect.left_top(), pos2(u0, 0.0)), (rect.right_top(), pos2(u1, 0.0)), (rect.right_bottom(), pos2(u1, 1.0)), (rect.left_bottom(), pos2(u0, 1.0))] {
+    for (at, uv) in [(drawn.left_top(), pos2(u0, 0.0)), (drawn.right_top(), pos2(u1, 0.0)), (drawn.right_bottom(), pos2(u1, 1.0)), (drawn.left_bottom(), pos2(u0, 1.0))] {
         mesh.vertices.push(Vertex { pos: place(at), uv, color });
     }
     mesh.indices = vec![0, 1, 2, 0, 2, 3];
@@ -427,7 +456,7 @@ fn quad(texture: TextureId, [tl, tr, bl]: [Pos2; 3]) -> Shape {
 pub fn on(ctx: &Context, camo: Camo, part: Part, corners: [Pos2; 3]) -> Option<Shape> {
     let [tl, tr, _] = corners;
     let px = card_px(ctx, (tr - tl).length());
-    texture(ctx, camo, part, px).map(|t| quad(t.id(), corners))
+    texture(ctx, camo, part, px).map(|t| quad(t.id(), around(corners, px)))
 }
 
 /// The camo on the chips of this window, the player's own (friends' chips are

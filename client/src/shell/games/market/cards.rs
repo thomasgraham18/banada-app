@@ -53,7 +53,7 @@ pub(super) fn fan(painter: &Painter, rect: Rect, look: &Look, faces: &[(&str, u8
             Some(face) => {
                 let (rank, suit) = faces[face];
                 if !decks::paint_face(painter, card, look, rank, suit, pose) {
-                    plain_face(painter, card, rank, suit, pose);
+                    plain_face(painter, card, rank, suit, pose, look.camo.is_none());
                     if let Some(camo) = look.camo {
                         camos::paint_band(painter, card, camo, pose);
                     }
@@ -64,12 +64,23 @@ pub(super) fn fan(painter: &Painter, rect: Rect, look: &Look, faces: &[(&str, u8
 }
 
 /// A plain card, tilted as a picture can be.
-fn plain_face(painter: &Painter, card: Rect, rank: &str, suit: u8, pose: Pose) {
+fn plain_face(painter: &Painter, card: Rect, rank: &str, suit: u8, pose: Pose, edged: bool) {
     let turn = egui::emath::Rot2::from_angle(pose.angle);
     let foot = card.center_bottom();
     let place = |p: egui::Pos2| foot + turn * (p - foot);
-    let corners = [card.left_top(), card.right_top(), card.right_bottom(), card.left_bottom()].map(place);
-    painter.add(egui::Shape::convex_polygon(corners.to_vec(), kit::look().ground, Stroke::new((card.width() * 0.016).max(1.3), kit::pal::muted())));
+    // Round cornered, so that nothing square shows past a camo's frame.
+    let round = card.width() * 7.0 / 84.0;
+    let inner = card.shrink(round);
+    let mut corners = Vec::new();
+    for (i, about) in [inner.left_top(), inner.right_top(), inner.right_bottom(), inner.left_bottom()].into_iter().enumerate() {
+        for step in 0..=6 {
+            let a = (i as f32 + 2.0 + step as f32 / 6.0) * std::f32::consts::FRAC_PI_2;
+            corners.push(place(about + egui::Vec2::angled(a) * round));
+        }
+    }
+    // A camo's band is its own edge.
+    let edge = if edged { Stroke::new((card.width() * 0.016).max(1.3), kit::pal::muted()) } else { Stroke::NONE };
+    painter.add(egui::Shape::convex_polygon(corners, kit::look().ground, edge));
     let galley = painter.layout_no_wrap(rank.to_owned(), text_strong(card.width() * 0.4), kit::pal::warm_white());
     let at = place(card.min + vec2(0.1, 0.04) * card.width());
     painter.add(egui::epaint::TextShape::new(at, galley, kit::pal::warm_white()).with_angle(pose.angle));
