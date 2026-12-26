@@ -20,6 +20,7 @@ Semantic Versioning.
 - Game Night and the friends' tables hear of a new or closed table within a few seconds, and a table still waiting to start goes a few minutes after its host does.
 - The light that runs round a key goes once when the key lights up, then only every 10 seconds.
 - Voices are louder, the buddies' and Mr. Walrus's alike, and Home's wind, fire and footsteps step back while somebody speaks.
+- Fair games is new: deal or drop a hundred and watch them land, with the odds in plain words and what a hot Plinko run can do. The full table of numbers is behind "All the numbers".
 
 ### Fixed
 - Home: light moves inside the skating ice and round the fishing hole again.
