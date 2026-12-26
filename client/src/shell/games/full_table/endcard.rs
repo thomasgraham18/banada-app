@@ -9,7 +9,7 @@ use crate::shell::games::full_table::draw::{self, ink, rgba, Xf};
 use crate::shell::games::full_table::labels::{Head, Tone};
 use crate::shell::games::full_table::motion;
 use crate::shell::games::tabletop as top;
-use crate::shell::games::full_table::{HandAt, Places, Scene, Spot};
+use crate::shell::games::full_table::{spot, HandAt, Places, Scene, Spot};
 use banada_ui::{self as kit, sticker::Sticker};
 
 /// The plate's way into the card, in seconds.
@@ -119,8 +119,11 @@ pub(in crate::shell::games) fn card(ui: &egui::Ui, places: &Places, scene: &mut 
         let font = kit::mono_bold(places.label(size));
         let mut job = kit::spaced_job(&head.title.to_uppercase(), font.clone(), color, 0.06);
         if !head.amount.is_empty() {
+            // The same space before the number as between the words: it is a
+            // space of the words', with the spacing a new colour leaves out.
             let spacing = font.size * 0.06;
-            job.append(&format!(" {}", head.amount), 0.0, egui::TextFormat { font_id: font, color: number, extra_letter_spacing: spacing, ..Default::default() });
+            job.append(" ", 0.0, egui::TextFormat { font_id: font.clone(), color, extra_letter_spacing: spacing, ..Default::default() });
+            job.append(&head.amount, spacing, egui::TextFormat { font_id: font, color: number, extra_letter_spacing: spacing, ..Default::default() });
         }
         painter.layout_job(job)
     });
@@ -258,17 +261,24 @@ pub(in crate::shell::games) struct Plate<'a> {
     pub shell: bool,
 }
 
+/// The clear felt between a side bet's plate and the spot it lies beside, in
+/// units: the approved picture's gap.
+pub(in crate::shell::games) fn plate_gap(places: &Places) -> f32 {
+    places.pick(16.0, 13.0)
+}
+
 /// Where the plate of the side bet at `slot` of hand `at` lies (`at`, `along`
-/// of a `Plate`): beside its spot; with more hands out, under the hand's own
-/// bet, where no neighbour lies.
+/// of a `Plate`): beside its spot and the bet, clear of both; with more hands
+/// out, under the hand's own bet, where no neighbour lies.
 pub(in crate::shell::games) fn plate_place(places: &Places, at: HandAt, slot: usize, hands: usize) -> (Pos2, f32) {
     let petal = places.spot_at(Spot::Side(at, slot as u8));
     let ring = places.hand_ring(at);
-    let (aside, down) = (places.pick(44.0, 32.0), places.pick(12.0, 8.0));
+    let tab = spot::tab_box(places, at, slot);
+    let (gap, down) = (plate_gap(places), places.pick(12.0, 8.0));
     match () {
         _ if hands > 1 => (pos2(ring.x, ring.y + places.r + places.pick(8.0, 5.0)), 0.5),
-        _ if petal.x > ring.x => (pos2(petal.x + aside, petal.y + down), 0.0),
-        _ => (pos2(petal.x - aside, petal.y + down), 1.0),
+        _ if tab.center().x > ring.x + 1.0 => (pos2(tab.right().max(ring.x + places.r) + gap, petal.y + down), 0.0),
+        _ => (pos2(tab.left().min(ring.x - places.r) - gap, petal.y + down), 1.0),
     }
 }
 
@@ -391,6 +401,10 @@ mod tests {
                             let ring = places.at(places.hand_ring(at));
                             let bet = Rect::from_center_size(ring, Vec2::splat(places.len(places.r) * 1.6));
                             assert!(!area.intersects(bet), "{w}x{h} {place:?} {slot}: on the bet: {area:?} {bet:?}");
+                            // Holden: clear felt between the plate and the spot.
+                            let tab = places.area(spot::tab_box(&places, at, slot));
+                            let room = tab.expand(places.len(plate_gap(&places)) - 0.5);
+                            assert!(!area.intersects(room), "{w}x{h} {place:?} {slot}: at the spot: {area:?} {tab:?}");
                             let fan = places.hand_fan(at, 2);
                             let low = places.area(places.card(at, 2, 0)).bottom().max(places.area(places.card(at, 2, fan.n - 1)).bottom());
                             assert!(area.top() >= low, "{w}x{h} {place:?} {slot}: on the cards: {area:?} {low}");
