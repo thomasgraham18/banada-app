@@ -1172,6 +1172,10 @@ impl Heap {
 
     fn take_pile(&mut self, at: Pos2) -> Option<Pile> {
         let i = self.piles.iter().position(|p| p.at == at)?;
+        // Chips still on their way go by their pile's number: forget those of
+        // this one and count the later ones down.
+        self.homing.retain(|c| c.pile != i);
+        self.homing.iter_mut().filter(|c| c.pile > i).for_each(|c| c.pile -= 1);
         Some(self.piles.remove(i))
     }
 
@@ -2178,5 +2182,73 @@ mod tests {
         h.drag(pos2(300.0, 100.0), 1.0);
         h.release(2.0);
         assert_eq!(h.piles.last().unwrap().at, pos2(300.0, 100.0));
+    }
+
+    /// Every chip on its way home is one that lies in a pile: the table draws
+    /// them by number, and a number with no chip closes the game.
+    fn homing_lies(h: &Heap) -> bool {
+        h.homing.iter().all(|c| h.piles.get(c.pile).is_some_and(|p| c.level < p.chips.len()))
+    }
+
+    /// The crash of 0.140.0: a flying chip comes to rest while you press on
+    /// the side of a stack, and your click bursts it.
+    #[test]
+    fn bursting_a_stack_as_a_chip_comes_to_rest() {
+        let mut h = heap();
+        h.piles = vec![Pile { at: pos2(100.0, 500.0), chips: vec![0; 5] }, Pile { at: pos2(300.0, 300.0), chips: vec![3] }];
+        // A chip coming down on the other stack, so it slips off it.
+        h.fly(3, pos2(300.0, 300.0), h.d, vec2(0.0, 0.0), 0.0, 0.0);
+        // Low on its side: the second chip, with one left under your finger.
+        let side = h.piles[0].at + vec2(0.0, h.d * 0.34 - h.lift() * 1.5);
+        assert!(h.grab(side, 0.0));
+        assert_eq!(h.piles[0].chips.len(), 1, "one chip stays");
+        while !h.air.is_empty() {
+            h.step(0.016);
+        }
+        assert!(!h.homing.is_empty(), "it slips off the stack");
+        h.release(0.1);
+        assert!(homing_lies(&h), "{:?} in {:?}", h.homing, h.piles);
+    }
+
+    /// Whatever the hands do, in whatever order, with chips still flying.
+    #[test]
+    fn no_way_of_handling_loses_a_chip_on_its_way() {
+        let walls = heap().walls.clone();
+        let smaller = Walls { parts: vec![Rect::from_min_max(pos2(0.0, 150.0), pos2(360.0, 560.0))], tidy: 360.0, ..walls.clone() };
+        for seed in 1..400u64 {
+            let mut n = seed;
+            let mut pick = move |of: u64| {
+                n = n.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                (n >> 33) % of
+            };
+            let mut h = heap();
+            let mut now = 0.0;
+            for turn in 0..300 {
+                now += 0.02;
+                let near = h.piles.get(pick(h.piles.len().max(1) as u64) as usize).map_or(pos2(200.0, 300.0), |p| p.at - vec2(0.0, pick(p.chips.len() as u64) as f32 * h.lift()));
+                let off = vec2(pick(240) as f32 - 120.0, pick(240) as f32 - 120.0);
+                let what = pick(10);
+                match what {
+                    0 => drop(h.grab(near, now)),
+                    1 => h.drag(near + off, now),
+                    2 => drop(h.release(now)),
+                    3 => drop(h.shove(near - off, near, 0.016)),
+                    4 => drop(h.hit(near + off / 4.0)),
+                    5 => h.send_home(),
+                    6 => h.set_down(),
+                    7 => {
+                        let owns = [(0, 10 + pick(30)), (3, pick(12))];
+                        let room = if pick(2) == 0 { walls.clone() } else { smaller.clone() };
+                        if pick(2) == 0 { h.lay(&owns, room, 60.0) } else { h.shift(&owns, room, 60.0) }
+                    }
+                    _ => {
+                        for _ in 0..pick(20) {
+                            h.step(0.016);
+                        }
+                    }
+                }
+                assert!(homing_lies(&h), "seed {seed}, turn {turn}, after {what}: {:?} in {:?}", h.homing, h.piles);
+            }
+        }
     }
 }
