@@ -102,9 +102,9 @@ fn figure_box(ctx: &egui::Context, c: char, at: egui::Pos2, high: f32) -> Rect {
     Rect::from_min_size(at, vec2(wide.max(1.0), high * 1.25))
 }
 
-/// One figure in `rect`, drawn `high` tall and shown at `scale` of that: the
+/// One figure in `rect`, drawn `high` tall and shown as `pose` says: the
 /// picture is made once, however it then moves.
-fn figure(ui: &egui::Ui, c: char, rect: Rect, high: f32, color: Color32, level: f32, alpha: f32, scale: f32) {
+fn figure(ui: &egui::Ui, c: char, rect: Rect, high: f32, color: Color32, level: f32, pose: sprite::Pose) {
     let size = high / 0.68;
     let wide = size * advance(ui.ctx(), c) / 100.0;
     let base = high * 0.97;
@@ -113,7 +113,6 @@ fn figure(ui: &egui::Ui, c: char, rect: Rect, high: f32, color: Color32, level: 
     let blur = high * (0.10 + 0.22 * step) / 2.0;
     let view = [0.0, 0.0, rect.width(), rect.height()];
     let key = format!("total-bet {c} {} {step} {high:.1}", sprite::hex(color));
-    let pose = sprite::Pose { alpha, scale: egui::Vec2::splat(scale), ..Default::default() };
     sprite::paint_fixed(ui.painter(), &key, view, size * 0.3 + blur * 3.0, rect, pose, |f| {
         let (tube, core) = (sprite::hex(color), sprite::hex(pale(color)));
         // The cursive's own nought has a flick that reads as a Q: ours is a
@@ -171,7 +170,8 @@ fn figures(ui: &egui::Ui, room: &Room, chars: &[char], riding: f32, alpha: impl 
             rect = rect.translate(foot - rect.center_bottom());
             scale = kept;
         }
-        figure(ui, c, rect, high, tint(riding), level(riding), alpha(i), scale);
+        let pose = sprite::Pose { alpha: alpha(i), scale: egui::Vec2::splat(scale), ..Default::default() };
+        figure(ui, c, rect, high, tint(riding), level(riding), pose);
         x += each[i];
     }
     area
