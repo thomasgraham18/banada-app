@@ -1,0 +1,49 @@
+use std::{net::TcpListener, time::Instant};
+
+use super::*;
+
+fn id() -> ClientId {
+    ClientId { install_id: banada_core::identity::new_install_id(), version: "1.0.0".into(), usage: true }
+}
+
+#[test]
+fn closing_waits_two_seconds_at_most() {
+    // A site that takes the call and never answers.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let site = Site::start(&url, id(), Some("a".repeat(64)), || {});
+    let began = Instant::now();
+    site.close(Some(Stats { opened: 1, ..Stats::default() }));
+    assert!(began.elapsed() < CLOSING + Duration::from_millis(500), "{:?}", began.elapsed());
+}
+
+#[test]
+fn the_sites_answers_are_told_apart() {
+    assert_eq!(join_answer(200, br#"{"token":"t","name":"Dex"}"#), Joined::Yes { token: "t".into(), name: "Dex".into() });
+    assert_eq!(join_answer(403, b"closed\n"), Joined::Closed);
+    assert_eq!(join_answer(404, b""), Joined::Refused);
+    assert_eq!(join_answer(422, b"Please pick another name."), Joined::Name("Please pick another name.".into()));
+    assert_eq!(join_answer(429, b""), Joined::TooMany);
+    assert_eq!(join_answer(503, b""), Joined::Unreachable);
+    assert_eq!(check_answer(200, br#"{"open":false,"name":"Dex"}"#), Checked::Here { open: false, name: "Dex".into() });
+    assert_eq!(check_answer(404, b""), Checked::Gone);
+    assert_eq!(check_answer(429, b""), Checked::Busy);
+    assert_eq!(check_answer(530, b""), Checked::Unreachable);
+}
+
+#[test]
+fn the_picture_is_made_to_fit_and_under_the_limit() {
+    // Noise, which packs badly.
+    let (wide, high) = (3000u32, 1900u32);
+    let mut state = 1u32;
+    let rgba: Vec<u8> = (0..wide * high * 4)
+        .map(|_| {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (state >> 16) as u8
+        })
+        .collect();
+    let bytes = jpeg(&Picture { wide, high, rgba: Arc::new(rgba) }).unwrap();
+    assert!(bytes.len() <= wire::PICTURE_BYTES);
+    let small = image::load_from_memory(&bytes).unwrap();
+    assert!(small.width() <= 1920 && small.height() <= 1080);
+}
