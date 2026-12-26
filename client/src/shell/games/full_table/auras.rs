@@ -1013,7 +1013,8 @@ impl Scene {
             ui.painter().add(fire::shape(places.rect, frame));
         }
         self.auras.paint_lines(ui.painter(), places, dt);
-        if self.auras.hot() {
+        // Without chips the button isn't there either.
+        if self.auras.hot() && !self.auras.own.is_empty() {
             super::toys::restack_over(ui.painter(), places, self.heap.walls());
         }
         // A fire that makes the table stutter is worth less than the table.

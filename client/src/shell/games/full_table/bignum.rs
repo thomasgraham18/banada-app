@@ -111,7 +111,7 @@ fn roll(seed: u64) -> f32 {
 fn stands(places: &Places) -> Pos2 {
     // At poker the rack makes way for it: your cards and their name are over it.
     // In a tall window your buddy's words are over it too, so it hits lower.
-    let y = if let Some(poker) = places.poker { places.rack + if poker.tall { 26.0 } else { places.pick(10.0, 7.0) } } else { places.yb + places.pick(768.0 - 228.0, 520.0 - 146.0) };
+    let y = if let Some(poker) = places.poker { places.rack + if poker.tall { 46.0 } else { places.pick(10.0, 7.0) } } else { places.yb + places.pick(768.0 - 228.0, 520.0 - 146.0) };
     pos2(places.cx, y)
 }
 
