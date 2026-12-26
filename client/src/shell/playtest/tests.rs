@@ -84,3 +84,29 @@ fn broke_is_no_bet_within_reach_and_none_out() {
     crate::games::blackjack::set_up(&mut save, banada_core::blackjack::Stake::Shells(5), &[8, 24], &[&[9, 29]]);
     assert!(save.table.playing() && !broke(&save, unit));
 }
+
+#[test]
+fn the_screens_fit_every_window() {
+    use super::{screens, tell};
+    use crate::shell::sizes;
+    use eframe::egui::{pos2, vec2, Rect};
+
+    let dressed = || banada_ui::buddy::Dressed::plain(banada_core::buddy::Buddy::of("pixel"));
+    let asked = Kept { code: "ABCDEFGHJK".into(), ..Kept::default() };
+    for (what, said, kept) in [("name", None, &asked), ("name refused", Some("A name is 2 to 14 letters."), &asked), ("name with a code", Some(screens::WRONG_CODE), &Kept::default())] {
+        let mut form = screens::Form { name: "Nova".into(), said: said.map(str::to_owned), ..Default::default() };
+        sizes::fits(what, |ui| {
+            screens::name(ui, &mut form, kept, dressed(), false);
+        });
+    }
+    for (what, door) in [("closed", Door::Closed), ("ended", Door::Ended), ("offline", Door::Offline)] {
+        sizes::fits(what, |ui| {
+            screens::closed(ui, door, "Wwwwwwwwwwwwww", dressed(), false);
+        });
+    }
+    let mut tell = tell::Tell::opened("Plinko is fun");
+    sizes::fits("Tell Thomas", |ui| {
+        let title = Rect::from_min_size(pos2(ui.max_rect().left() + 40.0, ui.max_rect().top() + 30.0), vec2(180.0, 50.0));
+        tell.show(ui.ctx(), title, banada_core::playtest::Place::Room);
+    });
+}

@@ -173,9 +173,7 @@ fn beside(data: &Path) -> PathBuf {
 pub fn decide(normal: &AppDirs, arg: Option<Code>, file: Option<Code>) -> Option<Start> {
     let data = normal.data();
     let in_mode = |data: &Path| !signed_in(data) && Kept::read(data).is_some();
-    let (dirs, aside, code) = if in_mode(data) {
-        (normal.clone(), false, arg.or(file))
-    } else if (arg.is_some() || file.is_some()) && !used(data) {
+    let (dirs, aside, code) = if in_mode(data) || (arg.is_some() || file.is_some()) && !used(data) {
         (normal.clone(), false, arg.or(file))
     } else {
         // In use: the file is nothing to it, and the normal folder stays as is.

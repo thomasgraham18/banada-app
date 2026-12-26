@@ -60,6 +60,12 @@ fn of(place: Place) -> &'static str {
 }
 
 impl Tell {
+    #[cfg(test)]
+    pub fn opened(text: &str) -> Tell {
+        let picture = Picture { wide: 1, high: 1, rgba: Arc::new(vec![0; 4]) };
+        Tell { state: State::Open(Box_ { text: text.to_owned(), with_picture: true, picture: Some(picture), why: Some("That's a lot of notes. Try again later."), ..Box_::default() }), draft: String::new() }
+    }
+
     fn open(&self) -> bool {
         matches!(self.state, State::Open(_))
     }
