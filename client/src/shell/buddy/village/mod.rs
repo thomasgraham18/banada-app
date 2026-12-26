@@ -186,7 +186,10 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
     };
     let shift = |at: egui::Pos2| at + frame.depth.at(at.y);
     view.backdrop.paint_alive(ui.painter(), layout, built, if awake { 1.0 } else { 0.35 }, &frame);
-    moon(ui, layout, igloo, frame.depth.at(layout.scene.top()), time);
+    // By day the sky is the sun's.
+    if frame.air.day != scene::Daytime::Day {
+        moon(ui, layout, igloo, frame.depth.at(layout.scene.top()), time);
+    }
 
     let (swing, swinging) = sites::bell(seen.friends.came_at());
     let painter = ui.painter().clone();

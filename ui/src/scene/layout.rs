@@ -7,7 +7,10 @@
 
 use eframe::egui::{pos2, vec2, Pos2, Rect, Vec2};
 
-use super::plots::{self, Plot};
+use super::{
+    plots::{self, Plot},
+    spots::Spot,
+};
 
 /// A group of things that move together as the space changes shape.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -256,13 +259,15 @@ impl Layout {
     }
 
     /// A place for something `wide` points wide at the picture's foot, `up`
-    /// points above it, with no friend there: the middle, else on the way in,
-    /// else as near the middle as there is room.
+    /// points above it, with no friend and nothing of the yard there: the
+    /// middle, else on the way in, else as near the middle as there is room.
     pub fn clear_at_foot(&self, wide: f32, up: f32) -> Pos2 {
         let middle = self.scene.center().x;
         let way_in = self.scene.left() + self.way_in[0] * self.scale;
         let beside = (1..40).flat_map(|n| [-1.0, 1.0].map(|side| middle + side * n as f32 * wide / 4.0));
-        let x = [middle, way_in].into_iter().chain(beside).find(|x| self.no_friend_at(*x, wide, up)).unwrap_or(middle);
+        let places = || [middle, way_in].into_iter().chain(beside.clone());
+        let friendless = |x: &f32| self.no_friend_at(*x, wide, up);
+        let x = places().find(|x| friendless(x) && self.no_spot_at(*x, wide, up)).or_else(|| places().find(friendless)).unwrap_or(middle);
         pos2(x, self.scene.bottom() - up)
     }
 
@@ -271,9 +276,22 @@ impl Layout {
     fn no_friend_at(&self, x: f32, wide: f32, up: f32) -> bool {
         // Feet above it are behind it.
         let above = self.scene.bottom() - 2.0 * up;
-        self.plots.iter().flat_map(|p| [p.igloo, p.buddy]).all(|at| {
-            let foot = self.to_screen(at.group, at.x, at.y);
-            foot.y < above || (foot.x - x).abs() > (at.width * self.per_unit(at.y) + wide) * 0.6
+        // An igloo and its buddy are one thing to click, and so is what is
+        // between them.
+        self.plots.iter().map(|p| p.room(self) * self.scale).all(|room| {
+            let room = room.translate(self.scene.min.to_vec2());
+            room.bottom() < above || (room.center().x - x).abs() > (room.width() * 1.1 + wide) / 2.0 + 4.0
+        })
+    }
+
+    /// None of the yard's places is there either, whether something stands on
+    /// it or not, so that it keeps its place when the yard changes.
+    fn no_spot_at(&self, x: f32, wide: f32, up: f32) -> bool {
+        let above = self.scene.bottom() - 2.0 * up;
+        Spot::ALL.iter().filter(|spot| !spot.is_free()).all(|spot| {
+            let (at, y) = spot.at();
+            let foot = self.to_screen(Group::Yard, at, y);
+            foot.y < above || (foot.x - x).abs() > (spot.width() * self.per_unit(y) + wide) * 0.5 + 4.0
         })
     }
 
@@ -282,7 +300,9 @@ impl Layout {
     pub fn clear_at_right(&self, wide: f32, up: f32, (taken, theirs): (f32, f32)) -> Pos2 {
         let right = self.scene.right() - wide / 2.0 - 16.0;
         let free = |x: &f32| (x - taken).abs() > (wide + theirs) / 2.0 + 4.0 && self.no_friend_at(*x, wide, up);
-        let x = (0..40).map(|n| right - n as f32 * wide / 4.0).find(free).unwrap_or(right);
+        let left = self.scene.left() + wide / 2.0;
+        let mut places = (0..40).map(|n| right - n as f32 * wide / 4.0).take_while(|x| *x > left);
+        let x = places.clone().find(|x| free(x) && self.no_spot_at(*x, wide, up)).or_else(|| places.find(free)).unwrap_or(right);
         pos2(x, self.scene.bottom() - up)
     }
 
