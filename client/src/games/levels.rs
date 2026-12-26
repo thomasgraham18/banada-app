@@ -12,10 +12,13 @@ use super::{bricks, finishes, save::IglooSave};
 pub const TOP: u32 = Standing::TOP;
 /// How often one can prestige.
 pub const PRESTIGES: u32 = Standing::PRESTIGES;
-/// Level l to l+1 costs `BASE * (UP / 100)^(l-1) * 10^(TENS * prestige)`.
-const BASE: u64 = 80;
-const UP: u32 = 139;
-const TENS: u32 = 7;
+/// Each climb's price of a first level, how much in a hundred each level is
+/// dearer than the last, and the power of ten on top. Set for a daily player
+/// to prestige on about day 3, 7, 14, 35, 65, 105, 150, 215, 285 and 365
+/// (`cargo economy`). A climb starts near where the one before ended, so no
+/// prestige opens on a long wait. Never dearer than `80, 139, 7 * prestige`, which saves
+/// from before were climbing.
+const CLIMBS: [(u64, u32, u32); PRESTIGES as usize] = [(80, 110, 0), (300, 139, 0), (430, 139, 3), (137, 139, 9), (137, 139, 14), (684, 139, 20), (50, 147, 28), (63, 163, 36), (100, 174, 46), (31, 180, 58)];
 /// What every level costs after the last prestige: 10 to this.
 const MASTER: u32 = 72;
 
@@ -79,7 +82,8 @@ pub fn open_envelope(save: &mut IglooSave, pick: Envelope) -> bool {
 
 /// What level `l` of a climb costs to leave.
 fn step_price(level: u32, prestige: u32) -> Shells {
-    bricks::grown(BASE, UP, level - 1, TENS * prestige)
+    let (base, up, tens) = CLIMBS[prestige.min(PRESTIGES - 1) as usize];
+    bricks::grown(base, up, level - 1, tens)
 }
 
 /// What the next level costs. `None`: at the top, prestige first.
@@ -167,19 +171,33 @@ mod tests {
     }
 
     #[test]
-    fn levels_cost_more_each_and_ten_million_times_more_each_prestige() {
+    fn levels_cost_more_each_level_and_each_prestige() {
         let price = |l, p| next_price(&rich(Shells::ZERO, l, p)).unwrap();
-        assert_eq!([1, 2, 3, 4].map(|l| price(l, 0)), [80u32, 112, 155, 215].map(Shells::from));
-        assert_eq!(price(1, 1), Shells::pow10(7).times(80));
-        assert_eq!(price(1, 9), Shells::pow10(63).times(80));
+        assert_eq!([1, 2, 3, 4].map(|l| price(l, 0)), [80u32, 88, 97, 107].map(Shells::from));
+        assert_eq!(price(1, 1), Shells::from(300u32));
+        assert_eq!(price(1, 9), Shells::pow10(58).times(31));
+        for p in 1..PRESTIGES {
+            assert!((1..TOP).all(|l| price(l, p) > price(l, p - 1)), "{p}");
+            assert!(price(1, p) <= price(TOP - 1, p - 1).times(2), "a long wait after prestige {p}");
+        }
         let last = price(49, 9);
         assert!(last > Shells::pow10(71) && last < Shells::pow10(72), "{last}");
         assert_eq!(next_price(&rich(Shells::ZERO, 50, 3)), None, "prestige first");
     }
 
     #[test]
+    fn no_level_costs_more_than_it_did_before() {
+        for p in 0..PRESTIGES {
+            for l in 1..TOP {
+                let before = bricks::grown(80, 139, l - 1, 7 * p);
+                assert!(step_price(l, p) <= before, "level {l}, prestige {p}");
+            }
+        }
+    }
+
+    #[test]
     fn buying_many_is_buying_them_one_by_one() {
-        let start = rich(Shells::from(1_000_000u32), 1, 0);
+        let start = rich(Shells::from(20_000u32), 1, 0);
         let k = most(&start);
         assert!(k > 10 && k < 49, "{k}");
         let (mut at_once, mut one) = (start.clone(), start.clone());

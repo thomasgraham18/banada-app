@@ -53,6 +53,11 @@ Semantic Versioning.
 
 ### Behind the scenes
 - **Banada Admin:** a small page on the owner's own PC opens and closes the playtest and picks the three buddies a friend chooses from.
+### Changed
+
+- **Levels:** the first prestige now comes in the first couple of days, and each one after takes longer. No level costs
+  more than before, and nobody loses any progress.
+- **Levels:** they open on your second day instead of your fourth.
 
 ## [0.140.1] - 2026-12-26
 
