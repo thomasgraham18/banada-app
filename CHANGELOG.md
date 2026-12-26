@@ -7,6 +7,8 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.141.0] - 2026-12-26
+
 ### Added
 - **Playtest link:** somebody without Discord can be invited to try Igloo 21, Hold'em and Plinko on their own.
 
