@@ -5,7 +5,7 @@ use banada_ui::tip::Tip as _;
 use banada_core::winutil::{App, Item, Kind, Lists, Undo};
 use eframe::emath::GuiRounding;
 use banada_ui::{
-    self as kit,
+    self as kit, boxed,
     pieces::{self, Glyph, Press, Size, Tick},
     sticker::Sticker,
     text, text_strong,
@@ -216,6 +216,7 @@ impl WinUtil {
             }, |this, ui, i| this.extra_height(ui, size, i));
             ui.add_space(size.px(28.0).round());
         }
+        whole_points(ui);
         !groups.is_empty()
     }
 
@@ -243,7 +244,9 @@ impl WinUtil {
                     let about = if about.is_empty() { 0.0 } else { pieces::lay(ui, size, about, text, 15.5, Color32::PLACEHOLDER, about_room).size().y };
                     (name.max(size.px(36.0)) + about + size.px(2.0) + extra.below + size.px(26.0)).max(size.px(62.0))
                 })
-                .fold(0.0, f32::max);
+                .fold(0.0, f32::max)
+                // Whole points, or everything under the row sits between pixels.
+                .ceil();
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), high), Sense::hover());
             ui.add_space(-ui.spacing().item_spacing.y);
             if !seen(ui, rect) {
@@ -430,35 +433,65 @@ fn dropdown(ui: &mut Ui, size: Size, item: &Item, options: &[String], current: O
     let current = current.map_or("", String::as_str);
     let label = if current.is_empty() { "Leave as it is".to_owned() } else { nice(current) };
     let mut picked = None;
-    let visuals = ui.visuals_mut();
-    for (w, line) in [
-        (&mut visuals.widgets.inactive, kit::look().line),
-        (&mut visuals.widgets.hovered, kit::accent()),
-        (&mut visuals.widgets.open, kit::accent()),
-        (&mut visuals.widgets.active, kit::accent()),
-    ] {
-        w.weak_bg_fill = Color32::TRANSPARENT;
-        w.bg_stroke = Stroke::new(size.px(1.5).max(1.0), line);
-        w.corner_radius = (size.px(13.0).round() as u8).into();
-    }
-    ui.spacing_mut().interact_size.y = size.px(44.0);
-    ui.spacing_mut().button_padding = vec2(size.px(14.0), size.px(8.0));
     let width = ui.available_width();
-    let shown = egui::ComboBox::from_id_salt(&item.key)
-        .width(width)
-        .truncate()
-        .selected_text(RichText::new(&label).font(size.font(text, 17.0)).color(kit::pal::text()))
-        .show_ui(ui, |ui| {
-            // WinUtil's own "Default" means the same as leaving it.
-            let all = std::iter::once(("", "Leave as it is".to_owned())).chain(options.iter().filter(|o| *o != "Default").map(|o| (o.as_str(), nice(o))));
-            for (value, words) in all {
-                if ui.selectable_label(current == value, words).clicked() && current != value {
-                    picked = Some(value.to_owned());
+    let (field, response) = ui.allocate_exact_size(vec2(width, size.px(44.0)), Sense::click());
+    let color = kit::accent();
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    let edge = if open || response.hovered() || response.has_focus() { color } else { kit::look().line };
+    let painter = ui.painter();
+    painter.rect_stroke(field, size.px(13.0), Stroke::new(size.px(1.5).max(1.0), edge), egui::StrokeKind::Inside);
+    let arrow = pos2(field.right() - size.px(22.0), field.center().y);
+    let half = size.px(5.0).max(3.0);
+    let down = vec![arrow + vec2(-half, -half * 0.6), arrow + vec2(half, -half * 0.6), arrow + vec2(0.0, half * 0.6)];
+    painter.add(egui::Shape::convex_polygon(down, kit::pal::text(), Stroke::NONE));
+    let mut job = egui::text::LayoutJob::simple_singleline(label.clone(), size.font(text, 17.0), kit::pal::text());
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width - size.px(56.0));
+    let words = painter.layout_job(job);
+    painter.galley(pos2(field.left() + size.px(14.0), field.center().y - words.size().y / 2.0), words, kit::pal::text());
+    response.widget_info(|| WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{}: {label}", item.name)));
+    let response = kit::cursor::over_key(response, true);
+
+    // As wide as its field, edge to edge: the margins and outline come out of it.
+    let wide = width - 21.0;
+    // Under its field while there is room for a few rows there.
+    let under = (ui.ctx().content_rect().bottom() - field.bottom() - 40.0).clamp(150.0, 420.0);
+    let shown = egui::Popup::menu(&response)
+        .gap(12.0)
+        .width(wide)
+        .frame(boxed::frame(color, boxed::ROUND).inner_margin(egui::Margin { left: 7, right: 7, top: 7, bottom: 12 }))
+        .show(|ui| {
+            egui::ScrollArea::vertical().max_height(under).show(ui, |ui| {
+                // The rows leave the scroll bar its room inside the box.
+                let row = wide - kit::SCROLL_BAR_WIDTH;
+                ui.set_width(row);
+                ui.spacing_mut().item_spacing.y = 1.0;
+                // WinUtil's own "Default" means the same as leaving it.
+                let all = std::iter::once(("", "Leave as it is".to_owned())).chain(options.iter().filter(|o| *o != "Default").map(|o| (o.as_str(), nice(o))));
+                for (value, words) in all {
+                    if boxed::row(ui, &words, row, current == value).clicked() && current != value {
+                        picked = Some(value.to_owned());
+                    }
                 }
-            }
+            });
         });
-    shown.response.widget_info(|| WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{}: {label}", item.name)));
+    if let Some(shown) = shown {
+        let rect = shown.response.rect;
+        let painter = ui.ctx().layer_painter(shown.response.layer_id);
+        boxed::lip(&painter, rect, color, boxed::ROUND);
+        // Above the field when there was no room under it.
+        if rect.top() > field.bottom() {
+            boxed::point(&painter, rect, field, color);
+        }
+    }
     picked
+}
+
+/// Ends a list on a whole point: left between two, egui's test builds write
+/// "Unaligned" over the page.
+fn whole_points(ui: &mut Ui) {
+    let end = ui.cursor().top().max(ui.min_rect().bottom()).ceil();
+    ui.add_space(end - ui.cursor().top());
+    ui.expand_to_include_y(end);
 }
 
 /// Chris's picks, for tweaks or for built-in apps.

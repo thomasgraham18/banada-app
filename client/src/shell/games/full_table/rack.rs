@@ -721,13 +721,13 @@ fn second_key(ui: &egui::Ui, places: &Places, rect: Rect, words: &str, color: Co
     kbd(painter, places, at, words, color, ink::GROUND);
 }
 
-/// An answer to the insurance or even money question. `offer`: it is the thing
-/// on offer, lights up and keeps its price.
+/// An answer to the insurance or even money question. Both are lit; `offer`: it
+/// is the thing on offer, the light runs round it and it keeps its price.
 pub(in crate::shell::games) fn answer_button(ui: &mut egui::Ui, places: &Places, rect: Rect, name: &str, under: &str, enabled: bool, offer: bool) -> bool {
-    let (color, lit) = if offer { (ink::WARM, keys::Lit::Comes) } else { (rgb(0x8b97c6), keys::Lit::None) };
+    let lit = if offer { keys::Lit::Comes } else { keys::Lit::Glows };
     let (key, letter) = if offer { letter::INSURE } else { letter::NO_THANKS };
     let typed = enabled && typed(ui, key);
-    framed(ui, places, rect, color, false, lit, name, under, letter, enabled) || typed
+    framed(ui, places, rect, ink::WARM, false, lit, name, under, letter, enabled) || typed
 }
 
 /// Hit and Stand while a question waits: in their places, not to be pressed.

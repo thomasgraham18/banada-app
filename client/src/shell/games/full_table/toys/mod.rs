@@ -14,7 +14,7 @@ mod show;
 mod stack;
 
 pub(super) use bend::Grip;
-pub(super) use burst::{burst, glow};
+pub(super) use burst::burst;
 pub(super) use knock::Knocks;
 pub(super) use poke::Pokes;
 pub(in crate::shell::games) use felt::felt;

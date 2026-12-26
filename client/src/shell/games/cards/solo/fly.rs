@@ -178,7 +178,7 @@ pub(super) fn counted_sides(show: &Show) -> bool {
     show.counted && show.side_head && show.sides.iter().any(|s| s.bet > 0 && s.pile > s.bet)
 }
 
-/// The blackjacks burst, and he groans, is pleased or nods.
+/// The blackjacks light up, and he groans, is pleased or nods.
 fn cheer(scene: &mut ft::Scene, show: &Show, table: &Table, unit: banada_core::shells::Shells) {
     for h in 0..show.hands.len() {
         let natural = show.of(table, h).and_then(|(r, i)| r.hands.get(i)).is_some_and(|h| h.outcome == Some(Outcome::Blackjack));

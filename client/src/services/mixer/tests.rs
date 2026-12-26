@@ -16,7 +16,7 @@ fn flat(level: i16, len: u64) -> Song {
 }
 
 fn loud() -> Levels {
-    Levels { song: Some(1.0), room: Some(1.0), hits: Some(1.0) }
+    Levels { song: Some(1.0), room: Some(1.0), hits: Some(1.0), cards: Some(1.0) }
 }
 
 /// The left channel of the next `n` frames.
@@ -214,7 +214,7 @@ fn the_limiter_is_the_pages() {
 fn nothing_goes_over_full_scale() {
     let mut mixer = Mixer::new(1);
     mixer.give("land-huge", flat(i16::MAX, 2000));
-    mixer.set(Levels { hits: Some(0.8 / 0.45), ..loud() });
+    mixer.set(Levels { hits: Some(0.8 / 0.45), cards: Some(0.8 / 0.45), ..loud() });
     for i in 0..20 {
         mixer.hit(Hit::Land(3), i * 37);
     }

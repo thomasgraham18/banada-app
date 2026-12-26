@@ -24,6 +24,7 @@ use crate::{
     services::{
         self, log,
         sound::{self, Player},
+        volumes::Kind,
     },
     shell::buddy::lineup,
 };
@@ -143,6 +144,11 @@ fn open(save: &IglooSave, night: usize) -> bool {
     night == 0 || save.nights.get(night - 1).is_some_and(|n| n.cleared)
 }
 
+/// Its own switch, or the mute of all music: the game is its song.
+fn quiet(desk: &Desk) -> bool {
+    desk.igloo.get().muted || desk.settings.get().muted(Kind::Music)
+}
+
 impl Pulse {
     /// A page that looks for recordings in Banada's data folder.
     pub fn with_data(data: Option<&std::path::Path>) -> Pulse {
@@ -198,7 +204,7 @@ impl Pulse {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], rides: &[NightBest]) -> Option<Nav> {
-        if !desk.igloo.get().muted {
+        if !quiet(desk) {
             self.get_pack(ui.ctx());
         }
         if self.ride.is_none() && self.new_music.swap(false, Ordering::Relaxed) {
@@ -206,7 +212,7 @@ impl Pulse {
         }
         // Songs take a moment to make, so the picked one is made ahead.
         let chosen = self.pick(desk.igloo.get());
-        if !desk.igloo.get().muted {
+        if !quiet(desk) {
             self.make_song(chosen, ui.ctx());
         }
         if self.ride.is_some() {
@@ -331,7 +337,7 @@ impl Pulse {
         if self.posed {
             return;
         }
-        let muted = desk.igloo.get().muted;
+        let muted = quiet(desk);
         let Some(ride) = &mut self.ride else { return };
         let night = &nights()[ride.night];
         let now = Instant::now();
@@ -409,7 +415,7 @@ impl Pulse {
 
     /// All ticks up to the clock.
     fn steps(&mut self, night: &Night, desk: &mut Desk) {
-        let muted = desk.igloo.get().muted;
+        let muted = quiet(desk);
         let Some(ride) = &mut self.ride else { return };
         let due = (ride.clock * night.ticks_a_second()) as u32;
         while ride.world.tick < due && !ride.world.crashed && !ride.world.home {
@@ -514,7 +520,7 @@ impl Pulse {
             }
         });
         if let Some((night, practice)) = again {
-            if !desk.igloo.get().muted {
+            if !quiet(desk) {
                 self.make_song(night, ui.ctx());
             }
             self.start(night, practice, desk);

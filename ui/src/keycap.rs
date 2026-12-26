@@ -42,7 +42,10 @@ fn flicker(t: f32) -> f32 {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Lit {
     None,
+    /// It comes on, and a light runs round it.
     Comes,
+    /// The same light, with nothing running round it.
+    Glows,
 }
 
 /// One key, in points. Card tables, Brick by Brick and the simple Banada press
@@ -78,7 +81,7 @@ impl Key {
         let sunk = self.depth * p;
         let cap = self.rect.translate(vec2(0.0, sunk));
         let painter = ui.painter();
-        let glowing = self.lit == Lit::Comes && self.enabled && ui.is_enabled();
+        let glowing = self.lit != Lit::None && self.enabled && ui.is_enabled();
         let lively = crate::smooth::lively() && ui.style().animation_time > 0.0;
         let (mut shows, mut since) = (1.0, None);
         if glowing && lively {
@@ -109,7 +112,7 @@ impl Key {
         let fill = self.fill[usize::from(self.enabled && response.hovered())];
         painter.rect_filled(cap, self.round, fill);
         painter.rect_stroke(cap, self.round, Stroke::new(self.edge, color.gamma_multiply(alpha * 0.9)), StrokeKind::Inside);
-        if let Some(since) = since.filter(|s| *s > FLICKER) {
+        if let Some(since) = since.filter(|s| *s > FLICKER && self.lit == Lit::Comes) {
             let fade = (((since - FLICKER) / 0.5) as f32).min(1.0) * BRIGHT;
             let from = (((since - FLICKER) / LAP).fract()) as f32;
             let way = runner(cap.shrink(self.edge / 2.0), self.round, from, RUNNER);

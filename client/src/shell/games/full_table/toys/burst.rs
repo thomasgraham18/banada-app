@@ -1,14 +1,12 @@
-//! A blackjack bursts into little chips that fly up and fall, over everything,
-//! and its cards glow.
-//! All of it follows from the time it started.
+//! Hold'em's big pot win: chips spray up out of your stack. (Igloo 21's
+//! blackjack is `neon`.)
 
-use eframe::egui::{epaint::Shadow, vec2, Color32, Painter, Rect, Shape, Stroke};
+use eframe::egui::{vec2, Painter, Shape, Stroke};
 
 use crate::shell::games::full_table::{auras::on_felt, chips, draw, Places, Spot};
 
 const CHIPS: u32 = 30;
-/// All of it, in seconds: a chip is in the air for 1.15 at the longest, the
-/// cards glow this long.
+/// All of it, in seconds: a chip is in the air for 1.15 at the longest.
 const LONG: f64 = 1.2;
 
 /// A number from 0 to 1 that is always the same for chip `i` and `k`. The
@@ -60,38 +58,9 @@ pub(in crate::shell::games) fn burst(
     }
 }
 
-/// The part of the time until the cards glow brightest, and their light: the
-/// approved page's.
-const RISES: f32 = 0.3;
-const GOLD: Color32 = Color32::from_rgb(0xff, 0xd2, 0x7a);
-
-/// How far the light round the cards reaches (0 to 1), `since` seconds in.
-fn reach(since: f64) -> f32 {
-    let t = (since / LONG) as f32;
-    (t / RISES).min((1.0 - t) / (1.0 - RISES)).clamp(0.0, 1.0)
-}
-
-/// The gold light round a card at `rest`, which lies under it.
-pub(in crate::shell::games) fn glow(painter: &Painter, places: &Places, rest: Rect, since: f64) {
-    let reach = reach(since);
-    if reach > 0.0 {
-        let card = places.area(rest);
-        // The page's 16 units are how far the light is soft to one side.
-        let blur = places.len(32.0 * reach).round().min(255.0) as u8;
-        let light = Shadow { offset: [0, 0], blur, spread: places.len(3.0 * reach).round() as u8, color: GOLD };
-        painter.add(light.as_shape(card, card.width() * 0.09));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_glow_rises_fast_and_goes_slowly() {
-        assert_eq!((reach(0.0), reach(1.2), reach(5.0)), (0.0, 0.0, 0.0));
-        assert!((reach(0.36) - 1.0).abs() < 1e-3 && reach(0.18) > 0.45 && reach(0.8) < reach(0.5));
-    }
 
     /// They came out as two clumps in 0.130.0.
     #[test]
