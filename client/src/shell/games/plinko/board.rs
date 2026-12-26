@@ -61,6 +61,11 @@ impl Rand {
     }
 }
 
+/// The row from which the lamps wait at a 100x for a chip that can reach it.
+const TEASE: usize = ROWS - 3;
+/// And with no more chips than this in the air.
+const TEASE_CROWD: usize = 20;
+
 /// A chip on its way down, one leg at a time.
 #[derive(Clone)]
 pub struct Ball {
@@ -191,6 +196,9 @@ pub struct Board {
     pub banner: Option<(Shells, f64)>,
     /// The row and path of the one everybody holds their breath for.
     close: Option<u16>,
+    /// The path and 100x slot of the chip the lamps wait for, while it can
+    /// still get there.
+    tease: Option<(u16, usize)>,
     /// Landed since the page was first opened: won, and dropped.
     pub won: Shells,
     pub lost: Shells,
@@ -216,6 +224,7 @@ impl Default for Board {
             bits: Vec::new(),
             banner: None,
             close: None,
+            tease: None,
             won: Shells::ZERO,
             lost: Shells::ZERO,
             best: Shells::ZERO,
@@ -242,6 +251,11 @@ impl Board {
 
     pub fn closing(&self) -> bool {
         self.close.is_some()
+    }
+
+    /// The 100x slot a chip may still reach with three rows to go.
+    pub fn teasing(&self) -> Option<usize> {
+        self.tease.map(|t| t.1)
     }
 
     /// Send `fall` out of the mouth.
@@ -275,7 +289,12 @@ impl Board {
     /// `real` seconds go by. Unless `moves`, nothing slows.
     pub fn advance(&mut self, lay: &Layout, real: f32, moves: bool, events: &mut Vec<Event>) {
         self.time += f64::from(real);
-        let slow = if self.close.is_some() && moves { 0.28 } else { 1.0 };
+        let slow = match (self.close, self.tease) {
+            _ if !moves => 1.0,
+            (Some(_), _) => 0.28,
+            (None, Some(_)) => 0.2,
+            (None, None) => 1.0,
+        };
         self.pace += (slow - self.pace) * (real * 9.0).min(1.0);
         self.clock += f64::from(real * self.pace);
         while self.waiting.front().is_some_and(|w| w.0 <= self.clock) {
@@ -283,10 +302,11 @@ impl Board {
                 self.release(lay, fall, SPECIAL, true);
             }
         }
+        let crowd = self.air();
         let mut balls = std::mem::take(&mut self.balls);
         balls.retain_mut(|b| {
             while self.clock >= b.t1 {
-                if self.step(lay, b, events) {
+                if self.step(lay, b, crowd, events) {
                     return false;
                 }
             }
@@ -294,10 +314,13 @@ impl Board {
         });
         self.balls = balls;
         self.settle(lay, real, moves);
+        if let Some((_, k)) = self.tease {
+            self.keys[k].glow = self.keys[k].glow.max(0.85);
+        }
     }
 
     /// The chip reached the end of its leg: a block, or a slot (true).
-    fn step(&mut self, lay: &Layout, b: &mut Ball, events: &mut Vec<Event>) -> bool {
+    fn step(&mut self, lay: &Layout, b: &mut Ball, crowd: usize, events: &mut Vec<Event>) -> bool {
         let x = b.x0 + b.vx * b.long;
         let y = b.y0 + b.vy * b.long + G * b.long * b.long / 2.0;
         let ago = ((self.clock - b.t1) as f32 / self.pace).max(0.0);
@@ -313,6 +336,14 @@ impl Board {
         b.y0 = y;
         b.right += usize::from(b.fall.path >> b.row & 1);
         b.row += 1;
+        // One chip at a time, and none in a long run of them: it would be in
+        // slow motion much of the way.
+        let edge = b.right == 0 || b.right == b.row;
+        if b.row < ROWS && self.tease.is_some_and(|t| t.0 == b.fall.path) && !edge && !b.rain {
+            self.tease = None;
+        } else if (TEASE..ROWS).contains(&b.row) && edge && !b.rain && self.tease.is_none() && crowd <= TEASE_CROWD {
+            self.tease = Some((b.fall.path, if b.right == 0 { 0 } else { ROWS }));
+        }
         if b.row == ROWS - 1 && (b.right == 0 || b.right == b.row) && self.close.is_none() && !b.rain {
             self.close = Some(b.fall.path);
             events.push(Event::Close);
@@ -333,6 +364,9 @@ impl Board {
         p.down = p.down.max(0.35 + 0.65 * soft);
         p.glow = p.glow.max(0.3 + 0.7 * soft);
         p.heat = (p.heat + heat(tenths)).min(if tenths < 10 { p.heat.max(0.3) } else { HOTTEST });
+        if self.tease.is_some_and(|t| t.0 == b.fall.path) && !b.rain {
+            self.tease = None;
+        }
         if self.close == Some(b.fall.path) && !b.rain {
             self.close = None;
         }
@@ -426,7 +460,7 @@ impl Board {
         for (_, fall) in std::mem::take(&mut self.waiting) {
             self.count(fall, true);
         }
-        (self.keys, self.hit, self.banner, self.close) = (Default::default(), [[(0.0, 0); ROWS + 2]; ROWS], None, None);
+        (self.keys, self.hit, self.banner, self.close, self.tease) = (Default::default(), [[(0.0, 0); ROWS + 2]; ROWS], None, None, None);
         self.pops.clear();
         self.bits.clear();
     }

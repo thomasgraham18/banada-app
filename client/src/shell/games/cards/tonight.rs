@@ -72,6 +72,20 @@ impl Judged {
         }
     }
 
+    /// One choice on its own, for the round's review: was it by the book, and
+    /// "You stood on 12 against a 10. The book hits."
+    pub(in crate::shell::games) fn line(self) -> (bool, String) {
+        let words = match self.did {
+            Did::Refused => "You said no to his ace.".to_owned(),
+            _ if self.right() => {
+                let said = self.sentence(1);
+                said.strip_prefix("Once you").and_then(|s| s.split_once(". The book")).map_or_else(|| said.clone(), |(what, _)| format!("You{what}."))
+            }
+            _ => self.sentence(1).replacen("Once you", "You", 1),
+        };
+        (self.right(), words)
+    }
+
     /// "Twice you stood on 12 against a 10. The book hits."
     fn sentence(self, times: u32) -> String {
         let times = match times {
@@ -431,5 +445,19 @@ mod tests {
         let split = Judged::turn(&cards(&[7, 7]), Card(0), true, true, false, Move::Hit);
         assert_eq!(split.sentence(1), "Once you hit a pair of 8s against an ace. The book splits.");
         assert_eq!(Judged::ace(Did::EvenMoney).sentence(3), "3 times you took even money. The book says no.");
+    }
+}
+
+#[cfg(test)]
+mod line_tests {
+    use super::*;
+
+    #[test]
+    fn a_review_line_says_what_the_book_does_only_when_you_left_it() {
+        let turn = |did, book| Judged { did: Did::Move(did), book, total: 12, soft: false, pair: None, up: 10 };
+        assert_eq!(turn(Move::Stand, Move::Hit).line(), (false, "You stood on 12 against a 10. The book hits.".to_owned()));
+        assert_eq!(turn(Move::Hit, Move::Hit).line(), (true, "You hit 12 against a 10.".to_owned()));
+        assert_eq!(Judged::ace(Did::Refused).line(), (true, "You said no to his ace.".to_owned()));
+        assert_eq!(Judged::ace(Did::Insurance).line(), (false, "You took insurance. The book says no.".to_owned()));
     }
 }

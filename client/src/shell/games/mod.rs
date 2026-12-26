@@ -356,7 +356,10 @@ impl Games {
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(PLINKO_OPEN), plinko));
         self.fair.plinko = plinko;
         let mut desk = Desk { igloo: &mut self.igloo, settings, notes, moves, village: &mut self.village };
-        match page {
+        // Whether he asks about insurance, for whichever table is on the page.
+        let kept = desk.settings.get();
+        full_table::insure::set(ui.ctx(), full_table::insure::Insure { skip: kept.skip_insurance, noes: kept.insurance_noes });
+        let nav = match page {
             Page::Pantry => {
                 let (nav, fed) = self.pantry.show(ui, &mut desk);
                 self.happy |= fed;
@@ -384,7 +387,13 @@ impl Games {
             // The counters and the proofs to read, and nothing else of the igloo.
             Page::Fair => self.fair.show(ui, desk.settings.get(), desk.igloo.get(), desk.moves),
             _ => self.pulse.show(ui, &mut desk, friends, rides),
+        };
+        let now = full_table::insure::get(ui.ctx());
+        let kept = desk.settings.get();
+        if (now.skip, now.noes) != (kept.skip_insurance, kept.insurance_noes) {
+            desk.settings.update(|s| (s.skip_insurance, s.insurance_noes) = (now.skip, now.noes));
         }
+        nav
     }
 
     /// The game on `page` has the whole window: no signpost beside it.

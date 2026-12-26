@@ -22,6 +22,7 @@ pub(super) mod emotes;
 pub(super) mod drag;
 pub(super) mod flights;
 pub(super) mod ice;
+pub(super) mod insure;
 pub(in crate::shell) mod keys;
 pub(super) mod labels;
 mod lock;
@@ -98,7 +99,7 @@ pub(super) enum Clip {
 /// (seconds of its own) that plays backwards meanwhile: his arm out to his
 /// discard pile and home again.
 const GATHER: f64 = 0.55;
-const GATHERS: (f64, f64) = (1.29, 0.5);
+const GATHERS: (f64, f64) = (0.86, 0.2);
 
 /// Showing an ace or a ten, Mr. Walrus sometimes looks under his hidden
 /// card: a habit of his, about every other such time, at random, so never on a
@@ -346,6 +347,27 @@ impl Scene {
     pub fn compress(&mut self, within: f64) {
         self.flights.compress(self.now, within);
         self.sweep.compress(self.now, within);
+    }
+
+    /// The seconds knocking has the table ahead of the clock since the last
+    /// frame (`toys::Knocks`).
+    pub fn ahead(&mut self) -> f64 {
+        self.knocks.ahead(self.real)
+    }
+
+    /// Everything on its way is `by` seconds further on: the chips, the cards
+    /// and Mr. Walrus's move. It only brings things sooner.
+    pub fn hasten(&mut self, by: f64) {
+        self.flights.hasten(by);
+        self.sweep.hasten(by);
+        self.motion.hasten(by);
+        self.since -= by;
+        self.naturals.iter_mut().for_each(|n| n.1 -= by);
+    }
+
+    #[cfg(test)]
+    pub fn knock_at(&mut self, p: eframe::egui::Pos2, now: f64) {
+        self.knocks.knock(p, now);
     }
 
     /// Shake something: no more goes there.

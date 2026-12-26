@@ -208,16 +208,12 @@ pub fn show(ui: &mut egui::Ui, buddy: &mut BuddyUi, settings: &mut SettingsStore
         Some((_, plot)) => stage.lantern(plot.buddy, (plot.buddy.x - plot.igloo.x).signum()),
         None => stage.lantern(scene::LANTERN, 1.0),
     };
-    let back = holder.filter(|&i| {
-        let kept = settings.get().village_plots.iter().find(|p| p.key == others[i].key);
-        kept.is_some_and(|p| p.back == today)
-    });
     for &(plot, friend) in &plots.drawn {
         let Some(plot) = layout.plots.get(plot).copied() else { continue };
         let kept = settings.get().village_plots.iter().find(|p| p.key == others[friend].key);
         let away = order::away_words(kept.map_or("", |p| &p.here), &today);
         let who = first + friend;
-        in_village.push(friends::add(ui, &mut stage, &painter, who, &places[who], plot, &away, back == Some(friend), moves));
+        in_village.push(friends::add(ui, &mut stage, &painter, who, &places[who], plot, &away, holder == Some(friend), moves));
         igloos.push(layout.rect(plot.igloo, vec2(84.0, 44.0)));
     }
     let rest: Vec<usize> = plots.rest.iter().map(|f| first + f).collect();

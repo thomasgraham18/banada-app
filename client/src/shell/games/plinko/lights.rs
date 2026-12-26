@@ -50,12 +50,23 @@ pub struct Room {
     pub full: f32,
     /// The slots' heat, all together.
     pub hot: f32,
+    /// The lamps wait for a chip that may get to a 100x.
+    pub teasing: bool,
 }
 
 impl Lights {
     /// Look at a slot for a moment: longer for the big one.
     pub fn spot(&mut self, x: f32, y: f32, look: Look, now: f64, long: bool) {
         self.aim = Some(Aim { x, y, look, until: now + if long { 4.5 } else { 2.4 } });
+    }
+
+    /// Wait at the slot a chip may still get to. Asked every frame; a win's
+    /// own colours are never cut short.
+    pub fn wait_at(&mut self, x: f32, y: f32, now: f64) {
+        if self.aim.is_none_or(|a| a.look == Look::Own) {
+            self.spot(x, y, Look::Own, now, false);
+            self.aim = self.aim.map(|a| Aim { until: now + 0.1, ..a });
+        }
     }
 
     /// What it looked at has moved, with the window.
@@ -75,6 +86,9 @@ impl Lights {
 
     pub fn step(&mut self, lay: &Layout, room: Room, now: f64, dt: f32, moves: bool) {
         self.want = if room.banner || room.pouring { 1.0 } else { (room.full.max(0.0).powf(0.75) * 1.05 + ((room.hot - 1.0).max(0.0) * 0.05).min(0.15)).min(1.0) };
+        if room.teasing {
+            self.want = self.want.max(0.6);
+        }
         if room.pouring {
             match &mut self.aim {
                 None => self.spot(lay.cx, lay.y0 + lay.dy * 5.0, Look::Own, now, false),

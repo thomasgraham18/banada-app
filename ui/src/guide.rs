@@ -12,11 +12,10 @@ const LONG: f32 = 6.0 * CUBE;
 const WIDE: f32 = 5.0 * CUBE;
 /// Between the arrow's tip and the thing.
 const GAP: f32 = 12.0;
-/// How far the arrow dips toward the thing, and how long one dip takes.
+/// How far the arrow dips toward the thing, and how long one dip takes. It
+/// goes on hopping for as long as it points.
 const BOB: f32 = 10.0;
 const BEAT: f64 = 0.9;
-/// It hops this long, then stands still and a little dimmer.
-const HOPS: f64 = 6.0 * BEAT;
 /// What a page leaves free beside a thing for the arrow to stand in.
 pub const ROOM: f32 = LONG + BOB + GAP;
 
@@ -120,21 +119,22 @@ pub fn wanted(ctx: &Context, key: &str) -> bool {
 /// `rect` is where `key` is. Glows and gets the arrow if it is wanted now;
 /// `side` is where the arrow would rather stand.
 pub fn mark(ui: &Ui, key: &'static str, rect: Rect, side: Side) {
-    point(ui, key, rect, Some(side), true);
-}
-
-/// The outline alone, where an arrow on any side would lie on words.
-pub fn outline(ui: &Ui, key: &'static str, rect: Rect) {
-    point(ui, key, rect, None, true);
+    point(ui, key, rect, Some(side), true, rect);
 }
 
 /// The arrow alone, for a thing that is no box: an outline would run across
 /// whatever lies round it.
 pub fn arrow(ui: &Ui, key: &'static str, rect: Rect, side: Side) {
-    point(ui, key, rect, Some(side), false);
+    point(ui, key, rect, Some(side), false, rect);
 }
 
-fn point(ui: &Ui, key: &'static str, rect: Rect, side: Option<Side>, framed: bool) {
+/// As `arrow`, standing out past `clear`, for a thing with words beside it
+/// that the arrow must not lie on.
+pub fn arrow_past(ui: &Ui, key: &'static str, rect: Rect, clear: Rect, side: Side) {
+    point(ui, key, rect, Some(side), false, clear);
+}
+
+fn point(ui: &Ui, key: &'static str, rect: Rect, side: Option<Side>, framed: bool, clear: Rect) {
     let ctx = ui.ctx();
     let pass = ctx.cumulative_pass_nr();
     let now = ui.input(|i| i.time);
@@ -175,14 +175,13 @@ fn point(ui: &Ui, key: &'static str, rect: Rect, side: Option<Side>, framed: boo
         let arrow = side.map_or(Vec2::ZERO, |s| s.out() * room(ctx));
         ui.scroll_to_rect(rect.union(rect.translate(arrow)).expand(GAP), None);
     }
-    let calm = now - since >= HOPS;
-    let moves = moves && !calm && crate::smooth::watched(ctx);
+    let moves = moves && crate::smooth::watched(ctx);
     if moves {
         crate::smooth::next(ctx);
     }
     // 0 at the top of a hop, 1 at rest against the thing.
     let beat = if moves { (0.5 - 0.5 * ((now - since) / BEAT * std::f64::consts::TAU).cos()) as f32 } else { 1.0 };
-    let lit = if calm { 0.75 } else { 1.0 };
+    let lit = 1.0;
     let screen = ctx.content_rect();
     let painter = ctx.layer_painter(LayerId::new(Order::Foreground, store()));
     let k = small(ctx);
@@ -194,7 +193,10 @@ fn point(ui: &Ui, key: &'static str, rect: Rect, side: Option<Side>, framed: boo
         }
         let Some(side) = side else { return };
         let side = place(rect, screen, side, ROOM * k);
-        let tip = edge(rect.expand(4.0), side) + side.out() * (GAP * k + BOB * k * (1.0 - beat));
+        // Out past what it must stay off, level with the thing itself.
+        let out = side.out();
+        let past = (edge(clear.expand(4.0), side) - edge(rect.expand(4.0), side)).dot(out).max(0.0);
+        let tip = edge(rect.expand(4.0), side) + out * (past + GAP * k + BOB * k * (1.0 - beat));
         chevrons(&painter, tip, side, k, lit);
     } else {
         // Scrolled out of sight: at the edge of what shows, pointing after it.

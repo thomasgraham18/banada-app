@@ -350,6 +350,7 @@ impl FriendsTable {
             labels::title(ui, &p, "Place your bet");
             sign::total(ui, &p, self.anim.scene.moves(), &worth(self.bet.total().into()), self.bet.total() as f32 / CHIPS[0] as f32);
             self.betting_clock(ui, &p, answer);
+            self.review.button(ui, &p);
         }
 
         let before = (self.bet.main, self.bet.sides);
@@ -540,6 +541,7 @@ impl FriendsTable {
             let unit = desk.igloo.get().held.map_or(Shells::ZERO, |h| h.unit);
             let third = (sides[2] > 0).then(|| third_of(answer));
             let ask = Ask::Bet { round, amount, fun, salt, unit, sides, third, halves: !fun };
+            self.review.clear();
             self.pending = Some(Pending { ask, more: if fun { 0 } else { all }, halves: 0 });
             ui.ctx().request_repaint();
         }
@@ -562,6 +564,15 @@ impl FriendsTable {
         }
         let play = felt.move_row(ui, &round, answer.phase == Phase::Asking, &said, ready, can);
         let Some(play) = play else { return };
+        if answer.phase == Phase::Asking && ft::insure::get(ui.ctx()).skip {
+            // Once; again only if the site still asks a while later.
+            let (now, key) = (ui.input(|i| i.time), (answer.round, answer.beat));
+            if self.unasked.is_some_and(|(k, at)| k == key && now - at < 3.0) {
+                ui.ctx().request_repaint_after(Duration::from_secs(1));
+                return;
+            }
+            self.unasked = Some((key, now));
+        }
         let judged = match play {
             Play::Decline => Some(Judged::ace(Did::Refused)),
             Play::Insure => Some(Judged::ace(Did::Insurance)),
@@ -579,6 +590,7 @@ impl FriendsTable {
         };
         if let Some(judged) = judged {
             self.seen.push(Seen::Pick((answer.round, answer.beat), judged));
+            self.review.note(Some(answer.beat.into()), judged);
             desk.igloo.update(|i| by_book::picked(i, answer.round, answer.beat, judged.right(), judged.moved()));
         }
         let ask = Ask::Pick { round: answer.round, beat: answer.beat, play };
