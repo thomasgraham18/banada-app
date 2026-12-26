@@ -150,7 +150,7 @@ impl Table {
             let strong = showdown && me.and_then(|m| end.words.get(m)).and_then(|w| crate::shell::games::holdem::words::category(w)).is_some_and(|k| k <= 2);
             if strong || net >= i64::from(START / 2) {
                 let home = self.scene.poker_home(places);
-                self.scene.celebrate(home);
+                self.scene.celebrate_pot(home);
             }
         } else if showdown {
             self.scene.play(Clip::Nod);

@@ -373,7 +373,7 @@ fn doorway(places: &Places, out: &mut Vec<Shape>) {
 // ----------------------------------------------------------------- Table ---
 
 /// The table's outline, `o` units wider all round and `dy` further down.
-fn outline(places: &Places, o: f32, dy: f32) -> Vec<Pos2> {
+pub(super) fn outline(places: &Places, o: f32, dy: f32) -> Vec<Pos2> {
     let (cx, cy) = (places.cx, places.cy);
     let w = places.rx + o;
     let top = places.yb - o * 0.35 + dy;

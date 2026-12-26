@@ -17,7 +17,7 @@
 use std::{f32::consts::TAU, sync::Arc};
 
 use banada_ui::{self as kit, fire};
-use eframe::egui::{self, pos2, vec2, Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, Vec2};
+use eframe::egui::{self, epaint::PathStroke, pos2, vec2, Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
 use super::{draw, Places, Scene};
 use crate::services::igloo_sound::{self, Hit};
@@ -237,6 +237,9 @@ pub(in crate::shell::games) struct Auras {
     sparks: Vec<Spark>,
     bolts: Vec<Bolt>,
     rings: Vec<Ring>,
+    /// Where the rings are painted, for a table that wants them on its felt
+    /// and under all that lies on it.
+    under: Option<egui::layers::ShapeIdx>,
     puffs: Vec<Puff>,
     dice: u32,
     now: f64,
@@ -262,6 +265,13 @@ fn light(c: Color32, a: f32) -> Color32 {
     let a = a.clamp(0.0, 1.0);
     let [r, g, b, _] = c.to_array().map(|v| v as f32 * a);
     Color32::from_rgba_premultiplied(r as u8, g as u8, b as u8, ((r + g + b) / 3.0 * 0.6) as u8)
+}
+
+/// How strongly light shows at `at`: it goes out softly before the felt's
+/// edge, so nothing runs onto the rim and nothing is cut off.
+pub(super) fn on_felt(places: &Places, at: Pos2) -> f32 {
+    let deep = (places.on_felt(places.unit(at)) / places.pick(44.0, 30.0)).clamp(0.0, 1.0);
+    deep * deep * (3.0 - 2.0 * deep)
 }
 
 impl Auras {
@@ -318,6 +328,16 @@ impl Auras {
         if !self.calm && self.live {
             self.roar(&RUN[2], places.rect.height(), places.s);
         }
+    }
+
+    /// The rings that have just gone out are not wanted.
+    pub(super) fn drop_rings(&mut self) {
+        self.rings.clear();
+    }
+
+    /// The rings run over the felt here, under what is painted after it.
+    pub fn rings_under(&mut self, at: egui::layers::ShapeIdx) {
+        self.under = Some(at);
     }
 
     /// Do the bets burn?
@@ -830,18 +850,25 @@ impl Auras {
     }
 
     /// Sparks, lightning, rings and smoke, a moment older.
-    fn paint_lines(&mut self, painter: &Painter, dt: f32) {
+    fn paint_lines(&mut self, painter: &Painter, places: &Places, dt: f32) {
         self.rings.retain_mut(|r| {
             r.life += dt;
             r.life < r.ends
         });
+        let mut rings = Vec::new();
         for r in &self.rings {
             let u = r.life / r.ends;
             let wide = r.r * (0.25 + 0.75 * (1.0 - (1.0 - u).powi(3)));
             let points = draw::ellipse(r.at, wide, wide * 0.72);
             for (w, a) in [(3.2, 0.16), (1.0, 0.8)] {
-                painter.add(Shape::closed_line(points.clone(), Stroke::new(r.wide * w * (1.0 - u * 0.7), light(r.color, a * (1.0 - u).powf(1.5)))));
+                let (color, strong, table) = (r.color, a * (1.0 - u).powf(1.5), *places);
+                let stroke = PathStroke::new_uv(r.wide * w * (1.0 - u * 0.7), move |_, at| light(color, strong * on_felt(&table, at)));
+                rings.push(Shape::closed_line(points.clone(), stroke));
             }
+        }
+        match self.under.take() {
+            Some(under) => painter.set(under, Shape::Vec(rings)),
+            None => painter.extend(rings),
         }
         self.sparks.retain_mut(|s| {
             s.life += dt;
@@ -855,7 +882,7 @@ impl Auras {
             if clear.iter().any(|(at, half)| ((s.at - *at) / *half).length() < 1.1) {
                 continue;
             }
-            let color = light(s.color, if u < 0.7 { 1.0 } else { (1.0 - u) / 0.3 });
+            let color = light(s.color, on_felt(places, s.at) * if u < 0.7 { 1.0 } else { (1.0 - u) / 0.3 });
             if s.star {
                 let r = s.size * 2.6 * (1.0 - u * 0.5);
                 for i in 0..3 {
@@ -967,7 +994,12 @@ impl Scene {
         if fire::works() {
             ui.painter().add(fire::shape(places.rect, frame));
         }
-        self.auras.paint_lines(ui.painter(), dt);
+        // Thomas wants no circles on a blackjack, the fire's own included: it
+        // catches, and rings, well after the number has struck.
+        if self.blackjack() {
+            self.auras.drop_rings();
+        }
+        self.auras.paint_lines(ui.painter(), places, dt);
         if self.auras.hot() {
             super::toys::restack_over(ui.painter(), places, self.heap.walls());
         }

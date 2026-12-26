@@ -4,7 +4,7 @@
 use crate::shell::games::cards::solo::show::exact_pile;
 use super::*;
 use crate::shell::games::full_table::{
-    self as ft, pile_at, rack,
+    self as ft, pile_at, rack, sign,
     spot::{self, At, PlaceLook, TabLook},
     Draggable, Dropped, Nudge, Pile, Place as Ring, Spot, Width,
 };
@@ -239,10 +239,13 @@ impl FriendsTable {
             labels::tag(ui, p, pos2(p.hand_x(at), low), &format!("insured {}", insured_words(chair, answer)), labels::Tone::Even);
         }
         let now = self.anim.now();
-        if let Some((until, title, line)) = self.anim.called.clone().filter(|c| !ended && now < c.0) {
-            let head = labels::Head::new(title, line, labels::Tone::Win);
+        let numbered = self.anim.scene.number_up();
+        if let Some((until, title, line)) = self.anim.called.clone().filter(|c| !ended && !numbered && now < c.0) {
+            let head = labels::Head { shell: !chair.fun, ..labels::Head::new(title, line, labels::Tone::Win) };
             labels::headline(ui, p, &mut self.anim.scene, u64::MAX - answer.round, p.headline(), &head, false);
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(until - now));
+            if until.is_finite() {
+                ui.ctx().request_repaint_after(Duration::from_secs_f64(until - now));
+            }
         }
     }
 
@@ -257,12 +260,12 @@ impl FriendsTable {
         self.ring(ui, &p, answer.side_bets.then(|| third_of(answer)), (chair.bet, sides), false);
         self.ring_chips(ui, &p, (chair.bet, sides), &amount);
         let beside: u32 = sides.iter().sum();
-        let words = match beside {
-            _ if chair.fun => format!("Bet {}", chair.bet),
-            0 => format!("Bet {}", amount(chair.bet.into())),
-            n => format!("Bet {} + {}", amount(chair.bet.into()), amount(n.into())),
-        };
-        rack::coral(ui, &p, &words, if chair.fun { "you're in for fun, no shells move" } else { "you're in" }, false);
+        // A bet for fun is no shells: no sign.
+        if !chair.fun {
+            let all = chair.bet + beside;
+            sign::total(ui, &p, self.anim.scene.moves(), &amount(all.into()), all as f32 / CHIPS[0] as f32);
+        }
+        rack::coral(ui, &p, "Bet", if chair.fun { "you're in for fun, no shells move" } else { "you're in" }, false);
     }
 
     fn betting_clock(&self, ui: &egui::Ui, p: &Places, answer: &Answer) {
@@ -345,6 +348,7 @@ impl FriendsTable {
             ui.ctx().request_repaint();
         } else {
             labels::title(ui, &p, "Place your bet");
+            sign::total(ui, &p, self.anim.scene.moves(), &worth(self.bet.total().into()), self.bet.total() as f32 / CHIPS[0] as f32);
             self.betting_clock(ui, &p, answer);
         }
 
@@ -480,10 +484,6 @@ impl FriendsTable {
             self.place(ui, desk, answer, fun, [0; 3], true);
             return;
         }
-        let words = match n {
-            0 => "Bet".to_owned(),
-            n => format!("Bet {}", worth((n + beside).into())),
-        };
         let limits = format!("bet {} to {}", worth(MIN_BET.into()), worth(MAX_BET.into()));
         let under = match () {
             _ if n == 0 => "",
@@ -508,7 +508,7 @@ impl FriendsTable {
             }
         } else {
             self.bet.again = false;
-            if rack::go(ui, &p, &words, under, self.bet.up, can) {
+            if rack::go(ui, &p, "Bet", under, self.bet.up, can) {
                 let sides = self.bet.sides;
                 self.bet.placed(n);
                 self.on_ring = 0;
@@ -558,7 +558,7 @@ impl FriendsTable {
         let can = |play| answer.can(play, if play == Play::Insure { insuring } else { shells });
         let said = move_words(chair, &round, unit);
         if ready && rack::ask_button(ui, &felt.places, answer.phase != Phase::Asking) {
-            self.ask(answer, &round, can(Play::Double), can(Play::Split), can(Play::Surrender));
+            self.ask(desk, answer, &round, can(Play::Double), can(Play::Split), can(Play::Surrender));
         }
         let play = felt.move_row(ui, &round, answer.phase == Phase::Asking, &said, ready, can);
         let Some(play) = play else { return };
@@ -598,8 +598,9 @@ impl FriendsTable {
         ui.ctx().request_repaint();
     }
 
-    /// Mr. Walrus answers by the book. The hand counts as before.
-    fn ask(&mut self, answer: &Answer, round: &Round, double: bool, split: bool, surrender: bool) {
+    /// Mr. Walrus answers by the book. The hand counts as before, but the
+    /// little pay for playing by the book isn't for one he was asked about.
+    fn ask(&mut self, desk: &mut Desk, answer: &Answer, round: &Round, double: bool, split: bool, surrender: bool) {
         let words = if answer.phase == Phase::Asking {
             "No thanks, if it were me."
         } else {
@@ -614,6 +615,7 @@ impl FriendsTable {
         };
         self.asked = Some((answer.round, answer.beat.into(), words));
         self.anim.scene.play(Clip::Nod);
+        desk.igloo.update(|i| by_book::asked_at_table(i, answer.round));
     }
 
     /// The tip button: between rounds and while the others play.
@@ -656,7 +658,13 @@ impl FriendsTable {
         self.anim.scene.flights.fly(crate::shell::games::full_table::Flight::new(chips.into(), at, to, now).widths(Width::both(d * 0.7), Width::both(d * 0.55)).ms(520.0));
         self.anim.scene.play(Clip::Pleased);
         // A chuckle, a bigger one for a big tip.
-        self.thanks = Some(if chips >= 50 { ("Ho ho ho! Too kind.", time + 2.7) } else { ("Heh heh.", time + 1.9) });
+        self.thanks = Some(if let Some(words) = voices::tipped(time) {
+            (words, time + 2.7)
+        } else if chips >= 50 {
+            ("Ho ho ho! Too kind.", time + 2.7)
+        } else {
+            ("Heh heh.", time + 1.9)
+        });
         ui.ctx().request_repaint();
     }
 

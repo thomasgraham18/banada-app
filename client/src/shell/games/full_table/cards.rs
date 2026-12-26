@@ -126,7 +126,8 @@ pub(super) fn themed(painter: &Painter, rect: Rect, xf: draw::Xf, look: &Look, f
     // of its turning over.
     let scale = xf.scale.abs();
     let middle = xf.point(rect.center());
-    let foot = pos2(middle.x, middle.y + rect.height() * scale.y / 2.0);
+    // (The same as under its middle, unless it leans.)
+    let foot = xf.point(rect.center_bottom());
     let at = Rect::from_min_size(foot - vec2(rect.width() / 2.0, rect.height()), rect.size());
     let pose = kit::sprite::Pose { angle: xf.angle, scale, alpha: xf.alpha, ..Default::default() };
     match face {

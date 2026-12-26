@@ -6,7 +6,7 @@
 
 mod friends;
 mod lesson;
-mod lines;
+pub(super) mod lines;
 mod lobby;
 mod solo;
 mod table;
@@ -141,7 +141,7 @@ impl Holdem {
             modes: if offered && !tight { &[("Solo", "Solo"), ("Friends' table", "Friends")] } else { &[] },
             chosen: usize::from(side == Side::Friends),
             right: Some(if learning { "Skip" } else { "Rules" }),
-            also: tt::room_sound(desk.settings),
+            also: tt::SOUND,
             extra: (playing && (among || !self.solo.leaving())).then_some("Leave game"),
             save: &shown,
             note: note.map(|n| (n, kit::pal::muted())),
@@ -169,8 +169,7 @@ impl Holdem {
                 ui.ctx().request_repaint();
             }
             Some(Top::Also(_)) => {
-                tt::turn_room_sound(desk.settings);
-                ui.ctx().request_repaint();
+                crate::shell::sound_panel::pressed(ui.ctx());
             }
             Some(Top::Extra) => {
                 if among {
@@ -219,6 +218,8 @@ fn rules_with(turn: Option<&str>, prizes: String) -> Vec<(String, String)> {
         ("Blinds", format!("The two after the dealer button put chips in first. They rise every {HANDS_A_LEVEL} hands.")),
         ("The game", table::says::start()),
         ("Prizes", prizes),
+        ("Keys", "1 to 5 pick up a chip, and the same number again puts it in your ring. S check or fold, W call, D raise, Space to go on.".to_owned()),
+        ("", "Your raise: Z undo, C clear, X ×2, A half the pot, Q the pot, F all in. H your hands, E Ask Mr. Walrus, V show your cards.".to_owned()),
     ]);
     all.into_iter().map(|(name, what)| (name.to_owned(), what)).collect()
 }

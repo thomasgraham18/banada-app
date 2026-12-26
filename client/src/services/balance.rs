@@ -40,6 +40,52 @@ fn nothing_clips_when_things_pile_up() {
     }
 }
 
+/// The volume of the whole app goes over all of it: silent at mute, and turned
+/// down by the same everywhere. (The songs and Plinko have streams of their
+/// own, which `sound` tries.)
+#[test]
+fn every_sound_follows_the_volume_of_the_app() {
+    thread::scope(|scope| {
+        for (full, half) in scenes::all().into_iter().zip(scenes::all()) {
+            scope.spawn(move || {
+                let streams = ["igloo", "fire", "music", "plinko"];
+                let name = full.name;
+                super::sound::set_volume(0.0);
+                for (bus, sound) in scenes::play(full, USUAL_NOTCH).iter().filter(|b| !streams.contains(b.0)) {
+                    assert!(peak(sound) < -90.0, "{name}: {bus} is heard at mute");
+                }
+                super::sound::set_volume(0.25);
+                let quiet = scenes::play(half, USUAL_NOTCH);
+                for (bus, sound) in quiet.iter().filter(|b| !streams.contains(b.0)) {
+                    assert!(peak(sound) < -11.0, "{name}: {bus} is as loud as ever");
+                }
+            });
+        }
+    });
+}
+
+/// The knock on the felt is as loud as the take the owner picked, and
+/// knocking fast hardly adds up to more: a run stays even, as in that take, so
+/// its first two knocks together may come to 2 dB over one (today's build-up came to 6).
+#[test]
+fn knocking_fast_is_no_louder_than_knocking_once() {
+    use super::felt_knock::{knock, soft};
+    let both = |mono: Vec<f32>| mono.into_iter().map(|s| [s; 2]).collect::<meter::Frames>();
+    let single: Vec<f64> = (0..36).map(|i| loudest(&both(knock(i % 9, i % 2 == 0, i as u32)))).collect();
+    let one = single.iter().copied().fold(f64::MIN, f64::max);
+    assert!((-23.5..=-20.5).contains(&one), "one knock is {one:.1}");
+    for gap in [0.34, 0.26, 0.2, 0.16, 0.1] {
+        let mut run = vec![0.0f32; 4 * 44_100];
+        for i in 0..11 {
+            let how = soft(if i == 0 { 9.0 } else { gap });
+            let from = (i as f64 * gap * 44_100.0) as usize;
+            run[from..].iter_mut().zip(knock(3 + i % 2, true, i as u32)).for_each(|(o, s)| *o += s * how);
+        }
+        let fast = loudest(&both(run));
+        assert!(fast <= one + 2.0, "knocks {gap} s apart come to {fast:.1}, one is {one:.1}");
+    }
+}
+
 /// At the volumes a new friend starts with: the wind and the fire under the
 /// music, the music under voices and what you do, and no page far from another.
 #[test]

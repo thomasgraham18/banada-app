@@ -465,19 +465,28 @@ fn what_friends_say_covers_nothing() {
         // A picture has air round its edge.
         all.iter_mut().filter(|t| t.0 == "me").for_each(|t| t.1 = t.1.shrink(4.0));
         all.extend((0..5).map(|k| (format!("buddy {k}"), places.seat_picture(k).shrink(places.pick(6.0, 4.0)))));
-        for says in ["Hooray!", "Oh!", "Ha ha", "Oh no", "Clap. Clap.", "Phew..."] {
+        all.extend((0..5).map(Some).chain([None]).map(|k| (format!("dealer button {k:?}"), places.puck(k))));
+        let emotes = ["Hooray!", "Oh!", "Ha ha", "Oh no", "Clap. Clap.", "Phew..."];
+        for says in emotes.into_iter().chain(crate::shell::games::holdem::lines::all()) {
             // All at once, and you too (5).
             let mut said: Vec<Rect> = Vec::new();
             for i in 0..6 {
-                let (mid, above, sides) = match i {
-                    5 => (places.my_words().0, false, places.my_words().1),
-                    _ => (places.poker_seat(i).chat, places.poker_seat(i).above, places.chat_sides(i)),
-                };
+                // Yours first, as the table puts them.
+                let i = (i + 5) % 6;
+                // Your own buddy has only a few words.
+                let says = if i == 5 && !emotes.contains(&says) { "Next time" } else { says };
+                let at = (i < 5).then_some(i);
+                // Solo's buddies seldom speak at once: only yours does too.
+                if !emotes.contains(&says) {
+                    said.truncate(1);
+                }
                 let mut scene = Scene::default();
                 let input = egui::RawInput { screen_rect: Some(places.rect), ..Default::default() };
                 let mut out = ctx.run_ui(input, |ui| {
                     scene.begin(0.0, false, &values(20));
-                    labels::chat_bubble(ui, &places, &mut scene, mid, above, sides, says);
+                    let units: Vec<Rect> = said.iter().map(|r| Rect::from_min_max(places.unit(r.min), places.unit(r.max))).collect();
+                    let put = places.chat_box(at, &labels::chat_sizes(ui, &places, says), &units);
+                    labels::chat_bubble(ui, &places, &mut scene, put, says);
                 });
                 let bubble = out.shapes.iter().map(|s| s.shape.visual_bounding_rect()).filter(|r| r.is_positive()).fold(Rect::NOTHING, Rect::union).shrink(1.0);
                 out.textures_delta.clear();

@@ -125,6 +125,20 @@ pub fn paint(painter: &Painter, rect: Rect, what: Sticker) {
     paint_in(painter, fitted(rect, what, 0.5), what, Pose::default());
 }
 
+/// On a coral key the shell's pink goes pale, so there, and only there, it gets
+/// a thin dark line round it. Paint it first, then the sticker over it.
+pub fn on_coral(painter: &Painter, rect: Rect, what: Sticker, alpha: f32) {
+    if what != Sticker::Shell {
+        return;
+    }
+    let line = crate::tokens::pal::on_fill().gamma_multiply(alpha);
+    let thin = (rect.width() / 24.0).clamp(1.0, 1.5);
+    for step in 0..8 {
+        let turn = step as f32 * std::f32::consts::FRAC_PI_4;
+        paint_shape(painter, rect.translate(thin * eframe::egui::vec2(turn.cos(), turn.sin())), what, line);
+    }
+}
+
 /// Standing with its foot at `foot`, a unit `per_unit` points long.
 pub fn place(painter: &Painter, foot: Pos2, per_unit: f32, what: Sticker, pose: Pose) {
     paint_in(painter, what.placed(foot, per_unit), what, pose);

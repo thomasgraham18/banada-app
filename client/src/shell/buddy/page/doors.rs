@@ -4,7 +4,7 @@
 use banada_core::visit::Treat;
 use banada_ui::tip::Tip as _;
 use banada_ui::{
-    self as kit,
+    self as kit, boxed,
     buddy::{self as art, Dressed},
     fit::{Button, Fit, Part},
     sprite::Pose,
@@ -12,7 +12,7 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, vec2, Align, Rect, Sense, Stroke};
 
-use super::{super::visit::Wave, alone, heading, link, Me};
+use super::{super::{lineup, visit::Wave}, alone, heading, link, Me};
 use crate::{
     games::visits::{self, Entry},
     services::friends::Sent,
@@ -23,6 +23,8 @@ use crate::{
 const ROW: f32 = 112.0;
 /// The heading's line.
 const HEAD: f32 = 34.0;
+/// A row of the whole guestbook, in points.
+const BOOK_ROW: f32 = 72.0;
 
 /// Who came and what they left, in a line. `animal`: what their buddy is.
 pub(super) fn what_they_left(entry: &Entry, animal: &str) -> String {
@@ -82,8 +84,10 @@ fn row(ui: &mut egui::Ui, fit: Fit, rect: Rect, entry: &Entry, me: &Me, hidden: 
     let mut animal = "buddy".to_owned();
     if let Some(friend) = me.pal(&entry.pal) {
         let dressed = Dressed::from_card(&friend.card);
-        animal = dressed.animal().to_lowercase();
+        animal = dressed.animal_in_words();
         alone(&painter, &dressed, foot, size, Pose::default());
+        // Theirs opens their card. Somebody may have come more than once.
+        ui.push_id((&entry.id, entry.made), |ui| lineup::opens_card(ui, Rect::from_center_size(foot - vec2(0.0, size / 2.0), vec2(size, size)), &friend.key, lineup::owner(friend)));
     } else {
         art::paint_little_igloo(&painter, Rect::from_center_size(foot - vec2(0.0, size / 3.0), vec2(size, size * 0.55)), kit::accent());
     }
@@ -113,6 +117,48 @@ fn row(ui: &mut egui::Ui, fit: Fit, rect: Rect, entry: &Entry, me: &Me, hidden: 
     (wave.enabled, wave.size) = (can, 15.0);
     let pressed = ui.push_id((&entry.id, entry.made), |ui| fit.button(ui, fit.rect(x + w - right, mid - 4.0, right, 42.0), &wave).clicked()).inner;
     pressed.then(|| Nav::Wave(entry.id.clone()))
+}
+
+/// One line of the whole guestbook, in points: the buddy, what they left,
+/// then the day and the wave on one line.
+fn book_row(ui: &mut egui::Ui, rect: Rect, entry: &Entry, me: &Me, hidden: bool, now: u64) -> Option<Nav> {
+    let painter = ui.painter().clone();
+    let mid = rect.center().y;
+    let face = 54.0;
+    let foot = pos2(rect.left() + face / 2.0, mid + face / 2.0);
+    let mut animal = "buddy".to_owned();
+    if let Some(friend) = me.pal(&entry.pal) {
+        let dressed = Dressed::from_card(&friend.card);
+        animal = dressed.animal().to_lowercase();
+        alone(&painter, &dressed, foot, face, Pose::default());
+    } else {
+        art::paint_little_igloo(&painter, Rect::from_center_size(foot - vec2(0.0, face / 3.0), vec2(face, face * 0.55)), kit::accent());
+    }
+    let button = wave_for(entry, now, hidden, me.friends.waving(&entry.id)).button();
+    let wave_at = Rect::from_min_size(pos2(rect.right() - 92.0, mid - 19.0), vec2(92.0, 38.0));
+    let day = when(entry.made, now);
+    let day_at = if button.is_some() { wave_at.left() - 14.0 } else { rect.right() };
+    let dated = painter.text(pos2(day_at, mid), egui::Align2::RIGHT_CENTER, &day, banada_ui::mono(13.0), kit::pal::muted());
+    let tx = rect.left() + face + 16.0;
+    let left = what_they_left(entry, &animal);
+    let room = (dated.left() - tx - 14.0).max(60.0);
+    let name = painter.layout(entry.pal.clone(), text_strong(17.0), kit::pal::text(), room);
+    let words = painter.layout(left.clone(), text(14.5), kit::pal::text_body(), room);
+    let top = mid - (name.size().y + 1.0 + words.size().y) / 2.0;
+    let below = top + name.size().y + 1.0;
+    painter.galley(pos2(tx, top), name, kit::pal::text());
+    painter.galley(pos2(tx, below), words, kit::pal::text_body());
+    painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, kit::look().line.gamma_multiply(0.35)));
+    let response = ui.interact(Rect::from_min_max(rect.min, pos2(dated.right(), rect.bottom())), ui.scope_id().with(("visit", &entry.id, entry.made)), Sense::hover());
+    let how = if entry.wander { "wandered over" } else { "came over" };
+    let with = entry.treat.map_or("", |t| if t == Treat::Sardine { " with a sardine" } else { " with a salmon" });
+    let said = format!("{}'s {} {how}{with}. {left}. {day}", entry.who, entry.pal);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &said));
+
+    let (label, can) = button?;
+    // The other words say how it went.
+    let shown = if label == "Wave back" { "Wave" } else { label };
+    boxed::quiet_in(ui, wave_at, ui.scope_id().with(("wave", &entry.id, entry.made)), shown, label, can).then(|| Nav::Wave(entry.id.clone()))
 }
 
 /// The newest `count` lines, each `h` tall, from `y` down, a thin line under
@@ -169,30 +215,40 @@ pub(super) fn show(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, w: f32, h: f32, 
         }
     }
     if *open {
-        nav = whole(ui.ctx(), fit.k.max(kit::fit::SMALL), me, hidden, open).or(nav);
+        nav = whole(ui.ctx(), me, hidden, open).or(nav);
     }
     nav
 }
 
 /// Every line there is, in a window over the page.
-fn whole(ctx: &egui::Context, k: f32, me: &Me, hidden: bool, open: &mut bool) -> Option<Nav> {
+fn whole(ctx: &egui::Context, me: &Me, hidden: bool, open: &mut bool) -> Option<Nav> {
     let screen = ctx.content_rect();
-    let width = (640.0 * k).min(screen.width() - 80.0);
-    let modal = egui::Modal::new(egui::Id::unique("guestbook")).show(ctx, |ui| {
-        ui.set_width(width);
-        kit::section_label(ui, "Guestbook");
-        ui.add_space(kit::space::S);
-        let tall = (screen.height() - 220.0).max(160.0);
-        let nav = egui::ScrollArea::vertical().max_height(tall).auto_shrink([false, true]).show(ui, |ui| {
-            let count = me.igloo.guestbook.len();
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width() - kit::SCROLL_BAR_WIDTH, count as f32 * ROW * k), Sense::hover());
-            let fit = Fit::new(rect.min, k);
-            lines(ui, fit, 0.0, 0.0, rect.width() / k, ROW, count, me, hidden)
+    let width = 572.0_f32.min(screen.width() - 148.0);
+    let color = kit::accent();
+    let modal = egui::Modal::new(egui::Id::unique("guestbook"))
+        .frame(boxed::frame(color, boxed::ROUND_BIG).inner_margin(egui::Margin { left: 34, right: 34, top: 22, bottom: 30 }))
+        .backdrop_color(kit::look().ground.gamma_multiply(0.75))
+        .show(ctx, |ui| {
+            ui.set_width(width);
+            ui.vertical_centered(|ui| kit::script_title(ui, "Guestbook", 46.0));
+            ui.add_space(kit::space::S);
+            let tall = (screen.height() - 260.0).max(160.0);
+            let nav = egui::ScrollArea::vertical().max_height(tall).auto_shrink([false, true]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let now = crate::shell::now_secs();
+                let wide = ui.available_width() - kit::SCROLL_BAR_WIDTH;
+                let mut nav = None;
+                for entry in me.igloo.guestbook.iter().rev() {
+                    let (rect, _) = ui.allocate_exact_size(vec2(wide, BOOK_ROW), Sense::hover());
+                    nav = book_row(ui, rect, entry, me, hidden, now).or(nav);
+                }
+                nav
+            });
+            ui.add_space(kit::space::M);
+            let close = ui.vertical_centered(|ui| boxed::quiet(ui, "Close", true)).inner;
+            (nav.inner, close)
         });
-        ui.add_space(kit::space::S);
-        let close = kit::small_button(ui, "Close", true);
-        (nav.inner, close)
-    });
+    boxed::lip(&ctx.layer_painter(modal.response.layer_id), modal.response.rect, color, boxed::ROUND_BIG);
     let done = modal.should_close();
     let (nav, close) = modal.inner;
     if close || done {

@@ -15,11 +15,14 @@ use banada_core::{
 
 use super::{
     bets::{Bets, Full, PlaceBet, Press, CHIPS, MIDDLE},
-    tonight::{Did, Judged},
+    tonight::{self, Did, Judged},
     *,
 };
 use crate::games::by_book;
-use crate::services::igloo_sound::{self, Hit};
+use crate::services::{
+    igloo_sound::{self, Hit},
+    voices,
+};
 use crate::shell::games::full_table::{self as ft, count, Dropped, Nudge, Paid, Pile, Place, Places, Spot, Tally, Width};
 
 mod draw;
@@ -115,6 +118,8 @@ pub(super) struct Solo {
     reveal: count::Reveal,
     /// The chips of this hand's side bet wins that were counted up already.
     sides_shown: u64,
+    /// A side bet's win stays up until then, after the hand has moved on.
+    side_stays: f64,
     /// This hand's result is the big number: there is no headline.
     numbered: bool,
     /// The page was left while he counted or turned slowly: the result is
@@ -155,6 +160,7 @@ impl Default for Solo {
             hand: 0,
             reveal: Default::default(),
             sides_shown: 0,
+            side_stays: f64::MIN,
             numbered: false,
             untold: false,
             cleaned: None,
@@ -237,6 +243,12 @@ impl Solo {
     /// is opened again lies there at once.
     pub fn leave(&mut self) {
         *self = self.kept();
+    }
+
+    /// `places` for the hands lying there now.
+    fn sized(&self, places: Places) -> Places {
+        let longest = self.show.iter().flat_map(|show| &show.hands).map(|hand| hand.cards.len()).max();
+        Places { longest: longest.unwrap_or(0).min(u8::MAX.into()) as u8, ..places }
     }
 
     /// Is what lies on the table still on its way to what the save says?
@@ -328,6 +340,7 @@ impl Solo {
             self.show = Some(Show::counting());
             (self.ready_at, self.result_at, self.owes) = (0.0, None, true);
             (self.sides_shown, self.numbered, self.untold) = (0, false, false);
+            self.side_stays = f64::MIN;
             self.skipping = false;
             self.scene.flights.clear();
             self.scene.drop_count();
@@ -512,7 +525,10 @@ impl Solo {
             Step::Sides if fly::counted_sides(&show) && table.rounds().any(|r| matches!(r.stake, Stake::Shells(_))) => {
                 wait = self.count_sides(&before, &show, table) - time + SIDES_STAND;
             }
-            Step::SidesSaid => self.scene.drop_count(),
+            Step::SidesSaid => {
+                self.scene.drop_count();
+                self.side_stays = time + SIDE_LINGERS;
+            }
             // Told at once, unless a count tells it.
             Step::Result if show.told => {
                 self.result_at = Some(time);
@@ -550,6 +566,12 @@ impl Solo {
             self.clear_table(save);
         }
         wait
+    }
+
+    /// Is a side bet's win to be said? While it holds the hand, and a while
+    /// on under your keys, until the result takes its place.
+    fn side_up(&self, show: &Show, time: f64) -> bool {
+        show.side_head || show.stage == At::Play && time < self.side_stays
     }
 
     /// Write the result down among the recent ones.
@@ -829,8 +851,10 @@ impl Cards {
         let places = Places::long(page);
         self.solo.scene.begin(time, desk.moves, &CHIPS.map(u64::from));
         self.solo.scene.look = desk.card_look();
-        self.solo.places = Some(places);
+        self.solo.places = Some(self.solo.sized(places));
         self.solo.advance(ui.ctx(), desk, time);
+        let places = self.solo.sized(places);
+        self.solo.places = Some(places);
         let busy = self.solo.busy(&desk.igloo.get().table);
         let aside = if self.solo.practice { None } else { self.aside(ui, desk, busy, time) };
         // R while the hand still lies there: on to the next, and the same bet.
@@ -971,8 +995,9 @@ impl Cards {
         }
     }
 
-    /// Mr. Walrus answers by the book. The hand counts as before.
-    fn ask(&mut self, desk: &Desk) {
+    /// Mr. Walrus answers by the book. The hand counts as before, but the
+    /// little pay for playing by the book isn't for one he was asked about.
+    fn ask(&mut self, desk: &mut Desk) {
         let save = desk.igloo.get();
         let Some(round) = save.table.current() else { return };
         let words = if round.asks {
@@ -987,8 +1012,10 @@ impl Cards {
                 Move::Surrender => "I’d surrender.",
             }
         };
+        let place = save.table.at();
         self.solo.asked = Some(words);
         self.solo.scene.play(ft::Clip::Nod);
+        desk.igloo.update(|i| by_book::asked(i, place));
     }
 
     /// Tip Mr. Walrus `chips`: shells spent, never more than are to be seen.
@@ -1015,7 +1042,13 @@ impl Cards {
         }
         self.solo.scene.play(ft::Clip::Pleased);
         // A chuckle, a bigger one for a big tip.
-        self.solo.thanks = Some(if chips >= 50 { ("Ho ho ho! Too kind.", time + 2.7) } else { ("Heh heh.", time + 1.9) });
+        self.solo.thanks = Some(if let Some(words) = voices::tipped(time) {
+            (words, time + 2.7)
+        } else if chips >= 50 {
+            ("Ho ho ho! Too kind.", time + 2.7)
+        } else {
+            ("Heh heh.", time + 1.9)
+        });
     }
 
     /// A choice of yours: counted for tonight if the table took it.
@@ -1038,6 +1071,7 @@ impl Cards {
     pub(super) fn act(&mut self, desk: &mut Desk, change: impl FnOnce(&mut IglooSave)) {
         let was_playing = desk.igloo.get().table.playing();
         let table = desk.igloo.get().table.clone();
+        let money = tonight::money_of(desk.igloo.get());
         desk.igloo.update(|s| {
             change(s);
             stats::solo21(s, &table);
@@ -1047,6 +1081,7 @@ impl Cards {
         if *now != table {
             if !self.solo.practice && now.over() && !table.rounds().eq(now.rounds()) {
                 now.rounds().filter(|r| !r.asks).for_each(|r| self.tonight.hands(&r.hands));
+                self.tonight.money(money, tonight::money_of(desk.igloo.get()));
             }
             self.solo.changed(was_playing);
         }

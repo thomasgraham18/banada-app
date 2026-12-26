@@ -6,7 +6,7 @@ use std::f32::consts::{PI, TAU};
 
 use banada_core::buddy::Moment;
 use banada_ui::{self as kit, sprite::Pose};
-use eframe::egui::{self, pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
 /// From one habit to the next, in seconds.
 pub const EVERY: f64 = 11.0;
@@ -20,6 +20,11 @@ pub const NEW_FOR: u32 = 7;
 const ANGEL_STAYS: f32 = 6.0;
 /// Pixels below are those of a buddy of this size.
 const GROWN: f32 = 92.0;
+/// Fresh snow and its shaded side, and the spyglass's brass.
+const SNOW: Color32 = Color32::from_rgb(0xf2, 0xf8, 0xff);
+const SNOW_SHADE: Color32 = Color32::from_rgb(0xae, 0xc8, 0xf0);
+const BRASS: Color32 = Color32::from_rgb(0xe0, 0xa8, 0x48);
+const BRASS_DARK: Color32 = Color32::from_rgb(0x7a, 0x50, 0x20);
 
 /// The short walk away and back.
 pub const SHUFFLE: u8 = 4;
@@ -80,6 +85,9 @@ fn bump(t: f32, from: f32, to: f32) -> f32 {
 fn hold(t: f32, rise: f32, fall: f32) -> f32 {
     smooth(t / rise) * (1.0 - smooth((t - fall) / (1.0 - fall)))
 }
+
+/// How far from the middle its outer paws stand, of its size.
+const HALF_STANCE: f32 = 0.25;
 
 /// `t` runs 0 to 1. Returns how far it is from its place (in buddy sizes, up
 /// is negative), its pose and what it brought out. `flip`: turned away from
@@ -167,6 +175,11 @@ pub fn at(habit: u8, t: f32) -> (Vec2, Pose, Option<Extra>) {
         }
         _ => {}
     }
+    // A tilt turns it about the middle of its feet, which would push the paws of
+    // one side down through the snow it stands on: it comes up by that much.
+    if habit != 8 {
+        shift.y -= HALF_STANCE * pose.angle.sin().abs();
+    }
     (shift, pose, extra)
 }
 
@@ -205,6 +218,19 @@ fn twinkle(painter: &Painter, at: Pos2, arm: f32, color: Color32) {
     painter.line_segment([at - vec2(0.0, arm), at + vec2(0.0, arm)], stroke);
 }
 
+/// Filled from `middle` out to `edge`, which goes round it.
+fn fan(painter: &Painter, middle: Pos2, edge: impl IntoIterator<Item = Pos2>, color: Color32) {
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(middle, color);
+    for p in edge {
+        mesh.colored_vertex(p, color);
+    }
+    for i in 1..mesh.vertices.len() as u32 - 1 {
+        mesh.add_triangle(0, i, i + 1);
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
 /// A curve from the first point to the last, pulled towards the two between.
 fn arc(painter: &Painter, points: [Pos2; 4], stroke: Stroke) {
     painter.add(egui::epaint::CubicBezierShape::from_points_stroke(points, false, Color32::TRANSPARENT, stroke));
@@ -240,8 +266,10 @@ pub fn paint(painter: &Painter, extra: Extra, home: Pos2, buddy: Pos2, size: f32
         }
         Extra::Twinkle(alpha) => twinkle(painter, buddy - vec2(0.0, 1.02 * size), 3.0 * k.max(0.8), kit::accent().gamma_multiply(alpha)),
         Extra::Snowball { x, r } => {
-            let middle = home + vec2(x * size, -r * k);
-            painter.circle_stroke(middle, r * k, Stroke::new(1.5, kit::pal::cyan()));
+            let (middle, r) = (home + vec2(x * size, -r * k), r * k);
+            painter.circle_filled(middle, r, SNOW_SHADE);
+            painter.circle_filled(middle - vec2(0.18, 0.22) * r, 0.72 * r, SNOW);
+            painter.circle_stroke(middle, r, Stroke::new(1.2, kit::pal::cyan().gamma_multiply(0.8)));
         }
         Extra::Spyglass(lit) => {
             // In front of its eyes; it sits, a little lower than it stands.
@@ -249,8 +277,20 @@ pub fn paint(painter: &Painter, extra: Extra, home: Pos2, buddy: Pos2, size: f32
             let (s, c) = 50f32.to_radians().sin_cos();
             let out = vec2(way * c, -s);
             let end = from + out * 14.0 * k;
-            painter.line_segment([from, end], Stroke::new(3.0 * k, kit::pal::amber()));
-            painter.line_segment([end - out * 2.0 * k, end + out * 3.0 * k], Stroke::new(5.0 * k, kit::pal::amber()));
+            // Two drawn-out brass tubes, the far one wider, a ring on each and
+            // glass at the end.
+            let across = vec2(-out.y, out.x) * k;
+            let tube = |from: f32, to: f32, narrow: f32, wide: f32, color: Color32| {
+                let (a, b) = (end + out * from * k, end + out * to * k);
+                painter.add(Shape::convex_polygon(vec![a + across * narrow, b + across * wide, b - across * wide, a - across * narrow], color, Stroke::new(1.0, BRASS_DARK)));
+            };
+            tube(-14.0, -6.0, 1.5, 1.8, BRASS);
+            tube(-6.0, 3.0, 2.3, 3.2, BRASS);
+            for (at, half) in [(-6.0, 2.6), (2.0, 3.6)] {
+                tube(at, at + 1.4, half, half, BRASS_DARK);
+            }
+            painter.circle_filled(end + out * 3.4 * k, 2.2 * k, kit::pal::cyan());
+            painter.line_segment([end - out * 4.0 * k - across * 1.2, end + out * 1.0 * k - across * 1.8], Stroke::new(k.max(1.0), SNOW.gamma_multiply(0.7)));
             for (alpha, (x, y)) in lit.into_iter().zip([(12.0, 20.0), (28.0, 6.0)]) {
                 if alpha > 0.0 {
                     twinkle(painter, end + vec2(way * x, -y) * k, 3.0 * k.max(0.8), kit::accent().gamma_multiply(alpha));
@@ -260,33 +300,48 @@ pub fn paint(painter: &Painter, extra: Extra, home: Pos2, buddy: Pos2, size: f32
         Extra::Angel(alpha) => {
             // Printed in the snow where it lay, seen as flat as the snow is: its
             // head to the right, a wing to each side of it and the skirt.
-            let stroke = Stroke::new((1.5 * k).clamp(1.5, 2.5), kit::pal::muted().gamma_multiply(alpha));
+            let stroke = Stroke::new((1.5 * k).clamp(1.5, 2.5), SNOW.gamma_multiply(0.75 * alpha));
             let at = |along: f32, out: f32| home + vec2(along, out * LAID.1.cos()) * size;
-            let head = (0..=24).map(|i| Vec2::angled(i as f32 / 24.0 * TAU) * 0.14).map(|p| at(0.41 + p.x, p.y)).collect();
-            painter.add(Shape::line(head, stroke));
+            // Pressed into the snow: each part paler than what lies round it.
+            let pressed = SNOW_SHADE.gamma_multiply(0.38 * alpha);
+            let curve = |p: [Pos2; 4]| (0..=16).map(move |i| {
+                let t = i as f32 / 16.0;
+                let u = 1.0 - t;
+                (p[0].to_vec2() * u * u * u + p[1].to_vec2() * 3.0 * u * u * t + p[2].to_vec2() * 3.0 * u * t * t + p[3].to_vec2() * t * t * t).to_pos2()
+            });
+            let skirt = [at(-0.5, -0.32), at(-0.6, -0.13), at(-0.6, 0.13), at(-0.5, 0.32)];
             for side in [-1.0, 1.0] {
-                // From the shoulder round to the hip, then the skirt's side.
-                arc(painter, [at(0.26, side * 0.09), at(0.62, side * 0.6), at(-0.2, side * 0.76), at(-0.02, side * 0.15)], stroke);
+                // From the shoulder round to the hip.
+                let wing = [at(0.26, side * 0.09), at(0.62, side * 0.6), at(-0.2, side * 0.76), at(-0.02, side * 0.15)];
+                fan(painter, at(0.14, side * 0.32), curve(wing).chain([at(0.26, side * 0.09)]), pressed);
+                arc(painter, wing, stroke);
                 arc(painter, [at(-0.02, side * 0.15), at(-0.18, side * 0.17), at(-0.34, side * 0.24), at(-0.5, side * 0.32)], stroke);
             }
-            arc(painter, [at(-0.5, -0.32), at(-0.6, -0.13), at(-0.6, 0.13), at(-0.5, 0.32)], stroke);
+            let body = [at(0.26, -0.09), at(-0.02, -0.15), at(-0.26, -0.2)].into_iter().chain(curve(skirt)).chain([at(-0.26, 0.2), at(-0.02, 0.15), at(0.26, 0.09), at(0.26, -0.09)]);
+            fan(painter, at(-0.2, 0.0), body, pressed);
+            arc(painter, skirt, stroke);
+            let head: Vec<Pos2> = (0..=24).map(|i| Vec2::angled(i as f32 / 24.0 * TAU) * 0.14).map(|p| at(0.41 + p.x, p.y)).collect();
+            fan(painter, at(0.41, 0.0), head.iter().copied(), pressed);
+            painter.add(Shape::line(head, stroke));
         }
         Extra::Block { alpha, cut, spark } => {
             let left = home.x + 0.46 * size + 6.0 * k;
             let block = Rect::from_min_max(pos2(left, home.y - 22.0 * k), pos2(left + 16.0 * k, home.y));
             let stroke = Stroke::new(1.5, kit::pal::cyan().gamma_multiply(alpha));
-            if cut {
-                let points = vec![
-                    block.left_top() + vec2(0.0, 8.0 * k),
-                    block.left_top() + vec2(8.0 * k, 0.0),
-                    block.right_top(),
-                    block.right_bottom(),
-                    block.left_bottom(),
-                ];
-                painter.add(Shape::closed_line(points, stroke));
+            // A block of ice: its face, and the top and side going back.
+            let deep = vec2(5.0, -4.0) * k;
+            let front = if cut {
+                vec![block.left_top() + vec2(0.0, 8.0 * k), block.left_top() + vec2(8.0 * k, 0.0), block.right_top(), block.right_bottom(), block.left_bottom()]
             } else {
-                painter.rect_stroke(block, 0, stroke, StrokeKind::Middle);
-            }
+                vec![block.left_top(), block.right_top(), block.right_bottom(), block.left_bottom()]
+            };
+            let from = if cut { block.left_top() + vec2(8.0 * k, 0.0) } else { block.left_top() };
+            let ice = |r, g, b, a: f32| Color32::from_rgb(r, g, b).gamma_multiply(a * alpha);
+            painter.add(Shape::convex_polygon(vec![from, from + deep, block.right_top() + deep, block.right_top()], ice(0xe4, 0xf8, 0xff, 0.9), stroke));
+            painter.add(Shape::convex_polygon(vec![block.right_top(), block.right_top() + deep, block.right_bottom() + deep, block.right_bottom()], ice(0x5f, 0xa8, 0xd8, 0.85), stroke));
+            painter.add(Shape::convex_polygon(front, ice(0x9f, 0xdc, 0xff, 0.8), stroke));
+            let shine = block.left_top() + vec2(3.0, 9.0) * k;
+            painter.line_segment([shine, shine + vec2(0.0, 8.0 * k)], Stroke::new((1.5 * k).max(1.0), ice(0xff, 0xff, 0xff, 0.85)));
             if let Some(along) = spark {
                 let from = block.left_center() - vec2(2.0, 3.0) * k;
                 for out in [vec2(-5.0, -4.0), vec2(-6.0, 1.0)] {
@@ -303,6 +358,16 @@ mod tests {
     use super::*;
 
     const HABITS: std::ops::RangeInclusive<u8> = 1..=9;
+
+    #[test]
+    fn a_tilted_buddy_keeps_its_paws_out_of_the_ground() {
+        for habit in HABITS.filter(|h| *h != 8) {
+            for i in 0..=200 {
+                let (shift, pose, _) = at(habit, i as f32 / 200.0);
+                assert!(shift.y + HALF_STANCE * pose.angle.sin().abs() < 1e-4, "{habit} at {i}: {shift:?}");
+            }
+        }
+    }
 
     #[test]
     fn a_habit_ends_where_it_began() {

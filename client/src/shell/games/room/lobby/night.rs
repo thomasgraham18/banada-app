@@ -299,7 +299,7 @@ fn table(ui: &mut egui::Ui, at: &Column, state: &NightState, night: &NightView, 
             // In a narrow column the answers need most of the line.
             let (word, wide) = if width < 480.0 { ("Call off", 128.0) } else { ("Call it off", 200.0) };
             let tabs = if off { width - wide - 14.0 } else { width };
-            if let Some(i) = fit.segmented(ui, fit.rect(0.0, y, tabs, 56.0), &["I'm in", "Maybe", "Can't"], chosen) {
+            if let Some(i) = fit.segmented(ui, fit.rect(0.0, y, tabs, 56.0), &["I'm in", "Maybe", "Can't"], &[kit::pal::mint(), kit::pal::amber(), kit::pal::coral()], chosen) {
                 *press = Some(Press::Ask(NightAsk::Rsvp { answer: answers[i] }));
             }
             if off && button(ui, fit, fit.rect(width - wide, y, wide, 56.0), "Call it off", word, kit::pal::muted(), true) {

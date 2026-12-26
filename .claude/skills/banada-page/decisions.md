@@ -22,11 +22,12 @@ Dates are Halifax time, December 2026. This is what Thomas decided, not what is 
 | No filled or see-through blue panels, no box in a box | 22 | |
 | It fits and looks right at every window size: 960x660, 1280x800, 1366x768, 1720x1300, 1920x1080, 3440x1440. Only the look itself matters more | 24 | |
 | Cramped is the fault Thomas names most, then not centred, then too busy | 24 | |
+| **The table's neon purple is electric purple**: tube and glow #c46bff, core #fffdf6. Your total bet, the light on a blackjack and its win number, and the plus for one more hand all use this one shared colour, never yellow or gold (#413, later). The gold fire on the chips during a streak and the Double key keep their colour | 25 | Yellow |
 | Tooltips are glowing cards in the colour of what they explain, never a wall of text. Rules cards have the same style (#313, #316) | 24 | Plain grey boxes |
 | A short tip is centred with even space all round | 24 | |
 | Whatever Mr. Walrus says, anywhere in the app, is written in the same lettering as the "Ask Mr. Walrus" button. Only the lettering is the same: the button itself, which tells you your best move, is only at the blackjack table (#317) | 24 | |
+| Small boxes (pop-ups, menus, lists to choose from, windows over a page) are rounded cards with a glowing coloured edge and a thicker lip under it, from `ui/src/boxed.rs`. Request help says in plain words that the other person can see and use the PC, and how to stop it | 25 | Square dark boxes with a hairline |
 | Nothing half-finished is visible to friends | 24 | |
-| **A button's hotkey is never in its label.** The label is exactly centred on the button. The hotkey is a small badge on the button's corner, slightly outside it, as on Hit, Stand and the chips. Everywhere in the app (#390, later) | 25 | "Space" written in the button beside the word |
 | No page looks empty. A page has a centrepiece and no dead space, and should look like a video game (#371) | 25 | |
 | **A new look or effect is shown to Thomas as a small moving sketch first.** Nothing of it is built before their yes (#391) | 25 | |
 | What Thomas doesn't mention, they are happy with. Leave it as it is | 25 | |
@@ -72,32 +73,37 @@ The full rules are in the skill `banada-game-table`.
 | Chips keep their perspective and thick edge, and lie exactly in the middle of their ring | 24 | |
 | Hit, Stand and the others look like keyboard keys and say only the move. Hit mint, Stand coral, in the middle; Double, Split, Surrender above them (next line) | 24 | Wide bars with explanations. Chip-shaped buttons |
 | **Double and Surrender stand joined in the middle**, with only the normal gap between keys. When Split is possible they slide aside, quick and smooth, about 0.2 seconds, and Split comes in between them. No key has a fixed place of its own (#385, later) | 25 | A fixed place for each key (#50), decided the same day and taken back |
-| **Key letters stand slightly outside the key's edge, on every key** (#55) | 24 | Letters inside, in the corner |
+| **A button's hotkey is never in its label.** The label sits exactly in the middle of the button, and the key is a small badge on the top left corner, standing slightly outside the edge, as on Hit, Stand, Double and the chips. This holds for every button on every page and pop-up (#55, #390) | 25 | A key written beside the words, as on Deal, Repeat and Drop. Letters inside, in the corner |
 | Letters: W hit, S or Space stand, A split, D double, E Ask Mr. Walrus or take insurance, S no insurance, X surrender, Z undo, C clear, F max, R repeat, 1 to 5 chips | 24 | H, S, D, P, R |
 | No mouse needed: a chip's number twice bets it, Shift, Ctrl, Alt and a number for the side bets, arrows between hands | 24 | |
 | A key glows steadily with a soft circling light only when its move has just become possible. When you can split, only Split glows | 24 | A pulse. Glow on several |
 | **The ring round the hand being played, the spot you point at and the spots with chips are purple** | 24 | Green, mint, blue |
 | Advice on your best move shows only when you press "Ask Mr. Walrus" | 24 | A line that shows by itself. A switch in Rules |
 | Max goes in four presses: your bet, its side bets, the other hands, their side bets. Each hand may have the full highest bet | 24 | One top bet for all hands |
-| The Deal button says only "Deal" and stays coral. Your total bet stands in neon in the empty space under "Place your bet", and lights up like a neon sign as you lay chips. Which neon waits for Thomas's pick (#377, #378, later) | 25 | "Deal" with the amount. "Same as last time", "win 1 plus 165" |
-| The button that adds a hand has no word, only a plus sign of our own in neon. Its drawing waits for Thomas's pick (#386, later) | 25 | "+ HAND" |
+| The Deal button says only "Deal" and stays coral (#377, later) | 25 | "Deal" with the amount. "Same as last time", "win 1 plus 165" |
+| Your total bet stands in the empty space under "Place your bet": a neon sign in our solid cursive lettering, electric purple, with a soft glow. It lights up like a neon sign as you lay chips. With nothing bet there is no number at all. As more of your chips ride on it, the purple turns magenta, then hot pink; most bets stay purple. The finished sketch still waits for Thomas's last yes (#377, #378, later) | 25 | The amount on the Deal button. Yellow. The cursive as a hollow outline. A brighter glow |
+| The button that adds a hand has no word, only our own neon plus in electric purple. It is calm, and brightens with a ring when a chip comes near; pointing at it says "Play another hand" (#386, later) | 25 | "+ HAND" |
 | Bets are cleared after a round, a clear Repeat brings them back | 24 | Bets that stay |
 | "You lose", small and red, top left. Each hand says Lose or Bust | 24 | "Walrus wins" and sums |
+| The "You win" box keeps its look and its big number. It says what the win is made of: the main bet, each side bet that won, then everything together, with the shell icon beside the amount. How the parts are laid out waits for Thomas's pick (#410, later) | 25 | Only "+125" |
+| A side bet shows what it paid the moment it wins, as it does now, and stays up 1.5 to 2 seconds longer than before. The next hand can still start at once (#411, later) | 25 | It vanished too soon to read |
 | A result stays 2.5 seconds alone, 7.5 with friends, and can be skipped | 24 | |
 | Cards turn face down, slide together, go to a discard pile. Space gets to the next hand | 24 | Cards vanish. A curtain |
 | Mr. Walrus peeks at his face-down card only when the rules call for it, and not every time. Now and then he gives you a suspicious look. Nothing on screen counts cards or hints at it | 24 | A peek every hand |
+| When Mr. Walrus asks for a tip he waits 5 to 10 seconds. Give one and he says a little "oh, thank you". Give none and he mostly says nothing; the line about a thousand years without a tip is rare (#414, #415, later) | 25 | The grumble straight after the question, every time |
+| Mr. Walrus's moves for dealing and wiping are clear at a glance. No move of his or a buddy's shows a straight arm raised in the air, not even in between two moves (#412, later) | 25 | |
 | The box the cards come from: black see-through glass, neon edge, white igloo. A penguin swaps it when it runs low | 24 | Brass, blue igloo |
 | Chips can be tossed, juggled with a count from three, spilled, stacked by hand, and bounce off their area's edge | 24 | Tricks from a list |
 | Thrown chips bounce, tumble and can land on their side. They never snap into place. Gravity pulls them into the table, never towards the bottom of the screen (#383, later) | 25 | |
 | A normal quick flick picks a chip up and throws it (#382, later) | 25 | A slow, deliberate move |
-| A chip stays where you let it go. It joins a pile only when it is let go on that pile (#381, later) | 25 | A pull towards piles nearby |
+| A chip stays where you let it go. It joins a pile only when you drag it and let go on that pile. **A chip that isn't in your hand is never pulled anywhere**: a pile that explodes stays scattered and never lands as a neat stack (#362, #381, later) | 25 | A pull towards piles nearby |
 | The chip corner starts as nice stacks. **A mess you make stays until you pick it up yourself**; nothing tidies it for you (#384, later) | 25 | Chips that fall back into stacks |
 | The area you can throw chips in is one L shape, and nothing inside it stops a chip: only the outer edge does. The edge shows only where a chip meets it. While you hold a chip the mouse stops at the edge too, and only then (#380, later) | 24, mouse since 25 | Two overlapping boxes |
 | Card corners bend, the felt plays a note for each place, Mr. Walrus and your buddy can be poked (#115 to #118) | 24 | |
 | Chips you can't afford: an empty spot with a ring that fills towards the price (later) | 24 | Greyed out |
 | New players start with chips of 5, 10 and 25. Chips get bigger as you get richer, and your village's earnings never set a chip you can't pay for | 24 | Sized by the village |
 | With friends it is the same table. You see your own stack and nobody else's, and nobody else sees yours | 24 | A second design |
-| On a blackjack the cards glow, chips burst out and your buddy cheers. The circles go; what comes instead waits for Thomas's pick (#394, later) | 24, circles since 25 | The circles |
+| On a blackjack your two cards fan out and a neon light in electric purple runs round their edges, the win number in the same purple, chips burst out and your buddy cheers. No circles. With animations off it stands still (#394, later) | 24, light since 25 | The growing circles. A yellow light |
 | Wins count up with climbing notes. When a lot is riding, Mr. Walrus turns his hidden card slowly | 24 | |
 | Your chips burn more the more you bet and the more you win in a row. More is fine when it's earned. No yellow light rays | 24 | |
 
@@ -109,7 +115,7 @@ The full rules are in the skill `banada-game-table`.
 | A bet stays in your ring, exactly the chips you put there, and you see it move to the pot. Pot, Half and Max only size a raise | 24 | |
 | Brick by Brick, when there are too many loose bricks: the ones you can't see go first, the oldest of them first. None goes in front of your eyes at the mouse (#374, later) | 25 | The oldest went first, wherever it lay |
 | Brick by Brick: a big pink neon cube that loses bricks and fills again, loose bricks to throw, Hunter on his wall | 24 | The big thing you tap. The island and trees |
-| Plinko: the number of rows stays as it is. The note a chip ends on tells you how you did: a proper payoff on the big slots, a decent note on 1x, hardly anything on 0.2 and 0.4. How it sounds waits for Thomas's ears (#408, later) | 25 | |
+| Plinko: the number of rows stays as it is. The note a chip ends on tells you how you did: a proper payoff on the big slots, one soft low note on 1x, no note on 0.2 and 0.4 (#408, later) | 25 | No note on 1x |
 | Plinko: your own chips on igloo blocks, a deep soft thock, the room goes dark and two spotlights blaze (later) | 24 | Shells and round pegs. Yellow rays |
 
 ## Icons and badges
@@ -120,7 +126,7 @@ The full rules are in the skill `banada-game-table`.
 | By the Windows clock: your buddy's head in an open neon ice cube (later) | 24 | |
 | Small buttons (bell, help, settings, fold) are thin neon outlines (later) | 24 | |
 | Treats are neon blocks | 24 | |
-| The shell, our money, gets a new icon everywhere. It looks like a currency: smooth, not built from boxes. Which one waits for Thomas's pick (#393, later) | 25 | The round shell |
+| The shell, our money, is a smooth pink scallop with violet ribs in neon, the same drawing big and small, everywhere. On the coral Buy key it has a thin dark line round it (#393, later) | 25 | The old round shell |
 | The big chip is truly matte black in every chip set, and drawn to fit that set's design (#99, #283, later) | 25 | A big chip in another colour in some sets |
 | Level badges are neon faces in square frames, special units in black. A badge is centred and fully inside its box everywhere | 24 | |
 
@@ -135,9 +141,9 @@ The full rules are in the skill `banada-game-table`.
 | A buddy's aura is a soft light along its edge and one thing of its own, such as a ribbon. Nothing spins round it | 24 | Spinning rings and hearts |
 | One player card everywhere, a tall neon room with small rooms under it | 24 | Pop-ups |
 | Names are typed in a neon box, with a filter | 24 | The scroll wheel |
-| A buddy's age or stage is never named before it is reached. It says in how many days, and "A surprise", everywhere (#367, later) | 25 | "Elder griffin" shown ahead |
-| Where an age and an animal stand as a name or title, every word has a capital: "Elder Griffin". Inside a sentence the animal stays small (#368, later) | 25 | |
-| On the buddy page Story, Collection and About get some color, so they are noticed beside Today, without upsetting the balance of the neon. Which color waits for Thomas's pick (#369, later) | 25 | Grey tabs |
+| An age your buddy hasn't reached is never named to a friend anywhere in the app. It says when ("In 44 days") with "A surprise" under it (#367). Ages already reached keep their names. Banada Admin names them all | 25 | "Elder griffin" under the last block |
+| The name of an animal or an age has its capitals where it stands alone as a title or label: "Elder Griffin" (#368). In the middle of a sentence it is an ordinary word: "a griffin" | 25 | "Elder griffin" |
+| Tabs and small switches in one outlined bar: each word has its own quiet color (cyan, violet, amber, mint, in that order). Only the chosen one is outlined with a soft glow in its color, never filled in. Where the options mean something the color does too: mint for yes, amber for maybe or replace, coral for no (#369) | 25 | Grey words beside one filled in cyan |
 
 ## Pages
 
@@ -170,10 +176,14 @@ The full rules are in the skill `banada-game-sounds`.
 | Igloo 21 has its own song: dreamy, with the warm bass. Every other page and game has Kevin MacLeod's quiet music, with a pause button (#152, later) | 24 | MacLeod at the blackjack table |
 | Cards and chips have the approved casino recordings, buttons a soft thock of our own (later) | 24 | A bought keyboard pack |
 | Voices are human. Mr. Walrus speaks plain words with one light British accent, always | 24 | Beeps, 8-bit, made-up noises at the table |
-| Buddies speak real English, from written lines, some only for certain buddies. The player picks their buddy's voice. In 1.0. Driftish stays in the app only until the new voices are approved. Hunter keeps his "hooah" (#370, later) | 25 | Driftish |
-| The click on the felt is a knock, close to the sound Thomas loves today, and never louder than the rest (#375, #387, later) | 25 | |
+| Buddies speak real English, from written lines, some only for certain buddies. In 1.0. Driftish stays in the app only until the new voices are approved. Hunter keeps his "hooah" (#370, later) | 25 | Driftish |
+| The player picks one of about eight voices, half female, half male, and it grows up with the buddy: baby, young, grown, elder, clearly far apart but still the same character. Cute cartoon voices, never a real child's. Mostly American, a few Canadian, one of those a warm, funny Atlantic Canadian; British is Mr. Walrus's alone. No swearing for now. **Never breathy, whispery or sultry.** Every age is acted, never made by changing the pitch (#370, later) | 25 | |
+| The click on the felt is a knock with the weight of our keyboard thock, dull, more felt than wood, not a drum. Firm and easy to hear, and fast knocking doesn't get louder. Which take waits for Thomas's pick (#375, #387, later) | 25 | A click that grew too loud when repeated |
 | One volume for the whole app, with a slider and a mute, in Settings and from the table (#388, later) | 25 | Only on or off for the room |
-| At the table that button is called "Sound". A small neon panel with rounded corners drops out of it on a small neck and never covers the whole table. Its inside waits for Thomas's pick (#389, later) | 25 | "Room sound" |
+| Settings has its own Sound page, easy to find. The volume for all of Banada is on top, and below it each kind of sound (voices, music, cards, chips and the rest) has its own slider and its own mute. Left alone, the kinds keep today's balance (#409, later) | 25 | A few sliders among other settings |
+| Plinko's music is 2 decibels louder than it was; the fire and wind stay (#395, later) | 25 | |
+| At the table that button is called "Sound". A small neon panel with rounded corners drops out of it on a small neck and never covers the whole table. Inside is one thick bar that fills as you drag it, as on a phone, a mute, and a switch for the room (#389, later) | 25 | "Room sound" |
+| Banada starts quieter: its own volume stands at 55% until somebody moves it, about half as loud as the full mix. The balance between the sounds stays (later) | 25 | Started at full |
 | Two voices never talk at the same time | 24 | |
 | Every new sound is heard by Thomas from the app itself before a build | 25 | |
 

@@ -278,6 +278,8 @@ pub(in crate::shell::games) struct Places {
     pub crowd: bool,
     /// Poker's own measures; `None` on every other table.
     pub poker: Option<Poker>,
+    /// The most cards any hand on the table holds: sets a packed row's size.
+    pub longest: u8,
 }
 
 impl Places {
@@ -329,6 +331,7 @@ impl Places {
             long: false,
             crowd: false,
             poker: None,
+            longest: 5,
         }
     }
 
@@ -411,6 +414,11 @@ impl Places {
     /// A point in units as one on the screen.
     pub fn at(&self, p: Pos2) -> Pos2 {
         self.rect.min + p.to_vec2() * self.s
+    }
+
+    /// Where a point on the screen is, in units.
+    pub fn unit(&self, p: Pos2) -> Pos2 {
+        ((p - self.rect.min) / self.s).to_pos2()
     }
 
     /// A rectangle in units as one on the screen.
@@ -647,9 +655,11 @@ impl Places {
     /// The cards of a hand of yours.
     pub fn hand_fan(&self, at: HandAt, n: usize) -> Fan {
         let room = self.hand_room(at);
-        // Packed, the whole row has one card size, small enough that five
-        // cards still show each number whole.
-        let w = if self.packed(at) { self.mine_w.min(room / 3.24) } else { self.mine_w };
+        // Packed, the whole row has one card size, as big as leaves every
+        // number whole in its longest hand. Room for a third card is always
+        // kept, so the first hit moves nothing.
+        let gaps = f32::from(self.longest.clamp(3, 5) - 1);
+        let w = if self.packed(at) { self.mine_w.min(room / (1.0 + 0.56 * gaps)) } else { self.mine_w };
         self.fan(n, self.hand_x(at), self.mine_y - self.lift(at.place), w, room, false)
     }
 
@@ -675,22 +685,22 @@ impl Places {
         Rect::from_min_size(pos2(x, self.act), vec2(w, self.pick(52.0, 40.0)))
     }
 
-    /// Where the moves stand, one rectangle for each of `can`. None of them
-    /// ever moves: Double, Split and Surrender each have their own place over
-    /// Hit and Stand, left empty while it can't be used.
+    /// Where the moves stand, one rectangle for each of `can`. Hit and Stand
+    /// never move. Of Double, Split and Surrender those in `can` stand joined
+    /// over them, in that order, in the middle: no hole for one that can't be
+    /// used.
     pub fn moves(&self, can: &[Move]) -> Vec<Rect> {
         let (w, gap) = (self.pick(136.0, 112.0), self.pick(11.0, 9.0));
-        let from = self.cx - (3.0 * w + 2.0 * gap) / 2.0;
+        let small: Vec<Move> = [Move::Double, Move::Split, Move::Surrender].into_iter().filter(|m| can.contains(m)).collect();
+        let n = small.len() as f32;
+        let from = self.cx - (n * w + (n - 1.0) * gap) / 2.0;
         can.iter()
             .map(|&m| {
-                let slot = match m {
-                    Move::Hit => return self.big_key(0),
-                    Move::Stand => return self.big_key(1),
-                    Move::Double => 0.0,
-                    Move::Split => 1.0,
-                    Move::Surrender => 2.0,
-                };
-                Rect::from_min_size(pos2(from + slot * (w + gap), self.up()), vec2(w, self.pick(42.0, 34.0)))
+                if let Some(slot) = small.iter().position(|&s| s == m) {
+                    Rect::from_min_size(pos2(from + slot as f32 * (w + gap), self.up()), vec2(w, self.pick(42.0, 34.0)))
+                } else {
+                    self.big_key(usize::from(m == Move::Stand))
+                }
             })
             .collect()
     }
@@ -872,7 +882,10 @@ impl Places {
 
     /// "Ask Mr. Walrus", level with his speech bubble.
     pub fn ask(&self) -> Rect {
-        Rect::from_min_size(pos2(self.cx - self.pick(384.0, 252.0), self.line()), vec2(self.pick(184.0, 140.0), self.pick(36.0, 27.0)))
+        // Its key's badge sits above it: on the small poker table that takes a
+        // step down to clear the page's title.
+        let down = self.poker.map_or(0.0, |_| self.pick(0.0, 5.0));
+        Rect::from_min_size(pos2(self.cx - self.pick(384.0, 252.0), self.line() + down), vec2(self.pick(184.0, 140.0), self.pick(36.0, 27.0)))
     }
 
     /// The recent results' line, where that stands otherwise.
@@ -899,6 +912,25 @@ impl Places {
         Rect::from_min_size(pos2(self.cx - w / 2.0, self.yb - h - 6.0), vec2(w, h))
     }
 
+    /// How far inside the felt's edge `p` is, in units; below nothing: off it.
+    pub fn on_felt(&self, p: Pos2) -> f32 {
+        let across = (p.x - self.cx).abs();
+        if !self.long {
+            let far = vec2(across / self.rx, (p.y - self.cy).max(0.0) / self.ry).length();
+            // `ice::outline`: its two far corners are round as well.
+            let (high, r) = (self.cy - self.yb, (self.cy - self.yb).min(46.0));
+            let corner = vec2((across - self.rx + r).max(0.0) / r, (self.cy - p.y).max(0.0) / high).length();
+            let round = if across > self.rx - r { (1.0 - corner) * r } else { f32::INFINITY };
+            return (p.y - self.yb).min((1.0 - far) * self.rx.min(self.ry)).min(round);
+        }
+        // `ice::long_outline`, whose corners are rounder at the bottom.
+        let foot = self.vh - self.pick(12.0, 8.0) - self.rim;
+        let r = if p.y < (self.yb + foot) / 2.0 { 40.0 } else { self.pick(150.0, 96.0) };
+        let half = vec2(self.rx, (foot - self.yb) / 2.0);
+        let out = vec2(across, (p.y - (self.yb + foot) / 2.0).abs()) - half + Vec2::splat(r);
+        r - out.max(Vec2::ZERO).length() - out.max_elem().min(0.0)
+    }
+
     /// Where a headline's top middle stands: left of him, over the felt's rim,
     /// where no card, total or chip ever lies. (With friends it stood in the
     /// middle, on top of your cards.) At poker, in the middle.
@@ -908,6 +940,17 @@ impl Places {
         } else {
             pos2(self.cx - (self.rx * 0.8).min(self.pick(660.0, 420.0)), self.pick(96.0, 56.0))
         }
+    }
+
+    /// The top middle of the card a round ends on: the open felt under your
+    /// bet, where the keys were.
+    pub fn end_card(&self) -> Pos2 {
+        pos2(self.cx, self.spot + self.r + self.pick(26.0, 12.0))
+    }
+
+    /// And of the parts alone, under the big counted number.
+    pub fn end_parts(&self) -> Pos2 {
+        pos2(self.cx, self.yb + self.pick(768.0 - 228.0 + 52.0, 520.0 - 146.0 + 36.0))
     }
 
     /// The board of printed rules: its middle's x, its top and its width.
@@ -927,7 +970,8 @@ impl Places {
     }
 
     /// Where the solo table's rules board stands clear of `hands`: its own
-    /// place, or narrower, or lifted over them. `None`: there is no room.
+    /// place, narrower, lifted over them, or under the bets. `None`: there is
+    /// no room.
     /// (`hands`: their cards and the number on each, `labels::badge_room`.)
     pub fn board_clear(&self, hands: &[Rect]) -> Option<Rect> {
         let own = self.board_rect(false);
@@ -954,7 +998,26 @@ impl Places {
         }
         // The wider of the two: its words shrink with it.
         let fits = |area: &Rect| area.width() >= 125.0 && area.top() >= self.yb + self.pick(9.9, 7.9) && met(*area).is_empty();
-        [beside, lifted].into_iter().filter(fits).reduce(|a, b| if b.width() > a.width() { b } else { a })
+        let up = [beside, lifted].into_iter().filter(fits).reduce(|a, b| if b.width() > a.width() { b } else { a });
+        up.or_else(|| Some(self.board_low(own.size())).filter(|area| area.width() >= 125.0 && met(*area).is_empty()))
+    }
+
+    /// The rules board under the bets, over your buddy: where many hands leave
+    /// it no room beside the card box.
+    fn board_low(&self, size: Vec2) -> Rect {
+        let gap = self.pick(14.0, 9.0);
+        let (foot, buddy) = self.me(false);
+        let top = (self.spot + self.r + 2.0 * gap).min(foot.y - buddy - gap - size.y);
+        // Split pushes the others outward: the widest they get.
+        let keys = self.moves(&[Move::Double, Move::Split, Move::Surrender, Move::Hit, Move::Stand]).iter().map(|k| k.right()).fold(self.cx, f32::max);
+        // In from the felt's round corner.
+        let edge = super::ice::long_outline(self, -8.0, 0.0);
+        let mut right = self.cx + self.rx - 18.0;
+        while right - size.x > keys + gap && !super::spot::inside(&edge, pos2(right, top + size.y)) {
+            right -= 4.0;
+        }
+        // Short of room beside them it is narrower: its words shrink with it.
+        Rect::from_min_max(pos2((right - size.x).max(keys + gap), top), pos2(right, top + size.y))
     }
 
     /// What the rules board covers, in units. It keeps off the card box: with

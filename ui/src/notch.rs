@@ -28,6 +28,18 @@ pub fn slider(ui: &mut Ui, label: &str, width: f32, at: &mut usize, n: usize, mo
 
 /// `slider`, its height and knot `by` times their usual size.
 pub fn slider_scaled(ui: &mut Ui, label: &str, width: f32, at: &mut usize, n: usize, moves: bool, by: f32) -> Response {
+    any_slider(ui, label, width, at, n, moves, by, true, true)
+}
+
+/// One of several on a page: the arrow keys move it only once it has the
+/// focus. Not `lit`, it is grey, and can still be moved.
+#[allow(clippy::too_many_arguments)]
+pub fn slider_of_many(ui: &mut Ui, label: &str, width: f32, at: &mut usize, n: usize, moves: bool, by: f32, lit: bool) -> Response {
+    any_slider(ui, label, width, at, n, moves, by, lit, false)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn any_slider(ui: &mut Ui, label: &str, width: f32, at: &mut usize, n: usize, moves: bool, by: f32, lit: bool, alone: bool) -> Response {
     let knot_r = KNOT * by;
     let (rect, mut response) = ui.allocate_exact_size(vec2(width, HEIGHT * by), Sense::click_and_drag());
     let before = *at;
@@ -43,7 +55,7 @@ pub fn slider_scaled(ui: &mut Ui, label: &str, width: f32, at: &mut usize, n: us
         let arrows = EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
         ui.memory_mut(|m| m.set_focus_lock_filter(response.id, arrows));
     }
-    if focused || ui.memory(|m| m.focused().is_none()) {
+    if focused || (alone && ui.memory(|m| m.focused().is_none())) {
         let presses = |a, b| ui.input(|i| i.num_presses(a) + i.num_presses(b));
         let (more, less) = (presses(Key::ArrowRight, Key::ArrowUp), presses(Key::ArrowLeft, Key::ArrowDown));
         *at = (*at + more).saturating_sub(less).min(n - 1);
@@ -62,11 +74,16 @@ pub fn slider_scaled(ui: &mut Ui, label: &str, width: f32, at: &mut usize, n: us
     let shown = ui.ctx().animate_value_with_time(response.id.with("knot"), *at as f32, if moves { 0.08 } else { 0.0 });
     let knot = pos2(notch_x_scaled(rect.left(), width, shown, n, by), y);
     let painter = ui.painter();
-    paint::neon_line(painter, vec![pos2(rect.left(), y), pos2(rect.right(), y)], 2.0, accent());
-    painter.circle_filled(knot, knot_r, look().ground);
-    // The glow is the accent's, the line warm white, as on the board.
-    paint::neon_circle(painter, knot, knot_r - 1.0, 2.0 * by, accent());
-    painter.circle_stroke(knot, knot_r - 1.0, Stroke::new(2.0 * by, crate::pal::warm_white()));
+    if lit {
+        paint::neon_line(painter, vec![pos2(rect.left(), y), pos2(rect.right(), y)], 2.0, accent());
+        painter.circle_filled(knot, knot_r, look().ground);
+        // The glow is the accent's, the line warm white, as on the board.
+        paint::neon_circle(painter, knot, knot_r - 1.0, 2.0 * by, accent());
+        painter.circle_stroke(knot, knot_r - 1.0, Stroke::new(2.0 * by, crate::pal::warm_white()));
+    } else {
+        painter.hline(rect.x_range(), y, Stroke::new(2.0, look().line));
+        painter.circle(knot, knot_r - 1.0, look().ground, Stroke::new(2.0 * by, look().line));
+    }
     // For whoever gets there or moves it by keys: the pointer needs no outline.
     let by_pointer = response.id.with("by-pointer");
     if response.clicked() || response.dragged() {

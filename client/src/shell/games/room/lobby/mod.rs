@@ -433,7 +433,7 @@ fn title(room: &mut GameRoom, ui: &mut egui::Ui, fit: Fit) {
     // Nothing to sort by while no game is ridden alone.
     if !games::shown(&Default::default(), room.closed.plinko, Filter::Solo).is_empty() {
         let chosen = Filter::ALL.iter().position(|f| f.0 == room.lobby.filter).unwrap_or(0);
-        if let Some(i) = fit.segmented(ui, fit.rect(EDGE, top + 46.0, 280.0, 44.0), &Filter::ALL.map(|f| f.1), chosen) {
+        if let Some(i) = fit.segmented(ui, fit.rect(EDGE, top + 46.0, 280.0, 44.0), &Filter::ALL.map(|f| f.1), &kit::fit::tab_colors(), chosen) {
             room.lobby.filter = Filter::ALL[i].0;
             if !games::shown(&Default::default(), room.closed.plinko, room.lobby.filter).iter().any(|t| Some(t.choice) == room.lobby.chosen) {
                 room.lobby.chosen = None;
