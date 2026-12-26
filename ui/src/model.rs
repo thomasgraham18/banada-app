@@ -1708,4 +1708,32 @@ mod worn_tests {
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
+
+    /// A scarf's hanging end stays above the ground it stands on, at every age.
+    #[test]
+    fn scarf_ends_stay_above_the_ground() {
+        let mut under = Vec::new();
+        for (name, _) in FILES {
+            if ["walrus", "muskox", "lemming", "tern", "ellie", "hunter"].contains(name) {
+                continue;
+            }
+            for age in 0..4 {
+                let m = Model::read(&glb(name, age).unwrap()).unwrap();
+                if m.wears("neck") {
+                    continue;
+                }
+                let places = m.places(&Stance::default());
+                let low = |p: &[V3]| p.iter().fold(f32::MAX, |w, p| w.min(p[1]));
+                let ground = low(&points(&m, &ONE, "", false));
+                for t in ["scarf", "aurora_scarf"] {
+                    let to = m.wearing(&places, Put { place: "at_neck", like: t, higher: 0.0 }).unwrap();
+                    let end = low(&points(&thing(t).unwrap(), &to, "", false));
+                    if end < ground {
+                        under.push(format!("{name} {age}: {t} ends {:.2} under the ground", ground - end));
+                    }
+                }
+            }
+        }
+        assert!(under.is_empty(), "{}", under.join("\n"));
+    }
 }

@@ -53,7 +53,7 @@ def megalodon(path, own):
         by = np.array([R / ring['x'], R / ring['x'] * o.get('high', 1), R / ring['z'] * o.get('deep', 1)]); f[name] = (np.array([0, top(zc), zc]) + up * (o.get('up', 0) * h - .5 * (W - np.sqrt(W * W - R * R)) - ring['y'] * by[1]) - hd, by, (L, 0, 0))
     for name in ('scarf', 'aurora_scarf'):
         o = own.get(name, {}); L = o.get('lean', -1.2); up, on = np.array([0, np.cos(L), -np.sin(L)]), np.array([0, np.sin(L), np.cos(L)]); p = n + [0, 0, o.get('forward', 0) * h]; a, d, c = ellipse(cut(T, p, L)); by = np.array([a / 3.6, h * o.get('high', 1), d / 3.2])
-        f[name] = (p + on * c - up * .1 * by[1] - on * .1 * by[2] - n, by * o.get('size', 1), (L, 0, 0))
+        f[name] = (p + on * c - up * .1 * by[1] - on * .1 * by[2] - n + [0, o.get('up', 0) * h, 0], by * o.get('size', 1), (L, 0, 0))
     o = own.get('bow_tie', {}); L = o.get('lean', .5); m = b.shape(('low tooth',)).reshape(-1, 3)[:, 1].min(); y = m - o.get('down', 1.1) * h; z = front(T, y); k = h * o.get('size', 1); up, on = np.array([0, np.cos(L), -np.sin(L)]), np.array([0, np.sin(L), np.cos(L)])
     f['bow_tie'] = (np.array([0, y, z + o.get('forward', 0) * h]) + up * .5 * k - on * 4.6 * k - n, [k] * 3, (L, 0, 0)); return b, f, note
 
