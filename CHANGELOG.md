@@ -7,6 +7,9 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+- In Plinko, a number typed into At once, Floor or Ceiling now counts even if you click a key straight away.
+
 ## [0.140.1] - 2026-12-26
 
 ### Fixed

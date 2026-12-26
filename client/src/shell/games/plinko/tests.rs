@@ -756,3 +756,45 @@ fn the_auto_key_says_stop_while_it_runs() {
     let said = [(false, false, false), (false, true, false), (false, true, true), (true, false, false)].map(|(line, auto, resting)| super::auto_words(line, auto, resting));
     assert_eq!(said, ["Auto", "Stop", "Waiting", "Stop"]);
 }
+
+/// Typing a number and going straight to the Drop key drops that many, not
+/// the number that was there before.
+#[test]
+fn a_typed_number_counts_for_the_click_that_leaves_the_field() {
+    let ctx = egui::Context::default();
+    kit::setup(&ctx);
+    let (mut igloo, mut settings, mut notes) = (Igloo::open(None, "test"), settings(), Notifications::default());
+    igloo.update(|s| *s = purse(2_000_000));
+    let mut page = Plinko::default();
+    let mut time = 0.0;
+    let mut frame = |page: &mut Plinko, igloo: &mut Igloo, events: Vec<egui::Event>| {
+        time += 1.0 / 60.0;
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 810.0))), time: Some(time), focused: true, events, ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            let mut desk = Desk { igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut Default::default() };
+            page.show(ui, &mut desk);
+        });
+        out.textures_delta.clear();
+    };
+    for _ in 0..3 {
+        frame(&mut page, &mut igloo, Vec::new());
+    }
+    let lay = page.lay.expect("drawn");
+    let keys = lay.keys(124.0);
+    let click = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    let (field, line) = (lay.rect(keys.many.value).center(), lay.rect(keys.line).center());
+    for events in [
+        vec![egui::Event::PointerMoved(field), click(field, true)],
+        vec![click(field, false)],
+        Vec::new(),
+        vec![egui::Event::Text("37".into())],
+        vec![egui::Event::PointerMoved(line), click(line, true)],
+        vec![click(line, false)],
+    ] {
+        frame(&mut page, &mut igloo, events);
+    }
+    for _ in 0..600 {
+        frame(&mut page, &mut igloo, Vec::new());
+    }
+    assert_eq!((igloo.get().plinko.many, igloo.get().plinko.dropped), (37, 37));
+}

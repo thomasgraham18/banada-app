@@ -317,6 +317,9 @@ impl Plinko {
             ui.ctx().request_repaint();
         }
 
+        // A number typed and let go by the very click on a key is in before
+        // the key acts.
+        acts.sort_by_key(|act| !matches!(act, Act::Many(_) | Act::Floor(_) | Act::Ceiling(_)));
         for act in acts {
             let wheel = matches!(act, Act::NudgeChip(_) | Act::NudgeMany(_) | Act::NudgeFloor(_) | Act::NudgeCeiling(_));
             let turning = wheel && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { .. })));
