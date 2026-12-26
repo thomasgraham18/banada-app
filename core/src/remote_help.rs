@@ -138,6 +138,12 @@ pub fn new_password() -> Result<String> {
     Ok(bytes.iter().map(|b| char::from(LETTERS[usize::from(b % 32)])).collect())
 }
 
+/// Is the program in `dir` already, so that `ensure` won't have to fetch it?
+/// (`ensure` still checks its hash.)
+pub fn downloaded(dir: &Path) -> bool {
+    std::fs::metadata(dir.join(FILE)).is_ok_and(|m| m.len() == SIZE)
+}
+
 /// RustDesk's program in `dir`, downloaded the first time. The file is
 /// checked against the pinned SHA-256 every time, before anything runs it.
 pub fn ensure(dir: &Path, cancel: &AtomicBool, on_bytes: &mut dyn FnMut(u64)) -> Result<PathBuf> {

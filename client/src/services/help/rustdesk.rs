@@ -31,10 +31,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use banada_core::remote_help::{is_remote_id, network_options};
+use banada_core::remote_help::is_remote_id;
 use serde::{Deserialize, Serialize};
 
-use super::Desk;
+use super::{options_for, Access, Desk};
 use crate::services::{log, processes};
 
 const EXE: &str = "rustdesk.exe";
@@ -60,8 +60,9 @@ pub struct Host {
 
 impl Host {
     /// Start RustDesk (`portable`: the checked download) so that only
-    /// `password` gets in. Errors are for the player.
-    pub fn start(portable: &Path, data_dir: &Path, password: &str, stop: &AtomicBool) -> Result<Host, String> {
+    /// `password` gets in, and may do what `access` says. Errors are for the
+    /// player.
+    pub fn start(portable: &Path, data_dir: &Path, password: &str, access: Access, stop: &AtomicBool) -> Result<Host, String> {
         let in_use = IN_USE.lock().unwrap_or_else(|e| e.into_inner());
         let roaming = roaming()?;
         let unpacked = dirs::data_local_dir().ok_or("Windows didn't say where programs are kept.")?.join("rustdesk").join(EXE);
@@ -74,7 +75,7 @@ impl Host {
         ask_id(portable, stop).ok_or(BLOCKED)?;
         let sessions = Sessions::new(roaming.join("log").join("server").join("rustdesk_rCURRENT.log"));
         let job = Job::new().ok_or(NO_JOB)?;
-        settings.apply(password)?;
+        settings.apply(password, access)?;
         let started = Command::new(&unpacked)
             .arg("--server")
             .creation_flags(CREATE_NO_WINDOW)
@@ -323,26 +324,10 @@ impl SettingsFiles {
     }
 
     /// Only this password gets in, with nothing to accept, through the
-    /// servers Banada uses. What was there is saved first.
-    fn apply(&self, password: &str) -> Result<(), String> {
-        let mut new_options = vec![
-            ("verification-method", "use-permanent-password"),
-            ("approve-mode", "password"),
-            // "Y" would mean: let nobody connect.
-            ("stop-service", ""),
-            // The friend's own limits on who gets in and what they may do.
-            ("access-mode", ""),
-            ("whitelist", ""),
-            ("id-whitelist", ""),
-            ("enable-keyboard", ""),
-            // Nothing unseen, and Stop always in reach (see the top).
-            ("enable-terminal", "N"),
-            ("enable-camera", "N"),
-            ("enable-tunnel", "N"),
-            ("enable-privacy-mode", "N"),
-            ("enable-block-input", "N"),
-        ];
-        new_options.extend(network_options());
+    /// servers Banada uses, and may do what `access` says (`options_for`).
+    /// What was there is saved first.
+    fn apply(&self, password: &str, access: Access) -> Result<(), String> {
+        let new_options = options_for(access);
         let mut main = read(&self.main())?;
         let mut second = read(&self.options())?;
         let options = options_mut(&mut second)?;
@@ -527,7 +512,7 @@ mod tests {
         fs::write(files.main(), main).unwrap();
         fs::write(files.options(), second).unwrap();
 
-        files.apply("onetimepassword").unwrap();
+        files.apply("onetimepassword", Access::Friend).unwrap();
         let now = read(&files.main()).unwrap();
         assert_eq!(text_in(&now, "password").as_deref(), Some("onetimepassword"));
         assert_eq!(text_in(&now, "enc_id").as_deref(), Some("00abc"));
@@ -553,18 +538,34 @@ mod tests {
         let dir = tmp("crash");
         let files = files(&dir);
         // No settings at all before.
-        files.apply("onetimepassword").unwrap();
+        files.apply("onetimepassword", Access::Friend).unwrap();
         files.put_back().unwrap();
         assert!(!fs::read_to_string(files.main()).unwrap().contains("password"));
         // Our note of what was there got damaged.
-        files.apply("onetimepassword").unwrap();
+        files.apply("onetimepassword", Access::Friend).unwrap();
         fs::write(&files.saved, "{").unwrap();
         files.put_back().unwrap();
         assert!(!fs::read_to_string(files.main()).unwrap().contains("password"));
         // A damaged RustDesk file is reported, not replaced.
         fs::write(files.main(), "= nonsense").unwrap();
-        assert!(files.apply("onetimepassword").is_err());
+        assert!(files.apply("onetimepassword", Access::Friend).is_err());
         assert_eq!(fs::read_to_string(files.main()).unwrap(), "= nonsense");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_guests_limits_are_written_and_taken_back() {
+        let dir = tmp("guest");
+        let files = files(&dir);
+        let second = "[options]\nenable-clipboard = 'Y'\naccess-mode = 'full'\n";
+        fs::write(files.options(), second).unwrap();
+        files.apply("onetimepassword", Access::Guest { mouse: false }).unwrap();
+        let options = read(&files.options()).unwrap()["options"].as_table().unwrap().clone();
+        assert_eq!(text_in(&options, "enable-clipboard").as_deref(), Some("N"));
+        assert_eq!(text_in(&options, "enable-keyboard").as_deref(), Some("N"));
+        assert!(!options.contains_key("access-mode"));
+        files.put_back().unwrap();
+        assert_eq!(read(&files.options()).unwrap(), second.parse().unwrap());
         let _ = fs::remove_dir_all(&dir);
     }
 

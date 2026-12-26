@@ -34,8 +34,11 @@ pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &
         let at = Fit::new(ui.cursor().min + fit.vec(GLOW, 10.0), fit.k);
         did.nav = bar(ui, at, width, desk);
         let mut y = kit::fit::Fit::len(Fit::new(at.origin, 1.0), crate::shell::games::bar_height(width)) + 18.0;
+        // (A playtest's room has the shelf alone.)
+        let guest = crate::shell::playtest::guest(ui.ctx());
         // The first table is in sight at once; the others follow the shelf.
         y = match seen.tickets.first() {
+            _ if guest => y,
             Some(first) => {
                 let (tall, pressed) = waiting::draw(ui, at, y, width, true, true, first);
                 if pressed {
@@ -54,6 +57,10 @@ pub(super) fn show(room: &mut GameRoom, ui: &mut egui::Ui, sheet: Sheet, desk: &
         };
         hovered = picker(room, ui, at, &shelf, desk, seen, did);
         let mut y = shelf.top + seen.tiles.len() as f32 * shelf.how.row + 16.0;
+        if guest {
+            ui.allocate_rect(at.rect(0.0, -10.0, width, y + 36.0), Sense::hover());
+            return;
+        }
         if seen.tickets.len() > 1 {
             y += waiting::heading(ui, at, y, width, friends);
             y = tickets(ui, at, y, width, true, &seen.tickets, 1, did) + 16.0;

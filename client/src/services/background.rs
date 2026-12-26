@@ -119,6 +119,10 @@ mod imp {
         if cfg!(feature = "ui-testing") {
             return wide("Local\\Banada-show-ui-test");
         }
+        // A playtest in its own folder is not the Banada that is in use.
+        if crate::services::playtest::aside() {
+            return wide("Local\\Banada-show-playtest");
+        }
         wide(if cfg!(debug_assertions) { "Local\\Banada-show-debug" } else { "Local\\Banada-show" })
     }
 

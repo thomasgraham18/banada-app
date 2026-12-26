@@ -37,6 +37,8 @@ pub struct Scene<'a> {
     pub moves: bool,
     /// Units the board is taller than the drawing's.
     pub deep: f32,
+    /// Without the sign, where it is only a picture behind other words.
+    pub bare: bool,
 }
 
 /// Where the dashed seats go, the middle of each, by how many there are. A
@@ -61,7 +63,9 @@ pub fn draw(ui: &egui::Ui, fit: Fit, scene: &Scene) {
     // The lamp's light.
     let lamp = scene.deep / 2.0;
     kit::fit::pool(painter, fit.pos(645.0, 330.0 + lamp), fit.vec(600.0, 390.0 + lamp), pink.gamma_multiply(0.12 * kit::look().glow));
-    sign(painter, fit, scene);
+    if !scene.bare {
+        sign(painter, fit, scene);
+    }
 
     let still = at_the_table(ui, scene.moves);
     igloo_art::paint_walrus(painter, fit.pos(645.0, 625.0 + head), fit.len(405.0 + head / 2.0), igloo_art::Walrus::Calm, still);
