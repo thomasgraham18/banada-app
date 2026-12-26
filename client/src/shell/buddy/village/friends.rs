@@ -129,7 +129,8 @@ pub(super) fn add<'a>(ui: &egui::Ui, stage: &mut Stage<'a>, painter: &Painter, w
         stage.thing(what, scene::Place { width: width * 0.9, ..plot.keepsake.moved(out * 90.0, 34.0) }, shown);
     }
     let house = stage.neighbour_house(plot, place.card.buddy.glow, !place.here);
-    mounted(stage, plot, house, place);
+    let vane = vane(layout, plot);
+    mounted(stage, plot, house, vane, place);
     let mut body = house;
     // Back after a while, theirs is under the lantern all that day.
     if place.here || waits {
@@ -170,26 +171,33 @@ pub(super) fn add<'a>(ui: &egui::Ui, stage: &mut Stage<'a>, painter: &Painter, w
     plate.away = !place.here;
     plate.live = place.here && place.doing().is_some();
     (plate.lead, plate.tail) = (marks.lead(), marks.tail());
-    let plate = stage.plate(name_at(stage.roof(plot), house, &place.spot), plate);
+    let plate = stage.plate(name_at(stage.roof(plot), house, vane, &place.spot), plate);
     Person { who, body: Some(body), plate, marks }
 }
 
+/// The vane's share of the igloo's width. Among many, a big igloo near by has
+/// a small one, or it would cover the buddy behind it.
+fn vane(layout: &Layout, plot: Plot) -> f32 {
+    let big = plot.igloo.width > 400.0 && plot.igloo.y > 1000.0;
+    if layout.crowded() && big { 0.17 } else { wares::VANE }
+}
+
 /// What of their spot is on their little igloo.
-fn mounted<'a>(stage: &mut Stage<'a>, plot: Plot, house: Rect, place: &'a lineup::Place<'a>) {
+fn mounted<'a>(stage: &mut Stage<'a>, plot: Plot, house: Rect, vane: f32, place: &'a lineup::Place<'a>) {
     if !place.spot.iter().any(|d| d.on_igloo()) {
         return;
     }
     let time = stage.time.filter(|_| place.here);
     stage.add(plot.igloo.moved(0.0, 1.0), move |painter| {
         // A friend's finishes aren't known: theirs are plain.
-        village_row::paint_mounted(painter, &place.spot, house, place.here, time, &Default::default());
+        village_row::paint_mounted(painter, &place.spot, house, vane, place.here, time, &Default::default());
     });
 }
 
 /// Where a friend's name goes: `roof`, or higher, over all of what stands on
 /// their roof.
-fn name_at(roof: Pos2, house: Rect, spot: &[Decor]) -> Pos2 {
-    let top = spot.iter().filter_map(|&d| wares::mounted_top(d, house)).fold(f32::INFINITY, f32::min);
+fn name_at(roof: Pos2, house: Rect, vane: f32, spot: &[Decor]) -> Pos2 {
+    let top = spot.iter().filter_map(|&d| wares::mounted_top(d, house, vane)).fold(f32::INFINITY, f32::min);
     pos2(roof.x, roof.y.min(top - house.width() * 0.05))
 }
 
@@ -365,10 +373,10 @@ mod tests {
             let house = Rect::from_min_size(pos2(100.0, 200.0), vec2(wide, wide * 0.6));
             // Where the name went before: just over the dome.
             let roof = pos2(house.center().x, house.top() - 8.0);
-            assert_eq!(name_at(roof, house, &[]), roof);
+            assert_eq!(name_at(roof, house, wares::VANE, &[]), roof);
             for d in [Decor::Chimney, Decor::Vane, Decor::Window] {
-                let name = name_at(roof, house, &[d]);
-                let top = wares::mounted_top(d, house).unwrap();
+                let name = name_at(roof, house, wares::VANE, &[d]);
+                let top = wares::mounted_top(d, house, wares::VANE).unwrap();
                 assert!(name.y < top, "{d:?} {wide}");
             }
         }

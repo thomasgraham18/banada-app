@@ -163,12 +163,16 @@ pub fn paint_around(painter: &Painter, what: Sticker, middle: Pos2, wide: f32, a
     sticker::paint_in(painter, rect, what, Pose { alpha, ..Pose::default() });
 }
 
+/// How wide the fish vane is on a friend's little igloo, as a share of it.
+pub const VANE: f32 = 0.27;
+
 /// Where a thing of a spot goes on a friend's little igloo, whose picture is
-/// over `igloo`. None for what stands on the ground.
-fn mounted(thing: Decor, igloo: Rect, lit: bool) -> Option<(Sticker, Rect)> {
+/// over `igloo`. `vane`: the vane's share of its width, `VANE` or less.
+/// None for what stands on the ground.
+fn mounted(thing: Decor, igloo: Rect, lit: bool, vane: f32) -> Option<(Sticker, Rect)> {
     let (what, x, y, wide) = match thing {
         Decor::Chimney => (Sticker::Stovepipe, 0.34, 0.27, 0.16),
-        Decor::Vane => (Sticker::Vane, 0.62, 0.20, 0.27),
+        Decor::Vane => (Sticker::Vane, 0.62, 0.20, vane),
         Decor::Window => (if lit { Sticker::IceWindow } else { Sticker::IceWindowDark }, 0.32, 0.55, 0.14),
         _ => return None,
     };
@@ -177,15 +181,15 @@ fn mounted(thing: Decor, igloo: Rect, lit: bool) -> Option<(Sticker, Rect)> {
 
 /// What of a spot goes on a friend's little igloo, over the igloo's own
 /// picture: `turned` when the wind has. False for what stands on the ground.
-pub fn paint_mounted(painter: &Painter, thing: Decor, igloo: Rect, lit: bool, turned: bool) -> bool {
-    let Some((what, rect)) = mounted(thing, igloo, lit) else { return false };
+pub fn paint_mounted(painter: &Painter, thing: Decor, igloo: Rect, vane: f32, lit: bool, turned: bool) -> bool {
+    let Some((what, rect)) = mounted(thing, igloo, lit, vane) else { return false };
     sticker::paint_in(painter, rect, what, Pose { flip: turned, ..Pose::default() });
     true
 }
 
 /// The highest the picture of what is mounted reaches over `igloo`, on screen.
-pub fn mounted_top(thing: Decor, igloo: Rect) -> Option<f32> {
-    mounted(thing, igloo, true).map(|(_, rect)| rect.top())
+pub fn mounted_top(thing: Decor, igloo: Rect, vane: f32) -> Option<f32> {
+    mounted(thing, igloo, true, vane).map(|(_, rect)| rect.top())
 }
 
 /// The top of the stovepipe `paint_mounted` puts there, where smoke begins.

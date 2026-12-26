@@ -46,14 +46,14 @@ pub fn finished<R>(painter: &Painter, finishes: &Finishes, thing: Decor, time: O
 
 // ----------------------------------------------------------------- Spots ---
 
-/// What of a spot is on a little igloo, whose picture is over `igloo`. `lit`:
-/// its owner is here. True if something of it moves.
-pub fn paint_mounted(painter: &Painter, spot: &[Decor], igloo: Rect, lit: bool, time: Option<f64>, finishes: &Finishes) -> bool {
+/// What of a spot is on a little igloo, whose picture is over `igloo`. `vane`:
+/// see `wares::VANE`. `lit`: its owner is here. True if something of it moves.
+pub fn paint_mounted(painter: &Painter, spot: &[Decor], igloo: Rect, vane: f32, lit: bool, time: Option<f64>, finishes: &Finishes) -> bool {
     let mut moving = false;
     for &thing in spot {
         // The wind changes now and then.
         let turned = thing == Decor::Vane && time.is_some_and(|t| (t / 6.5) as u64 % 3 == 1);
-        finished(painter, finishes, thing, time, |painter| wares::paint_mounted(painter, thing, igloo, lit, turned));
+        finished(painter, finishes, thing, time, |painter| wares::paint_mounted(painter, thing, igloo, vane, lit, turned));
         if thing == Decor::Chimney {
             smoke(painter, wares::chimney_top(igloo), igloo.width() / 84.0, time);
         }
