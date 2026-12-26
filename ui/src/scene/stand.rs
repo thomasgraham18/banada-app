@@ -489,7 +489,7 @@ impl<'a> Stage<'a> {
             light::moved_by(painter.ctx(), by);
             alive::moved(&painter, |_| by, draw);
         }
-        if let Some(lighthouse) = self.beam {
+        if let Some(lighthouse) = self.beam.filter(|_| self.alive.air.day != Daytime::Day) {
             let by = view.at(self.layout.to_screen(lighthouse.group, lighthouse.x, lighthouse.y).y);
             alive::moved(&painter, |_| by, |painter| light::beams(painter, self.layout, lighthouse, &mut self.lights));
         }
