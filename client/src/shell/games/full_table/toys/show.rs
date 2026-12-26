@@ -432,6 +432,30 @@ fn play(
         }
     }
     let dt = ui.input(|i| i.stable_dt).min(0.032);
+    // The right button held: the pointer is a solid thing among the chips.
+    // (A right click on a bet still takes a chip back, and on your buddy still
+    // opens the emotes, which then lie over the table.)
+    let right = ui.input(|i| i.events.iter().find_map(|e| match e {
+        egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed: true, .. } => Some(*pos),
+        _ => None,
+    }));
+    let ours = |p: egui::Pos2| ui.ctx().layer_id_at(p).is_none_or(|l| l == ui.layer_id());
+    if let Some(p) = right.filter(|&p| moves && ui.is_enabled() && ours(p)) {
+        heap.solid = Some(to_units(p));
+    }
+    if let Some(last) = heap.solid {
+        let now_at = ui.input(|i| i.pointer.latest_pos());
+        if let Some(p) = now_at.filter(|&p| ours(p) && heap.held.is_none()) {
+            let count = heap.shove(last, to_units(p), dt);
+            heap.solid = Some(to_units(p));
+            if count > 0 {
+                handled(if count > 1 { Handling::Spill } else { Handling::Stack }, count, 0.5);
+            }
+        }
+        if !ui.input(|i| i.pointer.secondary_down()) {
+            heap.solid = None;
+        }
+    }
     if let Some(hard) = heap.step(dt) {
         handled(Handling::Land, 1, hard);
     }

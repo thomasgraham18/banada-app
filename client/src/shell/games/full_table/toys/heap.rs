@@ -36,6 +36,11 @@ const FRICTION: f32 = 14.0;
 /// within to go on it.
 const ON_TOP: f32 = 0.6;
 
+/// The pointer as a solid thing: how far round it, in chip widths, and how
+/// fast, in chip widths a second, it must go to knock rather than push.
+const SOLID: f32 = 0.3;
+const KNOCK: f32 = 5.0;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pile {
     /// The middle of the lowest chip's face.
@@ -344,6 +349,8 @@ pub struct Heap {
     pub side: usize,
     /// Chips on their way back to their place in a neat pile.
     pub homing: Vec<Homing>,
+    /// Where the pointer was, while it is a solid thing (right button held).
+    pub solid: Option<Pos2>,
     /// Chips a smaller room has no place for: colour, where the face was, how
     /// far gone (0 to 1), and whether it lay lowest.
     pub fading: Vec<(usize, Pos2, f32, bool)>,
@@ -1289,6 +1296,95 @@ impl Heap {
         up(low)
     }
 
+    /// The pointer as a solid thing, moved from `a` to `b` in `dt` seconds with
+    /// the right button held. Slowly, it pushes what it meets along; fast, it
+    /// knocks a stack over from the chip it strikes. Nothing is picked up and
+    /// nothing is pulled anywhere. Returns how many chips were knocked loose.
+    pub fn shove(&mut self, a: Pos2, b: Pos2, dt: f32) -> usize {
+        let (d, lift) = (self.d, self.lift());
+        let moved = b - a;
+        if self.held.is_some() || d <= 0.0 || moved.length() < 0.5 {
+            return 0;
+        }
+        let speed = moved / dt.max(0.008);
+        let speed = speed * (d * TOP_THROW / speed.length()).min(1.0);
+        // How far `p`, a chip's face, is from the pointer's way, as flat as a
+        // chip is drawn, and which way it lies from it.
+        let from_way = |p: Pos2| {
+            let t = ((p - a).dot(moved) / moved.length_sq()).clamp(0.0, 1.0);
+            let off = p - (a + moved * t);
+            let far = off.x.hypot(off.y * 1.35);
+            (far, if far > 0.1 { off / off.length() } else { moved.normalized() })
+        };
+        let reach = d * (0.48 + SOLID);
+        let knock = speed.length() > d * KNOCK;
+        let (mut loose, mut stirred, mut pushed) = (Vec::new(), false, Vec::new());
+        for i in 0..self.piles.len() {
+            let pile = &self.piles[i];
+            let struck = (0..pile.chips.len()).find_map(|level| {
+                let (far, away) = from_way(pile.at - vec2(0.0, level as f32 * lift));
+                (far < reach).then_some((level, far, away))
+            });
+            let Some((level, far, away)) = struck else { continue };
+            stirred = true;
+            if knock {
+                let at = pile.at;
+                let out = self.piles[i].chips.split_off(level);
+                loose.extend(out.into_iter().enumerate().map(|(k, colour)| (colour, at, level + k, k, away)));
+            } else {
+                let high = pile.chips.len().saturating_sub(1) as f32 * lift;
+                let to = pile.at + away * (reach - far);
+                self.piles[i].at = self.walls.inside(to, d, high);
+                pushed.push(i);
+            }
+        }
+        // What is pushed pushes what it meets in turn: no stack slides
+        // through another. (Each moves once, so it ends.)
+        let mut moved_piles = pushed.clone();
+        while let Some(i) = pushed.pop() {
+            let by = self.piles[i].at;
+            for j in 0..self.piles.len() {
+                let off = self.piles[j].at - by;
+                let far = off.x.hypot(off.y * 1.35);
+                if moved_piles.contains(&j) || self.piles[j].chips.is_empty() || far >= d * 0.9 {
+                    continue;
+                }
+                let away = if far > 0.1 { off / off.length() } else { moved.normalized() };
+                let high = self.piles[j].chips.len().saturating_sub(1) as f32 * lift;
+                self.piles[j].at = self.walls.inside(self.piles[j].at + away * (d * 0.9 - far), d, high);
+                moved_piles.push(j);
+                pushed.push(j);
+            }
+        }
+        self.piles.retain(|p| !p.chips.is_empty());
+        // What is off the felt already is batted on.
+        for i in 0..self.air.len() {
+            let (far, away) = from_way(self.air[i].at);
+            if far < reach && self.air[i].h < d * 1.5 {
+                let push = speed.dot(away).max(0.0) - self.air[i].speed.dot(away);
+                if push > 0.0 {
+                    self.air[i].speed += away * push;
+                    stirred = true;
+                }
+            }
+        }
+        let count = loose.len();
+        for (colour, at, level, k, away) in loose {
+            let (one, two) = (self.chance(), self.chance());
+            // The higher in the stack, the further it goes.
+            let far = 0.55 + 0.12 * (k.min(5) as f32) + 0.3 * one;
+            let way = speed * far + away * d * 2.0 * two;
+            let way = eframe::egui::emath::Rot2::from_angle((two - 0.5) * 0.9) * way;
+            let rise = if level == 0 { 0.0 } else { d * (1.0 + 3.0 * two) };
+            self.fly(colour, at, level as f32 * lift, way, rise, if one > 0.7 { 1.0 } else { 0.0 });
+        }
+        if stirred {
+            self.homing.clear();
+            (self.messed, self.aside) = (true, None);
+        }
+        count
+    }
+
     /// A press at `p` while chips are in the air: the nearest one is knocked
     /// back up and well across, away from the pointer, falling more slowly
     /// than it was thrown, so that it can be hit again. False: none was near.
@@ -1698,6 +1794,40 @@ mod tests {
         h.lay(&[(0, 25), (3, 9)], wider, 60.0);
         assert_eq!(h.piles.len(), piles);
         assert!(h.piles.iter().any(|p| p.at.x > 700.0), "{:?}", h.piles);
+    }
+
+    /// "Left is our grab, right is our solid object."
+    #[test]
+    fn a_solid_pointer_pushes_slowly_knocks_fast_and_holds_nothing() {
+        let mut h = heap();
+        let n = h.chips();
+        let tall = h.piles.iter().max_by_key(|p| p.chips.len()).expect("a pile").clone();
+        let (at, was) = (tall.at, h.piles.len());
+        // At rest, nothing happens.
+        assert_eq!(h.shove(at, at, 0.016), 0);
+        assert!(!h.messed());
+        // Slowly: pushed along whole.
+        let start = at - vec2(h.d * 1.2, 0.0);
+        for step in 0..60 {
+            let p = start + vec2(step as f32 * 0.8, 0.0);
+            assert_eq!(h.shove(p, p + vec2(0.8, 0.0), 1.0 / 60.0), 0);
+        }
+        assert!(h.piles.iter().any(|p| p.chips == tall.chips && p.at != at), "it did not slide");
+        assert!(h.air.is_empty() && h.held.is_none() && h.messed());
+        // Pushed right across the others, no stack ends up inside another.
+        for step in 0..200 {
+            let p = start + vec2(48.0 + step as f32 * 0.8, 0.0);
+            h.shove(p, p + vec2(0.8, 0.0), 1.0 / 60.0);
+        }
+        assert!(h.air.is_empty() && all_inside(&h));
+        // Fast: over it goes, and every chip is still yours and on your felt.
+        h.restack();
+        let tall = h.piles.iter().max_by_key(|p| p.chips.len()).expect("a pile").clone();
+        let knocked = h.shove(tall.at - vec2(h.d * 2.0, 0.0), tall.at + vec2(h.d * 2.0, 0.0), 1.0 / 60.0);
+        assert!(knocked >= tall.chips.len(), "{knocked}");
+        settle(&mut h);
+        assert_eq!(h.chips(), n);
+        assert!(all_inside(&h) && h.piles.len() > was, "{} from {was}", h.piles.len());
     }
 
     #[test]
