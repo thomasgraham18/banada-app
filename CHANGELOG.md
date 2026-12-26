@@ -7,6 +7,8 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.142.0] - 2026-12-26
+
 ### Added
 - **Brick by Brick has its own music:** three songs that take turns and are made as they play, so they never loop. The notes your bricks sing are in tune with it. The **Music** key at the top pauses it.
 - Keep knocking on Mr. Walrus's table and in the end he has something to say about it.
