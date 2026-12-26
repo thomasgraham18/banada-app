@@ -38,6 +38,10 @@ When Thomas decides something new about sound, change this file the same day. Th
 - Music is "perfect background noise": it sits well under the cards. When in doubt, 2 dB lower.
 - The gold standard for feel is Balatro. Never open, copy or ask for its files. Look, names and sounds are our own.
 
+## Brick by Brick's music
+
+- Thomas approved three samples on 2026-12-26 and wants all three to take turns, the workshop beat first. They are made by rule as they play (`services/brick_sounds/music.rs`), played by `table_music`: D major, calm then fuller, never the same twice, and a brick's sung note is moved into the chord that is on (the thock is unchanged). His complaint about the old state was "the same 5 or 6 notes over and over".
+
 ## The order of work
 
 1. **Read** project memory: `banada-big-wins.md`, `banada-sounds.md`, `banada-table-music.md`.
