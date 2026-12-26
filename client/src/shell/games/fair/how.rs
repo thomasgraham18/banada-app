@@ -22,14 +22,39 @@ impl Fair {
     pub(super) fn how(&mut self, ui: &mut egui::Ui, fit: Fit, area: Rect, small: bool, counted: &Stats, proofs: &[Kept]) -> f32 {
         let wide = area.width().min(2300.0);
         let x = (area.width() - wide) / 2.0;
-        let mut top = area.top() + 10.0;
+        // Mr. Walrus stands beside the steps where there is room.
+        let side = if small { 0.0 } else { (wide * 0.235).clamp(380.0, 600.0) };
+        let (from, room) = if small { (x, wide) } else { (x + side + 36.0, wide - side - 36.0) };
+        // How tall the page came out last time, to stand it in the middle.
+        let id = egui::Id::unique(("fair-how", self.game as u8, small));
+        let last: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+        let top = area.top() + 10.0 + ((area.height() - last - 20.0) / 2.0).max(0.0);
+        // What is under the steps takes this much; the cards grow into the rest.
+        let under = if self.game == Game::Twentyone { 300.0 } else { 0.0 };
+        let mut foot = self.steps(ui, fit, from, top, room, area.height() - under - 30.0, small);
         if self.game == Game::Twentyone {
-            let (left, right_x, right) = if small { (wide, x, wide) } else { ((wide - 100.0) * 0.52, x + (wide - 100.0) * 0.52 + 100.0, (wide - 100.0) * 0.48) };
-            let bars = open_cards(ui, fit, x, top, left, counted);
-            let checked = self.checked(ui, fit, right_x, if small { bars + 50.0 } else { top }, right, small, counted, proofs);
-            top = bars.max(checked) + 60.0;
+            foot += 30.0;
+            // The open cards show once there are hands to count.
+            let played = open_card(counted).rounds > 0;
+            let (left, right_x, right) = if small || !played { (room, from, room) } else { ((room - 80.0) * 0.52, from + (room - 80.0) * 0.52 + 80.0, (room - 80.0) * 0.48) };
+            let bars = if played { open_cards(ui, fit, from, foot, left, counted) } else { foot };
+            let at = if small && played { bars + 40.0 } else { foot };
+            foot = bars.max(self.checked(ui, fit, right_x, at, right, small, counted, proofs));
         }
-        self.steps(ui, fit, x, top, wide, small) + 20.0
+        let tall = foot - top;
+        if (tall - last).abs() > 1.0 {
+            ui.data_mut(|d| d.insert_temp(id, tall));
+            ui.ctx().request_repaint();
+        }
+        if !small {
+            let line = match self.game {
+                Game::Twentyone => "Nothing up my sleeve, old bean.",
+                Game::Holdem => "I shuffle. I never peek.",
+                Game::Plinko => "No nudging the chip. Not once.",
+            };
+            top::walrus(ui, fit, x, side, foot, line);
+        }
+        foot + 20.0
     }
 
     /// The friends' table: the rounds this PC checked, and the last ones to
@@ -78,7 +103,7 @@ impl Fair {
     }
 
     /// The deal in four steps.
-    fn steps(&self, ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, small: bool) -> f32 {
+    fn steps(&self, ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, room: f32, small: bool) -> f32 {
         let lines: &[&str; 4] = match self.game {
             Game::Twentyone => &[
                     "Eight decks are shuffled together (a Fisher-Yates shuffle) from a random number that Windows gives.",
@@ -102,34 +127,43 @@ impl Fair {
         let drops = self.game == Game::Plinko;
         let painter = ui.painter().clone();
         fit.label(&painter, x, y + 8.0, Align::Min, 16.0, kit::accent(), if drops { "How the chip falls" } else { "How the cards are dealt" });
-        let columns = if small { 2 } else { 4 };
-        let each = (wide - 40.0 * (columns - 1) as f32) / columns as f32;
+        // Four cards, two by two.
+        let (gap, pad, head) = (24.0, 30.0, 104.0);
+        let each = (wide - gap) / 2.0;
+        let size = if small { 27.0 } else { 37.0 };
+        let tall_of = |words: &str| painter.layout((*words).to_owned(), fit.font(text, size), pal::text(), fit.len(each - pad * 2.0)).size().y / fit.k;
+        let rows: Vec<f32> = lines.chunks(2).map(|row| row.iter().map(|words| tall_of(words)).fold(0.0, f32::max) + head + pad).collect();
+        let grown = ((room - 40.0 - gap - rows.iter().sum::<f32>()) / 2.0).clamp(0.0, 70.0);
         let mut top = y + 40.0;
-        for (r, row) in lines.chunks(columns).enumerate() {
-            let mut foot = top;
+        for (r, (row, least)) in lines.chunks(2).zip(&rows).enumerate() {
+            let tall = least + grown;
             for (i, words) in row.iter().enumerate() {
-                let left = x + i as f32 * (each + 40.0);
-                fit.title(&painter, left, top + 34.0, Align::Min, 74.0, each, &(r * columns + i + 1).to_string());
-                foot = foot.max(paragraph(fit, &painter, left, top + 82.0, each, 24.0, pal::text(), words));
+                let left = x + i as f32 * (each + gap);
+                painter.rect_stroke(fit.rect(left, top, each, tall), fit.len(18.0), Stroke::new(fit.len(1.5).max(1.0), kit::look().line), StrokeKind::Inside);
+                fit.title(&painter, left + pad, top + 56.0, Align::Min, 74.0, each, &(r * 2 + i + 1).to_string());
+                paragraph(fit, &painter, left + pad, top + head, each - pad * 2.0, size, pal::text(), words);
             }
-            top = foot + 24.0;
+            top += tall + gap;
         }
-        top
+        top - gap
     }
+}
+
+/// Mr. Walrus's open cards as this PC has counted them, at every table.
+fn open_card(counted: &Stats) -> stats::Twentyone {
+    let mut mine = stats::Twentyone::default();
+    for t in [&counted.twentyone.solo, &counted.twentyone.daily, &counted.twentyone.friends, &counted.twentyone.pot] {
+        mine.add(t);
+    }
+    mine
 }
 
 /// The Walrus's open card by rank, as bars, with the line every bar should
 /// come to. Returns where it ends.
 fn open_cards(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, counted: &Stats) -> f32 {
-    let mut mine = stats::Twentyone::default();
-    for t in [&counted.twentyone.solo, &counted.twentyone.daily, &counted.twentyone.friends, &counted.twentyone.pot] {
-        mine.add(t);
-    }
+    let mine = open_card(counted);
     let painter = ui.painter().clone();
     fit.label(&painter, x, y + 8.0, Align::Min, 16.0, kit::accent(), "Mr. Walrus's open card");
-    if mine.rounds == 0 {
-        return paragraph(fit, &painter, x, y + 36.0, wide, 24.0, pal::muted(), "You: play a few hands first. They are counted on this PC only.");
-    }
     let words = format!("In your {} rounds. A fair deck shows each card 1 time in 13.", count(mine.rounds));
     let top = paragraph(fit, &painter, x, y + 36.0, wide, 24.0, pal::text(), &words) + 26.0;
     let total: u64 = mine.up.iter().sum();

@@ -216,16 +216,17 @@ fn twentyone(ui: &mut egui::Ui, fit: Fit, area: Rect, small: bool, mine: &stats:
     let columns = Columns::of(small, false);
     let painter = ui.painter().clone();
     let foot_tall = painter.layout(foot.to_owned(), fit.font(text, 21.0), pal::text(), fit.len(wide)).size().y / fit.k + 22.0;
-    let tall = 56.0 + lines.len() as f32 * LINE + APART + foot_tall;
-    let y = area.top() + ((area.height() - tall) / 2.0).max(0.0);
+    // The lines open up to take the room there is.
+    let each = ((area.height() - 76.0 - APART - foot_tall) / lines.len() as f32).clamp(LINE, LINE * 1.5);
+    let y = area.top();
     columns.heads(fit, &painter, x, y, wide);
     let mut row = y + 46.0;
     for (i, line) in lines.iter().enumerate() {
         if i == CHIPS.len() {
             row += APART;
         }
-        columns.line(ui, fit, x, row, wide, LINE, line);
-        row += LINE;
+        columns.line(ui, fit, x, row, wide, each, line);
+        row += each;
     }
     paragraph(fit, &painter, x, row + 18.0, wide, foot) + 20.0
 }
@@ -250,20 +251,21 @@ fn holdem(ui: &mut egui::Ui, fit: Fit, area: Rect, small: bool, mine: &stats::Ho
     lines.reverse();
 
     let all_ins = mine.all_ins >= ALL_INS;
-    let tall = 56.0 + 10.0 * LINE_HOLDEM + APART + 90.0 + if all_ins { 70.0 } else { 0.0 };
-    let top = area.top() + ((area.height() - tall) / 2.0).max(0.0);
+    let under = APART + 56.0 + 90.0 + if all_ins { 70.0 } else { 0.0 };
+    let each = ((area.height() - under) / 10.0).clamp(LINE_HOLDEM, LINE_HOLDEM * 1.4);
+    let top = area.top();
     columns.heads(fit, &painter, x, top, wide);
     let head_room = wide - columns.math - columns.simulated - columns.yours - 20.0;
     fit.words(&painter, x, top + 22.0, Align::Min, mono_bold, 16.0, 0.08, pal::muted(), head_room - 100.0, &"Your best hand from all seven cards".to_uppercase());
     let mut y = top + 46.0;
     for line in &lines {
-        columns.line(ui, fit, x, y, wide, LINE_HOLDEM, line);
-        y += LINE_HOLDEM;
+        columns.line(ui, fit, x, y, wide, each, line);
+        y += each;
     }
     if let Some(pair) = &pair {
         y += APART;
-        columns.line(ui, fit, x, y, wide, LINE_HOLDEM, pair);
-        y += LINE_HOLDEM;
+        columns.line(ui, fit, x, y, wide, each, pair);
+        y += each;
     }
     y = paragraph(fit, &painter, x, y + 18.0, wide, foot);
     if all_ins {

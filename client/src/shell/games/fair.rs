@@ -383,7 +383,12 @@ impl Fair {
                 let area = Rect::from_min_max(pos2(0.0, top), pos2(width, sheet.size.y - 20.0));
                 let moves = moves && ui.style().animation_time > 0.0;
                 // The front has no tabs under the title, so it starts higher.
-                let area = if self.view == View::Top { area.with_min_y(area.top() - 90.0) } else { area };
+                let area = match self.view {
+                    View::Top => area.with_min_y(area.top() - 90.0),
+                    // Nor does "How it's dealt" have a button there.
+                    View::How if !small => area.with_min_y(area.top() - 50.0),
+                    _ => area,
+                };
                 let tall = match self.view {
                     View::Top => self.top(ui, fit, area, small, moves),
                     View::Odds => self.odds(ui, fit, area, small, &save.stats),
@@ -433,10 +438,12 @@ impl Fair {
             return (nav, two);
         }
         let plinko = self.game == Game::Plinko;
-        let intro = if plinko {
-            "The real odds of every slot, and chips your own PC drops to try them."
-        } else {
-            "The real odds, what millions of hands gave, and what you got yourself."
+        let intro = match (self.view, self.game) {
+            (View::How, Game::Twentyone) => "How the cards are shuffled and dealt, and how your PC checks them.",
+            (View::How, Game::Holdem) => "How every hand gets its deck, step by step.",
+            (View::How, Game::Plinko) => "How a chip finds its way down, step by step.",
+            (_, Game::Plinko) => "The real odds of every slot, and chips your own PC drops to try them.",
+            _ => "The real odds, what millions of hands gave, and what you got yourself.",
         };
         let at = if two { 262.0 } else { 210.0 };
         if !small {

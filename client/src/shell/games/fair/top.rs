@@ -224,8 +224,8 @@ impl Fair {
         // The bins, with Mr. Walrus and the facts beside them where there is room.
         let side = if small { 0.0 } else { (wide * 0.235).clamp(380.0, 600.0) };
         // A short window scrolls a little rather than squeeze the bins.
-        let buttons = (area.bottom() - 130.0).max(head_foot + if small { 450.0 } else { 640.0 });
-        let bins = Bins { x: x + side + if small { 0.0 } else { 36.0 }, wide: wide - side * 2.0 - if small { 0.0 } else { 72.0 }, top: head_foot + if small { 40.0 } else { 60.0 }, floor: buttons - 144.0 };
+        let buttons = (area.bottom() - 130.0).max(head_foot + if small { 450.0 } else { 658.0 });
+        let bins = Bins { x: x + side + if small { 0.0 } else { 36.0 }, wide: wide - side * 2.0 - if small { 0.0 } else { 72.0 }, top: head_foot + if !small { 60.0 } else if self.game == Game::Plinko { 10.0 } else { 40.0 }, floor: buttons - if self.game == Game::Plinko { 144.0 } else { 162.0 } };
         self.bins(ui, fit, bins, moves);
 
         let buttons_end = self.ways_on(ui, fit, x, buttons, wide, small);
@@ -233,20 +233,7 @@ impl Fair {
             return self.facts(ui, fit, x, buttons_end + 30.0, wide) + 20.0;
         }
         let foot = bins.floor;
-        // He stands, and holds still: his idle lifts an arm now and then,
-        // which the owner reads as a salute.
-        let scale = fit.len(side) / 22.0;
-        let stands = fit.pos(x + side / 2.0, foot - 130.0);
-        igloo_art::paint_walrus_move(&painter, stands, scale, 0.0, "idle", 0.0, false);
-        let words = walrus_line(self.game);
-        let mut job = kit::walrus::job(words, fit.size(28.0), fit.len(side.min(440.0) - 60.0));
-        job.halign = Align::Center;
-        let galley = painter.layout_job(job);
-        let size = galley.size() + fit.vec(36.0, 28.0);
-        let bubble = Rect::from_min_size(fit.pos(x + side / 2.0, foot - 96.0) - vec2(size.x / 2.0, 0.0), size);
-        painter.rect_stroke(bubble, fit.len(14.0), Stroke::new(fit.len(1.5).max(1.0), kit::look().line), StrokeKind::Inside);
-        painter.galley(pos2(bubble.center().x, bubble.top() + fit.len(14.0)), galley, kit::walrus::ink());
-        ui.interact(bubble, ui.scope_id().with("fair-walrus"), Sense::hover()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+        walrus(ui, fit, x, side, foot, walrus_line(self.game));
         self.facts(ui, fit, x + wide - side, bins.top, side);
         buttons_end + 20.0
     }
@@ -260,7 +247,9 @@ impl Fair {
         let each = place.wide / n as f32;
         let usual = usual(game, &bins);
         // Plinko's rows of blocks stand over its bins.
-        let open = if pegs { place.top + (place.floor - place.top) * 0.55 } else { place.top };
+        // (A short window gives them more of it, or the rows close up into stripes.)
+        let pegged = if place.floor - place.top < 330.0 { 0.68 } else { 0.55 };
+        let open = if pegs { place.top + (place.floor - place.top) * pegged } else { place.top };
 
         // Blocks as large as the bins allow, so the fullest pile fills them.
         // How many stand side by side is whatever lets them be largest.
@@ -292,7 +281,8 @@ impl Fair {
             for row in 0..plinko::ROWS {
                 for k in 0..=row {
                     let at = fit.pos(place.x + place.wide / 2.0 + (k as f32 - row as f32 / 2.0) * each, peg_y(place.top, open, row));
-                    painter.rect_filled(Rect::from_center_size(at, fit.vec(8.0, 8.0)), 0.0, kit::look().line);
+                    let dot = if pegged > 0.6 { 6.0 } else { 8.0 };
+                    painter.rect_filled(Rect::from_center_size(at, fit.vec(dot, dot)), 0.0, kit::look().line);
                 }
             }
         }
@@ -446,6 +436,25 @@ impl Fair {
         }
         y
     }
+}
+
+/// Mr. Walrus in a column `side` wide from `x`, what he says under him, the
+/// column's foot at `foot`.
+pub(super) fn walrus(ui: &mut egui::Ui, fit: Fit, x: f32, side: f32, foot: f32, words: &'static str) {
+    let painter = ui.painter().clone();
+    // He stands, and holds still: his idle lifts an arm now and then,
+    // which the owner reads as a salute.
+    let scale = fit.len(side) / 22.0;
+    let stands = fit.pos(x + side / 2.0, foot - 130.0);
+    igloo_art::paint_walrus_move(&painter, stands, scale, 0.0, "idle", 0.0, false);
+    let mut job = kit::walrus::job(words, fit.size(28.0), fit.len(side.min(440.0) - 60.0));
+    job.halign = Align::Center;
+    let galley = painter.layout_job(job);
+    let size = galley.size() + fit.vec(36.0, 28.0);
+    let bubble = Rect::from_min_size(fit.pos(x + side / 2.0, foot - 96.0) - vec2(size.x / 2.0, 0.0), size);
+    painter.rect_stroke(bubble, fit.len(14.0), Stroke::new(fit.len(1.5).max(1.0), kit::look().line), StrokeKind::Inside);
+    painter.galley(pos2(bubble.center().x, bubble.top() + fit.len(14.0)), galley, kit::walrus::ink());
+    ui.interact(bubble, ui.scope_id().with("fair-walrus"), Sense::hover()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
 }
 
 /// The page's one main key: coral, raised on a darker edge, sinking when held.
