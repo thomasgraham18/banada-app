@@ -85,6 +85,8 @@ struct Place {
     rim: f64,
     village: f64,
     shore: [f64; 2],
+    /// The friends' igloos and buddies: nothing grows in front of them.
+    homes: Vec<Rect>,
 }
 
 impl Place {
@@ -102,6 +104,7 @@ impl Place {
             rim: 505.0 + f64::from(shore.y),
             village: layout.offset(Group::Village).x.into(),
             shore: [shore.x.into(), shore.y.into()],
+            homes: layout.plots.iter().map(|plot| plot.room(layout)).collect(),
         }
     }
 }

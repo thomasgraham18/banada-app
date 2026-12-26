@@ -2,6 +2,8 @@
 //! read tile by tile, a step up where friends and you live, a dug path, and
 //! water where there is no land. Also what grows on it.
 
+use eframe::egui::{pos2, Rect};
+
 use super::{
     blocks::{Camera, Paint, World, FOCUS},
     dice::{grain, Dice},
@@ -80,6 +82,7 @@ pub struct Land {
     pub tiles: Vec<Tile>,
     x: f64,
     lift: f64,
+    homes: Vec<Rect>,
 }
 
 pub fn camera(place: &Place, haze: [f32; 3], from: f64, to: f64) -> Camera {
@@ -88,7 +91,7 @@ pub fn camera(place: &Place, haze: [f32; 3], from: f64, to: f64) -> Camera {
 
 impl Land {
     pub fn new(place: &Place, plan: &Plan, snow: &Snow) -> Land {
-        let mut land = Land { world: World::new(CUBE), tiles: Vec::new(), x: place.middle, lift: place.lift };
+        let mut land = Land { world: World::new(CUBE), tiles: Vec::new(), x: place.middle, lift: place.lift, homes: place.homes.clone() };
         let (mut dice, depth) = (Dice::new(5), grain(12));
         let row = |y: f64| FOCUS * EYE / y / CUBE;
         let near = row(place.high - place.lift + 90.0).floor() as i32 - 1;
@@ -134,6 +137,19 @@ impl Land {
         self.tiles.iter().filter(|t| t.kind == Kind::Snow && at(t.at[0], t.at[1])).copied().collect()
     }
 
+    /// Whether something `high` cubes tall and `reach` to each side, growing
+    /// here, would stand in front of a friend's place.
+    fn blocks(&self, tile: Tile, high: f64, reach: f64) -> bool {
+        let [x, y] = tile.at;
+        let scale = (y - self.lift + 50.0) / EYE;
+        let cube = CUBE * scale;
+        // Its nearest cubes are lower in the picture than its foot.
+        let near = y + (reach + 0.5) * cube * scale * EYE / FOCUS;
+        let half = (reach + 1.0) * cube;
+        let room = Rect::from_min_max(pos2((x - half) as f32, (y - (high + 1.0) * cube) as f32), pos2((x + half) as f32, near as f32));
+        self.homes.iter().any(|home| room.bottom() > home.bottom() && room.intersects(*home))
+    }
+
     /// `count` spruces somewhere `at` holds, `tall` cubes high and up to so
     /// many more.
     pub fn trees(&mut self, wood: &Wood, count: usize, seed: u32, tall: (i32, i32), at: impl Fn(f64, f64) -> bool) {
@@ -145,7 +161,10 @@ impl Land {
         for _ in 0..count {
             let tile = tiles[dice.below(tiles.len())];
             let high = tall.0 + dice.below(tall.1 as usize) as i32;
-            self.spruce(tile, high, wood, dice.next() > 0.45);
+            let capped = dice.next() > 0.45;
+            if !self.blocks(tile, f64::from(high), 3.0) {
+                self.spruce(tile, high, wood, capped);
+            }
         }
     }
 
@@ -180,6 +199,9 @@ impl Land {
             let tile = tiles[dice.below(tiles.len())];
             let paint = paints[dice.below(4)];
             let high = 3.0 + dice.below(6) as f64;
+            if self.blocks(tile, high, 1.0) {
+                continue;
+            }
             for (a, b, share) in STEMS {
                 for y in 0..(high * share).ceil() as i32 {
                     self.world.put(tile.x + a, y, tile.z + b, paint);

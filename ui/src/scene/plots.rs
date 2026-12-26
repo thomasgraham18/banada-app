@@ -42,8 +42,8 @@ pub struct Plot {
 #[rustfmt::skip]
 const HOMES: [(f32, f32, f32, f32); MOST_PLOTS] = [
     (2080.0, 602.0, IGLOO, 1.0), (1200.0, 700.0, IGLOO, -1.0), (1490.0, 600.0, IGLOO, -1.0), (2490.0, 738.0, IGLOO, -1.0),
-    (2560.0, 1200.0, IGLOO, -1.0), (900.0, 562.0, IGLOO, 1.0), (2230.0, 1392.0, 300.0, -1.0), (430.0, 556.0, IGLOO, 1.0),
-    (2640.0, 887.0, 280.0, -1.0), (1475.0, 1422.0, 280.0, -1.0), (170.0, 560.0, IGLOO, 1.0), (2560.0, 1408.0, 300.0, 1.0),
+    (2550.0, 1214.0, IGLOO, -1.0), (900.0, 562.0, IGLOO, 1.0), (2230.0, 1392.0, 300.0, -1.0), (430.0, 556.0, IGLOO, 1.0),
+    (2605.0, 843.0, 280.0, -1.0), (1475.0, 1422.0, 280.0, -1.0), (170.0, 560.0, IGLOO, 1.0), (2575.0, 1420.0, 300.0, 1.0),
     (670.0, 552.0, IGLOO, 1.0), (1085.0, 574.0, IGLOO, 1.0), (1345.0, 640.0, IGLOO, 1.0), (2850.0, 1290.0, 300.0, -1.0),
 ];
 
@@ -213,6 +213,12 @@ impl Plot {
     /// The little igloo's foot in the village's units.
     pub fn foot(&self) -> Pos2 {
         pos2(self.igloo.x, self.igloo.y)
+    }
+
+    /// The room the igloo and the buddy take together, in map units.
+    pub fn room(&self, layout: &Layout) -> Rect {
+        let igloo = self.igloo;
+        igloo_room(layout.in_map(igloo.group, igloo.x, igloo.y), igloo).union(buddy_room(layout, self.buddy))
     }
 }
 
