@@ -166,14 +166,16 @@ def crown():
             ('red', gems([0]), .14), ('cyan', gems([2, 5]), .12), ('glow', orb((-.18, 1.45, 3.95), (.14, .18, .08), 6), 0)]
 
 
-def scarf(a, b, stripes=()):
+def scarf(a, b, stripes=(), long=1.0):
+    """`long`: how much of the hanging end it has."""
     loop = band(4.7, 4.3, .1, 1.2, 1.35, ribs=38, swell=.16, n=152)
-    fall = lambda t: (2.0 + 1.0 * t, -.4 - 5.0 * t, 4.6 + 1.3 * np.sin(np.pi * t * .6))
+    whole = lambda t: (2.0 + 1.0 * t, -.4 - 5.0 * t, 4.6 + 1.3 * np.sin(np.pi * t * .6))
+    fall = lambda t: whole(t * long); dx, dy, dz = np.subtract(fall(1), whole(1))
     knot = fluff((2.0, -.55, 4.95), (1.6, 1.35, 1.2), .05, 4, 20, 12)
     hang = tube(fall, (1.4, .5), 20, 14, False)
-    end = orb((3.0, -5.4, 5.7), (1.4, .34, .5), 12)
+    end = orb((3.0 + dx, -5.4 + dy, 5.7 + dz), (1.4, .34, .5), 12)
     out_ = [(a, loop, .24), (a, joined(hang, end), .2), (a, knot, .2)]
-    ends = [tube(lambda t, i=i: (3.0 + i * .52 + .16 * i * t, -5.4 - 1.25 * t, 5.72 + 0 * t), .2 , 4, 6, True) for i in (-2, -1, 0, 1, 2)]
+    ends = [tube(lambda t, i=i: (3.0 + dx + i * .52 + .16 * i * t, -5.4 + dy - 1.25 * t, 5.72 + dz + 0 * t), .2 , 4, 6, True) for i in (-2, -1, 0, 1, 2)]
     out_.append((b, joined(*ends, *[tube(lambda t, c=c: (fall(c)[0] - 1.45 + 2.9 * t, fall(c)[1] + 0 * t, fall(c)[2] + .12 + .42 * np.sin(np.pi * t)), (.3, .45), 10, 8) for c in stripes]), .1))
     return out_
 
@@ -259,6 +261,8 @@ def earmuffs():
 THINGS = {
     'toque': toque(), 'chef_hat': chef_hat(), 'explorer_cap': explorer_cap(), 'visor': visor(),
     'goggles': goggles(False), 'shades': goggles(True), 'scarf': scarf('amber', 'cream', (.55, .8)), 'aurora_scarf': scarf('violet', 'mint', (.35, .58, .8)), 'bow_tie': bow(), 'lantern': lantern(),
+    # For one so low that the whole end would be under its ground.
+    'scarf_short': scarf('amber', 'cream', (.55, .8), .3), 'aurora_scarf_short': scarf('violet', 'mint', (.35, .58, .8), .3),
     'earmuffs': earmuffs(), 'crown': crown(),
     'night_crown': crown() + [('white', slab([(x, y + 6.3) for x, y in star(1.9)], .7), .2), ('gold', tube(lambda t: (0 * t, .4 + 4.4 * t, 0 * t - .1), .2, 4, 6), .1)],
 }

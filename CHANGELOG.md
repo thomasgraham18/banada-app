@@ -27,6 +27,10 @@ Semantic Versioning.
 - The tour: your first real bet at Igloo 21 has the hopping arrow too, and the arrows keep hopping until you press.
 - Plinko's lamps swing to a 100x and wait while your chip can still get there.
 - In Plinko, a number typed into At once, Floor or Ceiling now counts even if you click a key straight away.
+- Buddies give a little squash when they come down from a jump or are put down.
+- At a friends' table, the buddies turn to the card being dealt and to whoever just won.
+- One emote no longer twitches on the youngest kraken.
+- Stroking a buddy shows: it leans into your hand and wags its tail.
 
 ## [0.141.0] - 2026-12-26
 

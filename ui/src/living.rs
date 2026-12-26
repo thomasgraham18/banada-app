@@ -258,8 +258,9 @@ fn gaze(ctx: &Context, seed: u64, now: f64, f: &Figure, held: &Held, clip: &str,
     let Some([x, y]) = f.model.gaze_from(held, spot.yaw) else { return own() };
     let k = spot.scale.abs().max(0.01);
     let off = [(to.x - spot.foot.x) / spot.scale - x, (spot.foot.y - to.y) / k - y].map(|v| v / 14.0);
-    // Far across the window is nothing to it.
-    if off[0].hypot(off[1]) > 5.0 {
+    // The mouse far across the window is nothing to it; what goes on at the
+    // table (a card dealt, whoever won) is, however far off.
+    if going_on.is_none() && off[0].hypot(off[1]) > 5.0 {
         return own();
     }
     (off.map(|v| v / (1.0 + v * v).sqrt()), head)
@@ -454,6 +455,23 @@ fn little(seed: u64, now: f64, joints: &[&'static str]) -> Vec<(&'static str, Mo
 
 #[cfg(test)]
 mod tests {
+    /// Thomas's: they notice whoever just won. A head turns to what goes on at
+    /// the table however far off, and still not to a mouse across the window.
+    #[test]
+    fn heads_turn_to_the_table_however_far_off() {
+        use banada_core::buddy::{Species, Stage};
+        let f = crate::model_files::of(Species::ALL[0], false, Stage::Grown).unwrap();
+        let held = f.model.hold(&crate::model::Stance::default());
+        let spot = super::Spot { foot: super::Pos2::new(100.0, 400.0), scale: 2.0, yaw: f.model.turn, layer: super::LayerId::background(), lifted: false, busy: false, steady: false };
+        let ctx = super::Context::default();
+        let far = super::Pos2::new(900.0, 100.0);
+        let own = |ctx: &super::Context| super::gaze(ctx, 5, 1e6, &f, &held, "idle", Some(spot)).0;
+        let alone = own(&ctx);
+        super::watch(&ctx, far);
+        let watching = super::gaze(&ctx, 5, ctx.input(|i| i.time), &f, &held, "idle", Some(spot)).0;
+        assert!(watching[0] > 0.6 && watching[1] > 0.2, "{watching:?} {alone:?}");
+    }
+
     use super::*;
 
     const ALL: [&str; 9] = ["head", "eye_l", "eye_r", "ear_l", "ear_r", "tail", "tail_2", "scarf_tail", "body"];
