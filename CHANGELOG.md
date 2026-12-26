@@ -14,6 +14,9 @@ Semantic Versioning.
 - Igloo 21 on your own: knocking on the felt hurries the dealing and the animations along, a little more with each knock, and it eases back when you stop. The cards and results are the same.
 - Mr. Walrus deals in a new way.
 
+### Fixed
+- The tour: your first real bet at Igloo 21 has the hopping arrow too, and the arrows keep hopping until you press.
+
 ### Behind the scenes
 - **Banada Admin:** a small page on the owner's own PC opens and closes the playtest and picks the three buddies a friend chooses from.
 

@@ -158,7 +158,7 @@ The full rules are in the skill `banada-game-table`.
 | Settings | One search box that finds any option | 24 |
 | Buying levels | Whatever takes more than half your shells asks first, a single level too (#273, later) | 25 |
 | Boards, Levels, Fair games | Boards is a podium, Levels a mountain your buddy climbs, Fair games shows the odds as 100 chips | 24 |
-| The tour | A hopping neon arrow at exactly what to click, never over words. A rigged practice hand (later). Replaced the green arrow | 24 |
+| The tour | A hopping neon arrow at exactly what to click, never over words, on every step and hopping until it is pressed (26). A rigged practice hand (later). Replaced the green arrow | 24, 26 |
 | Banada Admin | Looks like the friends' app, hides nothing from Thomas. Thomas sees pictures before it is built | 24 |
 | Discord bot | New look for its cards, the same words, fewer banners | 24 |
 
