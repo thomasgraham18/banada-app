@@ -171,6 +171,11 @@ impl Show {
         self.end.as_ref().filter(|e| e.round == round && e.counted).map(|e| e.numbered)
     }
 
+    /// Have round `round`'s side bets been settled by the first cards?
+    pub fn sides_said(&self, round: u64) -> bool {
+        self.sides_gone == round
+    }
+
     /// A side bet's count is going: any key ends it.
     pub fn counting_sides(&self) -> bool {
         self.sides.as_ref().is_some_and(|s| s.standing) && self.scene.counting()

@@ -391,6 +391,15 @@ pub(in crate::shell::games) fn still_tabs(ui: &egui::Ui, places: &Places, at: Ha
     }
 }
 
+/// The electric purple glow round a side bet's spot that has won.
+pub(in crate::shell::games) fn won_glow(painter: &egui::Painter, places: &Places, at: HandAt, i: usize) {
+    let c = places.hand_ring(at.first());
+    let shape: Vec<Pos2> = tab_outline(places, c, i).into_iter().map(|p| places.at(p)).collect();
+    for (wide, strong) in [(14.0, 0.14), (8.0, 0.3), (3.0, 1.0)] {
+        painter.add(egui::Shape::closed_line(shape.clone(), egui::Stroke::new(places.len(wide).max(1.0), ink::NEON.gamma_multiply(strong))));
+    }
+}
+
 /// The time left for a move, running round a bet ring.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(in crate::shell::games) struct Clock {

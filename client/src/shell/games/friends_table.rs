@@ -546,8 +546,9 @@ impl FriendsTable {
             nav = self.watching(ui, &felt, &answer, &faces).or(nav);
         }
         let ended = answer.over && !busy && !bare;
-        if ended {
-            self.result(ui, &felt, desk, &answer);
+        let into = if ended { self.result(ui, &felt, desk, &answer) } else { None };
+        if !busy && !bare {
+            self.plate(ui, &felt, &answer, into);
         }
         if !busy {
             self.fair(ui, &felt, &answer);

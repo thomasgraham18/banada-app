@@ -17,6 +17,7 @@ pub(super) mod chips;
 pub(super) mod cleaned;
 pub(super) mod count;
 mod draw;
+pub(super) mod endcard;
 pub(super) mod emotes;
 pub(super) mod drag;
 pub(super) mod flights;

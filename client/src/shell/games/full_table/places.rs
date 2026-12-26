@@ -942,6 +942,17 @@ impl Places {
         }
     }
 
+    /// The top middle of the card a round ends on: the open felt under your
+    /// bet, where the keys were.
+    pub fn end_card(&self) -> Pos2 {
+        pos2(self.cx, self.spot + self.r + self.pick(26.0, 12.0))
+    }
+
+    /// And of the parts alone, under the big counted number.
+    pub fn end_parts(&self) -> Pos2 {
+        pos2(self.cx, self.yb + self.pick(768.0 - 228.0 + 52.0, 520.0 - 146.0 + 36.0))
+    }
+
     /// The board of printed rules: its middle's x, its top and its width.
     pub fn board(&self, friends: bool) -> (f32, f32, f32) {
         let mut x = self.pick(600.0_f32, 360.0).min(self.rx - self.pick(156.0, 93.0));

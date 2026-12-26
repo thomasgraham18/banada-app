@@ -23,6 +23,7 @@ Semantic Versioning.
 - **Sound at the tables:** the Sound key at the top of every table drops a small panel with one volume for all of Banada, a mute and the room sound. The same volume is in Settings.
 - **Brick by Brick:** when the ice is full, a loose brick you can't see melts first, not one you just knocked out by the pointer.
 - At Igloo 21 a side bet's win stays up almost two seconds longer, while the hand goes on.
+- At Igloo 21 a round now ends on a card in the middle of the table that breaks the total down: your main bet, each hand and each side bet. A side bet's win waits on a purple plate by its spot and slides into the card.
 - **Buddy names**: more unkind words are turned down.
 - **A new shell:** your shells are a pink and violet scallop now, everywhere they show.
 - **This PC**: a chosen app shows a real tick.
