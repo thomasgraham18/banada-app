@@ -104,6 +104,17 @@ impl Control {
     }
 }
 
+impl Control {
+    /// The command waiting, if one is: a playtest's window has its own.
+    pub(super) fn next(&self) -> Option<(String, String)> {
+        self.commands.try_recv().ok().map(|c| (c.id, c.command))
+    }
+
+    pub(super) fn answer(&self, id: &str, result: Result<Value, String>) {
+        reply(&self.folder, id, result);
+    }
+}
+
 fn reply(folder: &Path, id: &str, result: Result<Value, String>) {
     let body = match result {
         Ok(value) => json!({ "id": id, "ok": true, "result": value }),
