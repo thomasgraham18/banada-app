@@ -213,15 +213,13 @@ pub(in crate::shell::games) fn with_letters(ui: &egui::Ui, places: &Places, rect
     Rect::from_min_max(area.min - vec2(side, one.y), area.max + vec2(side, foot))
 }
 
-/// Chip `i` of the rack as it stands when picked, with its number's badge
-/// under it: what a mark round the chip has to go round.
+/// Chip `i` of the rack with its number's badge under it: what a mark round
+/// the chip has to go round, with the same room above and below.
 pub(in crate::shell::games) fn chip_with_number(ui: &egui::Ui, places: &Places, i: usize) -> Rect {
     let d = places.len(places.rack_d);
     let centre = places.at(places.rack_chip(i));
-    let (lift, scale) = places.pick((-12.0, 1.18), (-6.0, 1.14));
-    let top = centre.y + places.len(lift) - d * scale / 2.0;
     let badge = centre.y + d / 2.0 + places.len(places.pick(5.5, 3.0)) + kbd_size(ui.painter(), places, "1").y / 2.0;
-    Rect::from_min_max(pos2(centre.x - d * scale / 2.0, top), pos2(centre.x + d * scale / 2.0, badge))
+    Rect::from_min_max(pos2(centre.x - d / 2.0, centre.y - d / 2.0), pos2(centre.x + d / 2.0, badge))
 }
 
 /// A key's letter in its little box, its middle at `c`.
