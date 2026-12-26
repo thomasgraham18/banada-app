@@ -37,6 +37,8 @@ const PUT_DOWN: f32 = 130.0;
 pub(in crate::shell::games) enum Pile {
     /// The bet in a place's ring.
     Bet(Place),
+    /// At poker: chips in your ring that are not bet yet.
+    Laid,
     /// A side bet: 0 Pairs, 1 21+3, 2 Bounty.
     Side(Place, u8),
     /// The bet of a hand, left to right.

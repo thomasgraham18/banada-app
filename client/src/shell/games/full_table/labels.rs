@@ -407,13 +407,14 @@ fn bubble_fit(painter: &egui::Painter, places: &Places, says: &str, corner: Pos2
     // No higher than this: the top row stands there.
     let mut under: f32 = places.pick(90.0, 50.0);
     if places.poker.is_some() {
-        under = under.max(places.purse.y + places.pick(14.0, 12.0));
+        // On the small one the keys up there end higher, and two lines need it.
+        under = if places.small && places.poker.is_some_and(|p| !p.tall) { 44.0 } else { under.max(places.purse.y + places.pick(14.0, 12.0)) };
     }
     let room = places.len(bottom - under) - 0.5;
     let widest = (most * 2.4).min(places.vw - corner.x - 8.0).max(most);
-    // Igloo 21 leaves the purse's column to the running total, unless a long
-    // story can't be told without it.
-    let column = if places.poker.is_none() { places.pick(150.0, 110.0) } else { 0.0 };
+    // The purse's column is left to the running total, or to poker's chips,
+    // unless a long story can't be told without it.
+    let column = places.pick(150.0, 110.0);
     let clear = widest.min(places.vw - corner.x - 8.0 - column).max(most);
     let mut wide = most;
     loop {
@@ -439,7 +440,8 @@ pub(in crate::shell::games) fn room_for_a_story(painter: &egui::Painter, places:
 }
 
 fn bubble_pad(places: &Places) -> Vec2 {
-    vec2(places.len(places.pick(13.0, 9.0) + 1.0), places.len(places.pick(9.0, 6.0) + 1.0))
+    let low = if places.poker.is_some() { 4.0 } else { 6.0 };
+    vec2(places.len(places.pick(13.0, 9.0) + 1.0), places.len(places.pick(9.0, low) + 1.0))
 }
 
 fn walrus_job(places: &Places, says: &str) -> LayoutJob {

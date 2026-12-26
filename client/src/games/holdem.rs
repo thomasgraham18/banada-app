@@ -197,6 +197,8 @@ pub struct PokerSave {
     pub pals: Vec<Pal>,
     /// The buddy has explained the game.
     pub explained: bool,
+    /// What Mr. Walrus has explained at the table so far (`table::says::New`).
+    pub heard: u16,
     /// A game was played to its end.
     pub finished: bool,
     /// Won a friends' game with three or more real friends.

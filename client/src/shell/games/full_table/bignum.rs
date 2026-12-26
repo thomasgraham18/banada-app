@@ -53,6 +53,8 @@ pub(in crate::shell::games) struct Tally {
 pub(super) struct Counting {
     count: Count,
     name: String,
+    /// In the table's purple: a win whose cards light up too.
+    neon: bool,
     piles: Vec<Paid>,
     /// The last hit has been shown.
     struck: bool,
@@ -105,10 +107,14 @@ fn roll(seed: u64) -> f32 {
     ((x >> 40) as f32 / (1u32 << 24) as f32) - 0.5
 }
 
+/// How far above its place a new digit drops in from, in digit sizes.
+const DROP: f32 = 0.13;
+
 /// Where the number's middle stands, in units.
 fn stands(places: &Places) -> Pos2 {
     // At poker the rack makes way for it: your cards and their name are over it.
-    let y = if places.poker.is_some() { places.rack + places.pick(10.0, 7.0) } else { places.yb + places.pick(768.0 - 228.0, 520.0 - 146.0) };
+    // In a tall window your buddy's words are over it too, so it hits lower.
+    let y = if let Some(poker) = places.poker { places.rack + if poker.tall { 46.0 } else { places.pick(10.0, 7.0) } } else { places.yb + places.pick(768.0 - 228.0, 520.0 - 146.0) };
     pos2(places.cx, y)
 }
 
@@ -174,6 +180,7 @@ impl Scene {
         self.drop_count();
         self.count = Some(Box::new(Counting {
             count,
+            neon: tally.name == "Blackjack",
             name: tally.name,
             piles: tally.piles,
             struck: false,
@@ -187,6 +194,13 @@ impl Scene {
             cells_of: Default::default(),
         }));
         lands
+    }
+
+    /// The number that is counting stands in the table's purple.
+    pub fn neon_count(&mut self) {
+        if let Some(c) = &mut self.count {
+            c.neon = true;
+        }
     }
 
     /// Call out a rare hand, a moment after the count's last hit.
@@ -333,9 +347,9 @@ impl Scene {
         }
     }
 
-    /// Is a blackjack being counted or lit?
-    pub(super) fn blackjack(&self) -> bool {
-        !self.naturals.is_empty() || self.count.as_ref().is_some_and(|c| c.name == "Blackjack")
+    /// Is a win being counted whose cards light up, or are they lit?
+    pub(super) fn lit_up(&self) -> bool {
+        !self.naturals.is_empty() || self.count.as_ref().is_some_and(|c| c.neon)
     }
 
     /// Is the number, its shake or a called hand moving?
@@ -408,11 +422,9 @@ impl Counting {
         let heat = count.heat(now);
         let size = places.len(places.pick(88.0, 58.0) * (0.56 + 0.44 * heat));
         let burns = count.burning(shown);
-        let blackjack = self.name == "Blackjack";
         let color = match () {
-            _ if blackjack => ink::NEON,
-            _ if burns => rgb(0xfff3d0),
-            _ if shown as f64 >= top_bet => rgb(0xffd27a),
+            // One purple at every table, on fire too: no yellow.
+            _ if self.neon || burns || shown as f64 >= top_bet => ink::NEON,
             _ => ink::MINT,
         };
         // The name, then the digits: the two together stand in the middle.
@@ -472,7 +484,7 @@ impl Counting {
             if t >= 1.0 || self.was.chars().nth(i) == Some(c) {
                 return (0.0, 1.0, 1.0);
             }
-            let (from, mid) = ((-0.13, 1.08, 0.75), (0.03, 0.97, 1.0));
+            let (from, mid) = ((-DROP, 1.08, 0.75), (0.03, 0.97, 1.0));
             let (a, b, u) = if t < 0.55 { (from, mid, t / 0.55) } else { (mid, (0.0, 1.0, 1.0), (t - 0.55) / 0.45) };
             (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u, a.2 + (b.2 - a.2) * u)
         };
@@ -511,7 +523,9 @@ impl Counting {
         // What it is, over it. Burning, it needs no name.
         if named && !called && !burns && self.home.is_none() {
             let style = top::Type { font: kit::mono_bold(name_size), spacing: 0.08, floor: top::LEAST_LABEL, glow: false, caps: true };
-            let at = pos2(middle.x, middle.y - size / 2.0 - under_name + name_size / 2.0) + shake;
+            // It keeps out of the way of the digits' hops.
+            let hop = (scale.max(1.0) - 1.0) * size / 2.0 + DROP * size * (1.0 - t);
+            let at = pos2(middle.x, middle.y - size / 2.0 - under_name + name_size / 2.0 - hop) + shake;
             for off in [vec2(-1.5, 0.0), vec2(1.5, 0.0), vec2(0.0, -1.5), vec2(0.0, 1.5)] {
                 top::words(painter, at + off, egui::Align2::CENTER_CENTER, places.len(560.0), &self.name, &style, ink::GROUND);
             }
@@ -561,9 +575,21 @@ impl Counting {
                 }
             }
         }
-        // A bed of flame along its foot.
+        // The fire's foot: low in the middle and up at both ends, in tongues, so
+        // that it never ends in a line. The digits stand out under it.
         let wide = galley.size().x;
-        cells.push(Rect::from_min_size(pos2(middle.x - wide / 2.0, middle.y + size * 0.2), vec2(wide, size * 0.1)));
+        let foot = |x: f32| {
+            let u = ((x - middle.x) / (wide / 2.0)).clamp(-1.0, 1.0);
+            let tongues = (x / size * 9.0).sin() * 0.045 + (x / size * 21.0 + 1.0).sin() * 0.02;
+            middle.y + size * (0.3 - 0.34 * u.abs().powi(3) + tongues)
+        };
+        cells.retain(|c| c.max.y < foot(c.center().x));
+        // A bed of flame along it.
+        for i in 0..(wide / cell) as usize {
+            let x = middle.x - wide / 2.0 + i as f32 * cell;
+            let y = foot(x + cell / 2.0);
+            cells.push(Rect::from_min_max(pos2(x, y - size * 0.1), pos2(x + cell, y)));
+        }
         (self.cells, self.cells_of) = (cells.into(), of);
     }
 }

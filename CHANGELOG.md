@@ -31,6 +31,12 @@ Semantic Versioning.
 - At a friends' table, the buddies turn to the card being dealt and to whoever just won.
 - One emote no longer twitches on the youngest kraken.
 - Stroking a buddy shows: it leans into your hand and wags its tail.
+- Igloo 21 and Hold'em: a big win counts up in the same electric purple as the total bet, not gold.
+- Igloo Hold'em: a chip you put down stays that chip, beside what you have bet already, with its own amount. A note under your ring says what it comes to ("20 more to call", "That's a raise"), and Call or Raise lights up once it is enough.
+- Igloo Hold'em: "You're in for" shows everything you have put in this hand, and all your chips are counted at the top right.
+- Igloo Hold'em: Mr. Walrus explains each new thing once, the first time it happens.
+- Igloo Hold'em: a big win fans your two cards in purple neon, and the number burns.
+- Igloo 21 and Hold'em: the fire under a big win's number no longer ends in a straight line.
 
 ## [0.141.0] - 2026-12-26
 
