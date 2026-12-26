@@ -432,10 +432,35 @@ pub fn solid_edge(ctx: &eframe::egui::Context, draw: impl FnOnce()) {
     ctx.data_mut(|d| d.insert_temp(solid_id(), false));
 }
 
+/// How much wider and lower a landing makes it, at most.
+const SQUASH: f32 = 0.12;
+
+/// 0 to 1: how much it gives, having just landed, from a jump in its move or
+/// from a fall out of the hand.
+fn squash(ctx: &eframe::egui::Context, d: &Dressed, f: &Figure, rect: Rect, pose: &Pose) -> f32 {
+    let jumped = pose.play.map_or(0.0, |(play, t)| f.moves.landing(play.clip(), t as f32));
+    let id = Id::unique(("banada-buddy-landing", who(d), rect.width().round() as i32));
+    let now = ctx.input(|i| i.time);
+    // Whether it was off the ground, and when it last came down.
+    let (up, landed): (bool, Option<f64>) = ctx.data(|data| data.get_temp(id)).unwrap_or_default();
+    let in_air = pose.lifted || pose.up > 0.5;
+    let landed = if up && !in_air { Some(now) } else { landed };
+    let since = landed.map(|at| (now - at) as f32).filter(|since| (0.0..crate::model::LANDING).contains(since));
+    if up != in_air || since.is_some() {
+        ctx.data_mut(|data| data.insert_temp(id, (in_air, landed)));
+    }
+    if since.is_some() {
+        ctx.request_repaint();
+    }
+    jumped.max(since.map_or(0.0, |since| (std::f32::consts::PI * since / crate::model::LANDING).sin()))
+}
+
 /// Draw it in the square `rect`. False: it has no model. `aura`: in its aura
 /// too, that many seconds in (`None`: it keeps still).
-pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura: Option<Option<f64>>) -> bool {
+pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, mut pose: Pose, aura: Option<Option<f64>>) -> bool {
     let Some(f) = figure(d) else { return false };
+    let give = squash(painter.ctx(), d, &f, rect, &pose);
+    pose.scale = eframe::egui::vec2(pose.scale.x * (1.0 + SQUASH * give), pose.scale.y * (1.0 - SQUASH * give));
     let aura = aura.zip(d.buddy.aura.as_ref());
     let pad = rect.width() * if aura.is_some() { room(d).max(AURA_ROOM) } else { room(d) };
     // The room it has standing still.

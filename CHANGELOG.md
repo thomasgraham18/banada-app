@@ -7,6 +7,11 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+- Buddies give a little squash when they come down from a jump or are put down.
+- At a friends' table, the buddies turn to the card being dealt and to whoever just won.
+- One emote no longer twitches on the youngest kraken.
+
 ## [0.140.1] - 2026-12-26
 
 ### Fixed

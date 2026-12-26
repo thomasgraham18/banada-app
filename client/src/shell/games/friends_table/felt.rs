@@ -315,6 +315,14 @@ impl Felt<'_> {
 
     /// Everyone but you: chips and cards inside the rim, buddy, name and
     /// words outside it. An empty seat is left empty.
+    /// The buddies round the table turn to whoever just won, as long as that
+    /// one's happy move lasts.
+    pub fn look_at_the_winner(&self, ui: &egui::Ui, won: Option<f64>, at: Pos2) {
+        if self.moves && won.is_some_and(|w| self.time - w < 2.4) {
+            banada_ui::living::watch(ui.ctx(), self.places.at(at));
+        }
+    }
+
     pub fn seats(&self, ui: &egui::Ui, show: &mut show::Show, answer: &Answer, faces: &[Option<Face>], on_it: &OnIt) {
         let slots = slots(answer.me, answer.seats.len());
         for (i, chair) in answer.seats.iter().enumerate() {
@@ -396,6 +404,7 @@ impl Felt<'_> {
             let came = gain.and_then(|_| chair.way(super::says::round_unit(answer, chair)));
             let won = came.filter(|w| *w > 0).map(|_| show.won_since(answer.round));
             self.buddy(ui, d, i, chair, foot + vec2(0.0, 0.05 * size), 0.76 * size, matches!(slot, Some(0 | 1)), won.flatten(), None, None);
+            self.look_at_the_winner(ui, won.flatten(), foot - vec2(0.0, 0.4 * size));
         }
         let fade = |c: Color32| if dim { c.gamma_multiply(0.55) } else { c };
         let room = self.label_room(foot.x);
@@ -487,6 +496,7 @@ impl Felt<'_> {
         let (at, long) = (p.at(foot), p.len(size));
         let held = lineup::your_buddy(ui, Rect::from_min_max(at - vec2(long * 0.4, long * 0.8), pos2(at.x + long * 0.4, at.y)), self.moves);
         self.buddy_at(ui, d, seat, chair, foot, size, true, won, own, hop, held);
+        self.look_at_the_winner(ui, won, foot - vec2(0.0, 0.4 * size));
     }
 
     /// Your hand, or your hands, the largest thing on the table.
