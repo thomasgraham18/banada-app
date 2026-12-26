@@ -213,6 +213,8 @@ pub trait Feature {
     fn card_action(&mut self, _cx: &mut Cx) -> bool {
         true
     }
+    /// Banada is closing: write whatever isn't on disk yet.
+    fn flush(&mut self) {}
     /// Draw the feature's page (only called while it is shown).
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx);
     /// `ui` in the full Banada, with what a PC tool has at the left of its

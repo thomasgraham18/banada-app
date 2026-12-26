@@ -345,6 +345,11 @@ struct Clip {
 /// The most a buddy's body and head get longer or flatter in a move.
 const FIRM: f32 = 0.03;
 
+/// Seconds the squash of a landing takes.
+pub(crate) const LANDING: f32 = 0.2;
+/// How high (in a model's units) is a jump, not a step or a breath.
+const OFF_THE_GROUND: f32 = 0.8;
+
 /// A species' clips, by name.
 #[derive(Default)]
 pub struct Moves(HashMap<String, Clip>);
@@ -418,6 +423,20 @@ impl Moves {
             }
         }
         self
+    }
+
+    /// How squashed it is `t` seconds into `clip` for having just come down
+    /// from a jump in it: 0, up to 1, and back to 0 within `LANDING`.
+    pub(crate) fn landing(&self, clip: &str, t: f32) -> f32 {
+        let Some(clip) = self.0.get(clip) else { return 0.0 };
+        let Some(at) = clip.joints.get("root").and_then(|c| c.at.as_ref()) else { return 0.0 };
+        let high = |t: f32| at.at(t.rem_euclid(clip.length.max(1e-3)))[1];
+        if t < LANDING || high(t) > OFF_THE_GROUND {
+            return 0.0;
+        }
+        const STEPS: u8 = 12;
+        let since = (1..=STEPS).map(|i| LANDING * f32::from(i) / f32::from(STEPS)).find(|back| high(t - back) > OFF_THE_GROUND);
+        since.map_or(0.0, |since| (std::f32::consts::PI * since / LANDING).sin())
     }
 
     /// Has it this clip?
@@ -1588,6 +1607,25 @@ mod tests {
 }
 
 #[cfg(test)]
+mod landing_tests {
+    use banada_core::buddy::{Species, Stage};
+
+    /// Thomas's: they squash when they jump and land, and only then.
+    #[test]
+    fn a_jump_ends_in_a_squash_and_standing_does_not() {
+        let f = crate::model_files::of(Species::ALL[0], false, Stage::Grown).unwrap();
+        let most = |clip: &str| (0..300).map(|i| f.moves.landing(clip, i as f32 / 100.0)).fold(0.0, f32::max);
+        for species in Species::ALL {
+            let f = crate::model_files::of(*species, false, Stage::Grown).unwrap();
+            let jumps = f.moves.names().filter(|clip| (0..300).any(|i| f.moves.landing(clip, i as f32 / 100.0) > 0.5)).collect::<Vec<_>>();
+            eprintln!("JUMPS {species:?} {jumps:?}");
+        }
+        assert!(most("happy") > 0.9, "{}", most("happy"));
+        assert!(most("idle") == 0.0 && most("walk") == 0.0);
+    }
+}
+
+#[cfg(test)]
 mod firm_tests {
     use banada_core::buddy::{Species, Stage};
 
@@ -1673,5 +1711,39 @@ mod worn_tests {
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// A scarf's hanging end stays above the ground it stands on, at every age.
+    #[test]
+    fn scarf_ends_stay_above_the_ground() {
+        let mut under = Vec::new();
+        for (name, _) in FILES {
+            if ["walrus", "muskox", "lemming", "tern", "ellie", "hunter"].contains(name) {
+                continue;
+            }
+            for age in 0..4 {
+                let m = Model::read(&glb(name, age).unwrap()).unwrap();
+                if m.wears("neck") {
+                    continue;
+                }
+                let places = m.places(&Stance::default());
+                let low = |p: &[V3]| p.iter().fold(f32::MAX, |w, p| w.min(p[1]));
+                let ground = low(&points(&m, &ONE, "", false));
+                for t in ["scarf", "aurora_scarf"] {
+                    let to = m.wearing(&places, Put { place: "at_neck", like: t, higher: 0.0 }).unwrap();
+                    let short = *name == "megalodon" && age == 0;
+                    let file = match (short, t) {
+                        (true, "scarf") => "scarf_short",
+                        (true, _) => "aurora_scarf_short",
+                        _ => t,
+                    };
+                    let end = low(&points(&thing(file).unwrap(), &to, "", false));
+                    if end < ground {
+                        under.push(format!("{name} {age}: {t} ends {:.2} under the ground", ground - end));
+                    }
+                }
+            }
+        }
+        assert!(under.is_empty(), "{}", under.join("\n"));
     }
 }

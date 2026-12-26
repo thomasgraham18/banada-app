@@ -556,6 +556,10 @@ pub struct Settings {
     pub mute_fire: bool,
     /// No wind and fire in the igloo, at every game played there. Its volume is `place_volume`.
     pub skip_room_sound: bool,
+    /// Igloo 21 doesn't ask about insurance or even money.
+    pub skip_insurance: bool,
+    /// "No thanks" to it by hand, in a row.
+    pub insurance_noes: u8,
     /// Home stays quiet: no wind, fire or steps. Only from older settings; now
     /// it is `mute_fire`.
     pub skip_place_sounds: bool,
@@ -760,6 +764,8 @@ pub(super) fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) ->
         app_muted: take(&mut fields, "app_muted"),
         mute_fire: take(&mut fields, "mute_fire"),
         skip_room_sound: take(&mut fields, "skip_room_sound"),
+        skip_insurance: take(&mut fields, "skip_insurance"),
+        insurance_noes: take(&mut fields, "insurance_noes"),
         skip_place_sounds: take(&mut fields, "skip_place_sounds"),
         place_volume: take(&mut fields, "place_volume"),
         skip_voices: take(&mut fields, "skip_voices"),

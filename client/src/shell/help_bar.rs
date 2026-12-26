@@ -10,7 +10,7 @@ use banada_ui::{
 use eframe::egui::{self, pos2, text::LayoutJob, vec2, Align, Color32, Layout, Margin, Rect, RichText, Sense, TextFormat, Ui, ViewportCommand, ViewportId};
 
 use crate::services::{
-    help::{megabytes, Help, Over, State},
+    help::{megabytes, Help, Over, State, Stopper},
     notify::{Level, Notifications},
 };
 
@@ -73,6 +73,61 @@ fn said(ui: &mut Ui, parts: &[(&str, bool)], size: f32) {
         job.append(words, 0.0, TextFormat { font_id, color, ..Default::default() });
     }
     ui.label(job);
+}
+
+/// The small window on top of everything while the owner is connected, with
+/// Stop. `at`: where it opened (then they may drag it).
+pub(in crate::shell) fn overlay(ctx: &egui::Context, words: String, stopper: Stopper, overlay_at: &mut Option<egui::Pos2>) {
+    let text_wide = ctx.fonts_mut(|f| f.layout_no_wrap(words.clone(), kit::text_strong(15.0), Color32::WHITE).size().x);
+    let size = vec2((text_wide + 150.0).ceil(), OVERLAY_HIGH);
+    // Top centre of the screen, where few games put anything.
+    let at = *overlay_at.get_or_insert_with(|| {
+        let width = ctx.input(|i| i.viewport().monitor_size).map_or(1280.0, |s| s.x);
+        pos2(((width - size.x) / 2.0).max(0.0), 0.0)
+    });
+    let builder = egui::ViewportBuilder::default()
+        .with_title("Banada: remote help")
+        .with_inner_size(size)
+        .with_position(at)
+        .with_decorations(false)
+        .with_transparent(true)
+        .with_resizable(false)
+        .with_taskbar(false)
+        // Don't take the keyboard from what the friend is doing.
+        .with_active(false)
+        .with_always_on_top()
+        .with_icon(kit::window_icon());
+    // Deferred: it draws itself, whether or not the main window is drawn.
+    // (An immediate one panics when it first opens while that is minimized.)
+    ctx.show_viewport_deferred(ViewportId::from_hash_of("help-overlay"), builder, move |ui, _| {
+        let stopping = stopper.stopping();
+        let rect = ui.max_rect();
+        let amber = kit::pal::amber();
+        boxed::hanging(ui.painter(), rect, amber);
+        let drag = ui.interact(rect, ui.scope_id().with("drag"), egui::Sense::drag());
+        if drag.drag_started() {
+            ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
+        }
+        let inner = Rect::from_min_max(rect.min + vec2(14.0, 2.0), rect.max - vec2(8.0, 5.0));
+        let stop = ui
+            .scope_builder(egui::UiBuilder::new().max_rect(inner).layout(Layout::right_to_left(Align::Center)), |ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                let stop = boxed::small_key(ui, "Stop", kit::pal::coral(), !stopping);
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    lifebuoy(ui, amber, 22.0);
+                    let text = if stopping { "Stopping\u{2026}".into() } else { words.clone() };
+                    ui.add(egui::Label::new(RichText::new(text).font(kit::text_strong(15.0)).color(kit::pal::text())).selectable(false).truncate());
+                });
+                stop
+            })
+            .inner
+            // Alt+F4 on it can only mean one thing.
+            || ui.input(|i| i.viewport().close_requested());
+        if stop {
+            stopper.stop();
+            ui.ctx().request_repaint_of(ViewportId::ROOT);
+        }
+    });
 }
 
 impl HelpBar {
@@ -267,59 +322,8 @@ impl HelpBar {
 
     fn overlay(&mut self, ctx: &egui::Context, owner: &str) {
         let words = format!("{} can see your screen and use your PC", capital(owner));
-        let text_wide = ctx.fonts_mut(|f| f.layout_no_wrap(words.clone(), kit::text_strong(15.0), Color32::WHITE).size().x);
-        let size = vec2((text_wide + 150.0).ceil(), OVERLAY_HIGH);
-        // Top centre of the screen, where few games put anything.
-        let at = *self.overlay_at.get_or_insert_with(|| {
-            let width = ctx.input(|i| i.viewport().monitor_size).map_or(1280.0, |s| s.x);
-            pos2(((width - size.x) / 2.0).max(0.0), 0.0)
-        });
-        let builder = egui::ViewportBuilder::default()
-            .with_title("Banada: remote help")
-            .with_inner_size(size)
-            .with_position(at)
-            .with_decorations(false)
-            .with_transparent(true)
-            .with_resizable(false)
-            .with_taskbar(false)
-            // Don't take the keyboard from what the friend is doing.
-            .with_active(false)
-            .with_always_on_top()
-            .with_icon(kit::window_icon());
-        let stopper = self.help.stopper();
-        // Deferred: it draws itself, whether or not the main window is drawn.
-        // (An immediate one panics when it first opens while that is minimized.)
-        ctx.show_viewport_deferred(ViewportId::from_hash_of("help-overlay"), builder, move |ui, _| {
-            let stopping = stopper.stopping();
-            let rect = ui.max_rect();
-            let amber = kit::pal::amber();
-            boxed::hanging(ui.painter(), rect, amber);
-            let drag = ui.interact(rect, ui.scope_id().with("drag"), egui::Sense::drag());
-            if drag.drag_started() {
-                ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
-            }
-            let inner = Rect::from_min_max(rect.min + vec2(14.0, 2.0), rect.max - vec2(8.0, 5.0));
-            let stop = ui
-                .scope_builder(egui::UiBuilder::new().max_rect(inner).layout(Layout::right_to_left(Align::Center)), |ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
-                    let stop = boxed::small_key(ui, "Stop", kit::pal::coral(), !stopping);
-                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        lifebuoy(ui, amber, 22.0);
-                        let text = if stopping { "Stopping\u{2026}".into() } else { words.clone() };
-                        ui.add(egui::Label::new(RichText::new(text).font(kit::text_strong(15.0)).color(kit::pal::text())).selectable(false).truncate());
-                    });
-                    stop
-                })
-                .inner
-                // Alt+F4 on it can only mean one thing.
-                || ui.input(|i| i.viewport().close_requested());
-            if stop {
-                stopper.stop();
-                ui.ctx().request_repaint_of(ViewportId::ROOT);
-            }
-        });
+        overlay(ctx, words, self.help.stopper(), &mut self.overlay_at);
     }
-
     /// Debug builds: `BANADA_HELP_PREVIEW` shows a state, to check its look.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&self) {

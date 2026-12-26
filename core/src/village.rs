@@ -193,6 +193,35 @@ pub const MOST_ENDS_IN: u32 = 90_000;
 /// The least a chip is, unless the pot needs less.
 pub const CHIP_LEAST: u32 = 10;
 
+/// What Home's village lies in. The owner picks one for everybody, on the page
+/// on their own PC.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scenery {
+    /// A bay under a sun that never quite sets.
+    #[default]
+    Sunset,
+    Mountains,
+    /// A canyon of ice with a frozen waterfall.
+    Waterfall,
+}
+
+impl Scenery {
+    pub const ALL: [Scenery; 3] = [Scenery::Sunset, Scenery::Mountains, Scenery::Waterfall];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Scenery::Sunset => "sunset",
+            Scenery::Mountains => "mountains",
+            Scenery::Waterfall => "waterfall",
+        }
+    }
+
+    pub fn of_word(word: &str) -> Option<Scenery> {
+        Scenery::ALL.into_iter().find(|s| s.word() == word)
+    }
+}
+
 /// The project of this word.
 pub fn project(word: &str) -> Option<Project> {
     Project::ALL.iter().copied().find(|p| p.word() == word)
@@ -331,6 +360,10 @@ pub struct News {
     pub goal: Option<GoalNews>,
     #[serde(deserialize_with = "readable")]
     pub raised: Vec<Raised>,
+    /// None from a site from before there was a choice, or of one this app
+    /// doesn't know: it keeps the one it has.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "if_readable")]
+    pub scenery: Option<Scenery>,
 }
 
 /// A list without the things a newer site added.
@@ -388,6 +421,17 @@ mod tests {
         let news = parse_village(newer).unwrap();
         assert_eq!((news.built.as_slice(), news.out.len(), news.out[0].thing), ([Project::Bell].as_slice(), 1, Once::Cocoa));
         assert_eq!((news.pots["bell"].put, news.left["cocoa"]), (5, 0));
+    }
+
+    #[test]
+    fn a_scenery_is_its_word_and_a_newer_one_is_none() {
+        for s in Scenery::ALL {
+            assert_eq!(serde_json::to_string(&s).unwrap(), format!("\"{}\"", s.word()));
+            assert_eq!(Scenery::of_word(s.word()), Some(s));
+        }
+        assert_eq!(parse_village(br#"{"village": {"scenery": "waterfall"}}"#).unwrap().scenery, Some(Scenery::Waterfall));
+        assert_eq!(parse_village(br#"{"village": {"scenery": "volcano", "built": ["bell"]}}"#).unwrap().built, [Project::Bell]);
+        assert_eq!(parse_village(br#"{"village": {"scenery": "volcano"}}"#).unwrap().scenery, None);
     }
 
     #[test]

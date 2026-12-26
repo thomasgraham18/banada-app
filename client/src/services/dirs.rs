@@ -33,6 +33,17 @@ fn detect() -> Option<AppDirs> {
     crate::ui_testing::dir().map(|dir| AppDirs::at(Mode::Portable, dir.clone()))
 }
 
+/// The folders this exe would use, without settling on them (`playtest`
+/// looks before it picks).
+pub fn detected() -> Option<AppDirs> {
+    detect()
+}
+
+/// Use these folders for this run instead. Before `init`.
+pub fn use_folders(dirs: AppDirs) {
+    let _ = DIRS.set(Some(dirs));
+}
+
 /// The folders, if they could be worked out.
 pub fn get() -> Option<&'static AppDirs> {
     init()

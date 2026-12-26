@@ -226,7 +226,7 @@ impl Daily {
             // What went wrong is said where he speaks.
             Some(problem) => self.trouble_here(ui, &places, problem),
             None => {
-                let says = self.felt.scene.poked().map_or_else(|| self.walrus_says(answer, table.as_ref()), str::to_owned);
+                let says = self.felt.scene.poked().map_or_else(|| ft::insure::said(ui.ctx(), self.walrus_says(answer, table.as_ref())), str::to_owned);
                 labels::bubble(ui, &places, &mut self.felt.scene, &says);
             }
         }
@@ -662,12 +662,27 @@ impl Daily {
         let even = round.even_money();
         let [no, offer] = places.answers();
         rack::resting_keys(ui, places);
+        // Turned off: it answers itself, once the cards are down.
+        if ft::insure::get(ui.ctx()).skip {
+            if ready {
+                self.felt.answered = time;
+                self.play(ui, Play::Decline);
+            }
+            return;
+        }
         let mut reply = None;
         if rack::answer_button(ui, places, no, "No thanks", "", ready, false) {
             reply = Some(Play::Decline);
         }
         if rack::answer_button(ui, places, offer, q.shows, &q.yes, ready && (even || can_insure), true) {
             reply = Some(if even { Play::EvenMoney } else { Play::Insure });
+        }
+        if let Some(reply) = reply {
+            ft::insure::answered(ui.ctx(), reply != Play::Decline);
+        }
+        if ft::insure::offers(ui.ctx()) && rack::stop_button(ui, places, ready) {
+            ft::insure::switch(ui.ctx(), true);
+            reply = Some(Play::Decline);
         }
         if let Some(reply) = reply {
             self.felt.answered = time;

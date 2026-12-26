@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use super::*;
 use crate::shell::games::{
-    full_table::{labels, Places},
+    full_table::{insure, labels, Places},
     room::screens::{Screen, Seated},
     tabletop::{self as top, Type},
 };
@@ -218,8 +218,9 @@ impl PotTable {
                 let ready = rest <= 0.0 && !waiting && felt.cloth.lies(answer, seat);
                 let round = words::round_of(chair, answer);
                 let said = MoveWords { cost: "costs half a point".to_owned(), even: "take a point now".to_owned() };
-                if answer.phase == Phase::Asking {
-                    labels::bubble(ui, &felt.places, &mut show.scene, "An ace. Care to insure?");
+                if answer.phase == Phase::Asking && !insure::get(ui.ctx()).skip {
+                    let asks = insure::said(ui.ctx(), insure::ASKS.to_owned());
+                    labels::bubble(ui, &felt.places, &mut show.scene, &asks);
                 }
                 return felt.move_row(ui, &round, answer.phase == Phase::Asking, &said, ready, |p| answer.can(p, 0));
             }

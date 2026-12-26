@@ -4,7 +4,7 @@
 
 use banada_core::{
     shells::Shells,
-    village::{Act, Decor, Goal, Once, Place, Project, Raised, SPOT_MOST},
+    village::{Act, Decor, Goal, Once, Place, Project, Raised, Scenery, SPOT_MOST},
 };
 use serde::{Deserialize, Serialize};
 
@@ -57,6 +57,9 @@ pub struct VillageSave {
     /// Those this player gave to: a keepsake each.
     #[serde(deserialize_with = "known")]
     pub keepsakes: Vec<Goal>,
+    /// What Home lies in, as the site last said.
+    #[serde(deserialize_with = "known_scenery")]
+    pub scenery: Scenery,
     /// The wish last heard, a place in `WISHES`.
     pub last_wish: Option<u8>,
     /// Shells set aside while the site is asked: one asking at a time.
@@ -80,6 +83,11 @@ pub struct Pending {
 
 /// A pending asking this Banada understands; anything else is none (and its
 /// shells go back: `orphaned_hold`).
+fn known_scenery<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Scenery, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
 fn known_pending<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Pending>, D::Error> {
     let value = serde_json::Value::deserialize(d)?;
     Ok(serde_json::from_value::<Pending>(value).ok().filter(|p| match p.act {

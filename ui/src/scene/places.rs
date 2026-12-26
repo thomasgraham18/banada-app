@@ -20,20 +20,20 @@ const fn yard(x: f32, y: f32, width: f32) -> Place {
 
 pub fn project(project: Project) -> Place {
     match project {
-        Project::GreatSpruce => village(1790.0, 812.0, 500.0),
-        Project::Wish => village(2115.0, 1125.0, 310.0),
+        Project::GreatSpruce => village(1790.0, 812.0, 400.0),
+        Project::Wish => village(2172.0, 1120.0, 280.0),
         Project::Arch => village(1790.0, 1240.0, 430.0),
-        Project::Bandstand => village(1415.0, 905.0, 410.0),
-        Project::Bell => village(2140.0, 860.0, 330.0),
-        Project::Walrus => village(2345.0, 985.0, 250.0),
+        Project::Bandstand => village(1410.0, 915.0, 350.0),
+        Project::Bell => village(2150.0, 875.0, 290.0),
+        Project::Walrus => village(2305.0, 975.0, 205.0),
     }
 }
 
 pub fn goal(goal: Goal) -> Place {
     match goal {
         Goal::Lighthouse => Place::new(Group::Shore, 3130.0, 628.0, 430.0),
-        Goal::LongTable => Place::new(Group::Table, 1385.0, 1200.0, 400.0),
-        Goal::Harbour => Place::new(Group::Shore, 2925.0, 965.0, 560.0),
+        Goal::LongTable => Place::new(Group::Table, 1385.0, 1200.0, 370.0),
+        Goal::Harbour => Place::new(Group::Shore, 2985.0, 965.0, 560.0),
     }
 }
 
@@ -44,7 +44,7 @@ pub const HOME: Place = yard(640.0, 1025.0, 660.0);
 pub const PAL: Place = yard(968.0, 1085.0, 270.0);
 /// Where the village's one lantern burns when nobody is being waited for, on
 /// the square. Its width is how tall who could stand under it is.
-pub const LANTERN: Place = village(1800.0, 905.0, 210.0);
+pub const LANTERN: Place = village(1880.0, 905.0, 190.0);
 /// The igloo older buddies live in.
 pub const SECOND_IGLOO: Place = yard(318.0, 868.0, 330.0);
 /// Where one of those buddies stands.
@@ -64,6 +64,8 @@ impl Layout {
         // Among many friends it gives up its corner to the far plots.
         let crowd = self.crowded() && self.aspect > 1.5;
         let right = if crowd && self.aspect < 2.1 { 205.0 } else { 0.0 };
+        // The thirteenth has the last of them, right where it would hang.
+        let right = if self.plots.len() > 12 { right + 100.0 } else { right };
         let up = if crowd { 60.0 } else { 0.0 };
         self.in_map(Group::Yard, (self.kite.x + right).round(), (self.kite.y - up).round() - 60.0)
     }

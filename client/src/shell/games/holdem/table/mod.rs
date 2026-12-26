@@ -14,4 +14,4 @@ pub use draw::{Chair, Go, Input, Lobby, ModeKey, Phase, Pressed, Table, Turn, Wh
 pub use raise::{Raise, Size};
 pub use show::Stage;
 #[cfg(test)]
-pub use {raise::Refusal, show::{Show, Tag, What}};
+pub use {raise::{Comes, Refusal}, show::{Show, Tag, What}};

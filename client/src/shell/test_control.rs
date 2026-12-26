@@ -104,6 +104,17 @@ impl Control {
     }
 }
 
+impl Control {
+    /// The command waiting, if one is: a playtest's window has its own.
+    pub(super) fn next(&self) -> Option<(String, String)> {
+        self.commands.try_recv().ok().map(|c| (c.id, c.command))
+    }
+
+    pub(super) fn answer(&self, id: &str, result: Result<Value, String>) {
+        reply(&self.folder, id, result);
+    }
+}
+
 fn reply(folder: &Path, id: &str, result: Result<Value, String>) {
     let body = match result {
         Ok(value) => json!({ "id": id, "ok": true, "result": value }),
@@ -678,6 +689,11 @@ impl App {
             "decor" | "village" => {
                 self.need_buddy()?;
                 self.test_village(what, first, &mut words)?;
+                self.test_state()
+            }
+            "scenery" => {
+                let scenery = first.and_then(banada_core::village::Scenery::of_word).ok_or("Want: scenery sunset|mountains|waterfall.")?;
+                self.games.igloo.update(|s| s.village.scenery = scenery);
                 self.test_state()
             }
             // Snow Market things, owned and set out: `all`, `none`, or by name.

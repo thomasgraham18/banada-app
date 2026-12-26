@@ -379,6 +379,36 @@ impl PlinkoRun {
     }
 }
 
+/// A hot run, measured: `players` each start with 20 of one chip and drop it
+/// until they can't, or 4,000 times, with the arch pouring. Returns "1 in how
+/// many" ever held twice, and ever ten times, what they started with.
+pub fn hot_run(players: u64) -> (f64, f64) {
+    const ONE: u64 = 900;
+    let (mut double, mut ten) = (0u64, 0u64);
+    for player in 1..=players {
+        let mut run = plinko(player.wrapping_mul(0x2545_f491_4f6c_dd1d) | 1);
+        let (mut purse, mut most, mut aside, mut fill) = (20 * ONE, 20 * ONE, 0, 0);
+        for _ in 0..4000 {
+            if purse < ONE || most >= 200 * ONE {
+                break;
+            }
+            purse = purse - ONE + ONE * PAYS[run.fall()] / 10;
+            (aside, fill) = (aside + ONE, fill + 1);
+            if fill == PLINKO_FULL {
+                let each = aside / 10 / PLINKO_POUR;
+                (aside, fill) = (0, 0);
+                for _ in 0..PLINKO_POUR {
+                    purse += each * PAYS[run.fall()] / 10;
+                }
+            }
+            most = most.max(purse);
+        }
+        double += u64::from(most >= 40 * ONE);
+        ten += u64::from(most >= 200 * ONE);
+    }
+    (players as f64 / double.max(1) as f64, players as f64 / ten.max(1) as f64)
+}
+
 // ----------------------------------------------- The page's fixed numbers ---
 
 /// How many hands of each the fixed "simulated" numbers are.

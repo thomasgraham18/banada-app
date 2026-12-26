@@ -153,15 +153,11 @@ pub(super) fn split(mut lines: Vec<Line>, most: usize) -> (Vec<Line>, Vec<Line>)
     (lines, rest)
 }
 
-/// Words that stay readable over the picture, `link` if they can be clicked.
+/// A line's words, `link` if they can be clicked.
 fn words(ui: &mut egui::Ui, text: &str, font: FontId, color: Color32, wide: f32, link: bool) -> egui::Response {
     let galley = ui.painter().layout(text.to_owned(), font, color, wide);
     let sense = if link { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(galley.size(), sense);
-    let shade = ui.painter().layout(text.to_owned(), galley.job.sections[0].format.font_id.clone(), kit::look().ground, wide);
-    for off in [vec2(1.0, 1.0), vec2(-1.0, 1.0), vec2(0.0, 2.0)] {
-        ui.painter().galley(rect.min + off, shade.clone(), kit::look().ground);
-    }
     ui.painter().galley(rect.min, galley, color);
     let role = if link { egui::Role::Link } else { egui::Role::Label };
     response.widget_info(|| egui::WidgetInfo::labeled(role, true, text));
@@ -197,7 +193,9 @@ pub(super) fn show(ui: &mut egui::Ui, top: egui::Pos2, wide: f32, size: f32, lin
     ui.spacing_mut().item_spacing = vec2(size * 0.45, size * 0.4);
     let mut asked = None;
     for line in lines {
-        ui.horizontal_top(|ui| {
+        // Behind the line, so it reads over whatever the picture is there.
+        let plate = ui.painter().add(egui::Shape::Noop);
+        let row = ui.horizontal_top(|ui| {
             let color = match line.dot {
                 Dot::Mint => kit::pal::mint(),
                 Dot::Amber => kit::pal::amber(),
@@ -212,6 +210,9 @@ pub(super) fn show(ui: &mut egui::Ui, top: egui::Pos2, wide: f32, size: f32, lin
                 let mut actions = line.actions.into_iter();
                 let main = actions.next();
                 let said = words(ui, &line.words, kit::text(size), kit::pal::text(), room, main.is_some());
+                if main.is_none() {
+                    return;
+                }
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = size;
                     if let Some((label, go)) = main {
@@ -228,6 +229,8 @@ pub(super) fn show(ui: &mut egui::Ui, top: egui::Pos2, wide: f32, size: f32, lin
                 });
             });
         });
+        let rect = row.response.rect.expand2(vec2(size * 0.5, size * 0.15));
+        ui.painter().set(plate, egui::Shape::rect_filled(rect, size * 0.6, kit::look().ground.gamma_multiply(0.72)));
     }
     crate::shell::buddy::village::keep_clear(&ui, "home news", ui.min_rect());
     asked

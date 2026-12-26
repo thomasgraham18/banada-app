@@ -24,6 +24,15 @@ pub(in crate::shell::games) struct Lean {
     pub strength: f32,
 }
 
+impl Lean {
+    /// For two cards that already lie side by side with something close all
+    /// round them (Hold'em): they turn, and draw in and down a little, where
+    /// Igloo 21's step apart.
+    pub fn snug(self) -> Self {
+        Self { shift: self.shift * vec2(-0.5, -1.0), ..self }
+    }
+}
+
 fn unit(t: f64) -> f32 {
     (t as f32).clamp(0.0, 1.0)
 }

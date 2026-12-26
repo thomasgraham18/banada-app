@@ -187,6 +187,11 @@ impl Games {
         self.cards.table.stranger(friends)
     }
 
+    /// A hand is being played at Igloo 21 or Hold'em.
+    pub fn hand_running(&self) -> bool {
+        self.igloo.get().table.playing() || self.holdem.mid_hand(self.igloo.get())
+    }
+
     /// Hold'em's friends' table is on screen.
     pub fn at_holdem_table(&self) -> bool {
         self.holdem.at_friends_table()
@@ -355,7 +360,10 @@ impl Games {
         banada_ui::camos::set_chips(ui.ctx(), camos::chips(self.igloo.get()));
         self.fair.plinko = plinko;
         let mut desk = Desk { igloo: &mut self.igloo, settings, notes, moves, village: &mut self.village };
-        match page {
+        // Whether he asks about insurance, for whichever table is on the page.
+        let kept = desk.settings.get();
+        full_table::insure::set(ui.ctx(), full_table::insure::Insure { skip: kept.skip_insurance, noes: kept.insurance_noes });
+        let nav = match page {
             Page::Pantry => {
                 let (nav, fed) = self.pantry.show(ui, &mut desk);
                 self.happy |= fed;
@@ -376,13 +384,20 @@ impl Games {
             Page::GameNight => {
                 // Igloo 21's row says the same of the hands of the day as Home does.
                 let today = self.cards.hands_line(ui.ctx(), desk.settings.get(), friends).map(|line| line.0);
+                let today = today.filter(|_| !crate::shell::playtest::guest(ui.ctx()));
                 self.room.today(today);
                 self.room.show(ui, &mut desk, friends)
             }
             // The counters and the proofs to read, and nothing else of the igloo.
             Page::Fair => self.fair.show(ui, desk.settings.get(), desk.igloo.get(), desk.moves),
             _ => self.pulse.show(ui, &mut desk, friends, rides),
+        };
+        let now = full_table::insure::get(ui.ctx());
+        let kept = desk.settings.get();
+        if (now.skip, now.noes) != (kept.skip_insurance, kept.insurance_noes) {
+            desk.settings.update(|s| (s.skip_insurance, s.insurance_noes) = (now.skip, now.noes));
         }
+        nav
     }
 
     /// The game on `page` has the whole window: no signpost beside it.
@@ -852,6 +867,10 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
     let mut places: Vec<(Page, &str)> = PLACES.iter().map(|(page, name, _)| (*page, *name)).filter(|(page, _)| *page != Page::Levels && !IN_THE_ROOM.contains(page)).collect();
     let after_bricks = places.iter().position(|(page, _)| *page == Page::Bricks).map_or(0, |i| i + 1);
     places.insert(after_bricks, (Page::GameNight, "Games"));
+    // A playtest's guest has the purse, and no places to go to from it.
+    if crate::shell::playtest::guest(ui.ctx()) {
+        places.clear();
+    }
     let lit = |page: Page| page == here || (page == Page::GameNight && IN_THE_ROOM.contains(&here));
     let small = width < NARROW_BAR;
     let height = bar_height(width);
@@ -883,7 +902,9 @@ pub(in crate::shell) fn top_bar(ui: &mut egui::Ui, fit: Fit, width: f32, here: P
     let gap = at.len(room.gap);
     let border = at.len(1.5);
     let bar = Rect::from_min_size(fit.origin, vec2(bar_wide, fit.len(height)));
-    ui.painter().rect_stroke(bar, fit.len(18.0), Stroke::new(border.max(1.0), kit::look().line), egui::StrokeKind::Inside);
+    if !spots.is_empty() {
+        ui.painter().rect_stroke(bar, fit.len(18.0), Stroke::new(border.max(1.0), kit::look().line), egui::StrokeKind::Inside);
+    }
 
     let mut nav = None;
     let mut x = bar.left() + border;
@@ -1043,7 +1064,7 @@ fn at_the_table(ui: &egui::Ui, moves: bool) -> sprite::Pose {
 /// The way to the Fair games page, in the rules of the card games. True when
 /// pressed; nothing while that page isn't open yet.
 fn odds_link(ui: &mut egui::Ui, settings: &Settings) -> bool {
-    Opened::of(&settings.buddy).has(Page::Fair) && kit::link(ui, "Fair games: see the odds", kit::accent(), true)
+    !crate::shell::playtest::guest(ui.ctx()) && Opened::of(&settings.buddy).has(Page::Fair) && kit::link(ui, "Fair games: see the odds", kit::accent(), true)
 }
 
 #[cfg(test)]

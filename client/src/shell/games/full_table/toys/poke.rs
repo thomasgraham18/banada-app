@@ -12,6 +12,7 @@ const POKES: [(&str, Clip); 4] = [
 const ENOUGH: &str = "Right. That\u{2019}s enough of that.";
 /// How long his words stand, in seconds.
 const SAID: f64 = 2.2;
+const ALOUD: f64 = 3.8;
 /// He and your buddy take a breath between pokes.
 const BREATH: f64 = 0.35;
 const BUDDY_BREATH: f64 = 0.25;
@@ -56,6 +57,11 @@ impl Pokes {
     /// He says something of the table's own.
     pub fn say(&mut self, words: &'static str, now: f64) {
         self.words = Some((words, now + SAID));
+    }
+
+    /// The same for words he says aloud, which stand as long as that takes.
+    pub fn say_aloud(&mut self, words: &'static str, now: f64) {
+        self.words = Some((words, now + ALOUD));
     }
 
     pub fn words(&self, now: f64) -> Option<&'static str> {

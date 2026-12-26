@@ -8,7 +8,7 @@ use banada_ui::{self as kit, sprite::Play as Move_};
 use super::*;
 use crate::shell::buddy::lineup;
 use crate::shell::games::{
-    full_table::{ice, labels, rack, spot, Cover, Move, Pile, Places, Spot, Width},
+    full_table::{ice, insure as ft_insure, labels, rack, spot, Cover, Move, Pile, Places, Spot, Width},
     tabletop::{self as top, Type, LEAST_LABEL, LEAST_WORDS},
 };
 
@@ -315,6 +315,14 @@ impl Felt<'_> {
 
     /// Everyone but you: chips and cards inside the rim, buddy, name and
     /// words outside it. An empty seat is left empty.
+    /// The buddies round the table turn to whoever just won, as long as that
+    /// one's happy move lasts.
+    pub fn look_at_the_winner(&self, ui: &egui::Ui, won: Option<f64>, at: Pos2) {
+        if self.moves && won.is_some_and(|w| self.time - w < 2.4) {
+            banada_ui::living::watch(ui.ctx(), self.places.at(at));
+        }
+    }
+
     pub fn seats(&self, ui: &egui::Ui, show: &mut show::Show, answer: &Answer, faces: &[Option<Face>], on_it: &OnIt) {
         let slots = slots(answer.me, answer.seats.len());
         for (i, chair) in answer.seats.iter().enumerate() {
@@ -396,6 +404,7 @@ impl Felt<'_> {
             let came = gain.and_then(|_| chair.way(super::says::round_unit(answer, chair)));
             let won = came.filter(|w| *w > 0).map(|_| show.won_since(answer.round));
             self.buddy(ui, d, i, chair, foot + vec2(0.0, 0.05 * size), 0.76 * size, matches!(slot, Some(0 | 1)), won.flatten(), None, None);
+            self.look_at_the_winner(ui, won.flatten(), foot - vec2(0.0, 0.4 * size));
         }
         let fade = |c: Color32| if dim { c.gamma_multiply(0.55) } else { c };
         let room = self.label_room(foot.x);
@@ -487,6 +496,7 @@ impl Felt<'_> {
         let (at, long) = (p.at(foot), p.len(size));
         let held = lineup::your_buddy(ui, Rect::from_min_max(at - vec2(long * 0.4, long * 0.8), pos2(at.x + long * 0.4, at.y)), self.moves);
         self.buddy_at(ui, d, seat, chair, foot, size, true, won, own, hop, held);
+        self.look_at_the_winner(ui, won, foot - vec2(0.0, 0.4 * size));
     }
 
     /// Your hand, or your hands, the largest thing on the table.
@@ -546,12 +556,24 @@ impl Felt<'_> {
             let (name, under, what) = if even { ("Even money", &words.even, Play::EvenMoney) } else { ("Insurance", &words.cost, Play::Insure) };
             // Over Hit and Stand, which stay where they are.
             rack::resting_keys(ui, p);
+            // Turned off: "No thanks" answers itself, once the cards are down.
+            // The caller sends it only once.
+            if ft_insure::get(ui.ctx()).skip && can(Play::Decline) {
+                return open.then_some(Play::Decline);
+            }
             let [no, offer] = p.answers();
             if can(Play::Decline) && rack::answer_button(ui, p, no, "No thanks", "", open, false) {
                 play = Some(Play::Decline);
             }
             if rack::answer_button(ui, p, offer, name, under, open && can(what), true) {
                 play = Some(what);
+            }
+            if let Some(play) = play {
+                ft_insure::answered(ui.ctx(), play != Play::Decline);
+            }
+            if ft_insure::offers(ui.ctx()) && can(Play::Decline) && rack::stop_button(ui, p, open) {
+                ft_insure::switch(ui.ctx(), true);
+                play = Some(Play::Decline);
             }
         } else {
             let offered = [(Move::Double, "Double", Play::Double), (Move::Hit, "Hit", Play::Hit), (Move::Stand, "Stand", Play::Stand), (Move::Split, "Split", Play::Split), (Move::Surrender, "Surrender", Play::Surrender)];

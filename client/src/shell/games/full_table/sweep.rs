@@ -62,6 +62,11 @@ impl Sweep {
         self.flying(now) > 0
     }
 
+    /// It is `by` seconds further on.
+    pub fn hasten(&mut self, by: f64) {
+        self.start -= by;
+    }
+
     /// What is left of it takes `within` seconds at most, from where it is.
     pub fn compress(&mut self, now: f64, within: f64) {
         if self.long > 0.0 && self.start + self.long > now + within {

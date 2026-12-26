@@ -86,7 +86,7 @@ fn world(pick: &Pick, desk: &Desk) -> Option<(Sticker, World)> {
             let what = wares::item(*item).filter(|_| *item != Item::IceChips)?;
             let world = match item {
                 _ if item.is_dome_light() => {
-                    let (at, times) = wares::on_the_dome(*item);
+                    let (at, times) = wares::ON_THE_DOME;
                     World::dome(at, times, -100.0)
                 }
                 Item::PaperStar => World::dome((8.0, -146.0), 1.35, -128.0),
