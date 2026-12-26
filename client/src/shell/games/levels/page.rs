@@ -292,7 +292,7 @@ impl Levels {
             return y + 74.0;
         }
         let prices = if now + 1 < PRESTIGES {
-            "Levels will cost ten million times more than before."
+            "Levels will cost far more than before."
         } else {
             "This is the last prestige. After it every level costs the same."
         };

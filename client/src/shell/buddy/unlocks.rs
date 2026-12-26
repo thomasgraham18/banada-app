@@ -1,6 +1,6 @@
 //! What of the buddy's things is open yet. A new buddy starts with Snow Run,
-//! the Pantry, Igloo 21, Igloo Hold'em and Brick by Brick; Polar Pulse and the levels thaw a
-//! few days later, and the Snow Market once it has grown up a stage. A buddy that was
+//! the Pantry, Igloo 21, Igloo Hold'em and Brick by Brick; Polar Pulse and the levels thaw
+//! the next day, and the Snow Market once it has grown up a stage. A buddy that was
 //! here before this keeps everything (`BuddySave::gradual`), and so does one
 //! that hatched after a reset (`BuddySave::residents`, or `had_one_before`).
 
@@ -20,7 +20,7 @@ use crate::{
 };
 
 /// The day together on which the later games open.
-pub const GAMES_DAY: u32 = 4;
+pub const GAMES_DAY: u32 = 2;
 /// The stage the Snow Market opens at.
 const MARKET_STAGE: Stage = Stage::Fledgling;
 
@@ -150,7 +150,7 @@ impl Opened {
     pub fn when(page: Page, buddy: &str) -> String {
         match page {
             Page::SnowMarket => format!("When {buddy} grows up"),
-            _ => "In a few days".to_owned(),
+            _ => "Tomorrow".to_owned(),
         }
     }
 
