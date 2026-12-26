@@ -77,36 +77,27 @@ impl Fair {
         y
     }
 
-    /// The deal in four steps, and where its code is.
+    /// The deal in four steps.
     fn steps(&self, ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, small: bool) -> f32 {
-        let (lines, file): (&[&str; 4], &str) = match self.game {
-            Game::Twentyone => (
-                &[
+        let lines: &[&str; 4] = match self.game {
+            Game::Twentyone => &[
                     "Eight decks are shuffled together (a Fisher-Yates shuffle) from a random number that Windows gives.",
                     "On your own, the shoe is dealt in order until three quarters are gone, and only then shuffled again.",
                     "At the friends' table every round gets a new shuffle, and in the hands of the day every hand has its own.",
                     "The shuffle is never told your bet, your shells or how your luck has been.",
                 ],
-                "blackjack.rs",
-            ),
-            Game::Holdem => (
-                &[
+            Game::Holdem => &[
                     "Every hand gets its own deck of 52 and a Fisher-Yates shuffle.",
                     "On your own, the decks come from one random number that Windows gives when the game starts, so each is set before you bet.",
                     "At the friends' table the site shuffles with Windows' random numbers before any betting.",
                     "The shuffle is never told the bets, the chips or who has been lucky.",
                 ],
-                "holdem/deck.rs",
-            ),
-            Game::Plinko => (
-                &[
+            Game::Plinko => &[
                     "The path is drawn before the chip falls, and the fall is drawn to match.",
                     "At each of the 12 rows it goes left or right, an even chance each way.",
                     "Every path comes from one random number that Windows gave your PC at your first drop, and from how many you have dropped. Closing Banada draws no other.",
                     "The draw is never told your chip, your shells or how your luck has been.",
                 ],
-                "plinko.rs",
-            ),
         };
         let drops = self.game == Game::Plinko;
         let painter = ui.painter().clone();
@@ -123,17 +114,7 @@ impl Fair {
             }
             top = foot + 24.0;
         }
-        let words = if drops { "Read the drawing code on GitHub" } else { "Read the dealing code on GitHub" };
-        let rect = fit.words(&painter, x, top + 10.0, Align::Min, text, 24.0, 0.0, kit::accent(), wide, words);
-        painter.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, kit::accent()));
-        let response = ui.interact(rect.expand(fit.len(6.0)), ui.scope_id().with("dealing-code"), Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, words));
-        let url = format!("{SOURCE}{file}");
-        let response = response.on_hover_cursor(CursorIcon::PointingHand).tip(&url);
-        if response.clicked() {
-            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
-        }
-        top + 34.0
+        top
     }
 }
 

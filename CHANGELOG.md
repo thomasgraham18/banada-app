@@ -7,6 +7,9 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- Fair games is new: deal or drop a hundred and watch them land, with the odds in plain words and what a hot Plinko run can do. The full table of numbers is behind "All the numbers".
+
 ## [0.140.1] - 2026-12-26
 
 ### Fixed

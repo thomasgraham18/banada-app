@@ -1,5 +1,6 @@
-//! "Fair games": the odds worked out, what 20 million hands gave and what this
-//! PC has counted (`odds`), a simulator to run here (`deal`), and how the cards
+//! "Fair games": a hundred hands to deal and the few facts that matter (`top`),
+//! behind it the odds worked out, what 20 million hands gave and what this PC
+//! has counted (`odds`), a simulator to run here (`deal`), and how the cards
 //! are dealt and checked (`how`). Plinko's numbers are in `plinko`; its tab
 //! goes when the owner closes it (`Fair::plinko`). It reads the counters and
 //! the kept proofs, nothing else: the page has no access to the igloo, its shells or the save.
@@ -20,7 +21,7 @@ use banada_core::{
     odds::{self, Holdem, Plinko, Twentyone, TwentyoneMath, HOLDEM_MADE, HOLDEM_TOTAL, SIM_HOLDEM, SIM_TWENTYONE},
     stats::{self, Stats},
 };
-use banada_ui::{self as kit, fit::{Arrangement, Button, Fit, Part}, mono, mono_bold, pal, sticker::{self, Sticker}, text, text_strong};
+use banada_ui::{self as kit, igloo_art, fit::{Arrangement, Button, Fit, Part}, mono, mono_bold, pal, sticker::{self, Sticker}, text, text_strong};
 use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind};
 
 use super::{top_bar, Purse, Who, ALL_GAMES};
@@ -30,6 +31,7 @@ mod deal;
 mod how;
 mod odds_view;
 mod plinko;
+mod top;
 
 /// How many hands (or drops), its name, and what its tab says.
 const SIZES: [(u64, &str, &str); 3] = [(100, "100 hands", "100"), (10_000, "10,000 hands", "10,000"), (1_000_000, "1 million hands", "1 million")];
@@ -43,8 +45,6 @@ const ALL_INS: u64 = 30;
 const CHART_FROM: u64 = 10;
 /// The names of the same sizes for Plinko.
 const DROPS: [&str; 3] = ["100 drops", "10,000 drops", "1 million drops"];
-/// The files that deal, for anyone to read: `scripts/publish-github.ps1` copies them there.
-const SOURCE: &str = "https://github.com/thomasgraham18/banada-downloads/blob/main/dealing/";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 enum Game {
@@ -202,6 +202,7 @@ fn work(game: Game, seed: u64, target: u64, stop: &AtomicBool, tell: impl Fn(Upd
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 enum View {
     #[default]
+    Top,
     Odds,
     Deal,
     How,
@@ -219,6 +220,8 @@ pub struct Fair {
     /// The start number typed in; empty for a new one each time.
     seed: String,
     run: Option<Run>,
+    /// The last hundred dealt on the front; `None`: the usual hundred shows.
+    hundred: Option<top::Hundred>,
     /// What checking the kept rounds again said.
     again: Vec<String>,
 }
@@ -360,7 +363,7 @@ impl Fair {
     pub fn show(&mut self, ui: &mut egui::Ui, settings: &Settings, save: &IglooSave, moves: bool) -> Option<Nav> {
         let mut nav = None;
         if !self.plinko && self.game == Game::Plinko {
-            (self.game, self.run) = (Game::Twentyone, None);
+            (self.game, self.run, self.hundred) = (Game::Twentyone, None, None);
         }
         if let Some(run) = &mut self.run {
             run.hear();
@@ -379,8 +382,11 @@ impl Fair {
                 let top = if !small { BODY } else if lower { BODY_SMALL + LOWER } else { BODY_SMALL };
                 let area = Rect::from_min_max(pos2(0.0, top), pos2(width, sheet.size.y - 20.0));
                 let moves = moves && ui.style().animation_time > 0.0;
+                // The front has no tabs under the title, so it starts higher.
+                let area = if self.view == View::Top { area.with_min_y(area.top() - 90.0) } else { area };
                 let tall = match self.view {
-                    View::Odds => self.odds(ui, fit, area, small, &save.stats, moves),
+                    View::Top => self.top(ui, fit, area, small, moves),
+                    View::Odds => self.odds(ui, fit, area, small, &save.stats),
                     View::Deal => self.deal(ui, fit, area, small),
                     View::How => self.how(ui, fit, area, small, &save.stats, &save.proofs),
                 };
@@ -391,15 +397,22 @@ impl Fair {
         nav
     }
 
-    /// The button back, the title, the games, what the page is for and the
-    /// three views. True: the games took a row of their own, so what is under
+    /// The button back, the title and the games; behind the front, what the
+    /// view is for. True: the games took a row of their own, so what is under
     /// them starts `LOWER`.
     fn head(&mut self, ui: &mut egui::Ui, fit: Fit, width: f32, small: bool) -> (Option<Nav>, bool) {
         let mut nav = None;
-        let back = [Part::Words("‹ All tables")];
-        if fit.button(ui, fit.rect(0.0, 116.0, 200.0, 48.0), &Button::outline("All tables", &back, kit::accent())).clicked() {
-            ui.data_mut(|d| d.insert_temp(egui::Id::unique(ALL_GAMES), true));
-            nav = Some(Nav::Go(Page::GameNight));
+        let front = self.view == View::Top;
+        let name = if front { "All tables" } else { "Back" };
+        let back = [Part::Words(if front { "‹ All tables" } else { "‹ Back" })];
+        if fit.button(ui, fit.rect(0.0, 116.0, 200.0, 48.0), &Button::outline(name, &back, kit::accent())).clicked() {
+            if front {
+                ui.data_mut(|d| d.insert_temp(egui::Id::unique(ALL_GAMES), true));
+                nav = Some(Nav::Go(Page::GameNight));
+            } else {
+                (self.view, self.shown) = (View::Top, None);
+                ui.ctx().request_repaint();
+            }
         }
         let painter = ui.painter().clone();
         let title = fit.title(&painter, 230.0, 140.0, Align::Min, 72.0, width - 240.0, "Fair games");
@@ -414,7 +427,10 @@ impl Fair {
         let chosen = all.iter().position(|g| *g == self.game).unwrap_or(0);
         if let Some(i) = tabs(ui, fit, fit.rect(x, y, games_wide, 54.0), &games, chosen, true) {
             self.game = all[i];
-            (self.run, self.shown) = (None, None);
+            (self.run, self.shown, self.hundred) = (None, None, None);
+        }
+        if front {
+            return (nav, two);
         }
         let plinko = self.game == Game::Plinko;
         let intro = if plinko {
@@ -426,17 +442,19 @@ impl Fair {
         if !small {
             fit.words(&painter, 0.0, at, Align::Min, text, 26.0, 0.0, pal::text(), width, intro);
         }
-        let (deal, how) = if plinko { ("Drop them yourself", "How it falls") } else { ("Deal them yourself", "How it's dealt") };
-        let views = [("The odds", "The odds", None), (deal, deal, None), (how, how, None)];
         let wide = 660.0_f32.min(width);
-        // In a narrow window the sentence comes after the tabs, on two lines if need be.
+        // In a narrow window the sentence comes after the button, on two lines if need be.
         let y = if small { if two { 250.0 } else { 196.0 } } else { 256.0 };
         if small {
             fit.two_lines(&painter, 0.0, y + 76.0, Align::Min, text, 24.0, pal::text(), width, intro);
         }
-        if let Some(i) = tabs(ui, fit, fit.rect((width - wide) / 2.0, y, wide, 52.0), &views, self.view as usize, true) {
-            self.view = [View::Odds, View::Deal, View::How][i];
-            self.shown = None;
+        if self.view == View::Odds {
+            let deal = if plinko { "Drop them yourself" } else { "Deal them yourself" };
+            let parts = [Part::Words(deal)];
+            if fit.button(ui, fit.rect((width - wide) / 2.0, y, wide, 52.0), &Button::outline(deal, &parts, kit::accent())).clicked() {
+                (self.view, self.shown) = (View::Deal, None);
+                ui.ctx().request_repaint();
+            }
         }
         (nav, two)
     }
@@ -609,7 +627,7 @@ mod tests {
                 let mut fair = Fair { plinko: true, game, run: Run::start(game, 1, 100, || {}), ..Fair::default() };
                 wait(fair.run.as_mut().unwrap());
                 let save = IglooSave { stats: counted.clone(), proofs: proofs.clone(), ..IglooSave::default() };
-                for view in [View::Odds, View::Deal, View::How] {
+                for view in [View::Top, View::Odds, View::Deal, View::How] {
                     fair.view = view;
                     for size in [vec2(700.0, 600.0), vec2(1300.0, 900.0)] {
                         let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
@@ -654,13 +672,14 @@ mod tests {
                 save.proofs = vec![kept()];
             }
             for game in [Game::Twentyone, Game::Holdem, Game::Plinko] {
-                for view in [View::Odds, View::Deal, View::How] {
+                for view in [View::Top, View::Odds, View::Deal, View::How] {
                     let run = (full && view == View::Deal).then(|| {
                         let mut run = Run::start(game, 999_999_999, 100, || {}).unwrap();
                         wait(&mut run);
                         run
                     });
-                    let mut fair = Fair { plinko: true, game, view, run, ..Fair::default() };
+                    let hundred = (full && view == View::Top).then(|| top::hundred(game, 3));
+                    let mut fair = Fair { plinko: true, game, view, run, hundred, ..Fair::default() };
                     if full && view == View::How {
                         fair.again = save.proofs.iter().map(again).collect();
                     }

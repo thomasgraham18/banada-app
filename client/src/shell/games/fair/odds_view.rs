@@ -1,5 +1,5 @@
-//! The odds: a hundred hands as chips, and beside them the math, the simulation
-//! and this PC's own count on a line each.
+//! All the numbers: the math, the simulation and this PC's own count on a line
+//! each.
 
 use banada_ui::tip::Tip as _;
 use super::*;
@@ -10,9 +10,6 @@ const TRACK: f64 = 0.47;
 const LINE: f32 = 65.0;
 const LINE_HOLDEM: f32 = 61.0;
 const APART: f32 = 24.0;
-/// The chips pop in this far after one another, each this long.
-const AFTER: f64 = 0.007;
-const POP: f64 = 0.3;
 
 /// How a kind of chip looks: its shape says it as much as its colour.
 #[derive(Clone, Copy, PartialEq)]
@@ -53,21 +50,6 @@ fn chip(painter: &Painter, center: Pos2, radius: f32, kind: Chip) {
             }
         }
     }
-}
-
-/// Whole chips out of 100 for these shares of one whole: rounded so that they
-/// still come to 100.
-fn of_hundred(shares: [f64; 4]) -> [usize; 4] {
-    let whole: f64 = shares.iter().sum();
-    let exact = shares.map(|s| s / whole * 100.0);
-    let mut chips = exact.map(|e| e.floor() as usize);
-    let mut by_rest = [0, 1, 2, 3];
-    by_rest.sort_by(|&a, &b| exact[b].fract().total_cmp(&exact[a].fract()));
-    let left = 100 - chips.iter().sum::<usize>();
-    for &i in by_rest.iter().take(left) {
-        chips[i] += 1;
-    }
-    chips
 }
 
 /// One line of the table.
@@ -165,7 +147,7 @@ fn paragraph(fit: Fit, painter: &Painter, x: f32, y: f32, wide: f32, words: &str
 
 impl Fair {
     /// The odds in `area` (units). Returns where they end.
-    pub(super) fn odds(&mut self, ui: &mut egui::Ui, fit: Fit, area: Rect, small: bool, counted: &Stats, moves: bool) -> f32 {
+    pub(super) fn odds(&mut self, ui: &mut egui::Ui, fit: Fit, area: Rect, small: bool, counted: &Stats) -> f32 {
         let since = |hands: u64, what: &str| match hands {
             0 => "You: play a few hands first. They are counted on this PC only.".to_owned(),
             n => format!("You: {} {what} since {}, counted on this PC only.", count(n), date(counted.since)),
@@ -185,7 +167,7 @@ impl Fair {
                     simulated,
                 ]
                 .join(" ");
-                self.twentyone(ui, fit, area, small, &mine, &foot, moves)
+                twentyone(ui, fit, area, small, &mine, &foot)
             }
             Game::Holdem => {
                 let mut mine = counted.holdem.solo.clone();
@@ -201,109 +183,51 @@ impl Fair {
             }
         }
     }
+}
 
-    #[allow(clippy::too_many_arguments)]
-    fn twentyone(&mut self, ui: &mut egui::Ui, fit: Fit, area: Rect, small: bool, mine: &stats::Twentyone, foot: &str, moves: bool) -> f32 {
-        let m = math();
-        let kept = |n: u64, of: u64| (of > 0).then(|| part(n, of));
-        let yours = [
-            kept(mine.won, mine.hands),
-            kept(mine.pushed, mine.hands),
-            kept(mine.lost, mine.hands),
-            kept(mine.surrendered, mine.hands),
-            kept(mine.blackjacks, mine.rounds),
-            kept(mine.walrus_busts, mine.rounds),
-            (mine.rounds > 0 && !mine.put.is_zero()).then(|| f64::from(mine.back.ratio(mine.put))),
-        ];
-        let shares = [m.won, m.pushed, m.lost, m.surrendered, m.naturals_paid, m.walrus_busts, m.back];
-        let lines: Vec<Line> = rows21(&[&math21, &|i| sim21(&SIM_TWENTYONE, i), &|i| yours21(mine, i)])
-            .into_iter()
-            .enumerate()
-            .map(|(i, (name, said))| Line {
-                name,
-                chip: CHIPS.get(i).copied(),
-                math: shares[i],
-                yours: yours[i],
-                most: if shares[i] > 0.5 { 1.0 } else { TRACK },
-                said: said.try_into().unwrap_or_default(),
-            })
-            .collect();
+fn twentyone(ui: &mut egui::Ui, fit: Fit, area: Rect, small: bool, mine: &stats::Twentyone, foot: &str) -> f32 {
+    let m = math();
+    let kept = |n: u64, of: u64| (of > 0).then(|| part(n, of));
+    let yours = [
+        kept(mine.won, mine.hands),
+        kept(mine.pushed, mine.hands),
+        kept(mine.lost, mine.hands),
+        kept(mine.surrendered, mine.hands),
+        kept(mine.blackjacks, mine.rounds),
+        kept(mine.walrus_busts, mine.rounds),
+        (mine.rounds > 0 && !mine.put.is_zero()).then(|| f64::from(mine.back.ratio(mine.put))),
+    ];
+    let shares = [m.won, m.pushed, m.lost, m.surrendered, m.naturals_paid, m.walrus_busts, m.back];
+    let lines: Vec<Line> = rows21(&[&math21, &|i| sim21(&SIM_TWENTYONE, i), &|i| yours21(mine, i)])
+        .into_iter()
+        .enumerate()
+        .map(|(i, (name, said))| Line {
+            name,
+            chip: CHIPS.get(i).copied(),
+            math: shares[i],
+            yours: yours[i],
+            most: if shares[i] > 0.5 { 1.0 } else { TRACK },
+            said: said.try_into().unwrap_or_default(),
+        })
+        .collect();
 
-        // The chips on the left and the table beside them, or one under the
-        // other.
-        let (left, table_x, table_wide) = if small {
-            (area.width(), 0.0, area.width())
-        } else {
-            let both = area.width().min(2700.0);
-            let left = ((both - 100.0) * 0.41).min(840.0);
-            let x = (area.width() - both) / 2.0;
-            (left, x + left + 100.0, both - left - 100.0)
-        };
-        let chips_x = if small { 0.0 } else { (area.width() - area.width().min(2700.0)) / 2.0 };
-        let columns = Columns::of(small, false);
-        let painter = ui.painter().clone();
-        let table_tall = 56.0 + lines.len() as f32 * LINE + APART;
-        let foot_tall = painter.layout(foot.to_owned(), fit.font(text, 21.0), pal::text(), fit.len(table_wide)).size().y / fit.k + 22.0;
-        let chip_side = 56.0;
-        let gap = 17.0;
-        let grid = 10.0 * chip_side + 9.0 * gap;
-        let legend_rows = if left < 900.0 { 2.0 } else { 1.0 };
-        let chips_tall = 46.0 + grid + 30.0 + legend_rows * 40.0;
-        let room = area.height();
-        let (chips_y, table_y) = if small {
-            (area.top(), area.top() + chips_tall + 40.0)
-        } else {
-            (area.top() + ((room - chips_tall) / 2.0).max(0.0), area.top() + ((room - table_tall - foot_tall) / 2.0).max(0.0))
-        };
-
-        fit.label(&painter, chips_x, chips_y + 10.0, Align::Min, 16.0, kit::accent(), "Out of 100 hands");
-        let chips = of_hundred([m.won, m.pushed, m.lost, m.surrendered]);
-        let now = ui.input(|i| i.time);
-        let since = now - *self.shown.get_or_insert(now);
-        if moves && since < 100.0 * AFTER + POP {
-            ui.ctx().request_repaint();
+    let wide = area.width().min(1900.0);
+    let x = (area.width() - wide) / 2.0;
+    let columns = Columns::of(small, false);
+    let painter = ui.painter().clone();
+    let foot_tall = painter.layout(foot.to_owned(), fit.font(text, 21.0), pal::text(), fit.len(wide)).size().y / fit.k + 22.0;
+    let tall = 56.0 + lines.len() as f32 * LINE + APART + foot_tall;
+    let y = area.top() + ((area.height() - tall) / 2.0).max(0.0);
+    columns.heads(fit, &painter, x, y, wide);
+    let mut row = y + 46.0;
+    for (i, line) in lines.iter().enumerate() {
+        if i == CHIPS.len() {
+            row += APART;
         }
-        let grid_x = chips_x + if small { (left - grid) / 2.0 } else { 0.0 };
-        let mut n = 0;
-        for (i, (kind, many)) in CHIPS.into_iter().zip(chips).enumerate() {
-            let told = format!("{}: {many} in 100", lines[i].name);
-            for _ in 0..many {
-                let at = fit.rect(grid_x + (n % 10) as f32 * (chip_side + gap), chips_y + 40.0 + (n / 10) as f32 * (chip_side + gap), chip_side, chip_side);
-                let grown = if moves { ((since - n as f64 * AFTER) / POP).clamp(0.0, 1.0) as f32 } else { 1.0 };
-                if grown > 0.0 {
-                    chip(&painter, at.center(), at.width() / 2.0 * grown, kind);
-                }
-                ui.interact(at, ui.scope_id().with(("fair-chip", n)), Sense::hover()).tip(&told);
-                n += 1;
-            }
-        }
-        // What the chips are, with how many of each.
-        let mut at = (chips_x, chips_y + 40.0 + grid + 40.0);
-        for (i, (kind, many)) in CHIPS.into_iter().zip(chips).enumerate() {
-            let words = format!("{} {many}", lines[i].name);
-            let galley = painter.layout_no_wrap(words, fit.font(text, 24.0), pal::text());
-            let wide = galley.size().x / fit.k + 32.0;
-            if at.0 > chips_x && at.0 + wide > chips_x + left {
-                at = (chips_x, at.1 + 40.0);
-            }
-            chip(&painter, fit.pos(at.0 + 10.0, at.1), fit.len(10.0), kind);
-            painter.galley(fit.pos(at.0 + 30.0, at.1) - vec2(0.0, galley.size().y / 2.0), galley, pal::text());
-            at.0 += wide + 28.0;
-        }
-        let chips_end = at.1 + 24.0;
-
-        columns.heads(fit, &painter, table_x, table_y, table_wide);
-        let mut y = table_y + 46.0;
-        for (i, line) in lines.iter().enumerate() {
-            if i == CHIPS.len() {
-                y += APART;
-            }
-            columns.line(ui, fit, table_x, y, table_wide, LINE, line);
-            y += LINE;
-        }
-        let end = paragraph(fit, &painter, table_x, y + 18.0, table_wide, foot);
-        end.max(chips_end) + 20.0
+        columns.line(ui, fit, x, row, wide, LINE, line);
+        row += LINE;
     }
+    paragraph(fit, &painter, x, row + 18.0, wide, foot) + 20.0
 }
 
 /// The nine hands from the best down, then the pocket pair, and the all-ins.
@@ -369,16 +293,4 @@ fn luck(ui: &mut egui::Ui, fit: Fit, x: f32, y: f32, wide: f32, small: bool, min
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, told.clone()));
     response.tip(told);
     track_y + 20.0
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_hundred_chips_are_a_hundred() {
-        let m = math();
-        assert_eq!(of_hundred([m.won, m.pushed, m.lost, m.surrendered]), [43, 8, 45, 4]);
-        assert_eq!(of_hundred([1.0, 1.0, 1.0, 0.0]), [34, 33, 33, 0]);
-    }
 }
